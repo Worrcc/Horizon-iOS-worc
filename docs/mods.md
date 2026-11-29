@@ -7,7 +7,7 @@ mods and the data-driven parts of packs and mods. Fabric and NeoForge jars do
 Horizon has none. What carries over is the data and assets inside a jar
 ([modpacks.md](modpacks.md)).
 
-Mods are **off and absent by default**. A fresh install has no `horizon-mods`
+Mods are **off and absent by default**. A fresh install has no `mods`
 folder, loads no runtime and plays exactly like vanilla 26.3.
 
 | Part | Where | State |
@@ -171,7 +171,7 @@ the stable figure):
 
 | | median frame | mean FPS |
 |---|---|---|
-| no `horizon-mods` folder | 2.62-2.71 ms | 149-163 |
+| no `mods` folder | 2.62-2.71 ms | 149-163 |
 | coords-hud on | 2.72-2.78 ms | 151-254 |
 
 At 20 ticks per second coords-hud costs 46 µs per second of game time: well
@@ -201,7 +201,7 @@ runtime,pack`).
 ## Playing with mods
 
 1. Put `.hmod` files (or mod folders holding `horizon-mod.toml` and
-   `mod.wasm`) in `horizon-mods/` beside `options.txt` (in the launcher's game
+   `mod.wasm`) in `mods/` beside `options.txt` (an older install's `horizon-mods/` is moved there at the next start) (in the launcher's game
    folder).
 2. Options > **Mods** lists them with what each may do ("May see your
    position, health and the time, draw text on your screen, ...") and a
@@ -478,7 +478,7 @@ its component targets the WIT world `horizon-server-mod` instead of
 | Interface | Capability | Functions |
 |---|---|---|
 | `log` | always | as for client mods |
-| `storage` | `storage` | as for client mods, in the server's `horizon-mods/` |
+| `storage` | `storage` | as for client mods, in the server's `mods/` |
 | `players` | `players` | `online()`: id, name, position, dimension, game mode, health of each player on; `tell(id, text)`, `broadcast(text)`: system messages after the mod's name, 8 per call |
 | `world` | `world` | `get-block(dimension, x, y, z)`: the state in a loaded chunk, `minecraft:oak_log[axis=y]`; `get-biome(dimension, x, y, z)`: `minecraft:plains`, ...; `set-blocks(dimension, changes)`: up to 4096 per call, checked at once, made as `/setblock` makes them (neighbours, light, block entities, every player told) after the call, before that dimension's next tick |
 | `entities` | `entities` (experimental) | `mobs()`: the content mods' mobs loaded on the server (id, kind, dimension, position, yaw, health, target, age, scale, animation, data), up to 1024; `near(dimension, at, radius)`: every mob within 64 blocks, nearest first, up to 256; `interactions()`: the last tick's right clicks on content mods' mobs (player UUID, mob id, kind, held item), in order, up to 256; `give-orders(orders)`: up to 1024 orders to content mods' mobs, checked at once, carried out before their dimension's next tick (below); `spawn(kind, dimension, at, yaw, data)`: a content mod's mob, persistent, with data on it, before that dimension's next tick, up to 64 per hook call |
@@ -581,7 +581,7 @@ that are on, and only that one:
 A window that is a client of a server (single player's window, a LAN guest,
 any multiplayer server) never runs them; its Mods page lists a server mod with
 the others, and its switch takes effect the next time a world opens. The mods
-live in `horizon-mods/` of the game folder, or of the server's folder on a
+live in `mods/` of the game folder, or of the server's folder on a
 dedicated server, and are turned on as client mods are: Options > Mods, or
 `mod.<id>:true` in `horizon-mods.txt`. `--dev-mod <file>` runs one always
 on and reloads it when its file changes, on a server too.
@@ -692,7 +692,7 @@ so the same rustc and `Cargo.lock` give the same file.
 - **The file.** `.hmod`: a zip holding `horizon-mod.toml`, `mod.wasm` and,
   later, `assets/` and `data/`. `mod.wasm` is capped at 32 MiB.
 - **Integrity.** Every download is checked against the SHA-256 the index
-  lists before the file reaches `horizon-mods/`.
+  lists before the file reaches `mods/`.
 - **Signing.** Authors sign `.hmod` files with an Ed25519 key (minisign
   format: a `.hmod.minisig` beside it); the index pins each project's public
   key, so an update signed by another key is refused. Unsigned local files

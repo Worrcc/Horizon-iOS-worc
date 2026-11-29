@@ -455,7 +455,7 @@ enum ModsCmd {
         source: SourceArg,
     },
     /// Install a pack and what it needs into an instance, by its id or slug (checksums
-    /// checked); a Java mod is ported into horizon-mods and turned on; a modpack is imported as
+    /// checked); a Java mod is ported into mods and turned on; a modpack is imported as
     /// an instance of its own; a data pack goes into the world `--world` names
     Install {
         project: String,

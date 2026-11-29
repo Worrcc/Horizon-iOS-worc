@@ -934,7 +934,7 @@ pub enum Event {
     /// The Shader Packs page opened: list `shaderpacks/` into `shader_packs`.
     ListShaderPacks,
     /// The Mods page opened: a game lists its running mods already; the startup menu reads
-    /// `horizon-mods/` into `mods.installed`.
+    /// `mods/` into `mods.installed`.
     ListMods,
     /// A shader pack was picked or turned off: save and apply it.
     ShaderPack,
@@ -1100,7 +1100,7 @@ fn horizon_page_tooltip(page: Page) -> Option<&'static str> {
             "Separate game folders, each with its own worlds, options, packs, shader packs and mods."
         }
         Page::Mods => {
-            "Mods made for Horizon, from the horizon-mods folder. Each runs in a sandbox and stays off until you turn it on."
+            "Mods made for Horizon, from the mods folder. Each runs in a sandbox and stays off until you turn it on."
         }
         _ => return None,
     })
@@ -1517,7 +1517,7 @@ impl OptionsUi {
             Page::Mods => {
                 if s.mods.installed.is_empty() {
                     return vec![Row::Header(
-                        "No mods: put .hmod files in the horizon-mods folder",
+                        "No mods: put .hmod files in the mods folder",
                     )];
                 }
                 // Content mods (blocks, items, mobs) are read once, when the game loads.

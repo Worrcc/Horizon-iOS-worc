@@ -159,5 +159,5 @@ with tests, docs (docs/mods.md) and an `api_level` entry:
   `animation.firedragon_tail`, walk `animation.firedragon_walk`, attack `animation.firedragon_bite`.
 - Mod loot tables use 26.3's format (`modifier` and `type`, not `functions` and `function`).
 - Ship to the phone: push to the branch, CI's `ios` workflow builds `Horizon.ipa` (about 10
-  minutes); the mods go in `Documents/horizon-mods/`, are turned on in the launcher's Mods page,
+  minutes); the mods go in `Documents/mods/`, are turned on in the launcher's Mods page,
   and content mods take effect at the next start.

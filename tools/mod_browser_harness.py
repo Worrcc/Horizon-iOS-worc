@@ -7,7 +7,7 @@ In a scratch game folder, as a player would through the Mods page (its CLI):
 
 1. `horizon-launcher mods search --kind mod TEXT` finds the mod on Modrinth;
 2. `horizon-launcher mods check SLUG` downloads its jar (checksum checked) and says Works or Partly;
-3. `horizon-launcher mods install SLUG` ports it into horizon-mods/ and turns it on;
+3. `horizon-launcher mods install SLUG` ports it into mods/ and turns it on;
 4. the game opens a survival world with it (horizon-ctl, offscreen), and
 5. a ported block item is given, held, and placed: the world then holds the mod's block;
 6. a ported recipe with vanilla ingredients is crafted on a crafting table: the result slot shows
@@ -195,7 +195,7 @@ def main():
         run(launcher + ["mods", "install", args.mod], env)
         summary["install_s"] = round(time.monotonic() - start, 2)
         mod_id = check["mod_id"]
-        mod = home / "horizon-mods" / mod_id
+        mod = home / "mods" / mod_id
         on = (home / "horizon-mods.txt").read_text()
         report("install", folder=str(mod.relative_to(home)), turned_on=f"mod.{mod_id}:true" in on,
                seconds=summary["install_s"])

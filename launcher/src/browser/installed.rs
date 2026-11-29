@@ -1,7 +1,7 @@
 //! What the browser installed into the game folder, and installing, updating and removing it.
 //!
 //! `mod-browser.json` beside `options.txt` lists each file the browser put in `resourcepacks/`,
-//! and each Java mod it ported into `horizon-mods/`: where it came from, its version and its
+//! and each Java mod it ported into `mods/`: where it came from, its version and its
 //! checksum. Files the player put there themselves are never touched: the browser only replaces
 //! or removes what it lists.
 use super::{pick, safe_name, Kind, Project, Source, SourceId, Support, Version};
@@ -59,10 +59,17 @@ fn readable_entries<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Entry>
 
 impl Installed {
     pub fn load(home: &Path) -> Self {
-        fs::read_to_string(home.join(MANIFEST))
+        super::java::migrate_legacy(home);
+        let mut loaded: Self = fs::read_to_string(home.join(MANIFEST))
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for e in &mut loaded.entries {
+            if let Some(now) = super::java::current_path(home, &e.file) {
+                e.file = now;
+            }
+        }
+        loaded
     }
 
     pub fn save(&self, home: &Path) -> Result<(), String> {

@@ -165,7 +165,11 @@ impl Modpack {
             let mut entry = zip
                 .by_name(&format!("{OVERRIDES}{name}"))
                 .map_err(|e| format!("{name}: {e}"))?;
-            let target = home.join(name);
+            // Older packs say `horizon-mods/`; the game folder's is `mods/`.
+            let target = match name.strip_prefix("horizon-mods/") {
+                Some(rest) => home.join("mods").join(rest),
+                None => home.join(name),
+            };
             if let Some(dir) = target.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
             }
@@ -184,7 +188,7 @@ impl Modpack {
 fn check_override(path: &str, manifest: &Manifest) -> Result<(), String> {
     let bad = || {
         format!(
-            "overrides/{path}: only {}, resourcepacks/<name>.zip and horizon-mods/{STORAGE_DIR}/<a listed mod>/ may be overridden",
+            "overrides/{path}: only {}, resourcepacks/<name>.zip and mods/{STORAGE_DIR}/<a listed mod>/ may be overridden",
             SETTINGS.join(", ")
         )
     };
@@ -198,7 +202,7 @@ fn check_override(path: &str, manifest: &Manifest) -> Result<(), String> {
     let ok = match parts.as_slice() {
         [file] => SETTINGS.contains(file),
         ["resourcepacks", name] => plain(name) && name.ends_with(".zip"),
-        ["horizon-mods", dir, id, rest @ ..] => {
+        ["mods" | "horizon-mods", dir, id, rest @ ..] => {
             *dir == STORAGE_DIR
                 && manifest.mods.iter().any(|m| m.id == *id)
                 && !rest.is_empty()
@@ -268,7 +272,7 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
         Modpack::extract_overrides(&path, &home).unwrap();
         let options = std::fs::read_to_string(home.join("options.txt")).unwrap();
         assert_eq!(options, "renderDistance:8\n");
-        let corner = home.join(format!("horizon-mods/{STORAGE_DIR}/coords_hud/corner.txt"));
+        let corner = home.join(format!("mods/{STORAGE_DIR}/coords_hud/corner.txt"));
         assert!(corner.is_file());
         std::fs::remove_dir_all(&dir).unwrap();
     }

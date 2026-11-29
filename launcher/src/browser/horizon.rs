@@ -490,7 +490,7 @@ fn relative(kind: Kind, id: &str, file_name: &str) -> Result<String, String> {
 
 /// Installs a registry project into the game folder `home`: its newest version for this game that
 /// the game the player runs can load, downloaded into `mod-browser/downloads/`, checked against
-/// the index, then moved into place. A mod is `horizon-mods/<id>.hmod`, turned on in
+/// the index, then moved into place. A mod is `mods/<id>.hmod`, turned on in
 /// `horizon-mods.txt`.
 pub fn install(
     project: &Project,
@@ -628,7 +628,7 @@ fn install_version(
     Ok(entry)
 }
 
-/// The mod id of an installed mod (`horizon-mods/<id>` or `horizon-mods/<id>.hmod`).
+/// The mod id of an installed mod (`mods/<id>` or `mods/<id>.hmod`).
 pub fn mod_id(entry: &installed::Entry) -> Option<&str> {
     let rest = entry.file.strip_prefix(java::MODS_DIR)?.strip_prefix('/')?;
     Some(rest.strip_suffix(".hmod").unwrap_or(rest))
