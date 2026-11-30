@@ -122,7 +122,7 @@ The opening, then Play ([clip](docs/opening.webm)):
   their download, the rest is in `overrides/`) or a `.zip` of the game folder's layout, with the
   worlds switched on. It is written to `exports/` in the launcher's data folder (**Show in
   folder**). Only settings (options.txt, horizon-*.txt, servers.dat), resource and shader packs,
-  `horizon-mods/` and `config/` go in: never logs, screenshots, backups, caches or account files;
+  `mods/` and `config/` go in: never logs, screenshots, backups, caches or account files;
   a world goes without `playerdata/`, `stats/` and `advancements/`, and its level.dat without the
   player's UUID. `horizon-launcher instance export [<instance>] [--format mrpack|zip] [--world
   <w>]… [--out <file>]`.

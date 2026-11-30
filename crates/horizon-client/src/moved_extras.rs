@@ -166,7 +166,7 @@ pub fn fetch_index() -> Result<Index, String> {
 /// player whose extras were `e`: its newest version for this game that
 /// wasn't taken down and that this Horizon's mod API level runs, checked
 /// against the index (size, SHA-256, signature, manifest), as
-/// `horizon-mods/<id>.hmod`, turned on, with the extra's settings in its
+/// `mods/<id>.hmod`, turned on, with the extra's settings in its
 /// storage unless the mod has its own already.
 pub fn install(index: &Index, m: &Moved, e: &Extras, dir: &Path) -> Result<(), String> {
     let project = index

@@ -149,8 +149,8 @@ start. Every instance uses the same `resources` folder, and logs stay in `Horizo
 
 Horizon's mods (`.hmod` files) work on iOS: code mods run on an interpreter, since iOS doesn't
 let apps compile code, so they are slower than on a computer but need no JIT. Copy a `.hmod`
-into the instance's `horizon-mods` folder with the Files app (`Horizon/horizon-mods/`, or
-`Horizon/instances/<instance>/horizon-mods/`), then turn it on in the launcher's **Mods...**.
+into the instance's `mods` folder with the Files app (`Horizon/mods/`, or
+`Horizon/instances/<instance>/mods/`), then turn it on in the launcher's **Mods...**.
 Each mod stays off until you do.
 
 The app's build comes with Horizon's **Block Info** mod (`block_info.hmod`, next to the

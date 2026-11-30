@@ -95,7 +95,7 @@ on = true                   # optional, default true: turned on in the profile's
 ```
 
 Unknown keys are refused. `overrides/` may hold only `options.txt`, `horizon-graphics.txt`, `horizon-extras.txt`,
-`resourcepacks/<name>.zip` and `horizon-mods/.horizon-mod-data/<a listed mod>/...` (a mod's own saved settings,
+`resourcepacks/<name>.zip` and `mods/.horizon-mod-data/<a listed mod>/...` (a mod's own saved settings,
 a native mod's saved settings), each at most 64 MiB and 256 MiB in all; anything else refuses the pack. The launcher copies
 them into the profile's game folder.
 
