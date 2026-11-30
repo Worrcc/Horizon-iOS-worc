@@ -17,6 +17,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.0.100",
+          "buildVersion": "0.2.0.100",
+          "date": "2026-11-30T01:16:58Z",
+          "localizedDescription": "Branch claude/horizon-combined, commit dd92d326d.",
+          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-100/Horizon.ipa",
+          "size": 34235350,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "0.2.0.95",
           "buildVersion": "0.2.0.95",
           "date": "2026-11-27T02:40:24Z",
@@ -96,26 +105,17 @@
           "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-75/Horizon.ipa",
           "size": 33906042,
           "minOSVersion": "15.0"
-        },
-        {
-          "version": "0.2.0.74",
-          "buildVersion": "0.2.0.74",
-          "date": "2026-11-14T01:19:38Z",
-          "localizedDescription": "Branch claude/api-expansion, commit 6397e51f4.",
-          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-74/Horizon.ipa",
-          "size": 34886556,
-          "minOSVersion": "15.0"
         }
       ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.2.0.95",
-      "versionDate": "2026-11-27T02:40:24Z",
-      "versionDescription": "Branch claude/horizon-combined, commit d298f33ee.",
-      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-95/Horizon.ipa",
-      "size": 34240871
+      "version": "0.2.0.100",
+      "versionDate": "2026-11-30T01:16:58Z",
+      "versionDescription": "Branch claude/horizon-combined, commit dd92d326d.",
+      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-100/Horizon.ipa",
+      "size": 34235350
     }
   ],
   "news": []
