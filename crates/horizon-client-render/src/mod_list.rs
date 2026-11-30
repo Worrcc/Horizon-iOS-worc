@@ -10,8 +10,21 @@ use std::{
 };
 
 pub const FILE: &str = "horizon-mods.txt";
-/// The folder holding `.hmod` files, beside `options.txt`.
-pub const DIR: &str = "horizon-mods";
+/// The folder holding mods, beside `options.txt`.
+pub const DIR: &str = "mods";
+/// Where earlier builds kept them; moved to [`DIR`] by [`migrate`].
+const LEGACY_DIR: &str = "horizon-mods";
+
+/// Moves a pre-`mods/` `horizon-mods/` folder in `home` to `mods/`, unless
+/// `mods/` already exists (then both stay as they are).
+pub fn migrate(home: &Path) {
+    let (old, new) = (home.join(LEGACY_DIR), home.join(DIR));
+    if old.is_dir() && !new.exists() {
+        if let Err(e) = fs::rename(&old, &new) {
+            log::warn!("Horizon: could not move {} to {}: {e}", old.display(), new.display());
+        }
+    }
+}
 /// Where the launcher installs native mods (`<id>.hnmod`), beside [`DIR`]. They run only in a
 /// game the launcher built with them.
 pub const NATIVE_DIR: &str = "horizon-native-mods";

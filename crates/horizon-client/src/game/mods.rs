@@ -362,10 +362,11 @@ pub(super) fn vanilla_command(name: &str) -> bool {
         .any(|&c| d.nodes[c].name() == name)
 }
 
-/// The mods in `horizon-mods/` and the dev mods as the Mods page lists them, read from their
+/// The mods in `mods/` and the dev mods as the Mods page lists them, read from their
 /// manifests: what the startup menu shows before any mod runs (iOS opens on it).
 pub(super) fn installed_on_disk(dev: &[std::path::PathBuf]) -> Vec<mod_list::Installed> {
     let dir = Game::game_dir().join(mod_list::DIR);
+    mod_list::migrate(&Game::game_dir());
     let mut paths = horizon_mods::find(&dir);
     paths.retain(|p| !dev.contains(p));
     paths.extend(dev.iter().cloned());
@@ -883,9 +884,10 @@ impl Game<'_> {
 
 #[cfg(feature = "mods")]
 impl Game<'_> {
-    /// Reads `horizon-mods/` and the dev mods, and starts the ones turned on.
+    /// Reads `mods/` and the dev mods, and starts the ones turned on.
     pub(super) fn start_mods(&mut self) {
         let dir = Self::game_dir().join(mod_list::DIR);
+        mod_list::migrate(&Self::game_dir());
         let dev = &self.mods.dev;
         let mut paths = horizon_mods::find(&dir);
         paths.retain(|p| !dev.contains(p));

@@ -189,7 +189,7 @@ the stable figure):
 
 | | median frame | mean FPS |
 |---|---|---|
-| no `horizon-mods` folder | 2.62-2.71 ms | 149-163 |
+| no `mods` folder | 2.62-2.71 ms | 149-163 |
 | coords-hud on | 2.72-2.78 ms | 151-254 |
 
 At 20 ticks per second coords-hud costs 46 µs per second of game time: well
@@ -272,7 +272,7 @@ runtime,pack`).
 
 1. Install a mod from the launcher's Mods page ([mod-browser.md](mod-browser.md)), or put its files by hand in the
    game folder (the one holding `options.txt`): a content mod's `.hmod` (or a folder holding `horizon-mod.toml`) in
-   `horizon-mods/`. Native mods go in `horizon-native-mods/`, and the launcher builds them
+   `mods/`. Native mods go in `horizon-native-mods/`, and the launcher builds them
    ([native-mods.md](native-mods.md)).
 2. Options > **Mods** lists them with what each may do ("May add blocks, items, mob effects and entity types to your
    worlds") and a switch. They start off. The choice is kept in `horizon-mods.txt` (`mod.<id>:true`).
@@ -788,7 +788,7 @@ one, what it pins and why it is not sandboxed: [native-mods.md](native-mods.md).
 | Interface | Capability | Functions |
 |---|---|---|
 | `log` | always | as for client mods |
-| `storage` | `storage` | as for client mods, in the server's `horizon-mods/` |
+| `storage` | `storage` | as for client mods, in the server's `mods/` |
 | `players` | `players` | `online()`: id, name, position, dimension, game mode, health of each player on; `tell(id, text)`, `broadcast(text)`: system messages after the mod's name, 8 per call; API level 26: `teleport(player, target)`, `permission-level(player)` (below) |
 | `world` | `world` | `get-block(dimension, x, y, z)`: the state in a loaded chunk, `minecraft:oak_log[axis=y]`; `heightmap(dimension, x, z)` (API level 32): a loaded chunk's 256 OCEAN_FLOOR heights, using chunk coordinates, indexed `local_z * 16 + local_x`; each is the first Y above the highest opaque block (fluids excluded, leaves included), or the column's minimum Y when empty; none for an unloaded chunk or unknown dimension; `get-biome(dimension, x, y, z)`: `minecraft:plains`, ...; `set-blocks(dimension, changes)`: up to 4096 per call, checked at once, made as `/setblock` makes them (neighbours, light, block entities, every player told) after the call, before that dimension's next tick |
 | `entities` | `entities` (experimental) | `mobs()`: the content mods' mobs loaded on the server (id, kind, dimension, position, yaw, health, target, age, scale, animation, texture, rider, data), up to 1024; `near(dimension, at, radius)`: every mob within 64 blocks, nearest first, up to 256; `interactions()`: the last tick's right clicks on content mods' mobs (player UUID, mob id, kind, held item), in order, up to 256; `give-orders(orders)`: up to 1024 orders to content mods' mobs, checked at once, carried out before their dimension's next tick (below); `spawn(kind, dimension, at, yaw, data)`: a content mod's mob, persistent, with data on it, before that dimension's next tick, up to 64 per hook call |
@@ -1096,7 +1096,7 @@ that are on, and only that one:
 A window that is a client of a server (single player's window, a LAN guest,
 any multiplayer server) never runs them; its Mods page lists a server mod with
 the others, and its switch takes effect the next time a world opens. The mods
-live in `horizon-mods/` of the game folder, or of the server's folder on a
+live in `mods/` of the game folder, or of the server's folder on a
 dedicated server, and are turned on as client mods are: Options > Mods, or
 `mod.<id>:true` in `horizon-mods.txt`. `--dev-mod <file>` runs one always
 on and reloads it when its file changes, on a server too.

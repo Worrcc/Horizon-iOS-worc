@@ -1491,7 +1491,7 @@ pub enum Event {
     /// The Shader Packs page opened: list `shaderpacks/` into `shader_packs`.
     ListShaderPacks,
     /// The Mods page opened: a game lists its running mods already; the startup menu reads
-    /// `horizon-mods/` into `mods.installed`.
+    /// `mods/` into `mods.installed`.
     ListMods,
     /// A shader pack was picked or turned off: save and apply it.
     ShaderPack,

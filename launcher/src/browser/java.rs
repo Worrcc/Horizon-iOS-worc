@@ -5,7 +5,7 @@
 //! verdict (Works, Partly, Doesn't run) and the lists of what ports and what doesn't come from
 //! that, and are kept per file so a jar is checked once.
 //!
-//! Installing copies the carried-over folder mod into `horizon-mods/<mod id>/` beside
+//! Installing copies the carried-over folder mod into `mods/<mod id>/` beside
 //! `options.txt` and turns it on in `horizon-mods.txt`, where the game's Options > Mods reads it.
 use super::{installed::Entry, pick, FileRef, Kind, Project, Source, Support, Version};
 use horizon_port_pack::check::{self, Check, Verdict};
@@ -16,7 +16,23 @@ use std::path::{Path, PathBuf};
 /// more, so older answers are checked again.
 const CHECKS: &str = "mod-browser/checks-1";
 /// The game's mod folder and on-list, beside `options.txt` (`horizon_client::mod_list`).
-pub const MODS_DIR: &str = "horizon-mods";
+pub const MODS_DIR: &str = "mods";
+const LEGACY_DIR: &str = "horizon-mods";
+
+/// Moves an old `horizon-mods/` folder to `mods/` (unless `mods/` exists), as the game does.
+pub fn migrate_legacy(home: &Path) {
+    let (old, new) = (home.join(LEGACY_DIR), home.join(MODS_DIR));
+    if old.is_dir() && !new.exists() {
+        let _ = fs::rename(old, new);
+    }
+}
+
+/// An installed entry's `file` from before the move (`horizon-mods/<id>`) as `mods/<id>`.
+pub fn current_path(home: &Path, file: &str) -> Option<String> {
+    let rest = file.strip_prefix(LEGACY_DIR)?.strip_prefix('/')?;
+    let now = format!("{MODS_DIR}/{rest}");
+    (!home.join(file).exists() && home.join(&now).exists()).then_some(now)
+}
 const MODS_LIST: &str = "horizon-mods.txt";
 /// How deep required mods are followed.
 const MAX_DEPTH: usize = 3;
@@ -154,7 +170,7 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Installs the Java mod `project`: checked, carried over into `horizon-mods/<id>/` and turned
+/// Installs the Java mod `project`: checked, carried over into `mods/<id>/` and turned
 /// on, with the mods it requires that port too. A required mod with nothing to port (a library)
 /// is listed in what was skipped. Returns the entries installed, the asked-for one last.
 pub fn install(
@@ -258,7 +274,7 @@ impl Job<'_> {
                 let _ = fs::remove_dir_all(dir);
             }
             if old.file != relative {
-                let _ = set_enabled(home, old.file.trim_start_matches("horizon-mods/"), false);
+                let _ = set_enabled(home, old.file.trim_start_matches(MODS_DIR).trim_start_matches('/'), false);
             }
         }
         fs::rename(&part, &target).map_err(|e| format!("{}: {e}", target.display()))?;
@@ -290,7 +306,7 @@ impl Job<'_> {
 
 /// Removes an installed mod's folder and turns it off.
 pub fn remove(home: &Path, entry: &Entry) -> Result<(), String> {
-    let Some(id) = entry.file.strip_prefix("horizon-mods/") else {
+    let Some(id) = entry.file.strip_prefix(MODS_DIR).and_then(|r| r.strip_prefix('/')) else {
         return Err(format!("{} isn't in {MODS_DIR}/.", entry.file));
     };
     match entry.path(home).map_or(Ok(()), fs::remove_dir_all) {

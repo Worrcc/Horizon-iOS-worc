@@ -13,7 +13,7 @@ mods, `.hnmod`) aren't on Modrinth or CurseForge yet (Modrinth has no `horizon` 
 
 | Kind | Goes to | How well it runs |
 |---|---|---|
-| Java mods (Fabric, NeoForge, Forge, Quilt) | ported into `horizon-mods/<mod id>/` and turned on | Checked from its jar before install: **Works**, **Partly** or **Doesn't run** ([below](#java-mods)) |
+| Java mods (Fabric, NeoForge, Forge, Quilt) | ported into `mods/<mod id>/` and turned on | Checked from its jar before install: **Works**, **Partly** or **Doesn't run** ([below](#java-mods)) |
 | Resource packs | `resourcepacks/` beside `options.txt` | **Works** when made for 26.3 ([resource-packs.md](resource-packs.md) lists what Horizon reads). Older packs are **Partly**: they load with vanilla's compatibility warning |
 | Modpacks (`.mrpack`, CurseForge zip) | the Modpacks page's import | **Partly**: Horizon runs the mods it can port, from the player's own downloads ([modpacks.md](modpacks.md)) |
 | Shader packs (`.hshader` and `shaders/`-format zips, Horizon's registry only) | `shaderpacks/` beside `options.txt` | **Works** when made for 26.3: checked against the registry's index before install (a `.hshader` by the game's own check, [shaders.md](shaders.md)). The `shaders/`-format packs on Modrinth and CurseForge are not offered |
@@ -49,7 +49,7 @@ The answer is kept in `mod-browser/checks-1/<checksum>/` under the game folder, 
 ports; the jar itself isn't kept. A file is checked once. On ten 26.3 jars a check took 0.2 to 3 s (24 s for an
 18 MB jar with 9,360 recipes).
 
-**Install** copies the carry into `horizon-mods/<mod id>/`, turns it on in `horizon-mods.txt` (the game's Options >
+**Install** copies the carry into `mods/<mod id>/`, turns it on in `horizon-mods.txt` (the game's Options >
 Mods lists it) and records it in `mod-browser.json` with its verdict and what didn't port, which the Installed list
 shows. Its required mods that port are installed with it; one with nothing to port (a library such as Cloth Config
 or GeckoLib) is listed as not ported. A mod that shares its id or a namespace with an installed one is refused. The
@@ -194,7 +194,7 @@ registry instead, whose files may then be on disk) at most every ten minutes, an
 `mod-browser/horizon-index.json`. Before a result is installed it shows whether its files are signed and, for a mod,
 what it may do, in the words of the game's Options > Mods. A download goes to `mod-browser/downloads/` and is moved
 into place only after `horizon_mods::index::check_file` passes (size, SHA-256, the author's signature when the project
-has a key, the file's own manifest against the index). A content mod becomes `horizon-mods/<id>.hmod`, turned on; a native mod becomes
+has a key, the file's own manifest against the index). A content mod becomes `mods/<id>.hmod`, turned on; a native mod becomes
 `horizon-native-mods/<id>.hnmod`, and the launcher builds it into the game ([native-mods.md](native-mods.md));
 `mods disable` and `mods enable` switch it in `horizon-mods.txt`. When the index takes a file down, the launcher turns
 it off the next time it reads the index or starts the game, says why, and refuses to install it or turn it back on.
