@@ -2218,6 +2218,7 @@ pub(super) mod run {
                     Output::BlockDataWrite(plan) => plan.dimension == dim,
                     Output::BlockEntityWrite(plan) => plan.dimension == dim,
                     Output::MachineStackWrite(plan) => plan.dimension == dim,
+                    Output::ItemTransfer(plan) => plan.dimension == dim,
                     Output::EnergyChange(plan) => plan.dimension == dim,
                     Output::BreakProgress { dimension, .. }
                     | Output::SetContainer { dimension, .. }
@@ -2308,6 +2309,9 @@ pub(super) mod run {
                     }
                     Output::BlockDataWrite(plan) => self.apply_mod_block_data(plan),
                     Output::BlockEntityWrite(plan) => self.apply_mod_block_entity(plan),
+                    Output::ItemTransfer(plan) => {
+                        self.apply_mod_item_transfer(plan, host.as_deref_mut())
+                    }
                     Output::MachineStackWrite(plan) => {
                         self.apply_mod_machine_stacks(plan, host.as_deref_mut())
                     }
@@ -2832,6 +2836,7 @@ pub(super) mod run {
                 operation @ (Output::BlockDataWrite(_)
                 | Output::BlockEntityWrite(_)
                 | Output::MachineStackWrite(_)
+                | Output::ItemTransfer(_)
                 | Output::EnergyChange(_)
                 | Output::BreakProgress { .. }
                 | Output::GiveItemWithData { .. }

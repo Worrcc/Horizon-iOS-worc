@@ -10,9 +10,10 @@ use horizon_client::{
     items::ItemStack,
     text::Text,
 };
+use horizon_core::geometry::Direction;
 use horizon_mods::{
-    BlockDataImage, BlockDataWrite, DestroyRequest, MachineStack, MachineStackWrite, MenuLease,
-    MenuOperation,
+    BlockDataImage, BlockDataWrite, DestroyRequest, ItemTransfer, MachineStack, MachineStackWrite,
+    MenuLease, MenuOperation,
 };
 use std::collections::HashMap;
 type BlockDataSnapshot = HashMap<(String, (i32, i32, i32), String), Result<BlockDataImage, String>>;
@@ -445,6 +446,47 @@ impl Game<'_> {
         self.container_changed((p.x, p.y, p.z));
         if let Some(host) = host.or(self.lan.as_mut()) {
             host.hub.sync_containers(&self.world);
+        }
+        Ok(())
+    }
+}
+
+impl Game<'_> {
+    /// API 53: move items between two loaded containers. Both ends are
+    /// rechecked at apply time, so a container changed since the call moves
+    /// only what is still there.
+    pub(super) fn apply_mod_item_transfer(
+        &mut self,
+        plan: ItemTransfer,
+        host: Option<&mut LanHost>,
+    ) -> Result<(), String> {
+        if plan.dimension != self.dim.id() {
+            return Err("transfer dimension unloaded".into());
+        }
+        let face = |raw: u8| {
+            Direction::ALL
+                .get(raw as usize)
+                .copied()
+                .ok_or_else(|| "bad face".to_string())
+        };
+        let (from_face, to_face) = (face(plan.from_face)?, face(plan.to_face)?);
+        let from = [plan.from.x, plan.from.y, plan.from.z];
+        let to = [plan.to.x, plan.to.y, plan.to.z];
+        let moved = self.native_move_items(
+            &plan.dimension,
+            from,
+            from_face,
+            to,
+            to_face,
+            plan.item.as_deref(),
+            plan.amount,
+        );
+        if moved > 0 {
+            self.container_changed((from[0], from[1], from[2]));
+            self.container_changed((to[0], to[1], to[2]));
+            if let Some(host) = host.or(self.lan.as_mut()) {
+                host.hub.sync_containers(&self.world);
+            }
         }
         Ok(())
     }

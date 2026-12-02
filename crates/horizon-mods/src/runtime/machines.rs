@@ -51,6 +51,20 @@ pub struct MachineStackWrite {
     /// (slot, expected stack, replacement stack); `None` means an empty slot.
     pub changes: Vec<(u32, Option<MachineStack>, Option<MachineStack>)>,
 }
+/// API 53: a hopper-style item move between two loaded containers, applied
+/// after hooks and rechecked then (`world.transfer-items`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemTransfer {
+    pub mod_id: String,
+    pub dimension: String,
+    pub from: BlockChangePos,
+    pub from_face: u8,
+    pub to: BlockChangePos,
+    pub to_face: u8,
+    pub item: Option<String>,
+    /// The most that can move; the apply moves less when either side changed.
+    pub amount: u32,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct DestroyRequest {
     pub mod_id: String,
@@ -85,6 +99,9 @@ pub(super) struct MachineState {
     pub destroy_budget: (Option<u64>, usize),
     pub fake_use_budget: (Option<u64>, usize),
     pub machine_write_budget: (Option<u64>, usize),
+    /// API 53: transfer calls per tick, and the items they may move per tick.
+    pub item_transfer_budget: (Option<u64>, usize),
+    pub item_slot_budget: (Option<u64>, usize),
     pub progress_budget: (Option<u64>, usize),
     pub anchor: Option<(String, BlockPos)>,
 }
@@ -149,7 +166,96 @@ pub fn validate_menu(rows: u32, title: &str, items: &[Option<MenuItem>]) -> Resu
     }
     Ok(())
 }
+/// `n` more moved items this tick, within `limit`; nothing is charged on a refusal.
+fn charge_items(budget: &mut (Option<u64>, usize), tick: u64, n: usize, limit: usize) -> bool {
+    if budget.0 != Some(tick) {
+        *budget = (Some(tick), 0);
+    }
+    if budget.1 + n > limit {
+        return false;
+    }
+    budget.1 += n;
+    true
+}
 impl State {
+    /// API 53: check a `world.transfer-items` call now and queue its move for
+    /// after hooks. Returns the most that can move (what the source holds of
+    /// `item`, capped by `amount`), 0 queueing nothing.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn item_transfer(
+        &mut self,
+        dimension: String,
+        from: BlockChangePos,
+        from_face: i32,
+        to: BlockChangePos,
+        to_face: i32,
+        item: Option<String>,
+        amount: u32,
+    ) -> Result<u32, String> {
+        self.machine_position(&dimension, from)?;
+        self.machine_position(&dimension, to)?;
+        if (from.x, from.y, from.z) == (to.x, to.y, to.z) {
+            return Err("cannot move items within one container".into());
+        }
+        let side = |f: i32| {
+            u8::try_from(f)
+                .ok()
+                .filter(|f| *f <= 5)
+                .ok_or("a side is 0..5")
+        };
+        let (from_face, to_face) = (side(from_face)?, side(to_face)?);
+        if !(1..=64).contains(&amount) {
+            return Err("a transfer moves 1..64 items".into());
+        }
+        if !super::channel_host::allowance(
+            &mut self.machines.item_transfer_budget,
+            self.snapshot.tick,
+            64,
+        ) {
+            return Err("at most 64 item transfers per mod per tick".into());
+        }
+        if !charge_items(
+            &mut self.machines.item_slot_budget,
+            self.snapshot.tick,
+            amount as usize,
+            256,
+        ) {
+            return Err("at most 256 moved items per mod per tick".into());
+        }
+        let queued = {
+            let world = self.world.lock().map_err(|_| "world unavailable")?;
+            let world = world.as_ref().ok_or("world unavailable")?;
+            if let Some(item) = &item {
+                world.check_item_stack(item, 1)?;
+            }
+            let source = world
+                .machine_stacks(&dimension, from)
+                .ok_or("no container at the source")?;
+            world
+                .machine_stacks(&dimension, to)
+                .ok_or("no container at the destination")?;
+            let held: u32 = source
+                .iter()
+                .flatten()
+                .filter(|s| item.as_deref().is_none_or(|i| s.item == i))
+                .map(|s| s.count)
+                .sum();
+            amount.min(held)
+        };
+        if queued > 0 {
+            self.out.push(Output::ItemTransfer(ItemTransfer {
+                mod_id: self.id.clone(),
+                dimension,
+                from,
+                from_face,
+                to,
+                to_face,
+                item,
+                amount: queued,
+            }));
+        }
+        Ok(queued)
+    }
     pub(super) fn block_image(
         &self,
         dimension: &str,

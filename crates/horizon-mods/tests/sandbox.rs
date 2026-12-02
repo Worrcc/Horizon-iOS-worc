@@ -380,6 +380,15 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         assert!(status.success());
         let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
         std::fs::write(dir.join("text52.hmod"), Package::write(&event_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
+        // API 53: the same guest with its world.transfer-items commands.
+        let status = Command::new(env!("CARGO"))
+            .current_dir(&root)
+            .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "transfer53"])
+            .env("CARGO_TARGET_DIR", root.join("target"))
+            .status().unwrap();
+        assert!(status.success());
+        let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
+        std::fs::write(dir.join("transfer53.hmod"), Package::write(&event_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
         dir
     })
 }
@@ -4497,3 +4506,6 @@ mod models51;
 
 #[path = "text52/mod.rs"]
 mod text52;
+
+#[path = "transfer53/mod.rs"]
+mod transfer53;

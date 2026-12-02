@@ -1525,6 +1525,17 @@ interface %world {
     /// untouched. At most 64 calls and 256 changed slots per mod per tick;
     /// `ok` means queued, not applied. Capability `world`, server mods only.
     set-machine-stacks: func(dimension: string, pos: block-change-pos, changes: list<machine-slot-change>) -> result<_, string>;
+    /// API 53: queue a hopper-style move of up to `amount` (1..64) items from
+    /// the container at `source`, through its side `source-face`, into the one at
+    /// `target`, through its side `target-face` (vanilla 0..5: down, up, north,
+    /// south, west, east). `item` (a registry id) moves only that item. One item at a
+    /// time as a hopper does: an item the destination refuses stays in its
+    /// slot, so nothing is lost or duplicated. Applied after this hook batch
+    /// and rechecked then; the amount returned is the most that can move, and
+    /// less moves when either container changed. Both containers must be
+    /// loaded, in this dimension, and differ. At most 64 calls and 256 moved
+    /// items per mod per tick. Capability `world`, server mods only.
+    transfer-items: func(dimension: string, source: block-change-pos, source-face: s32, target: block-change-pos, target-face: s32, item: option<string>, amount: u32) -> result<u32, string>;
     /// API 31: particle options: rgb 0xRRGGBB and scale 0.01..4.
     record dust-color { rgb: u32, scale: f32 }
     /// API 31: a vanilla particle burst. `block` is required for minecraft:block, block_marker,

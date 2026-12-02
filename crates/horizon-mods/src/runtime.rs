@@ -617,6 +617,8 @@ pub enum Output {
     Menu(MenuOperation),
     /// API 37: a preimage-checked machine slot write, applied after hooks.
     MachineStackWrite(MachineStackWrite),
+    /// API 53: a hopper-style item move between two containers, applied after hooks.
+    ItemTransfer(ItemTransfer),
     /// API 42: a queued cross-mod message.
     NetMessage(NetMessage),
     /// API 39: a preimage-checked energy change, applied after hooks.
@@ -2011,9 +2013,12 @@ impl Mods {
                             | "browser-ext.recipes-page"
                     )
             }),
-            machine_stack_api: functions
-                .iter()
-                .any(|f| f == "world.machine-stacks" || f == "world.set-machine-stacks"),
+            machine_stack_api: functions.iter().any(|f| {
+                matches!(
+                    f.as_str(),
+                    "world.machine-stacks" | "world.set-machine-stacks" | "world.transfer-items"
+                )
+            }),
             energy_api: functions.iter().any(|f| f.starts_with("energy.")),
             canvas: functions.iter().any(|f| f.starts_with("canvas.")),
             reads_client_world: functions
@@ -3649,6 +3654,18 @@ impl mod_world::Host for State {
             changes: out,
         }));
         Ok(())
+    }
+    fn transfer_items(
+        &mut self,
+        dimension: String,
+        from: BlockChangePos,
+        from_face: i32,
+        to: BlockChangePos,
+        to_face: i32,
+        item: Option<String>,
+        amount: u32,
+    ) -> Result<u32, String> {
+        self.item_transfer(dimension, from, from_face, to, to_face, item, amount)
     }
     fn block_data(
         &mut self,

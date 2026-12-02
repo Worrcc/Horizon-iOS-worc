@@ -359,6 +359,10 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
             Output::MachineStackWrite(plan) => {
                 format!("queued {} machine slot write(s)", plan.changes.len())
             }
+            Output::TellRich { player, .. } => format!("queued a rich message for {player}"),
+            Output::ItemTransfer(plan) => {
+                format!("queued a transfer of up to {} item(s)", plan.amount)
+            }
             Output::EnergyChange(plan) => {
                 format!("queued {:?} of {} energy", plan.kind, plan.amount)
             }
