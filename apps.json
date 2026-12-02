@@ -17,6 +17,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.0.101",
+          "buildVersion": "0.2.0.101",
+          "date": "2026-12-02T00:17:14Z",
+          "localizedDescription": "Branch claude/minecraft-ios-port-w46z3k, commit dd92d326d.",
+          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-101/Horizon.ipa",
+          "size": 34235347,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "0.2.0.99",
           "buildVersion": "0.2.0.99",
           "date": "2026-11-30T01:20:50Z",
@@ -96,26 +105,17 @@
           "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-79/Horizon.ipa",
           "size": 34063516,
           "minOSVersion": "15.0"
-        },
-        {
-          "version": "0.2.0.78",
-          "buildVersion": "0.2.0.78",
-          "date": "2026-11-14T20:14:37Z",
-          "localizedDescription": "Branch claude/atmosphere-api, commit bb8f466ab.",
-          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-78/Horizon.ipa",
-          "size": 34036307,
-          "minOSVersion": "15.0"
         }
       ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.2.0.99",
-      "versionDate": "2026-11-30T01:20:50Z",
-      "versionDescription": "Branch claude/launcher-mods-shaders-controller-xfv3kk, commit 308e379bc.",
-      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-99/Horizon.ipa",
-      "size": 34057249
+      "version": "0.2.0.101",
+      "versionDate": "2026-12-02T00:17:14Z",
+      "versionDescription": "Branch claude/minecraft-ios-port-w46z3k, commit dd92d326d.",
+      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-101/Horizon.ipa",
+      "size": 34235347
     }
   ],
   "news": []
