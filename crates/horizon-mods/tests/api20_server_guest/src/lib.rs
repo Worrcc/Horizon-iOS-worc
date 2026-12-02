@@ -6,6 +6,8 @@ use horizon_mod_sdk::server::{
 mod advancements47;
 mod death38;
 mod displays46;
+#[cfg(feature = "events48")]
+mod events48;
 mod interop39;
 mod interop41;
 mod lifecycle40;
@@ -38,6 +40,7 @@ impl ServerMod for Guest {
                 .command("worldgen43")
                 .command("displays46")
                 .command("advancements47")
+                .command("events48")
                 .command("pw31")
                 .command("w36")
                 .command("behaviour29")
@@ -100,6 +103,36 @@ impl ServerMod for Guest {
     fn item_picked_up(&mut self, p: &Player, item: &str) -> horizon_mod_sdk::server::Decision {
         players::tell(&p.id, &format!("pickup {item}"));
         horizon_mod_sdk::server::Decision::Cancel
+    }
+    #[cfg(feature = "events48")]
+    fn player_damage(
+        &mut self,
+        player: &Player,
+        attacker: Option<i32>,
+        amount: f32,
+        damage_type: &str,
+    ) -> horizon_mod_sdk::server::DamageDecision {
+        events48::damage(player, attacker, amount, damage_type)
+    }
+    #[cfg(feature = "events48")]
+    fn command_executing(
+        &mut self,
+        player: Option<&Player>,
+        text: &str,
+    ) -> horizon_mod_sdk::server::CommandDecision {
+        events48::command(player, text)
+    }
+    #[cfg(feature = "events48")]
+    fn item_dropped(
+        &mut self,
+        player: &Player,
+        stack: &horizon_mod_sdk::server::DeathStack,
+    ) -> horizon_mod_sdk::server::Decision {
+        events48::drop(player, stack)
+    }
+    #[cfg(feature = "events48")]
+    fn entity_died(&mut self, dimension: &str, id: i32, kind: &str) {
+        events48::death(dimension, id, kind)
     }
     fn chat_sent_filter(
         &mut self,
@@ -442,6 +475,11 @@ impl ServerMod for Guest {
                 }
                 delay => world::schedule_tick(dim, pos, delay.parse().map_err(|_| "bad delay")?)?,
             }
+            return Ok(None);
+        }
+        #[cfg(feature = "events48")]
+        if name == "events48" {
+            events48::enable(args.text());
             return Ok(None);
         }
         if name == "behaviour29" {

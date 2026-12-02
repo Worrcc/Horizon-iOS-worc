@@ -758,6 +758,135 @@ pub(super) mod run {
             (used, rich)
         }
 
+        pub(in crate::game) fn begin_player_damage(
+            &mut self,
+        ) -> Option<super::super::server_mod_events::damage::Scope> {
+            use super::super::server_mod_events::damage;
+            if !damage::available()
+                || !self.hears_players()
+                || !self
+                    .mods
+                    .mods
+                    .wants_behaviour(horizon_mods::BehaviourFamily::PlayerDamage, "")
+            {
+                return None;
+            }
+            let p = self.player.as_ref()?;
+            let entity = p.entity_id;
+            let player = ServerPlayer {
+                id: self
+                    .lan_acting_uuid
+                    .map(uuid_string)
+                    .unwrap_or_else(|| self.player_uuid_string()),
+                name: self.acting_player_name().to_owned(),
+                dimension: self.dim.id().to_owned(),
+                x: p.position.x,
+                y: p.position.y,
+                z: p.position.z,
+                game_mode: mode(self.mode_id()),
+                health: p.health.health(),
+            };
+            let mut players = self.server_players(None);
+            players.retain(|p| p.id != player.id);
+            players.push(player.clone());
+            let snapshot = self.server_snapshot(players, None);
+            self.mods.mods.set_snapshot(snapshot);
+            Some(damage::enter(
+                std::mem::take(&mut self.mods.mods),
+                entity,
+                player,
+            ))
+        }
+        pub(in crate::game) fn end_player_damage(
+            &mut self,
+            scope: Option<super::super::server_mod_events::damage::Scope>,
+        ) {
+            if let Some(scope) = scope {
+                self.mods.mods = scope.finish();
+            }
+        }
+
+        pub(in crate::game) fn mod_item_dropped(
+            &mut self,
+            stack: &horizon_client::items::ItemStack,
+        ) -> bool {
+            self.mod_behaviour(
+                horizon_mods::BehaviourFamily::ItemDropped,
+                "",
+                |mods, player| {
+                    let Some(stack) = super::super::server_mod_world::encode_machine_stack(stack)
+                    else {
+                        return false;
+                    };
+                    mods.item_dropped(
+                        player,
+                        &horizon_mods::DeathStack {
+                            item: stack.item,
+                            count: stack.count,
+                            components: stack.components,
+                        },
+                    )
+                },
+            )
+        }
+
+        pub(in crate::game) fn mod_command_executing(
+            &mut self,
+            mut host: Option<&mut LanHost>,
+            sender: Option<u128>,
+            line: &str,
+        ) -> horizon_mods::CommandDecision {
+            use horizon_mods::{BehaviourFamily, CommandDecision};
+            if !self.hears_players()
+                || !self
+                    .mods
+                    .mods
+                    .wants_behaviour(BehaviourFamily::CommandExecuting, "")
+            {
+                return CommandDecision::Allow;
+            }
+            let players = self.server_players(host.as_deref());
+            let player = sender
+                .and_then(|id| players.iter().find(|p| p.id == uuid_string(id)))
+                .cloned();
+            let snapshot = self.server_snapshot(players, host.as_deref());
+            self.mods.mods.set_snapshot(snapshot);
+            self.lend_world(host.as_deref());
+            let result = self.with_machine_mods(host.as_deref_mut(), |mods| {
+                mods.command_executing(player.as_ref(), line.trim_start_matches('/'))
+            });
+            self.return_world();
+            self.route_mod_output(host);
+            result
+        }
+
+        pub(in crate::game) fn mod_entity_died(
+            &mut self,
+            mut host: Option<&mut LanHost>,
+            id: i32,
+            kind: &str,
+        ) {
+            use horizon_mods::BehaviourFamily;
+            if !self.hears_players()
+                || !self
+                    .mods
+                    .mods
+                    .wants_behaviour(BehaviourFamily::EntityDied, "")
+            {
+                return;
+            }
+            let players = self.server_players(host.as_deref());
+            let snapshot = self.server_snapshot(players, host.as_deref());
+            self.mods.mods.set_snapshot(snapshot);
+            let dimension = self.dim.id().to_owned();
+            self.lend_world(host.as_deref());
+            self.with_machine_mods(host.as_deref_mut(), |mods| {
+                mods.entity_died(&dimension, id, kind)
+            });
+            self.return_world();
+            self.route_mod_output(host);
+        }
+
         pub(in crate::game) fn guest_mod_chat_filter(
             &mut self,
             host: &mut LanHost,
@@ -2298,8 +2427,15 @@ pub(super) mod run {
             };
             let id = uuid_string(g.uuid);
             if quiet {
+                let (uuid, name) = (g.uuid, g.name.clone());
+                if matches!(
+                    self.mod_command_executing(Some(host), Some(uuid), line),
+                    horizon_mods::CommandDecision::Veto(_)
+                ) {
+                    return false;
+                }
                 let mut canceled = false;
-                self.native_player_command(g.uuid, &g.name, line, &mut canceled, &mut Vec::new());
+                self.native_player_command(uuid, &name, line, &mut canceled, &mut Vec::new());
                 if canceled {
                     return false;
                 }

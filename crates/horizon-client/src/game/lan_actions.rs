@@ -2104,6 +2104,14 @@ impl Game<'_> {
                 4 | 5 => {
                     if !spectator {
                         self.as_guest(host, conn, |g| g.drop_held(a.action == 4));
+                        #[cfg(feature = "mods")]
+                        if self
+                            .mods
+                            .mods
+                            .wants_behaviour(horizon_mods::BehaviourFamily::ItemDropped, "")
+                        {
+                            host.hub.send_inventory(gi);
+                        }
                     }
                 }
                 // RELEASE_USE_ITEM: ServerPlayer.releaseUsingItem, with the
@@ -2483,7 +2491,13 @@ impl Game<'_> {
                     return;
                 }
                 play.creative_drops += 20;
-                self.as_guest(host, conn, |g| g.player_drop(stack));
+                self.as_guest(host, conn, |g| {
+                    #[cfg(feature = "mods")]
+                    if g.mod_item_dropped(&stack) {
+                        return;
+                    }
+                    g.player_drop(stack);
+                });
             }
             S::SetCreativeModeSlot(p) => {
                 // Slot 0 is the crafting result: not a slot to set.
@@ -2618,7 +2632,43 @@ impl Game<'_> {
                     .filter(|m| m.window == p.container)
                     .map(|m| m.slots);
                 let before = slots.and_then(|s| s.read(&self.world, &host.hub.guests[gi]));
-                let drops = host.hub.container_click(conn, &p, &mut self.world, &rules);
+                #[cfg(feature = "mods")]
+                let undo = self
+                    .mods
+                    .mods
+                    .wants_behaviour(horizon_mods::BehaviourFamily::ItemDropped, "")
+                    .then(|| {
+                        let g = &host.hub.guests[gi];
+                        (
+                            g.inventory.clone(),
+                            g.armor.clone(),
+                            g.offhand.clone(),
+                            g.carried.clone(),
+                            before.clone(),
+                        )
+                    });
+                #[allow(unused_mut)]
+                let mut drops = host.hub.container_click(conn, &p, &mut self.world, &rules);
+                #[cfg(feature = "mods")]
+                if let Some((inventory, armor, offhand, carried, items)) = undo {
+                    let canceled = self
+                        .as_guest(host, conn, |g| {
+                            drops.iter().any(|stack| g.mod_item_dropped(stack))
+                        })
+                        .unwrap_or(false);
+                    if canceled {
+                        let guest = &mut host.hub.guests[gi];
+                        guest.inventory = inventory;
+                        guest.armor = armor;
+                        guest.offhand = offhand;
+                        guest.carried = carried;
+                        if let (Some(source), Some(items)) = (slots, items) {
+                            source.write(&mut self.world, guest, items);
+                        }
+                        drops.clear();
+                        host.hub.resend_menu(conn, p.container, &self.world);
+                    }
+                }
                 // A click that changed the container's slots: BlockEntity.setChanged,
                 // so comparators read it again (a double chest's other half follows).
                 if let Some(Slots::Block(key) | Slots::Double(key, _)) = slots
@@ -3393,6 +3443,26 @@ impl Game<'_> {
         command: &str,
         signed: Option<Vec<(String, horizon_client::lan::hub::chat::ChatMessage)>>,
     ) {
+        #[cfg(feature = "mods")]
+        {
+            let sender = host.hub.guest(conn).map(|g| g.uuid);
+            if let horizon_mods::CommandDecision::Veto(message) =
+                self.mod_command_executing(Some(host), sender, command)
+            {
+                if let Some(message) = message {
+                    host.hub.send_to(
+                        conn,
+                        &C::SystemChat(play::SystemChat {
+                            content: horizon_client::lan::data::component_nbt(
+                                &horizon_client::text::Text::literal(message).component(),
+                            ),
+                            overlay: false,
+                        }),
+                    );
+                }
+                return;
+            }
+        }
         // The mods hear every command first, and may stop it.
         let mut canceled = false;
         let mut replies = Vec::new();
@@ -4105,6 +4175,11 @@ impl Game<'_> {
                 play.hook = None;
             }
         }
+        #[cfg(feature = "mods")]
+        if host.hub.guests[gi].health <= 0.0 && !host.hub.guests[gi].dead {
+            let id = host.hub.guests[gi].entity_id;
+            self.mod_entity_died(Some(host), id, "minecraft:player");
+        }
         let here = host.hub.here(&host.hub.guests[gi]);
         let g = &mut host.hub.guests[gi];
         if g.health <= 0.0 && !g.dead {
@@ -4663,11 +4738,15 @@ impl Game<'_> {
         let mut soul = None;
         let mut jumps = 0;
         let events = self.as_guest(host, conn, |game| {
+            #[cfg(feature = "mods")]
+            let damage_scope = game.begin_player_damage();
             let rules = game.world.health_rules;
             let freeze_immune = game.wears_freeze_immune();
             let burn_immune = game.wears_burn_from_stepping_immunity();
             let boat = game.riding_boat_fluid_box();
             let Some(player) = game.player.as_mut() else {
+                #[cfg(feature = "mods")]
+                game.end_player_damage(damage_scope);
                 return (Vec::new(), None);
             };
             player.fluids.boat = boat;
@@ -4772,6 +4851,8 @@ impl Game<'_> {
                 w.server_player_pose_tick()
             };
             let mut events = std::mem::take(&mut w.player.events);
+            #[cfg(feature = "mods")]
+            game.end_player_damage(damage_scope);
             // LayeredCauldronBlock.handleEntityOnFireInside along those moves.
             for event in &events {
                 if let MotionEvent::CauldronExtinguish { pos } = event {
@@ -4801,7 +4882,11 @@ impl Game<'_> {
             // and tick effects); its particle goes to the players around.
             soul = game.tick_soul_speed();
             game.handle_shoulder_entities();
+            #[cfg(feature = "mods")]
+            let damage_scope = game.begin_player_damage();
             let Some(player) = game.player.as_mut() else {
+                #[cfg(feature = "mods")]
+                game.end_player_damage(damage_scope);
                 return (Vec::new(), None);
             };
             let _ = player.peaceful_regeneration(rules);
@@ -4818,6 +4903,8 @@ impl Game<'_> {
                 health: &game.health_resources,
             }
             .server_travel();
+            #[cfg(feature = "mods")]
+            game.end_player_damage(damage_scope);
             // Player.aiStep's entity contacts run with the player's body,
             // even when the level and its mobs are frozen. Flush their damage
             // events and marked velocity through the existing guest path.

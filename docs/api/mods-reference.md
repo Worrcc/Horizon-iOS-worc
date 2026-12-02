@@ -2172,6 +2172,25 @@ API 29: before a player changes a watched block. Cancel keeps block and item.
 | `cancel` |  |  |
 | `replace` | `string` |  |
 
+### variant `damage-decision`
+
+API 48: replacements must be finite and nonnegative; invalid values allow.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `cancel` |  |  |
+| `replace` | `f32` |  |
+
+### variant `command-decision`
+
+API 48: an optional plain-text reply to the command sender (at most 256 characters).
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `veto` | `option<string>` |  |
+
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `player-died` | `func(player: player, dimension: string, at: death-point, drops: list<death-stack>) -> bool` | API 38: a player died. `drops` are the stacks vanilla would drop, after vanishing-curse removal and native loot hooks, in slot order. Only the first mod to opt in through `server-hooks.set-death-drops` is called. Returning true keeps all drops out of the world; the mod can then read them once with `players.claimed-deaths`. Returning false (or failing) leaves vanilla drops untouched, so no items are lost. |
@@ -2192,6 +2211,10 @@ API 29: before a player changes a watched block. Cancel keeps block and item.
 | `block-broken` | `func(player: player, pos: block-pos, state: string)` | A player broke the block at `pos` in their dimension: `state` is what was there, as `minecraft:oak_log[axis=y]`. |
 | `block-used` | `func(player: player, pos: block-pos, state: string, sneaking: bool) -> bool` | API level 28: main-hand block use before vanilla/placement. True consumes it. Opt in through server-hooks.set-block-uses; at most 32 calls/mod/tick. |
 | `channel-message` | `func(player: player, name: string, data: list<u8>)` | API level 28: channel capability, only this mod id's messages (32/tick). |
+| `player-damage` | `func(player: player, attacker: option<s32>, amount: f32, damage-type: string) -> damage-decision` | API 48: before player damage. Attacker is a server entity id, if known. Opt in via event-config; 32 calls/mod/tick, bounded fuel, failures allow. |
+| `command-executing` | `func(player: option<player>, text: string) -> command-decision` | API 48: before command dispatch, without the slash. None means a non-player source. |
+| `item-dropped` | `func(player: player, stack: death-stack) -> decision` | API 48: before a player's stack enters the world; cancel preserves the stack. |
+| `entity-died` | `func(dimension: string, entity-id: s32, entity-kind: string)` | API 48: a living entity died, after death cancellation checks; observation only. |
 | `item-picked-up` | `func(player: player, item: string) -> decision` | API 29: general hooks use flags without watched ids. |
 | `chat-sent-filter` | `func(player: player, text: string) -> chat-decision` | Replacements contain at most 256 chat characters; invalid replacements allow. |
 | `item-used-on-block` | `func(player: player, item: string, pos: block-pos, state: string, face: s32) -> decision` | Before watched ItemStack.useOn, after the block lets the use pass. Cancel leaves the hand unchanged. |
@@ -2251,12 +2274,24 @@ API 29: all flags default false. Each family has 32 calls/mod/server tick.
 | `item-picked-up` | `bool` |  |
 | `chat-sent-filter` | `bool` |  |
 
+### record `event-config`
+
+API 48: independent general-event flags; all false by default.
+
+| Field | Type | |
+| --- | --- | --- |
+| `player-damage` | `bool` |  |
+| `command-executing` | `bool` |  |
+| `item-dropped` | `bool` |  |
+| `entity-died` | `bool` |  |
+
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `watch-machines` | `func(ids: list<string>) -> result<_, string>` | API 41: receive `machine-ticked` for content blocks whose id matches, at most 64 exact ids or `namespace:*`. Same rules as watch-blocks. |
 | `set-lifecycle-hooks` | `func(config: lifecycle-config)` | API 40: replace the lifecycle opt-in flags. |
 | `set-death-drops` | `func(enabled: bool)` | API 38: opt in to receiving the dying player's actual drops. The first running mod to opt in claims them; the rest are not called. Disabled by default, so vanilla drops are unchanged. May be set during init. |
 | `set-block-uses` | `func(enabled: bool, including-sneaking-item: bool)` | Disabled initially. Sneaking with a nonempty main hand bypasses the hook unless including-sneaking-item is true. May be set during init. |
+| `set-event-hooks` | `func(config: event-config)` | Replace general-event flags; each family has 32 calls/mod/tick and bounded fuel. |
 | `set-behaviour-hooks` | `func(config: behaviour-config)` | API 29: replace the opt-in flags; disabled flags cost no guest calls. |
 | `watch-blocks` | `func(ids: list<string>) -> result<_, string>` | Exact resource ids or namespace:*, at most 64. No global wildcard. Replaces the list atomically; invalid input leaves the previous list intact. |
 | `watch-items` | `func(ids: list<string>) -> result<_, string>` | Replace item id filters atomically, with the same bounds as watch-blocks. |

@@ -13,3 +13,6 @@ horizon-mod-sdk = { path = "../../../horizon-mod-sdk" }
 
 [lints]
 workspace = true
+
+[features]
+events48 = []

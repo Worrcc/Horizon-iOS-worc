@@ -782,7 +782,11 @@ impl Game<'_> {
     /// exempt, and the statistic, the sounds and the damage records wait in the
     /// player's events for its next tick, as a landing of its own leaves them.
     fn rider_fall_damage(&mut self, distance: f64, modifier: f32) {
+        #[cfg(feature = "mods")]
+        let damage_scope = self.begin_player_damage();
         let Some(player) = self.player.as_mut() else {
+            #[cfg(feature = "mods")]
+            self.end_player_damage(damage_scope);
             return;
         };
         let _ = MotionWorld {
@@ -795,6 +799,8 @@ impl Game<'_> {
             health: &self.health_resources,
         }
         .cause_mount_fall(distance, modifier);
+        #[cfg(feature = "mods")]
+        self.end_player_damage(damage_scope);
     }
     /// `PlayerRideableJumping`: horses, camels and nautili (the dash).
     fn jumps(species: Species) -> bool {

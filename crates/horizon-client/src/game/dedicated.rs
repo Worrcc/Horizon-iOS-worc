@@ -1261,6 +1261,8 @@ impl Game<'_> {
             // The console's lines and the control socket run in the tick too
             // (`handleConsoleInputs`): a panic there is the same crash.
             let prelude = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                #[cfg(feature = "mods")]
+                let _damage_tick = super::server_mod_events::damage::tick_scope(true);
                 while let Ok(line) = state.console.try_recv() {
                     self.console_line(&mut state, &line);
                 }
@@ -1579,6 +1581,15 @@ impl Game<'_> {
     /// everything else goes to the game's dispatcher.
     fn console_command(&mut self, state: &mut ServerState, line: &str) {
         let line = line.strip_prefix('/').unwrap_or(line);
+        #[cfg(feature = "mods")]
+        if let horizon_mods::CommandDecision::Veto(message) =
+            self.mod_command_executing(None, None, line)
+        {
+            if let Some(message) = message {
+                self.console_reply(Text::literal(message));
+            }
+            return;
+        }
         let mut words = line.split_whitespace();
         let Some(command) = words.next() else {
             return;

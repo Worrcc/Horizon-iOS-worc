@@ -25,9 +25,10 @@ impl Default for BehaviourConfig {
 #[derive(Default)]
 pub(super) struct Behaviour {
     pub config: BehaviourConfig,
+    pub events: EventConfig,
     pub blocks: Vec<String>,
     pub items: Vec<String>,
-    budgets: RefCell<[(Option<u64>, usize); 12]>,
+    budgets: RefCell<[(Option<u64>, usize); 16]>,
     warned: Cell<u16>,
     bad_chat_warned: Cell<bool>,
     observations: RefCell<Vec<BlockObservation>>,
@@ -78,10 +79,22 @@ pub enum BehaviourFamily {
     ItemFinish,
     Pickup,
     ChatFilter,
+    PlayerDamage,
+    CommandExecuting,
+    ItemDropped,
+    EntityDied,
 }
 impl BehaviourFamily {
     fn watches(self, b: &Behaviour, id: &str) -> bool {
-        if matches!(self, Self::Pickup | Self::ChatFilter) {
+        if matches!(
+            self,
+            Self::Pickup
+                | Self::ChatFilter
+                | Self::PlayerDamage
+                | Self::CommandExecuting
+                | Self::ItemDropped
+                | Self::EntityDied
+        ) {
             return true;
         }
         watches(
@@ -113,6 +126,10 @@ impl BehaviourFamily {
             Self::ItemFinish => m.item_use_finished.is_some(),
             Self::Pickup => m.pickup.is_some(),
             Self::ChatFilter => m.chat_filter.is_some(),
+            Self::PlayerDamage => m.player_damage.is_some(),
+            Self::CommandExecuting => m.command_executing.is_some(),
+            Self::ItemDropped => m.item_dropped.is_some(),
+            Self::EntityDied => m.entity_died.is_some(),
         }
     }
     fn enabled(self, b: &Behaviour) -> bool {
@@ -129,6 +146,10 @@ impl BehaviourFamily {
             Self::ItemFinish => b.config.item_use_finished,
             Self::Pickup => b.config.item_picked_up,
             Self::ChatFilter => b.config.chat_sent_filter,
+            Self::PlayerDamage => b.events.player_damage,
+            Self::CommandExecuting => b.events.command_executing,
+            Self::ItemDropped => b.events.item_dropped,
+            Self::EntityDied => b.events.entity_died,
         }
     }
 }
@@ -330,7 +351,7 @@ impl Mods {
             Ok(false)
         })
     }
-    fn behaviour_decision(
+    pub(super) fn behaviour_decision(
         &mut self,
         family: BehaviourFamily,
         id: &str,
@@ -645,7 +666,7 @@ impl Mods {
                 let b = &mut r.store.data_mut().behaviour;
                 b.scheduled.get_mut().clear();
                 b.observations.get_mut().clear();
-                *b.budgets.get_mut() = [(None, 0); 12];
+                *b.budgets.get_mut() = [(None, 0); 16];
             }
         }
     }

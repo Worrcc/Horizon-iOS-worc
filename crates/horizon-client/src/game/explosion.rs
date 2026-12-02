@@ -453,6 +453,9 @@ impl Game<'_> {
         if let Some((id, name)) = attacker.filter(|_| !creative && !spectator && hurtable) {
             self.note_named_attacker(damage_type, *id, name.clone());
         }
+
+        #[cfg(feature = "mods")]
+        let damage_scope = self.begin_player_damage();
         if let Some(p) = self.player.as_mut()
             && let Some(id) = self.health_resources.damage.id(damage_type)
         {
@@ -480,6 +483,9 @@ impl Game<'_> {
                 }
             }
         }
+
+        #[cfg(feature = "mods")]
+        self.end_player_damage(damage_scope);
         if !spectator {
             let mut push = [dir[0] * power, dir[1] * power, dir[2] * power];
             self.native_explosion_knockback(self.dim.id(), center, blocks, None, &mut push);

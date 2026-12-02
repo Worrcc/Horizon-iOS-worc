@@ -63,8 +63,8 @@ use bindings::{
 };
 pub use server_bindings::{
     exports::horizon::mods::server_events::{
-        Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, DeathPoint, DeathStack,
-        Decision, Hand as BehaviourHand, ServerCommand,
+        Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, CommandDecision,
+        DamageDecision, DeathPoint, DeathStack, Decision, Hand as BehaviourHand, ServerCommand,
     },
     horizon::mods::entities::{
         Area as EntityArea, AttributeChange as EntityAttributeChange, Death, EffectChange,
@@ -112,11 +112,14 @@ mod energy_host;
 mod lookup_host;
 use lookup_host::LookupDirectory;
 mod behaviour;
+mod events;
 mod net_host;
 mod player_world;
 mod worldgen_host;
 pub use behaviour::*;
-pub use server_bindings::horizon::mods::server_hooks::{BehaviourConfig, LifecycleConfig};
+pub use server_bindings::horizon::mods::server_hooks::{
+    BehaviourConfig, EventConfig, LifecycleConfig,
+};
 mod channel_host;
 pub use channel_host::{CHANNEL_DATA, CHANNEL_MESSAGES, ChannelPeers};
 mod atmosphere_host;

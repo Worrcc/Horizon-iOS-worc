@@ -8208,6 +8208,8 @@ pub(super) fn block_contact(
 /// `native_living_incoming_damage` for the damage code (`health::HURT_SERVER`): whether
 /// it canceled the hit. Its one caller.
 pub(super) fn hurt_server(hurting: Hurting<'_>, amount: &mut f32) -> bool {
+    #[cfg(feature = "mods")]
+    let player = matches!(&hurting, Hurting::Player(..));
     let (entity, kind, source) = hurt_server_args(hurting);
     let HurtSource {
         damage_type,
@@ -8224,6 +8226,10 @@ pub(super) fn hurt_server(hurting: Hurting<'_>, amount: &mut f32) -> bool {
         amount,
         &mut canceled,
     );
+    #[cfg(feature = "mods")]
+    if !canceled && player {
+        canceled = super::server_mod_events::damage::hurt(entity, causing, damage_type, amount);
+    }
     canceled
 }
 /// `native_living_incoming_damage`'s entity, entity type and source for a hit.

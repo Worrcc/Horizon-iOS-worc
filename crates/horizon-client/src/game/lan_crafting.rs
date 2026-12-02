@@ -142,8 +142,28 @@ impl Game<'_> {
             ..self.menu_env()
         };
         load_player(menu, &host.hub.guests[gi]);
+        #[cfg(feature = "mods")]
+        let undo = self
+            .mods
+            .mods
+            .wants_behaviour(horizon_mods::BehaviourFamily::ItemDropped, "")
+            .then(|| menu.clone());
         let result = op(menu, &env);
-        if let Some(maps) = maps {
+        #[cfg(feature = "mods")]
+        let canceled = if let Some(undo) = undo {
+            let conn = host.hub.guests[gi].conn;
+            self.as_guest(host, conn, |game| {
+                super::server_mod_events::filter_menu_drops(menu, undo, |stack| {
+                    game.mod_item_dropped(stack)
+                })
+            })
+            .unwrap_or(false)
+        } else {
+            false
+        };
+        #[cfg(not(feature = "mods"))]
+        let canceled = false;
+        if let Some(maps) = maps.filter(|_| !canceled) {
             self.register_made_maps(maps);
         }
         // A taken anvil result waits for AnvilCraftEvent.Pre: what the click

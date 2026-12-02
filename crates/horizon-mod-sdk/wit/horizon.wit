@@ -2284,6 +2284,20 @@ interface server-events {
     enum decision { allow, cancel }
     enum hand { main, off }
     variant chat-decision { allow, cancel, replace(string) }
+    /// API 48: replacements must be finite and nonnegative; invalid values allow.
+    variant damage-decision { allow, cancel, replace(f32) }
+    /// API 48: an optional plain-text reply to the command sender (at most 256 characters).
+    variant command-decision { allow, veto(option<string>) }
+    /// API 48: before player damage. Attacker is a server entity id, if known.
+    /// Opt in via event-config; 32 calls/mod/tick, bounded fuel, failures allow.
+    player-damage: func(player: player, attacker: option<s32>, amount: f32, damage-type: string) -> damage-decision;
+    /// API 48: before command dispatch, without the slash. None means a non-player source.
+    command-executing: func(player: option<player>, text: string) -> command-decision;
+    /// API 48: before a player's stack enters the world; cancel preserves the stack.
+    item-dropped: func(player: player, stack: death-stack) -> decision;
+    /// API 48: a living entity died, after death cancellation checks; observation only.
+    entity-died: func(dimension: string, entity-id: s32, entity-kind: string);
+
     /// API 29: general hooks use flags without watched ids.
     item-picked-up: func(player: player, item: string) -> decision;
     /// Replacements contain at most 256 chat characters; invalid replacements allow.
@@ -2357,6 +2371,15 @@ interface server-hooks {
         item-picked-up: bool,
         chat-sent-filter: bool,
     }
+    /// API 48: independent general-event flags; all false by default.
+    record event-config {
+        player-damage: bool,
+        command-executing: bool,
+        item-dropped: bool,
+        entity-died: bool,
+    }
+    /// Replace general-event flags; each family has 32 calls/mod/tick and bounded fuel.
+    set-event-hooks: func(config: event-config);
     /// API 29: replace the opt-in flags; disabled flags cost no guest calls.
     set-behaviour-hooks: func(config: behaviour-config);
     /// Exact resource ids or namespace:*, at most 64. No global wildcard.

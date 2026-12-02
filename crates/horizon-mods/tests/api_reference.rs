@@ -349,3 +349,25 @@ fn every_function_has_an_api_level() {
         assert!(offered.iter().any(|o| o == f), "{f} isn't in the WIT");
     }
 }
+
+#[test]
+fn general_event_exports_and_types_have_level_48() {
+    let mut resolve = Resolve::default();
+    let package = resolve.push_file(root().join(WIT)).unwrap();
+    let interface = resolve.packages[package].interfaces["server-events"];
+    let events = &resolve.interfaces[interface];
+    for (name, level) in horizon_mods::api_level::EVENT_EXPORTS {
+        assert!(
+            events
+                .functions
+                .contains_key(name.strip_prefix("server-events.").unwrap())
+        );
+        assert_eq!(horizon_mods::api_level::level_of(name), Some(level));
+    }
+    for (name, level) in horizon_mods::api_level::EVENT_TYPES {
+        let (interface, ty) = name.split_once('.').unwrap();
+        let interface = resolve.packages[package].interfaces[interface];
+        assert!(resolve.interfaces[interface].types.contains_key(ty));
+        assert_eq!(horizon_mods::api_level::level_of(name), Some(level));
+    }
+}

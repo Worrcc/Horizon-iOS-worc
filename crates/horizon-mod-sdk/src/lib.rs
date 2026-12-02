@@ -526,8 +526,9 @@ pub mod server {
     pub use energy::EnergyPos;
     pub use exports::horizon::mods::net_events::Guest as __NetGuest;
     pub use exports::horizon::mods::server_events::{
-        Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, DeathPoint, DeathStack,
-        Decision, Guest as __Guest, Hand as BehaviourHand, Registration, ServerCommand,
+        Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, CommandDecision,
+        DamageDecision, DeathPoint, DeathStack, Decision, Guest as __Guest, Hand as BehaviourHand,
+        Registration, ServerCommand,
     };
     pub use horizon::mods::entities::{
         self, Area, AttributeChange, Death, EffectChange, Entity, HurtEvent, Mount, Order,
@@ -549,7 +550,7 @@ pub mod server {
     };
     pub use lookup::TargetKind;
     pub use menus::MenuItem;
-    pub use server_hooks::{BehaviourConfig, LifecycleConfig};
+    pub use server_hooks::{BehaviourConfig, EventConfig, LifecycleConfig};
     // The generated WIT type cannot carry a per-type derive here.
     #[allow(clippy::derivable_impls)]
     impl Default for BehaviourConfig {
@@ -567,6 +568,18 @@ pub mod server {
                 item_use_finished: false,
                 item_picked_up: false,
                 chat_sent_filter: false,
+            }
+        }
+    }
+
+    #[allow(clippy::derivable_impls)]
+    impl Default for EventConfig {
+        fn default() -> Self {
+            Self {
+                player_damage: false,
+                command_executing: false,
+                item_dropped: false,
+                entity_died: false,
             }
         }
     }
@@ -646,6 +659,22 @@ pub mod server {
         fn chat_sent_filter(&mut self, _player: &Player, _text: &str) -> ChatDecision {
             ChatDecision::Allow
         }
+        fn player_damage(
+            &mut self,
+            _player: &Player,
+            _attacker: Option<i32>,
+            _amount: f32,
+            _damage_type: &str,
+        ) -> DamageDecision {
+            DamageDecision::Allow
+        }
+        fn command_executing(&mut self, _player: Option<&Player>, _text: &str) -> CommandDecision {
+            CommandDecision::Allow
+        }
+        fn item_dropped(&mut self, _player: &Player, _stack: &DeathStack) -> Decision {
+            Decision::Allow
+        }
+        fn entity_died(&mut self, _dimension: &str, _entity_id: i32, _entity_kind: &str) {}
         /// API 28: opt in with server_hooks::set_block_uses during init.
         fn block_used(
             &mut self,
@@ -973,6 +1002,35 @@ macro_rules! export_server_mod {
                     let mut answer = $crate::server::Decision::Allow;
                     with(|m| answer = m.item_picked_up(&player, &item));
                     answer
+                }
+                fn player_damage(
+                    player: Player,
+                    attacker: Option<i32>,
+                    amount: f32,
+                    damage_type: String,
+                ) -> $crate::server::DamageDecision {
+                    let mut answer = $crate::server::DamageDecision::Allow;
+                    with(|m| answer = m.player_damage(&player, attacker, amount, &damage_type));
+                    answer
+                }
+                fn command_executing(
+                    player: Option<Player>,
+                    text: String,
+                ) -> $crate::server::CommandDecision {
+                    let mut answer = $crate::server::CommandDecision::Allow;
+                    with(|m| answer = m.command_executing(player.as_ref(), &text));
+                    answer
+                }
+                fn item_dropped(
+                    player: Player,
+                    stack: $crate::server::DeathStack,
+                ) -> $crate::server::Decision {
+                    let mut answer = $crate::server::Decision::Allow;
+                    with(|m| answer = m.item_dropped(&player, &stack));
+                    answer
+                }
+                fn entity_died(dimension: String, entity_id: i32, entity_kind: String) {
+                    with(|m| m.entity_died(&dimension, entity_id, &entity_kind));
                 }
                 fn chat_sent_filter(player: Player, text: String) -> $crate::server::ChatDecision {
                     let mut answer = $crate::server::ChatDecision::Allow;

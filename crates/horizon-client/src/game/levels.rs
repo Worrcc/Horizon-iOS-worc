@@ -465,6 +465,9 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         self.mods.claimed_death_drops.clear();
         let server = self.serving.is_some() || self.options.dedicated.is_some();
+        #[cfg(feature = "mods")]
+        let _damage_tick =
+            super::server_mod_events::damage::tick_scope(server && running.is_some());
         // A config edited while the server is paused (empty) still reloads.
         if server {
             self.native_configs_poll();

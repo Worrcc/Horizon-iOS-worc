@@ -7,13 +7,14 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 47;
+pub const LEVEL: u32 = 48;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 256] = [
+pub const FUNCTIONS: [(&str, u32); 257] = [
+    ("server-hooks.set-event-hooks", 48),
     ("advancements.award-criterion", 47),
     ("advancements.revoke-criterion", 47),
     ("advancements.has-advancement", 47),
@@ -272,6 +273,19 @@ pub const FUNCTIONS: [(&str, u32); 256] = [
     ("entities.interactions", 10),
 ];
 
+/// Optional guest exports and decision types added at level 48.
+pub const EVENT_EXPORTS: [(&str, u32); 4] = [
+    ("server-events.player-damage", 48),
+    ("server-events.command-executing", 48),
+    ("server-events.item-dropped", 48),
+    ("server-events.entity-died", 48),
+];
+pub const EVENT_TYPES: [(&str, u32); 3] = [
+    ("server-hooks.event-config", 48),
+    ("server-events.damage-decision", 48),
+    ("server-events.command-decision", 48),
+];
+
 /// What the game's program carries so the launcher can read its level
 /// without running it: `horizon-mod-api-level:0001;` (four digits). A
 /// program from before the mark serves level 0.
@@ -300,6 +314,8 @@ pub fn read_mark(program: &[u8]) -> Option<u32> {
 pub fn level_of(function: &str) -> Option<u32> {
     FUNCTIONS
         .iter()
+        .chain(EVENT_EXPORTS.iter())
+        .chain(EVENT_TYPES.iter())
         .find(|(name, _)| *name == function)
         .map(|&(_, level)| level)
 }

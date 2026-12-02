@@ -352,6 +352,8 @@ mod server_mod_displays;
 mod server_mod_effects;
 #[cfg(feature = "mods")]
 mod server_mod_energy;
+#[cfg(any(feature = "mods", test))]
+mod server_mod_events;
 #[cfg(feature = "mods")]
 mod server_mod_machines;
 #[cfg(any(feature = "mods", test))]
@@ -4318,6 +4320,24 @@ impl Game<'_> {
             return;
         }
         let spectator = self.spectator();
+        #[cfg(feature = "mods")]
+        if self
+            .mods
+            .mods
+            .wants_behaviour(horizon_mods::BehaviourFamily::ItemDropped, "")
+        {
+            let candidate = horizon_client::items::take_held_drop(
+                &mut self.inventory[self.selected].clone(),
+                all,
+                spectator,
+            );
+            if candidate
+                .as_ref()
+                .is_some_and(|stack| self.mod_item_dropped(stack))
+            {
+                return;
+            }
+        }
         let Some(thrown) = horizon_client::items::take_held_drop(
             &mut self.inventory[self.selected],
             all,
@@ -7570,6 +7590,10 @@ impl Game<'_> {
         let Some(removed) = contents.remove_one(items) else {
             return;
         };
+        #[cfg(feature = "mods")]
+        if self.mod_item_dropped(&removed) {
+            return;
+        }
         contents.store(&mut bundle);
         let item = Arc::clone(&bundle.item);
         *self.stack_in_mut(slot) = Some(bundle);
@@ -10072,7 +10096,13 @@ impl Game<'_> {
             // handleCreativeModeItemDrop: on a server the stack goes to it (SetCreativeModeSlot
             // to slot -1), which drops it; a local drop here would never reach the server.
             DisplayClick::Drop(stack) if self.remote.is_some() => self.remote_creative_throw(stack),
-            DisplayClick::Drop(stack) => self.player_drop(stack),
+            DisplayClick::Drop(stack) => {
+                #[cfg(feature = "mods")]
+                if self.mod_item_dropped(&stack) {
+                    return;
+                }
+                self.player_drop(stack);
+            }
             _ => {}
         }
         // handleCreativeModeItemAdd / broadcastChanges: a swapped-in hotbar slot goes out now.
@@ -10525,6 +10555,15 @@ impl Game<'_> {
             None => return false,
             Some(false) => return true,
             Some(true) => {}
+        }
+        #[cfg(feature = "mods")]
+        if self.remote.is_none()
+            && menu
+                .dropped
+                .iter()
+                .any(|stack| self.mod_item_dropped(stack))
+        {
+            return true;
         }
         // On a server the clicks only predict: the server drops, crafts and
         // makes maps itself.
@@ -11026,6 +11065,15 @@ impl Game<'_> {
         let before = self.carried.clone();
         if !self.menu_click(None, button, input) && input == Input::Pickup {
             // A screen the menu engine doesn't model: the same doClick.
+            #[cfg(feature = "mods")]
+            if let Some(mut candidate) = self.carried.clone() {
+                if right {
+                    candidate.count = 1;
+                }
+                if self.mod_item_dropped(&candidate) {
+                    return;
+                }
+            }
             if let Some(c) = self.carried.as_mut() {
                 let thrown = if right {
                     let one = ItemStack {

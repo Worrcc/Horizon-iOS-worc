@@ -156,7 +156,9 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
                 .into(),
             ),
         ];
+        let mut event_manifest = String::new();
         for (name, manifest) in mods {
+            if name == "horizon_mods_test_api20_server_guest" { event_manifest = manifest.clone(); }
             let core = std::fs::read(built.join(format!("{name}.wasm"))).unwrap();
             let hmod = Package::write(&manifest, &componentize(&core).unwrap()).unwrap();
             std::fs::write(dir.join(format!("{name}.hmod")), hmod).unwrap();
@@ -327,6 +329,14 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
                 std::fs::write(dir.join("legacy_no_ui.hmod"), hmod).unwrap();
             }
         }
+        let status = Command::new(env!("CARGO"))
+            .current_dir(&root)
+            .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "events48"])
+            .env("CARGO_TARGET_DIR", root.join("target"))
+            .status().unwrap();
+        assert!(status.success());
+        let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
+        std::fs::write(dir.join("events48.hmod"), Package::write(&event_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
         dir
     })
 }
@@ -4429,3 +4439,6 @@ mod displays;
 
 #[path = "advancements47/mod.rs"]
 mod advancements47;
+
+#[path = "events48/mod.rs"]
+mod events48;
