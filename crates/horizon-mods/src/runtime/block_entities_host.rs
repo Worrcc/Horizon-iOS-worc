@@ -17,10 +17,14 @@ pub struct BlockEntityImage {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum BlockEntityOp {
-    Attach { ticking: bool },
+    Attach {
+        ticking: bool,
+    },
     Detach,
     Slots(Vec<i32>),
     Data(Vec<u8>),
+    /// How many slots the block's container menu shows as its data; 0 none.
+    Menu(u32),
 }
 /// Applied after hooks; the game rechecks owner, version and the block.
 #[derive(Clone, Debug, PartialEq)]
@@ -119,13 +123,16 @@ pub fn validate_block_entity(op: &BlockEntityOp) -> Result<(), String> {
         BlockEntityOp::Data(d) if d.len() > BLOCK_ENTITY_DATA => {
             Err("block entity data exceeds 4096 bytes".into())
         }
+        BlockEntityOp::Menu(n) if *n as usize > BLOCK_ENTITY_SLOTS => {
+            Err("at most 8 menu data slots".into())
+        }
         _ => Ok(()),
     }
 }
 
 impl State {
     /// Budget, bounds and loaded checks, then this mod's attachment (if any).
-    fn block_entity_image(
+    pub(super) fn block_entity_image(
         &mut self,
         dimension: &str,
         pos: BlockChangePos,
@@ -239,6 +246,14 @@ impl block_entities::Host for State {
     ) -> Result<(), String> {
         self.block_entity_write(dimension, pos, BlockEntityOp::Data(data))
     }
+    fn bind_menu(
+        &mut self,
+        dimension: String,
+        pos: block_entities::BlockEntityPos,
+        data_slots: u32,
+    ) -> Result<(), String> {
+        self.block_entity_write(dimension, pos, BlockEntityOp::Menu(data_slots))
+    }
 }
 
 #[cfg(test)]
@@ -250,6 +265,8 @@ mod tests {
         assert!(validate_block_entity(&BlockEntityOp::Slots(vec![0; 9])).is_err());
         assert!(validate_block_entity(&BlockEntityOp::Data(vec![0; 4096])).is_ok());
         assert!(validate_block_entity(&BlockEntityOp::Data(vec![0; 4097])).is_err());
+        assert!(validate_block_entity(&BlockEntityOp::Menu(8)).is_ok());
+        assert!(validate_block_entity(&BlockEntityOp::Menu(9)).is_err());
         let mut state = super::super::entity_tests::state();
         let pos = BlockChangePos { x: 0, y: 64, z: 0 };
         assert_eq!(

@@ -1,7 +1,8 @@
 use super::*;
 use horizon_mods::{
     BlockChangePos, BlockEntityImage, BlockEntityOp as Op, BlockEntityState, BlockEntityTick,
-    BlockEntityWrite, WorldView,
+    BlockEntityWrite, FakeFace, FakePlayerAction, FakePlayerRequest, ServerReply, ServerRequest,
+    WorldView,
 };
 
 const ID: &str = "test_api20_server";
@@ -78,6 +79,9 @@ fn setup(tick: u64) -> Mods {
 /// Run one mode; it must reply ok and leave the mod running. Its writes.
 fn command(mode: &str) -> Vec<BlockEntityWrite> {
     let mut mods = setup(1);
+    run(&mut mods, mode)
+}
+fn run(mods: &mut Mods, mode: &str) -> Vec<BlockEntityWrite> {
     assert!(mods.server_command(&player(), &format!("blockentities49 {mode}")));
     let out = mods.drain();
     assert!(
@@ -132,6 +136,77 @@ fn api49_set_data() {
     assert_eq!(ops(&command("data")), [(0, Op::Data(vec![7; 4096]))]);
 }
 #[test]
+fn api49_bind_menu() {
+    assert_eq!(ops(&command("bind")), [(0, Op::Menu(4)), (0, Op::Menu(0))]);
+}
+/// Run a fake player mode with the game's side answering every request.
+fn fake(mode: &str) -> Vec<FakePlayerRequest> {
+    let mut mods = setup(1);
+    assert!(mods.wants_machines());
+    let mut requests = Vec::new();
+    let writes = mods.with_server_requests(
+        |request, _| {
+            let ServerRequest::FakePlayer(request) = request else {
+                panic!("unexpected request")
+            };
+            requests.push(request);
+            Ok(ServerReply::FakePlayer(true))
+        },
+        |mods| run(mods, mode),
+    );
+    assert!(writes.is_empty());
+    for r in &requests {
+        assert_eq!(
+            (r.mod_id.as_str(), r.dimension.as_str(), r.machine),
+            (
+                ID,
+                "minecraft:overworld",
+                BlockChangePos { x: 0, y: 64, z: 0 }
+            )
+        );
+    }
+    requests
+}
+#[test]
+fn api49_use_item_as() {
+    let r = fake("use");
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].pos, BlockChangePos { x: 1, y: 64, z: 0 });
+    assert_eq!(
+        r[0].action,
+        FakePlayerAction::Use {
+            slot: 2,
+            face: FakeFace::Up
+        }
+    );
+}
+#[test]
+fn api49_break_with() {
+    let r = fake("break");
+    let got: Vec<_> = r.iter().map(|r| (r.pos.x, r.action.clone())).collect();
+    assert_eq!(
+        got,
+        [
+            (1, FakePlayerAction::Break { tool_slot: Some(1) }),
+            (3, FakePlayerAction::Break { tool_slot: None }),
+        ]
+    );
+}
+#[test]
+fn api49_fake_player_caps() {
+    assert_eq!(fake("use-cap").len(), 16);
+    assert_eq!(fake("break-cap").len(), 64);
+    // Outside the request loop: an error, not a trap.
+    let mut mods = setup(1);
+    assert!(mods.server_command(&player(), "blockentities49 use"));
+    assert!(
+        mods.drain()
+            .iter()
+            .any(|o| matches!(o, Output::Reply { error: true, .. }))
+    );
+    assert!(mods.is_running());
+}
+#[test]
 fn api49_errors_and_call_cap() {
     assert!(command("errors").is_empty());
     assert!(command("budget").is_empty());
@@ -143,10 +218,18 @@ fn api49_imports_are_level_49_and_opt_in() {
         .wasm
         .unwrap();
     let imports = horizon_mods::api_level::imports(&wasm).unwrap();
-    for f in ["attach", "detach", "get", "set-slots", "set-data"] {
-        let name = format!("block-entities.{f}");
-        assert!(imports.contains(&name), "{name}");
-        assert_eq!(horizon_mods::api_level::level_of(&name), Some(49));
+    for name in [
+        "block-entities.attach",
+        "block-entities.detach",
+        "block-entities.get",
+        "block-entities.set-slots",
+        "block-entities.set-data",
+        "block-entities.bind-menu",
+        "fake-player.use-item-as",
+        "fake-player.break-with",
+    ] {
+        assert!(imports.iter().any(|i| i == name), "{name}");
+        assert_eq!(horizon_mods::api_level::level_of(name), Some(49));
     }
     assert_eq!(
         horizon_mods::api_level::needed(imports.iter().map(String::as_str)).0,

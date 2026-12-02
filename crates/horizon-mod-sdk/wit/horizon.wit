@@ -2885,12 +2885,48 @@ interface block-entities {
     set-slots: func(dimension: string, pos: block-entity-pos, slots: list<s32>) -> result<_, string>;
     /// Replace the data blob, at most 4096 bytes.
     set-data: func(dimension: string, pos: block-entity-pos, data: list<u8>) -> result<_, string>;
+    /// Show the first `data-slots` slots (0..8; 0 unbinds) as the block's
+    /// container menu data, as a furnace's flame and arrow: a player who opens
+    /// the block sees them, and changes are sent while the menu is open.
+    /// Values outside -32768..32767 are clamped. The block's container menu
+    /// must have that many data slots (a furnace menu has 4: lit time left,
+    /// lit total, progress, progress total), else the write fails. Saved with
+    /// the attachment; replaces the block's own menu data while bound.
+    bind-menu: func(dimension: string, pos: block-entity-pos, data-slots: u32) -> result<_, string>;
+}
+
+/// API 49, experimental. Requires capabilities and experimental opt-ins
+/// `fake-player` and `block-entities`. A machine (a block entity this mod
+/// attached, with a container) acts on a loaded block within 4 blocks on each
+/// axis, as a survival player with no connection would. Both run at once on
+/// the server's thread and are errors, never traps, when refused: inside a
+/// player's own hook (use them from `block-entity-ticked`), unloaded or
+/// unbreakable blocks, a slot out of range. Each call also counts as a
+/// `block-entities` call.
+interface fake-player {
+    use block-entities.{block-entity-pos};
+    enum block-face { down, up, north, south, west, east }
+    /// Use the stack in slot `slot` of `machine` on the block at `pos`,
+    /// clicked on its side `face` (a lever flips, a block is placed against
+    /// that side, bone meal spreads). The stack leaves the slot for the use;
+    /// what the hand holds afterwards goes back into it, and anything else the
+    /// fake player ends up with goes into the machine through its side facing
+    /// `pos` where its container takes it, else drops at the machine. No item is made or lost. True when the use did
+    /// something. At most 16 calls per mod per tick.
+    use-item-as: func(dimension: string, machine: block-entity-pos, slot: u32, pos: block-entity-pos, face: block-face) -> result<bool, string>;
+    /// Break the block at `pos` as `world.destroy-block` does, with the stack
+    /// in `tool-slot` of `machine` (or an empty hand) picking the loot: its
+    /// enchantments count, and it is neither used up nor damaged. The drops go
+    /// into the machine where its container takes them, the rest drop at
+    /// `pos`. Shares `world.destroy-block`'s 64 requests per mod per tick.
+    break-with: func(dimension: string, machine: block-entity-pos, tool-slot: option<u32>, pos: block-entity-pos) -> result<_, string>;
 }
 
 /// A server mod (manifest `side = "server"`, `api = "0.3"`, experimental):
 /// runs where the world is simulated, on the dedicated server, a LAN host
 /// and single player's own server.
 world horizon-server-mod {
+    import fake-player;
     import block-entities;
     import advancements;
     import registries-read;

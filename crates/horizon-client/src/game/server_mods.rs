@@ -1234,7 +1234,9 @@ pub(super) mod run {
                             ServerRequest::Advancement(request) => self
                                 .wasm_advancement(request, host.as_deref_mut())
                                 .map(ServerReply::Advancement),
-                            ServerRequest::Destroy(_) => Err("world unavailable".into()),
+                            ServerRequest::Destroy(_) | ServerRequest::FakePlayer(_) => {
+                                Err("world unavailable".into())
+                            }
                         };
                         if had_displays {
                             displays.lend(self.take_mod_displays());
@@ -1262,6 +1264,9 @@ pub(super) mod run {
                         ServerRequest::Advancement(request) => self
                             .wasm_advancement(request, host.as_deref_mut())
                             .map(ServerReply::Advancement),
+                        ServerRequest::FakePlayer(request) => self
+                            .wasm_fake_player(request, host.as_deref_mut())
+                            .map(ServerReply::FakePlayer),
                     };
                     if had_displays {
                         displays.lend(self.take_mod_displays());

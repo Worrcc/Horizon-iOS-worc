@@ -150,9 +150,11 @@ pub enum Capability {
     RegistriesRead,
     /// API 49: server mods' own block entity data and ticks.
     BlockEntities,
+    /// API 49: a mod's machines break blocks and use items as a player would.
+    FakePlayer,
 }
 impl Capability {
-    pub const ALL: [Capability; 28] = [
+    pub const ALL: [Capability; 29] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -181,6 +183,7 @@ impl Capability {
         Capability::Advancements,
         Capability::RegistriesRead,
         Capability::BlockEntities,
+        Capability::FakePlayer,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -202,6 +205,7 @@ impl Capability {
                 | Capability::Advancements
                 | Capability::RegistriesRead
                 | Capability::BlockEntities
+                | Capability::FakePlayer
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -235,6 +239,7 @@ impl Capability {
             Capability::Advancements => "advancements",
             Capability::RegistriesRead => "registries-read",
             Capability::BlockEntities => "block-entities",
+            Capability::FakePlayer => "fake-player",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -262,6 +267,7 @@ impl Capability {
                 | Capability::Advancements
                 | Capability::RegistriesRead
                 | Capability::BlockEntities
+                | Capability::FakePlayer
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -303,6 +309,9 @@ impl Capability {
             Capability::Advancements => "read, award and revoke players’ advancement criteria",
             Capability::RegistriesRead => "read loaded block, item and entity registries and tags",
             Capability::BlockEntities => "save its own data and ticks on content mods’ blocks",
+            Capability::FakePlayer => {
+                "let its machines break blocks and use their items as a player would"
+            }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::Net => "exchange messages with other server mods",
@@ -379,6 +388,7 @@ impl fmt::Display for Capability {
             Capability::Advancements => "advancements",
             Capability::RegistriesRead => "registries-read",
             Capability::BlockEntities => "block-entities",
+            Capability::FakePlayer => "fake-player",
         };
         f.write_str(name)
     }

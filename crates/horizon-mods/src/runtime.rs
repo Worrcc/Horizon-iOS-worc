@@ -102,9 +102,14 @@ pub use advancements_host::{
     AdvancementRequest,
 };
 mod block_entities_host;
+mod fake_player_host;
 pub use block_entities_host::{
     API49_CALLS, API49_TICKS, BLOCK_ENTITY_DATA, BLOCK_ENTITY_SLOTS, BlockEntityImage,
     BlockEntityOp, BlockEntityState, BlockEntityTick, BlockEntityWrite, validate_block_entity,
+};
+pub use fake_player_host::{
+    API49_FAKE_USES, FAKE_PLAYER_REACH, FakeFace, FakePlayerAction, FakePlayerRequest,
+    validate_fake_player,
 };
 mod registries_host;
 pub use registries_host::{RegistryKind, RegistryReadData, ServerRegistries};
@@ -1982,7 +1987,9 @@ impl Mods {
             block_data_api: functions
                 .iter()
                 .any(|f| matches!(f.as_str(), "world.block-data" | "world.set-block-data")),
-            machine_api: functions.iter().any(|f| f == "world.destroy-block"),
+            machine_api: functions
+                .iter()
+                .any(|f| f == "world.destroy-block" || f.starts_with("fake-player.")),
             stack_data_api: functions.iter().any(|f| {
                 f.starts_with("world.")
                     && !matches!(f.as_str(), "world.block-data" | "world.set-block-data")
@@ -2887,6 +2894,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     )
     .map_err(|e| e.to_string())?;
     channel_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::fake_player::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::block_entities::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
         |s| s,

@@ -913,15 +913,16 @@ fn decode_mod_block_entity(id: String, tag: &Tag) -> Option<crate::containers::M
     if let Some(c) = crate::containers::content_container(&id) {
         items.resize(items.len().max(c.container.slots), None);
     }
-    Some(
-        crate::containers::ModBlockEntityFields {
-            id,
-            nbt,
-            items,
-            data: Vec::new(),
-        }
-        .into(),
-    )
+    let mut entity: crate::containers::ModBlockEntity = crate::containers::ModBlockEntityFields {
+        id,
+        nbt,
+        items,
+        data: Vec::new(),
+    }
+    .into();
+    // API 49: a WASM mod's bound menu data, which is not saved itself.
+    entity.refresh_menu_data();
+    Some(entity)
 }
 pub fn decode_block_entity(tag: &Tag) -> Option<((i32, i32, i32), crate::containers::BlockEntity)> {
     use crate::containers::BlockEntity;

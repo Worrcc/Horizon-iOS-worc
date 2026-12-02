@@ -345,8 +345,9 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
             .status().unwrap();
         assert!(status.success());
         let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
-        let be_manifest = event_manifest.replace(r#""registries-read"]"#, r#""registries-read", "block-entities"]"#);
+        let be_manifest = event_manifest.replace(r#""registries-read"]"#, r#""registries-read", "block-entities", "fake-player"]"#);
         assert_eq!(be_manifest.matches("block-entities").count(), 2);
+        assert_eq!(be_manifest.matches("fake-player").count(), 2);
         std::fs::write(dir.join("blockentities49.hmod"), Package::write(&be_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
         dir
     })

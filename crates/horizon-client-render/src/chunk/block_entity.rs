@@ -134,6 +134,22 @@ pub struct ModAttachment {
     pub data: Vec<u8>,
     pub ticking: bool,
     pub made: bool,
+    /// How many of `slots` the block's menu shows as its data (0..=8),
+    /// saved as `menu` only when set.
+    pub menu: u32,
+}
+impl ModAttachment {
+    /// The menu data its bound slots show: zero-padded, clamped to what a
+    /// `ClientboundContainerSetData` carries (a short).
+    pub fn menu_data(&self) -> Vec<i32> {
+        (0..self.menu as usize)
+            .map(|i| {
+                self.slots
+                    .get(i)
+                    .map_or(0, |&v| v.clamp(i16::MIN.into(), i16::MAX.into()))
+            })
+            .collect()
+    }
 }
 /// Which contents a `ModBlockEntity` has had: one per entity made (a clone
 /// is another), counted on by each change. Equal revisions, equal contents.
@@ -267,6 +283,11 @@ impl ModBlockEntity {
             return Err("malformed block entity attachment".into());
         };
         let owner = owner.to_string().map_err(|_| "owner is not UTF-8")?;
+        let menu = match get("menu") {
+            None => 0,
+            Some(Tag::Int(n)) if (0..=ATTACHMENT_SLOTS as i32).contains(n) => *n as u32,
+            Some(_) => return Err("malformed block entity attachment".into()),
+        };
         if owner.is_empty() || slots.len() > ATTACHMENT_SLOTS || data.len() > ATTACHMENT_DATA {
             return Err("malformed block entity attachment".into());
         }
@@ -276,34 +297,58 @@ impl ModBlockEntity {
             data: data.clone(),
             ticking: *ticking != 0,
             made: *made != 0,
+            menu,
         }))
     }
     /// API 49: replace (or with None remove) the attachment. Refuses to
     /// overwrite one it cannot read, so a newer save's data is never lost.
+    /// A bound menu's data (`ModAttachment::menu`) follows the slots: set
+    /// here, cleared when the binding or attachment goes.
     pub fn set_attachment(&mut self, value: Option<&ModAttachment>) -> Result<(), String> {
         use horizon_world::nbt::JavaString;
-        self.attachment()?;
+        let was_bound = self.attachment()?.is_some_and(|a| a.menu > 0);
         let key = JavaString::from(ATTACHMENT_KEY);
         let Some(a) = value else {
             self.nbt.remove(&key);
+            if was_bound {
+                self.data.clear();
+            }
             return Ok(());
         };
-        if a.owner.is_empty() || a.slots.len() > ATTACHMENT_SLOTS || a.data.len() > ATTACHMENT_DATA
+        if a.owner.is_empty()
+            || a.slots.len() > ATTACHMENT_SLOTS
+            || a.data.len() > ATTACHMENT_DATA
+            || a.menu as usize > ATTACHMENT_SLOTS
         {
             return Err("block entity attachment out of bounds".into());
         }
-        self.nbt.insert(
-            key,
-            Tag::compound([
-                ("version", Tag::Int(1)),
-                ("owner", Tag::String(a.owner.as_str().into())),
-                ("slots", Tag::IntArray(a.slots.clone())),
-                ("data", Tag::ByteArray(a.data.clone())),
-                ("ticking", Tag::Byte(a.ticking.into())),
-                ("made", Tag::Byte(a.made.into())),
-            ]),
-        );
+        let mut tag = Tag::compound([
+            ("version", Tag::Int(1)),
+            ("owner", Tag::String(a.owner.as_str().into())),
+            ("slots", Tag::IntArray(a.slots.clone())),
+            ("data", Tag::ByteArray(a.data.clone())),
+            ("ticking", Tag::Byte(a.ticking.into())),
+            ("made", Tag::Byte(a.made.into())),
+        ]);
+        if a.menu > 0
+            && let Tag::Compound(c) = &mut tag
+        {
+            c.insert("menu".into(), Tag::Int(a.menu as i32));
+        }
+        self.nbt.insert(key, tag);
+        if was_bound || a.menu > 0 {
+            self.data = a.menu_data();
+        }
         Ok(())
+    }
+    /// API 49: after a load, a bound attachment's menu data again (`data` is
+    /// never saved).
+    pub fn refresh_menu_data(&mut self) {
+        if let Ok(Some(a)) = self.attachment()
+            && a.menu > 0
+        {
+            self.data = a.menu_data();
+        }
     }
 
     pub fn new(fields: ModBlockEntityFields) -> Self {
@@ -894,6 +939,7 @@ mod tests {
             data: vec![0, 255, 7],
             ticking: true,
             made: false,
+            menu: 0,
         };
         m.set_attachment(Some(&a)).unwrap();
         assert_eq!(m.attachment(), Ok(Some(a.clone())));
@@ -917,6 +963,58 @@ mod tests {
             Tag::compound([("version", Tag::Int(1))]),
         );
         assert!(m.attachment().is_err());
+    }
+
+    #[test]
+    fn api49_a_bound_menu_shows_clamped_slots_and_unbinding_clears_them() {
+        let mut m = ModBlockEntity::default();
+        let mut a = ModAttachment {
+            owner: "machine".into(),
+            slots: vec![200, 40_000, -40_000],
+            ..Default::default()
+        };
+        m.set_attachment(Some(&a)).unwrap();
+        // Unbound: the block's own menu data stays the block's.
+        m.data = vec![5];
+        m.set_attachment(Some(&a)).unwrap();
+        assert_eq!(m.data, [5]);
+        a.menu = 4;
+        m.set_attachment(Some(&a)).unwrap();
+        assert_eq!(m.data, [200, 32767, -32768, 0]);
+        assert_eq!(m.attachment().unwrap().unwrap().menu, 4);
+        // Slots move, the menu data follows.
+        a.slots = vec![1, 2, 3, 4, 5];
+        m.set_attachment(Some(&a)).unwrap();
+        assert_eq!(m.data, [1, 2, 3, 4]);
+        // `data` is not saved: a load rebuilds it from the saved binding.
+        m.data.clear();
+        m.refresh_menu_data();
+        assert_eq!(m.data, [1, 2, 3, 4]);
+        a.menu = 9;
+        assert!(m.set_attachment(Some(&a)).is_err());
+        m.nbt.insert(
+            ATTACHMENT_KEY.into(),
+            Tag::compound([
+                ("version", Tag::Int(1)),
+                ("owner", Tag::String("machine".into())),
+                ("slots", Tag::IntArray(vec![])),
+                ("data", Tag::ByteArray(vec![])),
+                ("ticking", Tag::Byte(0)),
+                ("made", Tag::Byte(0)),
+                ("menu", Tag::Int(9)),
+            ]),
+        );
+        assert!(m.attachment().is_err());
+        a.menu = 4;
+        m.nbt.remove(&ATTACHMENT_KEY.into());
+        m.set_attachment(Some(&a)).unwrap();
+        a.menu = 0;
+        m.set_attachment(Some(&a)).unwrap();
+        assert!(m.data.is_empty());
+        a.menu = 2;
+        m.set_attachment(Some(&a)).unwrap();
+        m.set_attachment(None).unwrap();
+        assert!(m.data.is_empty());
     }
 
     #[test]

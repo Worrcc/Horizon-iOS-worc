@@ -64,11 +64,15 @@ type Reply = Result<Vec<MachineStack>, String>;
 pub enum ServerRequest {
     Destroy(DestroyRequest),
     Advancement(AdvancementRequest),
+    /// API 49: a machine's fake player use or break.
+    FakePlayer(FakePlayerRequest),
 }
 #[derive(Debug)]
 pub enum ServerReply {
     Destroyed(Vec<MachineStack>),
     Advancement(AdvancementReply),
+    /// API 49: whether the use did something (a break answers true).
+    FakePlayer(bool),
 }
 type Message = (ServerRequest, SyncSender<Result<ServerReply, String>>);
 pub(super) type Bridge = Arc<Mutex<Option<Sender<Message>>>>;
@@ -78,7 +82,8 @@ pub(super) struct MachineState {
     leases: MenuLeases,
     menu_budget: (Option<u64>, usize),
     click_budget: (Option<u64>, usize),
-    destroy_budget: (Option<u64>, usize),
+    pub destroy_budget: (Option<u64>, usize),
+    pub fake_use_budget: (Option<u64>, usize),
     pub machine_write_budget: (Option<u64>, usize),
     pub progress_budget: (Option<u64>, usize),
     pub anchor: Option<(String, BlockPos)>,
@@ -480,6 +485,7 @@ impl Mods {
                     handle(request, world.ok_or("world unavailable")?).map(ServerReply::Destroyed)
                 }
                 ServerRequest::Advancement(_) => Err("advancement host unavailable".into()),
+                ServerRequest::FakePlayer(_) => Err("fake player host unavailable".into()),
             },
             run,
         )

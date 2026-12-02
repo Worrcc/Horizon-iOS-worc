@@ -35,6 +35,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `advancements` | [`advancements`](#advancements) | read, award and revoke players’ advancement criteria |
 | `registries-read` | [`registries-read`](#registries-read) | read loaded block, item and entity registries and tags |
 | `block-entities` | [`block-entities`](#block-entities) | save its own data and ticks on content mods’ blocks |
+| `fake-player` | [`fake-player`](#fake-player) | let its machines break blocks and use their items as a player would |
 
 ## World `channel-host`
 
@@ -54,7 +55,7 @@ A client mod: runs in the player's game.
 
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
 
-- Imports (what the game offers): `block-entities`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`
+- Imports (what the game offers): `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`
 - Exports (what the mod provides): `server-events`, `net-events`
 
 ## World `horizon-ui-mod`
@@ -2756,3 +2757,30 @@ API 49, experimental. Requires capability and experimental opt-in `block-entitie
 | `get` | `func(dimension: string, pos: block-entity-pos) -> result<option<block-entity-state>, string>` | This mod's attachment, or none when the block has none. |
 | `set-slots` | `func(dimension: string, pos: block-entity-pos, slots: list<s32>) -> result<_, string>` | Replace all slots, at most 8. |
 | `set-data` | `func(dimension: string, pos: block-entity-pos, data: list<u8>) -> result<_, string>` | Replace the data blob, at most 4096 bytes. |
+| `bind-menu` | `func(dimension: string, pos: block-entity-pos, data-slots: u32) -> result<_, string>` | Show the first `data-slots` slots (0..8; 0 unbinds) as the block's container menu data, as a furnace's flame and arrow: a player who opens the block sees them, and changes are sent while the menu is open. Values outside -32768..32767 are clamped. The block's container menu must have that many data slots (a furnace menu has 4: lit time left, lit total, progress, progress total), else the write fails. Saved with the attachment; replaces the block's own menu data while bound. |
+
+## `fake-player`
+
+Access: capability `fake-player`.
+
+API 49, experimental. Requires capabilities and experimental opt-ins `fake-player` and `block-entities`. A machine (a block entity this mod attached, with a container) acts on a loaded block within 4 blocks on each axis, as a survival player with no connection would. Both run at once on the server's thread and are errors, never traps, when refused: inside a player's own hook (use them from `block-entity-ticked`), unloaded or unbreakable blocks, a slot out of range. Each call also counts as a `block-entities` call.
+
+### type `block-entity-pos`
+
+`type block-entity-pos = block-entity-pos`
+
+### enum `block-face`
+
+| Case | |
+| --- | --- |
+| `down` |  |
+| `up` |  |
+| `north` |  |
+| `south` |  |
+| `west` |  |
+| `east` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `use-item-as` | `func(dimension: string, machine: block-entity-pos, slot: u32, pos: block-entity-pos, face: block-face) -> result<bool, string>` | Use the stack in slot `slot` of `machine` on the block at `pos`, clicked on its side `face` (a lever flips, a block is placed against that side, bone meal spreads). The stack leaves the slot for the use; what the hand holds afterwards goes back into it, and anything else the fake player ends up with goes into the machine through its side facing `pos` where its container takes it, else drops at the machine. No item is made or lost. True when the use did something. At most 16 calls per mod per tick. |
+| `break-with` | `func(dimension: string, machine: block-entity-pos, tool-slot: option<u32>, pos: block-entity-pos) -> result<_, string>` | Break the block at `pos` as `world.destroy-block` does, with the stack in `tool-slot` of `machine` (or an empty hand) picking the loot: its enchantments count, and it is neither used up nor damaged. The drops go into the machine where its container takes them, the rest drop at `pos`. Shares `world.destroy-block`'s 64 requests per mod per tick. |
