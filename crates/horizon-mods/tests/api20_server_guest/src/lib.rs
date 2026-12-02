@@ -26,6 +26,8 @@ mod recipes36;
 mod text52;
 #[cfg(feature = "transfer53")]
 mod transfer53;
+#[cfg(feature = "config")]
+mod config;
 mod world36;
 mod worldgen43;
 struct Guest;
@@ -56,6 +58,7 @@ impl ServerMod for Guest {
                 .command("models51")
                 .command("text52")
                 .command("transfer53")
+                .command("config")
                 .command("pw31")
                 .command("w36")
                 .command("behaviour29")
@@ -254,6 +257,10 @@ impl ServerMod for Guest {
         #[cfg(feature = "transfer53")]
         if name == "transfer53" {
             return transfer53::run(args);
+        }
+        #[cfg(feature = "config")]
+        if name == "config" {
+            return config::run(args);
         }
         #[cfg(feature = "blockentities49")]
         if name == "blockentities49" {

@@ -33,6 +33,9 @@
 //! [`ui::set_settings`]; what the player does with them comes back as
 //! [`Mod::ui_select`], [`Mod::ui_closed`] and [`Mod::ui_settings_opened`].
 //!
+//! Typed config (capability `storage`, and `ui` for the page): [`config::load`]
+//! keeps entries in one storage file per scope and builds the settings page from them.
+//!
 //! Pixels (capability `render`, API level 17): [`canvas::create_image`] and
 //! [`canvas::update_image`] fill images that [`canvas::set_corner`] shows in
 //! a corner box; [`canvas::request_frame_budget`] and [`canvas::work_left`]
@@ -97,6 +100,8 @@ pub use horizon::mods::{
     atmosphere, browser, browser_ext, canvas, channel, chat, client_world, command, container,
     game, hud, input, log, recipes, render, storage, ui,
 };
+
+pub mod config;
 
 /// Shorthands for [`atmosphere::set_mix`] (capability `atmosphere`, API level 33).
 pub mod atmosphere_mix {
