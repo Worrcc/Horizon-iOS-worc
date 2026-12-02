@@ -8,6 +8,8 @@ pub const API49_CALLS: usize = 64;
 pub const API49_TICKS: usize = 32;
 pub const BLOCK_ENTITY_SLOTS: usize = 8;
 pub const BLOCK_ENTITY_DATA: usize = 4096;
+/// API 51: distinct models one mod may bind (`set-model`).
+pub const BLOCK_ENTITY_MODELS: usize = 64;
 
 /// What a lent world knows of one attachment: its owner and contents.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,6 +27,8 @@ pub enum BlockEntityOp {
     Data(Vec<u8>),
     /// How many slots the block's container menu shows as its data; 0 none.
     Menu(u32),
+    /// API 51: the geometry and texture ids drawn at the block; None stops.
+    Model(Option<(String, String)>),
 }
 /// Applied after hooks; the game rechecks owner, version and the block.
 #[derive(Clone, Debug, PartialEq)]
@@ -126,8 +130,25 @@ pub fn validate_block_entity(op: &BlockEntityOp) -> Result<(), String> {
         BlockEntityOp::Menu(n) if *n as usize > BLOCK_ENTITY_SLOTS => {
             Err("at most 8 menu data slots".into())
         }
+        BlockEntityOp::Model(Some((model, _))) if !model_id(model, "geo", ".geo.json") => {
+            Err("model is <namespace>:<path> of a content mod's geo/<path>.geo.json".into())
+        }
+        BlockEntityOp::Model(Some((_, texture))) if !model_id(texture, "textures", ".png") => {
+            Err("texture is <namespace>:<path> of textures/<path>.png".into())
+        }
         _ => Ok(()),
     }
+}
+
+/// A `<namespace>:<path>` id of a mod's (not `minecraft`) file under
+/// `assets/<namespace>/<dir>/`, at most 256 characters.
+fn model_id(id: &str, dir: &str, ext: &str) -> bool {
+    id.len() <= 256
+        && id.split_once(':').is_some_and(|(ns, path)| {
+            !ns.is_empty()
+                && ns != "minecraft"
+                && crate::content::check_path(&format!("assets/{ns}/{dir}/{path}{ext}")).is_ok()
+        })
 }
 
 impl State {
@@ -190,6 +211,15 @@ impl State {
                 }
             }
             _ if !attached => return Err("no block entity attached by this mod".into()),
+            BlockEntityOp::Model(Some((ref model, _))) => {
+                let models = &mut self.block_entity_models;
+                if !models.contains(model) {
+                    if models.len() >= BLOCK_ENTITY_MODELS {
+                        return Err("at most 64 distinct block entity models per mod".into());
+                    }
+                    models.insert(model.clone());
+                }
+            }
             _ => {}
         }
         self.out.push(Output::BlockEntityWrite(BlockEntityWrite {
@@ -254,6 +284,15 @@ impl block_entities::Host for State {
     ) -> Result<(), String> {
         self.block_entity_write(dimension, pos, BlockEntityOp::Menu(data_slots))
     }
+    fn set_model(
+        &mut self,
+        dimension: String,
+        pos: block_entities::BlockEntityPos,
+        model: Option<block_entities::BlockEntityModel>,
+    ) -> Result<(), String> {
+        let op = BlockEntityOp::Model(model.map(|m| (m.model, m.texture)));
+        self.block_entity_write(dimension, pos, op)
+    }
 }
 
 #[cfg(test)]
@@ -267,6 +306,19 @@ mod tests {
         assert!(validate_block_entity(&BlockEntityOp::Data(vec![0; 4097])).is_err());
         assert!(validate_block_entity(&BlockEntityOp::Menu(8)).is_ok());
         assert!(validate_block_entity(&BlockEntityOp::Menu(9)).is_err());
+        let model = |m: &str, t: &str| BlockEntityOp::Model(Some((m.into(), t.into())));
+        assert!(validate_block_entity(&model("ruby:forge", "ruby:entity/forge")).is_ok());
+        assert!(validate_block_entity(&BlockEntityOp::Model(None)).is_ok());
+        for (m, t) in [
+            ("minecraft:forge", "ruby:entity/forge"),
+            ("forge", "ruby:entity/forge"),
+            ("ruby:../forge", "ruby:entity/forge"),
+            ("ruby:Forge", "ruby:entity/forge"),
+            ("ruby:forge", "ruby"),
+            ("ruby:forge", "ruby:a/../../b"),
+        ] {
+            assert!(validate_block_entity(&model(m, t)).is_err(), "{m} {t}");
+        }
         let mut state = super::super::entity_tests::state();
         let pos = BlockChangePos { x: 0, y: 64, z: 0 };
         assert_eq!(

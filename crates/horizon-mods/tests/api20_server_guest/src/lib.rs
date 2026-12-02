@@ -17,6 +17,8 @@ mod interop41;
 mod lifecycle40;
 mod machine37;
 mod machines30;
+#[cfg(feature = "models51")]
+mod models51;
 mod net42;
 mod player_world31;
 mod recipes36;
@@ -47,6 +49,7 @@ impl ServerMod for Guest {
                 .command("events48")
                 .command("blockentities49")
                 .command("api50")
+                .command("models51")
                 .command("pw31")
                 .command("w36")
                 .command("behaviour29")
@@ -233,6 +236,10 @@ impl ServerMod for Guest {
         #[cfg(feature = "api50")]
         if name == "api50" {
             return api50::run(args);
+        }
+        #[cfg(feature = "models51")]
+        if name == "models51" {
+            return models51::run(args);
         }
         #[cfg(feature = "blockentities49")]
         if name == "blockentities49" {

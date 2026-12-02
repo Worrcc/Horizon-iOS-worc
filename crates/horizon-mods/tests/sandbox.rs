@@ -360,6 +360,17 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         let api50_manifest = event_manifest.replace(r#""registries-read"]"#, r#""registries-read", "loot-tables", "entity-attributes"]"#);
         assert_eq!(api50_manifest.matches("loot-tables").count(), 2);
         std::fs::write(dir.join("api50.hmod"), Package::write(&api50_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
+        // API 51: the same guest with its block entity model commands.
+        let status = Command::new(env!("CARGO"))
+            .current_dir(&root)
+            .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "models51"])
+            .env("CARGO_TARGET_DIR", root.join("target"))
+            .status().unwrap();
+        assert!(status.success());
+        let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
+        let models_manifest = event_manifest.replace(r#""registries-read"]"#, r#""registries-read", "block-entities"]"#);
+        assert_eq!(models_manifest.matches("block-entities").count(), 2);
+        std::fs::write(dir.join("models51.hmod"), Package::write(&models_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
         dir
     })
 }
@@ -4471,3 +4482,6 @@ mod blockentities49;
 
 #[path = "api50/mod.rs"]
 mod api50;
+
+#[path = "models51/mod.rs"]
+mod models51;

@@ -109,8 +109,9 @@ pub use loot_attributes_host::{
 };
 mod fake_player_host;
 pub use block_entities_host::{
-    API49_CALLS, API49_TICKS, BLOCK_ENTITY_DATA, BLOCK_ENTITY_SLOTS, BlockEntityImage,
-    BlockEntityOp, BlockEntityState, BlockEntityTick, BlockEntityWrite, validate_block_entity,
+    API49_CALLS, API49_TICKS, BLOCK_ENTITY_DATA, BLOCK_ENTITY_MODELS, BLOCK_ENTITY_SLOTS,
+    BlockEntityImage, BlockEntityOp, BlockEntityState, BlockEntityTick, BlockEntityWrite,
+    validate_block_entity,
 };
 pub use fake_player_host::{
     API49_FAKE_USES, FAKE_PLAYER_REACH, FakeFace, FakePlayerAction, FakePlayerRequest,
@@ -1274,6 +1275,8 @@ struct State {
     /// API 49: block entity calls this tick (64) and the tick rotation.
     block_entity_budget: (Option<u64>, usize),
     block_entity_cursor: usize,
+    /// API 51: the distinct models this mod has bound (`set-model`).
+    block_entity_models: std::collections::HashSet<String>,
     /// API 50: this mod's loot edits by table, their change count and the
     /// per-tick budgets of `loot-tables` and `entity-attributes`.
     loot_edits: std::collections::BTreeMap<String, LootEdit>,
@@ -1894,6 +1897,7 @@ impl Mods {
             registry_budget: (None, 0),
             block_entity_budget: (None, 0),
             block_entity_cursor: 0,
+            block_entity_models: Default::default(),
             loot_edits: Default::default(),
             loot_generation: 0,
             loot_budget: (None, 0),
@@ -5923,6 +5927,7 @@ mod entity_tests {
             registry_budget: (None, 0),
             block_entity_budget: (None, 0),
             block_entity_cursor: 0,
+            block_entity_models: Default::default(),
             loot_edits: Default::default(),
             loot_generation: 0,
             loot_budget: (None, 0),

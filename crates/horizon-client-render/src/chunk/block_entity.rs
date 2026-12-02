@@ -137,6 +137,9 @@ pub struct ModAttachment {
     /// How many of `slots` the block's menu shows as its data (0..=8),
     /// saved as `menu` only when set.
     pub menu: u32,
+    /// API 51: the geometry and texture ids the client draws at the block,
+    /// saved as `model` and `texture` only when set.
+    pub model: Option<(String, String)>,
 }
 impl ModAttachment {
     /// The menu data its bound slots show: zero-padded, clamped to what a
@@ -288,6 +291,14 @@ impl ModBlockEntity {
             Some(Tag::Int(n)) if (0..=ATTACHMENT_SLOTS as i32).contains(n) => *n as u32,
             Some(_) => return Err("malformed block entity attachment".into()),
         };
+        let model = match (get("model"), get("texture")) {
+            (None, None) => None,
+            (Some(Tag::String(m)), Some(Tag::String(t))) => Some((
+                m.to_string().map_err(|_| "model is not UTF-8")?,
+                t.to_string().map_err(|_| "texture is not UTF-8")?,
+            )),
+            _ => return Err("malformed block entity attachment".into()),
+        };
         if owner.is_empty() || slots.len() > ATTACHMENT_SLOTS || data.len() > ATTACHMENT_DATA {
             return Err("malformed block entity attachment".into());
         }
@@ -298,6 +309,7 @@ impl ModBlockEntity {
             ticking: *ticking != 0,
             made: *made != 0,
             menu,
+            model,
         }))
     }
     /// API 49: replace (or with None remove) the attachment. Refuses to
@@ -330,10 +342,14 @@ impl ModBlockEntity {
             ("ticking", Tag::Byte(a.ticking.into())),
             ("made", Tag::Byte(a.made.into())),
         ]);
-        if a.menu > 0
-            && let Tag::Compound(c) = &mut tag
-        {
-            c.insert("menu".into(), Tag::Int(a.menu as i32));
+        if let Tag::Compound(c) = &mut tag {
+            if a.menu > 0 {
+                c.insert("menu".into(), Tag::Int(a.menu as i32));
+            }
+            if let Some((model, texture)) = &a.model {
+                c.insert("model".into(), Tag::String(model.as_str().into()));
+                c.insert("texture".into(), Tag::String(texture.as_str().into()));
+            }
         }
         self.nbt.insert(key, tag);
         if was_bound || a.menu > 0 {
@@ -940,9 +956,14 @@ mod tests {
             ticking: true,
             made: false,
             menu: 0,
+            model: None,
         };
         m.set_attachment(Some(&a)).unwrap();
         assert_eq!(m.attachment(), Ok(Some(a.clone())));
+        let mut modelled = a.clone();
+        modelled.model = Some(("ruby:forge".into(), "ruby:entity/forge".into()));
+        m.set_attachment(Some(&modelled)).unwrap();
+        assert_eq!(m.attachment(), Ok(Some(modelled)));
         let mut big = a.clone();
         big.slots = vec![0; 9];
         assert!(m.set_attachment(Some(&big)).is_err());

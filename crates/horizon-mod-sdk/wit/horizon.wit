@@ -2951,6 +2951,24 @@ interface block-entities {
     /// lit total, progress, progress total), else the write fails. Saved with
     /// the attachment; replaces the block's own menu data while bound.
     bind-menu: func(dimension: string, pos: block-entity-pos, data-slots: u32) -> result<_, string>;
+    /// API 51: a model the game draws at the block, as data.
+    record block-entity-model {
+        /// `<namespace>:<path>` for a loaded content mod's
+        /// `assets/<namespace>/geo/<path>.geo.json`: Bedrock geometry, as an
+        /// entity's own model reads it (bones, pivots, rotations, cubes), at
+        /// most 128 bones and 1024 cubes, else nothing is drawn.
+        model: string,
+        /// `<namespace>:<path>` for `assets/<namespace>/textures/<path>.png`
+        /// (`ruby:entity/forge`, `ruby:block/forge`) in the game's atlas.
+        texture: string,
+    }
+    /// API 51: draw `model` at the block (none stops), unturned, its Bedrock
+    /// origin at the middle of the block's floor, lit by the block's light,
+    /// within 64 blocks. Saved with the attachment. A model that is not in a
+    /// loaded content mod is refused when the write is applied (logged). At
+    /// most 64 distinct models per mod. Drawn by the game that runs the
+    /// server mod (single player, a LAN host); not sent to other players yet.
+    set-model: func(dimension: string, pos: block-entity-pos, model: option<block-entity-model>) -> result<_, string>;
 }
 
 /// API 49, experimental. Requires capabilities and experimental opt-ins

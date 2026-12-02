@@ -2,9 +2,12 @@
 //! lives in the mod block entity's saved compound (`ModBlockEntity::attachment`),
 //! so chunk saves, unloads and loads carry it with the block's items.
 use super::{Game, lan::LanHost, server_mods::run::state_string};
+use glam::Mat4;
 use horizon_client::{
-    containers::{BlockEntity, ModAttachment, ModBlockEntityFields},
+    containers::{BlockEntity, ModAttachment, ModBlockEntity, ModBlockEntityFields},
+    fast_hash::FxHashMap,
     items::ItemStack,
+    mobs::{Part, anim::Poses},
     mod_api::NativeUseTarget,
     world::World,
 };
@@ -13,7 +16,64 @@ use horizon_mods::{
     BlockChangePos, BlockEntityImage, BlockEntityOp, BlockEntityState, BlockEntityTick, FakeFace,
     FakePlayerAction, FakePlayerRequest,
 };
-use std::collections::HashMap;
+use std::{collections::HashMap, path::Path, sync::Arc};
+
+/// API 51: the most bones, cube faces and file bytes a block entity's model may have.
+const MODEL_BONES: usize = 128;
+const MODEL_FACES: usize = 6 * 1024;
+const MODEL_BYTES: u64 = 1 << 20;
+/// Models baked at once (`KeptGeometry::models`); past it the cache starts over.
+const MODELS_KEPT: usize = 256;
+
+/// API 51: a loaded content mod's `assets/<ns>/geo/<path>.geo.json` for `model`.
+fn attached_model_file(root: &Path, model: &str) -> Result<std::path::PathBuf, String> {
+    let (ns, path) = model.split_once(':').ok_or("model is <namespace>:<path>")?;
+    let file = format!("assets/{ns}/geo/{path}.geo.json");
+    horizon_mods::content::check_path(&file)?;
+    if !horizon_client::mod_content::namespaces(root)
+        .iter()
+        .any(|n| n == ns)
+    {
+        return Err(format!("{ns} is no loaded content mod's namespace"));
+    }
+    let file = root.join(file);
+    if !file.is_file() {
+        return Err(format!("no model {model}"));
+    }
+    Ok(file)
+}
+
+/// API 51: `model` baked as an entity's own model is (`mobs::geo`), within the caps.
+fn load_attached_model(root: &Path, model: &str) -> Result<Part, String> {
+    let file = attached_model_file(root, model)?;
+    let len = std::fs::metadata(&file).map_err(|e| e.to_string())?.len();
+    if len > MODEL_BYTES {
+        return Err("model file over 1 MiB".into());
+    }
+    let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
+    let json = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let part = horizon_client::mobs::geo::parse(&json)?;
+    fn count(p: &Part) -> (usize, usize) {
+        p.children
+            .iter()
+            .map(count)
+            .fold((1, p.polygons.len()), |a, b| (a.0 + b.0, a.1 + b.1))
+    }
+    let (bones, faces) = count(&part);
+    // The root part holds the root bones and is no bone itself.
+    if bones - 1 > MODEL_BONES || faces > MODEL_FACES {
+        return Err("model over 128 bones or 1024 cubes".into());
+    }
+    Ok(part)
+}
+
+/// API 51: where a block entity's model sits in the block (blocks from its
+/// lower north-west corner): the Bedrock origin at the middle of its floor,
+/// x mirrored as GeckoLib draws, in vanilla's y-down model space.
+fn attached_model_base() -> Mat4 {
+    Mat4::from_translation(glam::Vec3::new(0.5, 1.5, 0.5))
+        * Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0))
+}
 
 pub(super) type BlockEntitySnapshot =
     HashMap<(String, (i32, i32, i32)), Result<BlockEntityImage, String>>;
@@ -92,6 +152,9 @@ impl Game<'_> {
         }
         let state = state_string(self.pack.assets.registry, self.world.block(p.x, p.y, p.z));
         let block = state.split('[').next().unwrap_or(&state);
+        if let BlockEntityOp::Model(Some((model, _))) = &write.op {
+            attached_model_file(&self.options.resources, model)?;
+        }
         if let BlockEntityOp::Menu(n) = write.op
             && n as usize > menu_data_slots(block)
         {
@@ -106,6 +169,54 @@ impl Game<'_> {
         )?;
         self.world.modified.insert((p.x >> 4, p.z >> 4));
         Ok(())
+    }
+}
+
+impl Game<'_> {
+    /// API 51: the model a server mod bound to `entity` (`set-model`), drawn
+    /// under `draw`'s pose; nothing when there is none, its texture is not
+    /// in the atlas or it does not load (logged once per model).
+    pub(super) fn draw_attached_model(
+        &self,
+        models: &mut FxHashMap<String, Option<Arc<Part>>>,
+        entity: &ModBlockEntity,
+        draw: &mut super::native_block_entity_draw::BlockEntityDraw,
+    ) {
+        let Ok(Some(ModAttachment {
+            model: Some((model, texture)),
+            ..
+        })) = entity.attachment()
+        else {
+            return;
+        };
+        let Some(r) = self.gui.atlas.sprites.get(&texture).copied() else {
+            return;
+        };
+        if models.len() >= MODELS_KEPT && !models.contains_key(&model) {
+            models.clear();
+        }
+        let root = &self.options.resources;
+        let part = models.entry(model).or_insert_with_key(|model| {
+            load_attached_model(root, model)
+                .inspect_err(|e| log::warn!("Horizon: block entity model {model}: {e}"))
+                .ok()
+                .map(Arc::new)
+        });
+        let Some(part) = part.clone() else {
+            return;
+        };
+        let base = draw.pose() * attached_model_base();
+        let light = draw.light;
+        horizon_client::mobs::render::draw(
+            &part,
+            base,
+            &Poses::new(&part),
+            [r.u0, r.v0, r.u1, r.v1],
+            0xFFFF_FFFF,
+            light,
+            0,
+            draw.vertices_mut(),
+        );
     }
 }
 
@@ -365,6 +476,7 @@ fn apply(
         BlockEntityOp::Slots(slots) => a.slots = slots,
         BlockEntityOp::Data(data) => a.data = data,
         BlockEntityOp::Menu(n) => a.menu = n,
+        BlockEntityOp::Model(model) => a.model = model,
         BlockEntityOp::Detach => {
             m.set_attachment(None)?;
             // Only an entity made for this attachment and left empty goes.
@@ -634,5 +746,114 @@ mod tests {
         assert_eq!(m.nbt.get(&"horizon:block_entity".into()), Some(&newer));
         assert_eq!(m.items, items());
         assert!(m.attachment().is_err());
+    }
+
+    fn geo(bones: serde_json::Value) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({"format_version": "1.12.0", "minecraft:geometry": [{
+            "description": {"identifier": "geometry.forge", "texture_width": 64, "texture_height": 64},
+            "bones": bones}]}))
+        .unwrap()
+    }
+    #[test]
+    fn api51_models_load_from_content_mods_within_caps_and_fill_the_block() {
+        let root = std::env::temp_dir().join(format!("horizon-be-models-{}", std::process::id()));
+        let geo_dir = root.join("assets/demo/geo");
+        std::fs::create_dir_all(&geo_dir).unwrap();
+        std::fs::write(root.join("horizon-mod-content.json"), br#"["demo"]"#).unwrap();
+        let cube = serde_json::json!([{"name": "body", "pivot": [0, 0, 0],
+            "cubes": [{"origin": [-8, 0, -8], "size": [16, 16, 16], "uv": [0, 0]}]}]);
+        std::fs::write(geo_dir.join("forge.geo.json"), geo(cube)).unwrap();
+        let many: Vec<_> = (0..=MODEL_BONES)
+            .map(|i| serde_json::json!({"name": format!("b{i}")}))
+            .collect();
+        std::fs::write(geo_dir.join("many.geo.json"), geo(many.into())).unwrap();
+        std::fs::create_dir_all(root.join("assets/other/geo")).unwrap();
+        std::fs::write(
+            root.join("assets/other/geo/x.geo.json"),
+            geo(serde_json::json!([])),
+        )
+        .unwrap();
+
+        assert!(attached_model_file(&root, "demo:forge").is_ok());
+        for bad in ["demo:missing", "other:x", "demo:../forge", "forge"] {
+            assert!(attached_model_file(&root, bad).is_err(), "{bad}");
+        }
+        assert!(
+            load_attached_model(&root, "demo:many")
+                .unwrap_err()
+                .contains("128 bones")
+        );
+        let part = load_attached_model(&root, "demo:forge").unwrap();
+        let mut out = Vec::new();
+        horizon_client::mobs::render::draw(
+            &part,
+            attached_model_base(),
+            &Poses::new(&part),
+            [0.0, 0.0, 1.0, 1.0],
+            0xFFFF_FFFF,
+            0,
+            0,
+            &mut out,
+        );
+        assert_eq!(out.len(), 24);
+        for axis in 0..3 {
+            let at = |v: &horizon_client::mesher::Vertex| v.pos[axis];
+            let lo = out.iter().map(at).fold(f32::MAX, f32::min);
+            let hi = out.iter().map(at).fold(f32::MIN, f32::max);
+            assert!(
+                lo.abs() < 1e-5 && (hi - 1.0).abs() < 1e-5,
+                "axis {axis}: {lo}..{hi}"
+            );
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    #[test]
+    fn api51_a_bound_model_is_saved_and_cleared() {
+        let mut world = world();
+        container(&mut world);
+        apply(
+            &mut world,
+            KEY,
+            "demo:crusher",
+            "machine",
+            BlockEntityOp::Attach { ticking: false },
+        )
+        .unwrap();
+        let model = Some(("demo:forge".to_owned(), "demo:entity/forge".to_owned()));
+        apply(
+            &mut world,
+            KEY,
+            "demo:crusher",
+            "machine",
+            BlockEntityOp::Model(model.clone()),
+        )
+        .unwrap();
+        let loaded = save_and_load(&world.block_entities[&KEY]);
+        let BlockEntity::Mod(m) = loaded else {
+            panic!("not a mod block entity")
+        };
+        assert_eq!(m.attachment().unwrap().unwrap().model, model);
+        assert!(
+            apply(
+                &mut world,
+                KEY,
+                "demo:crusher",
+                "else",
+                BlockEntityOp::Model(None)
+            )
+            .is_err()
+        );
+        apply(
+            &mut world,
+            KEY,
+            "demo:crusher",
+            "machine",
+            BlockEntityOp::Model(None),
+        )
+        .unwrap();
+        assert_eq!(
+            get(&world).unwrap().attachment().unwrap().unwrap().model,
+            None
+        );
     }
 }

@@ -2807,6 +2807,15 @@ API 49, experimental. Requires capability and experimental opt-in `block-entitie
 | `data` | `list<u8>` | 0..4096 bytes. |
 | `ticking` | `bool` |  |
 
+### record `block-entity-model`
+
+API 51: a model the game draws at the block, as data.
+
+| Field | Type | |
+| --- | --- | --- |
+| `model` | `string` | `<namespace>:<path>` for a loaded content mod's `assets/<namespace>/geo/<path>.geo.json`: Bedrock geometry, as an entity's own model reads it (bones, pivots, rotations, cubes), at most 128 bones and 1024 cubes, else nothing is drawn. |
+| `texture` | `string` | `<namespace>:<path>` for `assets/<namespace>/textures/<path>.png` (`ruby:entity/forge`, `ruby:block/forge`) in the game's atlas. |
+
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `attach` | `func(dimension: string, pos: block-entity-pos, ticking: bool) -> result<_, string>` | Attach (or, when already attached by this mod, change only `ticking`). |
@@ -2815,6 +2824,7 @@ API 49, experimental. Requires capability and experimental opt-in `block-entitie
 | `set-slots` | `func(dimension: string, pos: block-entity-pos, slots: list<s32>) -> result<_, string>` | Replace all slots, at most 8. |
 | `set-data` | `func(dimension: string, pos: block-entity-pos, data: list<u8>) -> result<_, string>` | Replace the data blob, at most 4096 bytes. |
 | `bind-menu` | `func(dimension: string, pos: block-entity-pos, data-slots: u32) -> result<_, string>` | Show the first `data-slots` slots (0..8; 0 unbinds) as the block's container menu data, as a furnace's flame and arrow: a player who opens the block sees them, and changes are sent while the menu is open. Values outside -32768..32767 are clamped. The block's container menu must have that many data slots (a furnace menu has 4: lit time left, lit total, progress, progress total), else the write fails. Saved with the attachment; replaces the block's own menu data while bound. |
+| `set-model` | `func(dimension: string, pos: block-entity-pos, model: option<block-entity-model>) -> result<_, string>` | API 51: draw `model` at the block (none stops), unturned, its Bedrock origin at the middle of the block's floor, lit by the block's light, within 64 blocks. Saved with the attachment. A model that is not in a loaded content mod is refused when the write is applied (logged). At most 64 distinct models per mod. Drawn by the game that runs the server mod (single player, a LAN host); not sent to other players yet. |
 
 ## `fake-player`
 
