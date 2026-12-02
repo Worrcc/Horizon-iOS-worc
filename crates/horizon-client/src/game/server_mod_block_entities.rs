@@ -4,10 +4,12 @@
 use super::{Game, lan::LanHost, server_mods::run::state_string};
 use glam::Mat4;
 use horizon_client::{
-    containers::{BlockEntity, ModAttachment, ModBlockEntity, ModBlockEntityFields},
+    containers::{
+        AttachedAnimation, BlockEntity, ModAttachment, ModBlockEntity, ModBlockEntityFields,
+    },
     fast_hash::FxHashMap,
     items::ItemStack,
-    mobs::{Part, anim::Poses},
+    mobs::{Part, anim::Poses, keyframes::Animation},
     mod_api::NativeUseTarget,
     world::World,
 };
@@ -24,6 +26,91 @@ const MODEL_FACES: usize = 6 * 1024;
 const MODEL_BYTES: u64 = 1 << 20;
 /// Models baked at once (`KeptGeometry::models`); past it the cache starts over.
 const MODELS_KEPT: usize = 256;
+
+/// API 54: the most animations, keyframes per bone's channel and file bytes
+/// of a block entity model's animation file (bones as `MODEL_BONES`).
+const ANIMATIONS: usize = 64;
+const ANIMATION_KEYFRAMES: usize = 256;
+const ANIMATION_BYTES: u64 = 1 << 20;
+/// API 54: a model's animations by name, never looping themselves (the
+/// sampler wraps time), with the file's own mode: 1 once, 2 repeat, 3 hold.
+pub(super) type ModelAnimations = HashMap<String, (Animation, u8)>;
+
+/// API 54: `model`'s `assets/<ns>/animations/<path>.animation.json`, within
+/// the caps, every time and value finite.
+fn load_model_animations(root: &Path, model: &str) -> Result<ModelAnimations, String> {
+    let (ns, path) = model.split_once(':').ok_or("model is <namespace>:<path>")?;
+    let file = format!("assets/{ns}/animations/{path}.animation.json");
+    horizon_mods::content::check_path(&file)?;
+    let file = root.join(file);
+    let len = std::fs::metadata(&file).map_err(|e| e.to_string())?.len();
+    if len > ANIMATION_BYTES {
+        return Err("animation file over 1 MiB".into());
+    }
+    let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
+    let json: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    parse_model_animations(&json)
+}
+fn parse_model_animations(json: &serde_json::Value) -> Result<ModelAnimations, String> {
+    let all = horizon_client::mobs::bedrock_anim::parse(json)?;
+    if all.len() > ANIMATIONS {
+        return Err("over 64 animations".into());
+    }
+    let finite = |v: [f32; 3]| v.iter().all(|x| x.is_finite());
+    let mut out = HashMap::new();
+    for (name, mut a) in all {
+        if a.bones.len() > MODEL_BONES {
+            return Err(format!("{name}: over 128 bones"));
+        }
+        if !(a.length.is_finite() && a.length >= 0.0) {
+            return Err(format!("{name}: bad animation_length"));
+        }
+        for k in a.bones.iter().flat_map(|b| &b.1) {
+            if k.keyframes.len() > ANIMATION_KEYFRAMES {
+                return Err(format!("{name}: over 256 keyframes in a channel"));
+            }
+            if !k
+                .keyframes
+                .iter()
+                .all(|f| f.time.is_finite() && f.time >= 0.0 && finite(f.pre) && finite(f.post))
+            {
+                return Err(format!(
+                    "{name}: a keyframe time or value is not a finite number"
+                ));
+            }
+        }
+        let mode = match &json["animations"][&name]["loop"] {
+            serde_json::Value::Bool(true) => 2,
+            serde_json::Value::String(s) if s == "hold_on_last_frame" => 3,
+            _ => 1,
+        };
+        a.looping = false;
+        out.insert(name, (a, mode));
+    }
+    Ok(out)
+}
+
+/// API 54: where in an animation `length` seconds long (ms) a block entity's
+/// `a` is at game time `now` plus `partial`, played as `a.mode` or else the
+/// file's `file_mode`; None once it ended playing once.
+fn animation_millis(
+    a: &AttachedAnimation,
+    file_mode: u8,
+    length: f32,
+    now: i64,
+    partial: f32,
+) -> Option<i64> {
+    // f64: an animation started days of game time ago still moves smoothly.
+    let ticks = (now.wrapping_sub(a.start) as f64 + f64::from(partial)).max(0.0);
+    let ms = ticks * 50.0 * f64::from(a.speed);
+    let end = f64::from(length) * 1000.0;
+    match if a.mode == 0 { file_mode } else { a.mode } {
+        2 if end > 0.0 => Some((ms % end) as i64),
+        _ if ms <= end => Some(ms as i64),
+        2 | 3 => Some(end as i64),
+        _ => None,
+    }
+}
 
 /// API 51: a loaded content mod's `assets/<ns>/geo/<path>.geo.json` for `model`.
 fn attached_model_file(root: &Path, model: &str) -> Result<std::path::PathBuf, String> {
@@ -176,47 +263,72 @@ impl Game<'_> {
     /// API 51: the model a server mod bound to `entity` (`set-model`), drawn
     /// under `draw`'s pose; nothing when there is none, its texture is not
     /// in the atlas or it does not load (logged once per model).
+    /// API 54: posed by its animation (`set-animation`), if one plays.
+    /// True when it is animated, so it is drawn again each frame.
     pub(super) fn draw_attached_model(
         &self,
         models: &mut FxHashMap<String, Option<Arc<Part>>>,
+        animations: &mut FxHashMap<String, Option<Arc<ModelAnimations>>>,
         entity: &ModBlockEntity,
         draw: &mut super::native_block_entity_draw::BlockEntityDraw,
-    ) {
+    ) -> bool {
         let Ok(Some(ModAttachment {
             model: Some((model, texture)),
+            animation,
             ..
         })) = entity.attachment()
         else {
-            return;
+            return false;
         };
         let Some(r) = self.gui.atlas.sprites.get(&texture).copied() else {
-            return;
+            return false;
         };
+        let root = &self.options.resources;
         if models.len() >= MODELS_KEPT && !models.contains_key(&model) {
             models.clear();
         }
-        let root = &self.options.resources;
-        let part = models.entry(model).or_insert_with_key(|model| {
+        let part = models.entry(model.clone()).or_insert_with_key(|model| {
             load_attached_model(root, model)
                 .inspect_err(|e| log::warn!("Horizon: block entity model {model}: {e}"))
                 .ok()
                 .map(Arc::new)
         });
         let Some(part) = part.clone() else {
-            return;
+            return false;
         };
+        let mut poses = Poses::new(&part);
+        let animated = animation.is_some();
+        if let Some(a) = animation {
+            if animations.len() >= MODELS_KEPT && !animations.contains_key(&model) {
+                animations.clear();
+            }
+            let file = animations.entry(model).or_insert_with_key(|model| {
+                load_model_animations(root, model)
+                    .inspect_err(|e| log::warn!("Horizon: block entity animations {model}: {e}"))
+                    .ok()
+                    .map(Arc::new)
+            });
+            // A name not in the file draws the model still; the file loaded (or not) once.
+            if let Some((anim, mode)) = file.as_ref().and_then(|f| f.get(&a.name))
+                && let Some(ms) =
+                    animation_millis(&a, *mode, anim.length, draw.game_time, draw.partial)
+            {
+                anim.apply(ms, 1.0, &mut poses);
+            }
+        }
         let base = draw.pose() * attached_model_base();
         let light = draw.light;
         horizon_client::mobs::render::draw(
             &part,
             base,
-            &Poses::new(&part),
+            &poses,
             [r.u0, r.v0, r.u1, r.v1],
             0xFFFF_FFFF,
             light,
             0,
             draw.vertices_mut(),
         );
+        animated
     }
 }
 
@@ -447,6 +559,7 @@ fn apply(
         None => return Err("no block entity".into()),
         Some(_) => return Err("block has another kind of block entity".into()),
     };
+    let now = world.game_time;
     let Some(BlockEntity::Mod(m)) = world.block_entities.get_mut(&key) else {
         unreachable!("checked above");
     };
@@ -476,7 +589,28 @@ fn apply(
         BlockEntityOp::Slots(slots) => a.slots = slots,
         BlockEntityOp::Data(data) => a.data = data,
         BlockEntityOp::Menu(n) => a.menu = n,
-        BlockEntityOp::Model(model) => a.model = model,
+        BlockEntityOp::Model(model) => {
+            if a.model != model {
+                a.animation = None;
+            }
+            a.model = model;
+        }
+        BlockEntityOp::Animation(Some(_)) if a.model.is_none() => {
+            return Err("no model bound to animate".into());
+        }
+        BlockEntityOp::Animation(anim) => {
+            a.animation = anim.map(|x| AttachedAnimation {
+                name: x.name,
+                start: now,
+                speed: x.speed,
+                mode: match x.loop_mode {
+                    None => 0,
+                    Some(horizon_mods::AnimationLoop::Once) => 1,
+                    Some(horizon_mods::AnimationLoop::Repeat) => 2,
+                    Some(horizon_mods::AnimationLoop::Hold) => 3,
+                },
+            })
+        }
         BlockEntityOp::Detach => {
             m.set_attachment(None)?;
             // Only an entity made for this attachment and left empty goes.
@@ -853,6 +987,231 @@ mod tests {
         .unwrap();
         assert_eq!(
             get(&world).unwrap().attachment().unwrap().unwrap().model,
+            None
+        );
+    }
+
+    fn anim(json: serde_json::Value) -> Result<ModelAnimations, String> {
+        parse_model_animations(&serde_json::json!({ "animations": json }))
+    }
+    fn played(mode: u8, speed: f32) -> AttachedAnimation {
+        AttachedAnimation {
+            name: "a".into(),
+            start: 100,
+            speed,
+            mode,
+        }
+    }
+    #[test]
+    fn api54_animation_files_keep_their_loop_modes_and_never_loop_themselves() {
+        let a = anim(serde_json::json!({
+            "rep": {"loop": true, "animation_length": 1},
+            "hold": {"loop": "hold_on_last_frame"},
+            "once": {"loop": false},
+            "none": {},
+        }))
+        .unwrap();
+        let mode = |n: &str| (a[n].0.looping, a[n].1);
+        assert_eq!(mode("rep"), (false, 2));
+        assert_eq!(mode("hold"), (false, 3));
+        assert_eq!(mode("once"), (false, 1));
+        assert_eq!(mode("none"), (false, 1));
+    }
+    #[test]
+    fn api54_malformed_or_oversized_animation_files_are_errors() {
+        assert!(parse_model_animations(&serde_json::json!({})).is_err());
+        let rot = |frames: serde_json::Value| serde_json::json!({"a": {"bones": {"b": {"rotation": frames}}}});
+        assert!(
+            anim(rot(serde_json::json!({"nan": [0, 0, 0]})))
+                .unwrap_err()
+                .contains("finite")
+        );
+        assert!(
+            anim(rot(serde_json::json!({"0": [1e39, 0, 0]})))
+                .unwrap_err()
+                .contains("finite")
+        );
+        assert!(
+            anim(rot(serde_json::json!({"-1": [0, 0, 0]})))
+                .unwrap_err()
+                .contains("finite")
+        );
+        let frames = |n: usize| {
+            serde_json::Value::Object(
+                (0..n)
+                    .map(|i| (format!("{i}"), serde_json::json!([0, i, 0])))
+                    .collect(),
+            )
+        };
+        assert!(anim(rot(frames(ANIMATION_KEYFRAMES))).is_ok());
+        assert!(
+            anim(rot(frames(ANIMATION_KEYFRAMES + 1)))
+                .unwrap_err()
+                .contains("256 keyframes")
+        );
+        let bones = |n: usize| {
+            let b: serde_json::Map<_, _> = (0..n)
+                .map(|i| (format!("b{i}"), serde_json::json!({"scale": 2})))
+                .collect();
+            serde_json::json!({"a": {"bones": b}})
+        };
+        assert!(anim(bones(MODEL_BONES)).is_ok());
+        assert!(
+            anim(bones(MODEL_BONES + 1))
+                .unwrap_err()
+                .contains("128 bones")
+        );
+        let many = |n: usize| {
+            serde_json::Value::Object(
+                (0..n)
+                    .map(|i| (format!("a{i}"), serde_json::json!({})))
+                    .collect(),
+            )
+        };
+        assert!(anim(many(ANIMATIONS)).is_ok());
+        assert!(
+            anim(many(ANIMATIONS + 1))
+                .unwrap_err()
+                .contains("64 animations")
+        );
+        assert!(anim(serde_json::json!({"a": {"animation_length": -1}})).is_err());
+        // Molang it cannot evaluate counts as 0 (logged), never an error.
+        assert!(
+            anim(rot(
+                serde_json::json!({"0": ["math.sin(query.anim_time)", 0, 0]})
+            ))
+            .is_ok()
+        );
+    }
+    #[test]
+    fn api54_animation_time_by_loop_mode_speed_and_endpoints() {
+        let ms = |a: &AttachedAnimation, file: u8, now: i64, partial: f32| {
+            animation_millis(a, file, 2.0, now, partial)
+        };
+        // 40 ticks is the 2 s end; mode 0 takes the file's.
+        for mode in [1, 2, 3] {
+            assert_eq!(ms(&played(mode, 1.0), 1, 100, 0.0), Some(0));
+            assert_eq!(ms(&played(0, 1.0), mode, 100, 0.5), Some(25));
+        }
+        assert_eq!(ms(&played(1, 1.0), 0, 140, 0.0), Some(2000));
+        assert_eq!(ms(&played(1, 1.0), 0, 141, 0.0), None);
+        assert_eq!(ms(&played(3, 1.0), 0, 141, 0.0), Some(2000));
+        assert_eq!(ms(&played(3, 1.0), 0, 100_000, 0.0), Some(2000));
+        assert_eq!(ms(&played(2, 1.0), 0, 140, 0.0), Some(0));
+        assert_eq!(ms(&played(2, 1.0), 0, 150, 0.0), Some(500));
+        assert_eq!(ms(&played(0, 1.0), 2, 150, 0.0), Some(500));
+        // An override wins over the file.
+        assert_eq!(ms(&played(1, 1.0), 2, 150, 0.0), None);
+        // Speed scales time; 0 holds the first frame; before its start is its start.
+        assert_eq!(ms(&played(1, 2.0), 0, 110, 0.0), Some(1000));
+        assert_eq!(ms(&played(1, 0.0), 0, 1_000_000, 0.0), Some(0));
+        assert_eq!(ms(&played(2, 1.0), 0, 50, 0.0), Some(0));
+        // A zero-length repeat stays at 0 instead of dividing by zero.
+        assert_eq!(animation_millis(&played(2, 1.0), 0, 0.0, 500, 0.0), Some(0));
+        // Days of game time on, a repeat still lands on the tick.
+        let long = 100 + 24000 * 365 + 10;
+        assert_eq!(ms(&played(2, 1.0), 0, long, 0.0), Some(500));
+    }
+    #[test]
+    fn api54_linear_and_catmullrom_hit_their_keyframes_and_lerp_between() {
+        let a = anim(serde_json::json!({
+            "lin": {"bones": {"b": {"rotation": {"0": [0, 0, 0], "1": [0, 90, 0]}}}},
+            "cat": {"bones": {"b": {"position": {
+                "0": {"post": [0, 0, 0], "lerp_mode": "catmullrom"},
+                "1": {"post": [4, 0, 0], "lerp_mode": "catmullrom"},
+                "2": {"post": [0, 0, 0], "lerp_mode": "catmullrom"}}}}},
+        }))
+        .unwrap();
+        let bone = Part {
+            name: "b".into(),
+            pose: [0., 0., 0., 0., 0., 0., 1., 1., 1.],
+            polygons: vec![],
+            children: vec![],
+        };
+        let root = Part {
+            name: "root".into(),
+            pose: [0., 0., 0., 0., 0., 0., 1., 1., 1.],
+            polygons: vec![],
+            children: vec![bone.clone()],
+        };
+        let at = |name: &str, ms: i64| {
+            let mut p = Poses::new(&root);
+            a[name].0.apply(ms, 1.0, &mut p);
+            p.pose(&bone)
+        };
+        assert_eq!(at("lin", 0)[4], 0.0);
+        assert!((at("lin", 500)[4] - 45f32.to_radians()).abs() < 1e-6);
+        assert!((at("lin", 1000)[4] - 90f32.to_radians()).abs() < 1e-6);
+        assert!((at("lin", 5000)[4] - 90f32.to_radians()).abs() < 1e-6);
+        assert!(at("cat", 0)[0].abs() < 1e-6);
+        assert!((at("cat", 1000)[0] - 4.0).abs() < 1e-5);
+        assert!(at("cat", 2000)[0].abs() < 1e-5);
+        // Between keys a spline overshoots a straight line's midpoint.
+        assert!(at("cat", 500)[0] > 2.0);
+    }
+    #[test]
+    fn api54_an_animation_needs_a_model_starts_now_is_saved_and_stops_with_it() {
+        let mut world = world();
+        container(&mut world);
+        world.game_time = 1234;
+        let op = |a: Option<&str>| {
+            BlockEntityOp::Animation(a.map(|name| horizon_mods::BlockEntityAnimation {
+                name: name.into(),
+                speed: 1.5,
+                loop_mode: Some(horizon_mods::AnimationLoop::Hold),
+            }))
+        };
+        let run = |w: &mut World, op| apply(w, KEY, "demo:crusher", "machine", op);
+        run(&mut world, BlockEntityOp::Attach { ticking: false }).unwrap();
+        assert!(
+            run(&mut world, op(Some("spin")))
+                .unwrap_err()
+                .contains("no model")
+        );
+        let model =
+            || BlockEntityOp::Model(Some(("demo:forge".into(), "demo:entity/forge".into())));
+        run(&mut world, model()).unwrap();
+        run(&mut world, op(Some("spin"))).unwrap();
+        let want = Some(AttachedAnimation {
+            name: "spin".into(),
+            start: 1234,
+            speed: 1.5,
+            mode: 3,
+        });
+        let BlockEntity::Mod(m) = save_and_load(&world.block_entities[&KEY]) else {
+            panic!("not a mod block entity")
+        };
+        assert_eq!(m.attachment().unwrap().unwrap().animation, want);
+        // The same model again keeps it; none stops it.
+        run(&mut world, model()).unwrap();
+        assert_eq!(
+            get(&world)
+                .unwrap()
+                .attachment()
+                .unwrap()
+                .unwrap()
+                .animation,
+            want
+        );
+        run(&mut world, op(None)).unwrap();
+        assert_eq!(
+            get(&world)
+                .unwrap()
+                .attachment()
+                .unwrap()
+                .unwrap()
+                .animation,
+            None
+        );
+        run(&mut world, op(Some("spin"))).unwrap();
+        run(&mut world, BlockEntityOp::Model(None)).unwrap();
+        assert_eq!(
+            get(&world)
+                .unwrap()
+                .attachment()
+                .unwrap()
+                .unwrap()
+                .animation,
             None
         );
     }

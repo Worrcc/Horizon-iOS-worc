@@ -2828,6 +2828,26 @@ API 51: a model the game draws at the block, as data.
 | `model` | `string` | `<namespace>:<path>` for a loaded content mod's `assets/<namespace>/geo/<path>.geo.json`: Bedrock geometry, as an entity's own model reads it (bones, pivots, rotations, cubes), at most 128 bones and 1024 cubes, else nothing is drawn. |
 | `texture` | `string` | `<namespace>:<path>` for `assets/<namespace>/textures/<path>.png` (`ruby:entity/forge`, `ruby:block/forge`) in the game's atlas. |
 
+### enum `animation-loop`
+
+API 54: how a block entity's animation repeats.
+
+| Case | |
+| --- | --- |
+| `once` | Plays once, then the model stands in its rest pose. |
+| `repeat` | Starts again at its end. |
+| `hold` | Stays on its last frame. |
+
+### record `block-entity-animation`
+
+API 54: a keyframe animation of the block entity's model, as data.
+
+| Field | Type | |
+| --- | --- | --- |
+| `name` | `string` | The animation's name (`animation.forge.spin`) in the bound model's `assets/<namespace>/animations/<path>.animation.json`: Bedrock keyframes as Blockbench exports for GeckoLib (bones' rotation, position and scale; linear or catmullrom; numbers, [x, y, z] and constant arithmetic, other Molang counts as 0, logged). 1..=256 characters. |
+| `speed` | `f32` | How fast it plays: 1 real time, 0..=16 (0 holds its first frame). |
+| `loop-mode` | `option<animation-loop>` | None: as the file's `loop` says (true repeats, `hold_on_last_frame` holds, false or none plays once). |
+
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `attach` | `func(dimension: string, pos: block-entity-pos, ticking: bool) -> result<_, string>` | Attach (or, when already attached by this mod, change only `ticking`). |
@@ -2837,6 +2857,7 @@ API 51: a model the game draws at the block, as data.
 | `set-data` | `func(dimension: string, pos: block-entity-pos, data: list<u8>) -> result<_, string>` | Replace the data blob, at most 4096 bytes. |
 | `bind-menu` | `func(dimension: string, pos: block-entity-pos, data-slots: u32) -> result<_, string>` | Show the first `data-slots` slots (0..8; 0 unbinds) as the block's container menu data, as a furnace's flame and arrow: a player who opens the block sees them, and changes are sent while the menu is open. Values outside -32768..32767 are clamped. The block's container menu must have that many data slots (a furnace menu has 4: lit time left, lit total, progress, progress total), else the write fails. Saved with the attachment; replaces the block's own menu data while bound. |
 | `set-model` | `func(dimension: string, pos: block-entity-pos, model: option<block-entity-model>) -> result<_, string>` | API 51: draw `model` at the block (none stops), unturned, its Bedrock origin at the middle of the block's floor, lit by the block's light, within 64 blocks. Saved with the attachment. A model that is not in a loaded content mod is refused when the write is applied (logged). At most 64 distinct models per mod. Drawn by the game that runs the server mod (single player, a LAN host); not sent to other players yet. |
+| `set-animation` | `func(dimension: string, pos: block-entity-pos, animation: option<block-entity-animation>) -> result<_, string>` | API 54: play `animation` on the block's bound model (`set-model`) from the game time the write is applied (none stops; setting it again starts it over). Drawn by the game each frame from its own clock, with no call to the mod. Saved with the attachment; binding another model or none stops it. Refused when the write is applied (logged) if the attachment has no model then. A file that does not load (over 1 MiB, more than 64 animations, 128 bones per animation or 256 keyframes per channel, or malformed) draws the model unanimated (logged once), as a name not in it does. At most 64 distinct names per mod. Drawn where `set-model` is: not sent to other players yet. |
 
 ## `fake-player`
 

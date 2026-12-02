@@ -127,7 +127,7 @@ pub const ATTACHMENT_SLOTS: usize = 8;
 pub const ATTACHMENT_DATA: usize = 4096;
 /// API 49: one WASM server mod's data on a mod block entity. `made` says the
 /// host created the block entity for it, so detaching may remove it again.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModAttachment {
     pub owner: String,
     pub slots: Vec<i32>,
@@ -140,6 +140,20 @@ pub struct ModAttachment {
     /// API 51: the geometry and texture ids the client draws at the block,
     /// saved as `model` and `texture` only when set.
     pub model: Option<(String, String)>,
+    /// API 54: the animation the client plays on `model`, saved as
+    /// `animation` only when set.
+    pub animation: Option<AttachedAnimation>,
+}
+/// API 54: an animation of the bound model's animation file, by name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AttachedAnimation {
+    pub name: String,
+    /// The game time it started at.
+    pub start: i64,
+    /// 0..=16, 1 real time.
+    pub speed: f32,
+    /// 0 as the file says, 1 once, 2 repeat, 3 hold.
+    pub mode: u8,
 }
 impl ModAttachment {
     /// The menu data its bound slots show: zero-padded, clamped to what a
@@ -299,6 +313,32 @@ impl ModBlockEntity {
             )),
             _ => return Err("malformed block entity attachment".into()),
         };
+        let animation = match get("animation") {
+            None => None,
+            Some(Tag::Compound(a)) => {
+                let get = |k: &str| a.get(&JavaString::from(k));
+                let (
+                    Some(Tag::String(name)),
+                    Some(Tag::Long(start)),
+                    Some(Tag::Float(speed)),
+                    Some(Tag::Byte(mode @ 0..=3)),
+                ) = (get("name"), get("start"), get("speed"), get("mode"))
+                else {
+                    return Err("malformed block entity attachment".into());
+                };
+                let speed = f32::from_bits(*speed);
+                if !(0.0..=16.0).contains(&speed) {
+                    return Err("malformed block entity attachment".into());
+                }
+                Some(AttachedAnimation {
+                    name: name.to_string().map_err(|_| "animation is not UTF-8")?,
+                    start: *start,
+                    speed,
+                    mode: *mode as u8,
+                })
+            }
+            Some(_) => return Err("malformed block entity attachment".into()),
+        };
         if owner.is_empty() || slots.len() > ATTACHMENT_SLOTS || data.len() > ATTACHMENT_DATA {
             return Err("malformed block entity attachment".into());
         }
@@ -310,6 +350,7 @@ impl ModBlockEntity {
             made: *made != 0,
             menu,
             model,
+            animation,
         }))
     }
     /// API 49: replace (or with None remove) the attachment. Refuses to
@@ -331,6 +372,9 @@ impl ModBlockEntity {
             || a.slots.len() > ATTACHMENT_SLOTS
             || a.data.len() > ATTACHMENT_DATA
             || a.menu as usize > ATTACHMENT_SLOTS
+            || a.animation
+                .as_ref()
+                .is_some_and(|x| !(0.0..=16.0).contains(&x.speed) || x.mode > 3)
         {
             return Err("block entity attachment out of bounds".into());
         }
@@ -349,6 +393,15 @@ impl ModBlockEntity {
             if let Some((model, texture)) = &a.model {
                 c.insert("model".into(), Tag::String(model.as_str().into()));
                 c.insert("texture".into(), Tag::String(texture.as_str().into()));
+            }
+            if let Some(a) = &a.animation {
+                let anim = Tag::compound([
+                    ("name", Tag::String(a.name.as_str().into())),
+                    ("start", Tag::Long(a.start)),
+                    ("speed", Tag::Float(a.speed.to_bits())),
+                    ("mode", Tag::Byte(a.mode as i8)),
+                ]);
+                c.insert("animation".into(), anim);
             }
         }
         self.nbt.insert(key, tag);
@@ -957,13 +1010,31 @@ mod tests {
             made: false,
             menu: 0,
             model: None,
+            animation: None,
         };
         m.set_attachment(Some(&a)).unwrap();
         assert_eq!(m.attachment(), Ok(Some(a.clone())));
         let mut modelled = a.clone();
         modelled.model = Some(("ruby:forge".into(), "ruby:entity/forge".into()));
         m.set_attachment(Some(&modelled)).unwrap();
-        assert_eq!(m.attachment(), Ok(Some(modelled)));
+        assert_eq!(m.attachment(), Ok(Some(modelled.clone())));
+        // API 54: its animation, saved; out of bounds it is never written.
+        let mut animated = modelled.clone();
+        animated.animation = Some(AttachedAnimation {
+            name: "animation.forge.spin".into(),
+            start: -5,
+            speed: 0.25,
+            mode: 2,
+        });
+        m.set_attachment(Some(&animated)).unwrap();
+        assert_eq!(m.attachment(), Ok(Some(animated.clone())));
+        for (speed, mode) in [(f32::NAN, 0), (17.0, 0), (1.0, 4)] {
+            let mut bad = animated.clone();
+            bad.animation.as_mut().unwrap().speed = speed;
+            bad.animation.as_mut().unwrap().mode = mode;
+            assert!(m.set_attachment(Some(&bad)).is_err());
+        }
+        assert_eq!(m.attachment(), Ok(Some(animated)));
         let mut big = a.clone();
         big.slots = vec![0; 9];
         assert!(m.set_attachment(Some(&big)).is_err());

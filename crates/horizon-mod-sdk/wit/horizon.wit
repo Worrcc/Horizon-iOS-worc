@@ -3001,6 +3001,42 @@ interface block-entities {
     /// most 64 distinct models per mod. Drawn by the game that runs the
     /// server mod (single player, a LAN host); not sent to other players yet.
     set-model: func(dimension: string, pos: block-entity-pos, model: option<block-entity-model>) -> result<_, string>;
+    /// API 54: how a block entity's animation repeats.
+    enum animation-loop {
+        /// Plays once, then the model stands in its rest pose.
+        once,
+        /// Starts again at its end.
+        repeat,
+        /// Stays on its last frame.
+        hold,
+    }
+    /// API 54: a keyframe animation of the block entity's model, as data.
+    record block-entity-animation {
+        /// The animation's name (`animation.forge.spin`) in the bound model's
+        /// `assets/<namespace>/animations/<path>.animation.json`: Bedrock
+        /// keyframes as Blockbench exports for GeckoLib (bones' rotation,
+        /// position and scale; linear or catmullrom; numbers, [x, y, z] and
+        /// constant arithmetic, other Molang counts as 0, logged). 1..=256
+        /// characters.
+        name: string,
+        /// How fast it plays: 1 real time, 0..=16 (0 holds its first frame).
+        speed: f32,
+        /// None: as the file's `loop` says (true repeats,
+        /// `hold_on_last_frame` holds, false or none plays once).
+        loop-mode: option<animation-loop>,
+    }
+    /// API 54: play `animation` on the block's bound model (`set-model`) from
+    /// the game time the write is applied (none stops; setting it again
+    /// starts it over). Drawn by the game each frame from its own clock, with
+    /// no call to the mod. Saved with the attachment; binding another model or
+    /// none stops it. Refused when the write is applied (logged) if the
+    /// attachment has no model then. A
+    /// file that does not load (over 1 MiB, more than 64 animations, 128
+    /// bones per animation or 256 keyframes per channel, or malformed) draws
+    /// the model unanimated (logged once), as a name not in it does. At most
+    /// 64 distinct names per mod. Drawn where `set-model` is: not sent to
+    /// other players yet.
+    set-animation: func(dimension: string, pos: block-entity-pos, animation: option<block-entity-animation>) -> result<_, string>;
 }
 
 /// API 49, experimental. Requires capabilities and experimental opt-ins

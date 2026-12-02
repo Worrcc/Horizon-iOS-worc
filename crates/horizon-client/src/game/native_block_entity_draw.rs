@@ -338,6 +338,12 @@ pub(super) struct KeptGeometry {
     /// API 51: server mods' block entity models, baked by id (None: it did not load).
     #[cfg(feature = "mods")]
     pub(super) models: FxHashMap<String, Option<std::sync::Arc<horizon_client::mobs::Part>>>,
+    /// API 54: their animation files, by model id (None: it did not load).
+    #[cfg(feature = "mods")]
+    pub(super) animations: FxHashMap<
+        String,
+        Option<std::sync::Arc<super::server_mod_block_entities::ModelAnimations>>,
+    >,
 }
 
 impl KeptGeometry {
@@ -401,6 +407,8 @@ impl KeptGeometry {
         self.entries.clear();
         #[cfg(feature = "mods")]
         self.models.clear();
+        #[cfg(feature = "mods")]
+        self.animations.clear();
     }
 }
 
@@ -507,11 +515,17 @@ impl Game<'_> {
             #[cfg(feature = "mods")]
             {
                 let native = draw.vertices.len();
-                self.draw_attached_model(&mut kept.models, entity, &mut draw);
-                // A server mod's model alone stands still: kept until its block entity changes.
+                let k = &mut *kept;
+                let animated =
+                    self.draw_attached_model(&mut k.models, &mut k.animations, entity, &mut draw);
+                if animated {
+                    draw.kept = false;
+                }
+                // A server mod's model alone stands still unless animated: kept until its
+                // block entity changes.
                 // shortcut: drawn within DEFAULT_BOUNDS' culling, so a model wider than 3
                 // blocks pops at the screen's edge; give it bounds when one needs them.
-                if native == start && draw.vertices.len() > start {
+                if native == start && !animated && draw.vertices.len() > start {
                     draw.kept = true;
                 }
             }

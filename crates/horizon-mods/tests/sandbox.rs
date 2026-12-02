@@ -389,6 +389,15 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         assert!(status.success());
         let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
         std::fs::write(dir.join("transfer53.hmod"), Package::write(&event_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
+        // API 54: the same guest with its block entity animation commands.
+        let status = Command::new(env!("CARGO"))
+            .current_dir(&root)
+            .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "anim54"])
+            .env("CARGO_TARGET_DIR", root.join("target"))
+            .status().unwrap();
+        assert!(status.success());
+        let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
+        std::fs::write(dir.join("anim54.hmod"), Package::write(&models_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
         // Config (SDK only, no host function, so no level): the same guest with
         // capability storage, which its config commands use.
         let config_manifest = event_manifest.replacen("\"registries-read\"]", "\"registries-read\", \"storage\"]", 1);
@@ -4521,6 +4530,9 @@ mod text52;
 
 #[path = "transfer53/mod.rs"]
 mod transfer53;
+
+#[path = "anim54/mod.rs"]
+mod anim54;
 
 #[path = "config/mod.rs"]
 mod config;

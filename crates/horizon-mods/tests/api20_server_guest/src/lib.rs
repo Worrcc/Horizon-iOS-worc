@@ -4,10 +4,14 @@ use horizon_mod_sdk::server::{
     TeleportTarget, channel, players, server_hooks, world,
 };
 mod advancements47;
+#[cfg(feature = "anim54")]
+mod anim54;
 #[cfg(feature = "api50")]
 mod api50;
 #[cfg(feature = "blockentities49")]
 mod blockentities49;
+#[cfg(feature = "config")]
+mod config;
 mod death38;
 mod displays46;
 #[cfg(feature = "events48")]
@@ -26,8 +30,6 @@ mod recipes36;
 mod text52;
 #[cfg(feature = "transfer53")]
 mod transfer53;
-#[cfg(feature = "config")]
-mod config;
 mod world36;
 mod worldgen43;
 struct Guest;
@@ -58,6 +60,7 @@ impl ServerMod for Guest {
                 .command("models51")
                 .command("text52")
                 .command("transfer53")
+                .command("anim54")
                 .command("config")
                 .command("pw31")
                 .command("w36")
@@ -257,6 +260,10 @@ impl ServerMod for Guest {
         #[cfg(feature = "transfer53")]
         if name == "transfer53" {
             return transfer53::run(args);
+        }
+        #[cfg(feature = "anim54")]
+        if name == "anim54" {
+            return anim54::run(args);
         }
         #[cfg(feature = "config")]
         if name == "config" {

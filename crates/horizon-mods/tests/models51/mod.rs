@@ -7,7 +7,7 @@ use horizon_mods::{
 const ID: &str = "test_api20_server";
 /// blockentities49's world: (0,64,0) attached by this mod, (2,64,0) by
 /// another, (3,64,0) a content block with nothing.
-struct View;
+pub(super) struct View;
 impl WorldView for View {
     fn block(&self, dim: &str, x: i32, y: i32, z: i32) -> Option<String> {
         if !self.has_dimension(dim) || y != 64 || z != 0 {
@@ -52,7 +52,7 @@ impl WorldView for View {
         }))
     }
 }
-fn player() -> ServerPlayer {
+pub(super) fn player() -> ServerPlayer {
     ServerPlayer {
         id: "alice".into(),
         name: "Alice".into(),

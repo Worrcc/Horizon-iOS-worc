@@ -3,13 +3,15 @@
 use super::*;
 use server_bindings::horizon::mods::block_entities;
 
-pub use block_entities::BlockEntityState;
+pub use block_entities::{AnimationLoop, BlockEntityAnimation, BlockEntityState};
 pub const API49_CALLS: usize = 64;
 pub const API49_TICKS: usize = 32;
 pub const BLOCK_ENTITY_SLOTS: usize = 8;
 pub const BLOCK_ENTITY_DATA: usize = 4096;
 /// API 51: distinct models one mod may bind (`set-model`).
 pub const BLOCK_ENTITY_MODELS: usize = 64;
+/// API 54: distinct animation names one mod may play (`set-animation`).
+pub const BLOCK_ENTITY_ANIMATIONS: usize = 64;
 
 /// What a lent world knows of one attachment: its owner and contents.
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +31,8 @@ pub enum BlockEntityOp {
     Menu(u32),
     /// API 51: the geometry and texture ids drawn at the block; None stops.
     Model(Option<(String, String)>),
+    /// API 54: the animation the bound model plays; None stops.
+    Animation(Option<BlockEntityAnimation>),
 }
 /// Applied after hooks; the game rechecks owner, version and the block.
 #[derive(Clone, Debug, PartialEq)]
@@ -136,6 +140,12 @@ pub fn validate_block_entity(op: &BlockEntityOp) -> Result<(), String> {
         BlockEntityOp::Model(Some((_, texture))) if !model_id(texture, "textures", ".png") => {
             Err("texture is <namespace>:<path> of textures/<path>.png".into())
         }
+        BlockEntityOp::Animation(Some(a)) if a.name.is_empty() || a.name.len() > 256 => {
+            Err("animation name is 1..=256 characters".into())
+        }
+        BlockEntityOp::Animation(Some(a)) if !(0.0..=16.0).contains(&a.speed) => {
+            Err("animation speed is 0..=16".into())
+        }
         _ => Ok(()),
     }
 }
@@ -220,6 +230,15 @@ impl State {
                     models.insert(model.clone());
                 }
             }
+            BlockEntityOp::Animation(Some(ref a)) => {
+                let names = &mut self.block_entity_animations;
+                if !names.contains(&a.name) {
+                    if names.len() >= BLOCK_ENTITY_ANIMATIONS {
+                        return Err("at most 64 distinct block entity animations per mod".into());
+                    }
+                    names.insert(a.name.clone());
+                }
+            }
             _ => {}
         }
         self.out.push(Output::BlockEntityWrite(BlockEntityWrite {
@@ -293,6 +312,14 @@ impl block_entities::Host for State {
         let op = BlockEntityOp::Model(model.map(|m| (m.model, m.texture)));
         self.block_entity_write(dimension, pos, op)
     }
+    fn set_animation(
+        &mut self,
+        dimension: String,
+        pos: block_entities::BlockEntityPos,
+        animation: Option<BlockEntityAnimation>,
+    ) -> Result<(), String> {
+        self.block_entity_write(dimension, pos, BlockEntityOp::Animation(animation))
+    }
 }
 
 #[cfg(test)]
@@ -309,6 +336,26 @@ mod tests {
         let model = |m: &str, t: &str| BlockEntityOp::Model(Some((m.into(), t.into())));
         assert!(validate_block_entity(&model("ruby:forge", "ruby:entity/forge")).is_ok());
         assert!(validate_block_entity(&BlockEntityOp::Model(None)).is_ok());
+        let anim = |name: &str, speed: f32| {
+            BlockEntityOp::Animation(Some(BlockEntityAnimation {
+                name: name.into(),
+                speed,
+                loop_mode: None,
+            }))
+        };
+        assert!(validate_block_entity(&anim("animation.forge.spin", 0.0)).is_ok());
+        assert!(validate_block_entity(&anim("a", 16.0)).is_ok());
+        assert!(validate_block_entity(&BlockEntityOp::Animation(None)).is_ok());
+        for bad in [
+            anim("", 1.0),
+            anim(&"a".repeat(257), 1.0),
+            anim("a", -0.5),
+            anim("a", 16.5),
+            anim("a", f32::NAN),
+            anim("a", f32::INFINITY),
+        ] {
+            assert!(validate_block_entity(&bad).is_err(), "{bad:?}");
+        }
         for (m, t) in [
             ("minecraft:forge", "ruby:entity/forge"),
             ("forge", "ruby:entity/forge"),
