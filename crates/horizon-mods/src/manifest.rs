@@ -145,9 +145,12 @@ pub enum Capability {
     Bossbars,
     Scoreboard,
     Teams,
+    /// API 47: server advancement changes and read-only registry queries.
+    Advancements,
+    RegistriesRead,
 }
 impl Capability {
-    pub const ALL: [Capability; 25] = [
+    pub const ALL: [Capability; 27] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -173,6 +176,8 @@ impl Capability {
         Capability::Bossbars,
         Capability::Scoreboard,
         Capability::Teams,
+        Capability::Advancements,
+        Capability::RegistriesRead,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -191,6 +196,8 @@ impl Capability {
                 | Capability::Bossbars
                 | Capability::Scoreboard
                 | Capability::Teams
+                | Capability::Advancements
+                | Capability::RegistriesRead
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -221,6 +228,8 @@ impl Capability {
             Capability::Bossbars => "bossbars",
             Capability::Scoreboard => "scoreboard",
             Capability::Teams => "teams",
+            Capability::Advancements => "advancements",
+            Capability::RegistriesRead => "registries-read",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -245,6 +254,8 @@ impl Capability {
                 | Capability::Bossbars
                 | Capability::Scoreboard
                 | Capability::Teams
+                | Capability::Advancements
+                | Capability::RegistriesRead
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -283,6 +294,8 @@ impl Capability {
             Capability::Bossbars => "show its own boss bars to players",
             Capability::Scoreboard => "create and display its own objectives and scores",
             Capability::Teams => "manage its own teams and their player rules",
+            Capability::Advancements => "read, award and revoke players’ advancement criteria",
+            Capability::RegistriesRead => "read loaded block, item and entity registries and tags",
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::Net => "exchange messages with other server mods",
@@ -356,6 +369,8 @@ impl fmt::Display for Capability {
             Capability::Bossbars => "bossbars",
             Capability::Scoreboard => "scoreboard",
             Capability::Teams => "teams",
+            Capability::Advancements => "advancements",
+            Capability::RegistriesRead => "registries-read",
         };
         f.write_str(name)
     }

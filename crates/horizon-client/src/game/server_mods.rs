@@ -1051,13 +1051,31 @@ pub(super) mod run {
             mut host: Option<&mut LanHost>,
             run: impl FnOnce(&mut horizon_mods::Mods) -> R + Send,
         ) -> R {
-            if !self.mods.mods.wants_machines() {
+            if !self.mods.mods.wants_machines() && !self.mods.mods.wants_advancements() {
                 return run(&mut self.mods.mods);
             }
             let displays = self.mods.mods.server_display_loan();
             let mut mods = std::mem::take(&mut self.mods.mods);
-            let result = mods.with_machines(
+            let result = mods.with_server_requests(
                 |request, world| {
+                    use horizon_mods::{ServerReply, ServerRequest};
+                    let Some(world) = world else {
+                        let data = displays.take();
+                        let had_displays = data.is_some();
+                        if let Some(data) = data {
+                            self.restore_mod_displays(data);
+                        }
+                        let result = match request {
+                            ServerRequest::Advancement(request) => self
+                                .wasm_advancement(request, host.as_deref_mut())
+                                .map(ServerReply::Advancement),
+                            ServerRequest::Destroy(_) => Err("world unavailable".into()),
+                        };
+                        if had_displays {
+                            displays.lend(self.take_mod_displays());
+                        }
+                        return result;
+                    };
                     let world: &mut dyn std::any::Any = world;
                     let lent = world
                         .downcast_mut::<LentWorld>()
@@ -1072,7 +1090,14 @@ pub(super) mod run {
                     } else {
                         false
                     };
-                    let result = self.wasm_destroy(request, host.as_deref_mut());
+                    let result = match request {
+                        ServerRequest::Destroy(request) => self
+                            .wasm_destroy(request, host.as_deref_mut())
+                            .map(ServerReply::Destroyed),
+                        ServerRequest::Advancement(request) => self
+                            .wasm_advancement(request, host.as_deref_mut())
+                            .map(ServerReply::Advancement),
+                    };
                     if had_displays {
                         displays.lend(self.take_mod_displays());
                     }

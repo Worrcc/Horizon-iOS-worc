@@ -7,13 +7,20 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 46;
+pub const LEVEL: u32 = 47;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 249] = [
+pub const FUNCTIONS: [(&str, u32); 256] = [
+    ("advancements.award-criterion", 47),
+    ("advancements.revoke-criterion", 47),
+    ("advancements.has-advancement", 47),
+    ("advancements.list-progress", 47),
+    ("registries-read.list-ids", 47),
+    ("registries-read.tag-contains", 47),
+    ("registries-read.tag-members", 47),
     ("bossbars.create", 46),
     ("bossbars.set-progress", 46),
     ("bossbars.set-title", 46),

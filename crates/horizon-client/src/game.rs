@@ -344,6 +344,8 @@ mod sculk_fixture;
 mod server_links;
 #[cfg(feature = "mods")]
 mod server_mod_actions;
+#[cfg(any(feature = "mods", test))]
+mod server_mod_advancements;
 #[cfg(feature = "mods")]
 mod server_mod_displays;
 #[cfg(feature = "mods")]
@@ -352,6 +354,8 @@ mod server_mod_effects;
 mod server_mod_energy;
 #[cfg(feature = "mods")]
 mod server_mod_machines;
+#[cfg(any(feature = "mods", test))]
+mod server_mod_registries;
 #[cfg(feature = "mods")]
 mod server_mod_storage;
 #[cfg(feature = "mods")]
@@ -12870,6 +12874,8 @@ impl Game<'_> {
         self.fns = Default::default();
         (self.world_tables, self.health_resources) =
             self.build_world_tables(false, &level.enabled_features)?;
+        #[cfg(feature = "mods")]
+        self.refresh_mod_registries();
         self.damage_tag_generation = self.damage_tag_generation.wrapping_add(1);
         // Native tag reads use the lock to tell that the tag tables are ready.
         self.session_lock = Some(session_lock);
@@ -20693,6 +20699,8 @@ impl Game<'_> {
             Ok((tables, health)) => {
                 self.world_tables = tables;
                 self.health_resources = health;
+                #[cfg(feature = "mods")]
+                self.refresh_mod_registries();
             }
             Err(e) => {
                 log::warn!("Horizon: the world's data packs are not applied: {e}");

@@ -60,7 +60,17 @@ pub struct DestroyRequest {
     pub collect: bool,
 }
 type Reply = Result<Vec<MachineStack>, String>;
-type Message = (DestroyRequest, SyncSender<Reply>);
+#[derive(Clone, Debug)]
+pub enum ServerRequest {
+    Destroy(DestroyRequest),
+    Advancement(AdvancementRequest),
+}
+#[derive(Debug)]
+pub enum ServerReply {
+    Destroyed(Vec<MachineStack>),
+    Advancement(AdvancementReply),
+}
+type Message = (ServerRequest, SyncSender<Result<ServerReply, String>>);
 pub(super) type Bridge = Arc<Mutex<Option<Sender<Message>>>>;
 #[derive(Default)]
 pub(super) struct MachineState {
@@ -192,27 +202,30 @@ impl State {
         if !channel_host::allowance(&mut self.machines.destroy_budget, self.snapshot.tick, 64) {
             return Err("at most 64 destroy requests per mod per tick".into());
         }
+        match self.server_request(ServerRequest::Destroy(DestroyRequest {
+            mod_id: self.id.clone(),
+            dimension,
+            pos,
+            tool,
+            collect,
+        }))? {
+            ServerReply::Destroyed(stacks) => Ok(stacks),
+            _ => Err("unexpected machine reply".into()),
+        }
+    }
+    pub(super) fn server_request(&self, request: ServerRequest) -> Result<ServerReply, String> {
         let bridge = self
             .machines
             .bridge
             .lock()
-            .map_err(|_| "machine host unavailable")?
+            .map_err(|_| "server host unavailable")?
             .clone()
-            .ok_or("machine host unavailable in this hook")?;
+            .ok_or("server host unavailable in this hook")?;
         let (reply, answer) = mpsc::sync_channel(0);
         bridge
-            .send((
-                DestroyRequest {
-                    mod_id: self.id.clone(),
-                    dimension,
-                    pos,
-                    tool,
-                    collect,
-                },
-                reply,
-            ))
-            .map_err(|_| "machine host stopped")?;
-        answer.recv().map_err(|_| "machine host stopped")?
+            .send((request, reply))
+            .map_err(|_| "server host stopped")?;
+        answer.recv().map_err(|_| "server host stopped")?
     }
     fn menu_player(&self, player: &str) -> Result<ServerPlayer, String> {
         self.snapshot
@@ -461,7 +474,23 @@ impl Mods {
         mut handle: impl FnMut(DestroyRequest, &mut dyn WorldView) -> Reply,
         run: impl FnOnce(&mut Self) -> R + Send,
     ) -> R {
-        if !self.wants_machines() {
+        self.with_server_requests(
+            |request, world| match request {
+                ServerRequest::Destroy(request) => {
+                    handle(request, world.ok_or("world unavailable")?).map(ServerReply::Destroyed)
+                }
+                ServerRequest::Advancement(_) => Err("advancement host unavailable".into()),
+            },
+            run,
+        )
+    }
+    /// Synchronous server requests; the existing machine API remains an adapter.
+    pub fn with_server_requests<R: Send>(
+        &mut self,
+        mut handle: impl FnMut(ServerRequest, Option<&mut dyn WorldView>) -> Result<ServerReply, String>,
+        run: impl FnOnce(&mut Self) -> R + Send,
+    ) -> R {
+        if !self.wants_machines() && !self.wants_advancements() {
             return run(self);
         }
         let (sender, requests) = mpsc::channel();
@@ -487,10 +516,10 @@ impl Mods {
             });
             for (request, reply) in requests {
                 let result = match world.lock() {
-                    Ok(mut w) => match w.as_mut() {
-                        Some(w) => handle(request, w.as_mut()),
-                        None => Err("world unavailable".into()),
-                    },
+                    Ok(mut w) => handle(
+                        request,
+                        w.as_mut().map(|w| w.as_mut() as &mut dyn WorldView),
+                    ),
                     Err(_) => Err("world unavailable".into()),
                 };
                 let _ = reply.send(result);

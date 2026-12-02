@@ -32,6 +32,8 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `bossbars` | [`bossbars`](#bossbars) | show its own boss bars to players |
 | `scoreboard` | [`scoreboard`](#scoreboard) | create and display its own objectives and scores |
 | `teams` | [`teams`](#teams) | manage its own teams and their player rules |
+| `advancements` | [`advancements`](#advancements) | read, award and revoke players’ advancement criteria |
+| `registries-read` | [`registries-read`](#registries-read) | read loaded block, item and entity registries and tags |
 
 ## World `channel-host`
 
@@ -51,7 +53,7 @@ A client mod: runs in the player's game.
 
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
 
-- Imports (what the game offers): `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`
+- Imports (what the game offers): `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`
 - Exports (what the mod provides): `server-events`, `net-events`
 
 ## World `horizon-ui-mod`
@@ -2647,3 +2649,43 @@ API 46, experimental: mod-owned teams in data/minecraft/scoreboard.dat. Requires
 | `set-colour` | `func(name: string, colour: option<string>) -> result<_, string>` | Any vanilla team colour; none resets to the default. |
 | `set-friendly-fire` | `func(name: string, enabled: bool) -> result<_, string>` | Maps directly to the engine team's allow_friendly_fire. |
 | `set-name-tag-visibility` | `func(name: string, visibility: string) -> result<_, string>` | always, never, hideForOtherTeams, hideForOwnTeam; maps to nametag_visibility. |
+
+## `advancements`
+
+Access: capability `advancements`.
+
+API 47, experimental. Requires capability and experimental opt-in `advancements`. Online players use canonical hyphenated UUIDs. Loaded advancement ids include data packs and mod namespaces; unknown ids or criteria are errors. Awards run vanilla rewards and progress notifications. Available in ordinary server event/tick dispatch and commands. Init, lifecycle, save and respawn hooks return errors. While a player's context is active, only that player can be targeted. At most 64 calls per mod per tick, including invalid calls. Pages contain at most 128 entries, in advancement tree order.
+
+### record `progress-entry`
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `string` |  |
+| `done` | `bool` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `award-criterion` | `func(player: string, advancement-id: string, criterion: string) -> result<bool, string>` | True if the criterion changed; repeated awards are false. |
+| `revoke-criterion` | `func(player: string, advancement-id: string, criterion: string) -> result<bool, string>` | True if the criterion changed; repeated revocations are false. |
+| `has-advancement` | `func(player: string, advancement-id: string) -> result<bool, string>` | Whether all requirement groups of this loaded advancement are complete. |
+| `list-progress` | `func(player: string, offset: u32, limit: u32) -> result<list<progress-entry>, string>` | All loaded advancements, including those without progress. Limit is 1..128. |
+
+## `registries-read`
+
+Access: capability `registries-read`.
+
+API 47, experimental. Requires capability and experimental opt-in `registries-read`. Read-only loaded registry ids and resolved data-pack tags, including mod content. At most 64 calls per mod per tick, including invalid calls. Pages are sorted by id; limit must be 1..128. Unknown tags or ids are errors. No leading # on tag ids. No capability `world` needed.
+
+### enum `registry-kind`
+
+| Case | |
+| --- | --- |
+| `block` |  |
+| `item` |  |
+| `entity` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `list-ids` | `func(kind: registry-kind, offset: u32, limit: u32) -> result<list<string>, string>` | List unique ids in this registry, in lexicographic order. |
+| `tag-contains` | `func(kind: registry-kind, tag: string, id: string) -> result<bool, string>` | Test membership of a known id in a known resolved tag. |
+| `tag-members` | `func(kind: registry-kind, tag: string, offset: u32, limit: u32) -> result<list<string>, string>` | List members of a known tag, in lexicographic order. |

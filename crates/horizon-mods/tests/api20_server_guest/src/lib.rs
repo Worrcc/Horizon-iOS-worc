@@ -3,6 +3,7 @@ use horizon_mod_sdk::server::{
     Args, BlockChangePos, BlockPos, BreakOptions, Player, PlayerPoint, Registration, ServerMod,
     TeleportTarget, channel, players, server_hooks, world,
 };
+mod advancements47;
 mod death38;
 mod displays46;
 mod interop39;
@@ -36,6 +37,7 @@ impl ServerMod for Guest {
                 .command("net42")
                 .command("worldgen43")
                 .command("displays46")
+                .command("advancements47")
                 .command("pw31")
                 .command("w36")
                 .command("behaviour29")
@@ -185,6 +187,9 @@ impl ServerMod for Guest {
         }
         if name == "net42" {
             return net42::run(player, args);
+        }
+        if name == "advancements47" {
+            return advancements47::run(player, args);
         }
         if name == "displays46" {
             return displays46::run(args);

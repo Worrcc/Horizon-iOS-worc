@@ -2786,10 +2786,50 @@ interface teams {
     set-name-tag-visibility: func(name: string, visibility: string) -> result<_, string>;
 }
 
+/// API 47, experimental. Requires capability and experimental opt-in
+/// `advancements`. Online players use canonical hyphenated UUIDs. Loaded
+/// advancement ids include data packs and mod namespaces; unknown ids or
+/// criteria are errors. Awards run vanilla rewards and progress notifications.
+/// Available in ordinary server event/tick dispatch and commands. Init,
+/// lifecycle, save and respawn hooks return errors. While a player's context
+/// is active, only that player can be targeted. At most 64 calls per mod per tick, including
+/// invalid calls. Pages contain at most 128 entries, in advancement tree order.
+interface advancements {
+    record progress-entry {
+        id: string,
+        done: bool,
+    }
+    /// True if the criterion changed; repeated awards are false.
+    award-criterion: func(player: string, advancement-id: string, criterion: string) -> result<bool, string>;
+    /// True if the criterion changed; repeated revocations are false.
+    revoke-criterion: func(player: string, advancement-id: string, criterion: string) -> result<bool, string>;
+    /// Whether all requirement groups of this loaded advancement are complete.
+    has-advancement: func(player: string, advancement-id: string) -> result<bool, string>;
+    /// All loaded advancements, including those without progress. Limit is 1..128.
+    list-progress: func(player: string, offset: u32, limit: u32) -> result<list<progress-entry>, string>;
+}
+
+/// API 47, experimental. Requires capability and experimental opt-in
+/// `registries-read`. Read-only loaded registry ids and resolved data-pack
+/// tags, including mod content. At most 64 calls per mod per tick, including
+/// invalid calls. Pages are sorted by id; limit must be 1..128. Unknown tags
+/// or ids are errors. No leading # on tag ids. No capability `world` needed.
+interface registries-read {
+    enum registry-kind { block, item, entity }
+    /// List unique ids in this registry, in lexicographic order.
+    list-ids: func(kind: registry-kind, offset: u32, limit: u32) -> result<list<string>, string>;
+    /// Test membership of a known id in a known resolved tag.
+    tag-contains: func(kind: registry-kind, tag: string, id: string) -> result<bool, string>;
+    /// List members of a known tag, in lexicographic order.
+    tag-members: func(kind: registry-kind, tag: string, offset: u32, limit: u32) -> result<list<string>, string>;
+}
+
 /// A server mod (manifest `side = "server"`, `api = "0.3"`, experimental):
 /// runs where the world is simulated, on the dedicated server, a LAN host
 /// and single player's own server.
 world horizon-server-mod {
+    import advancements;
+    import registries-read;
     import bossbars;
     import scoreboard;
     import teams;

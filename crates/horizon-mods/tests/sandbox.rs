@@ -150,8 +150,8 @@ name = "API20 Server"
 version = "0.1.0"
 api = "0.3"
 side = "server"
-capabilities = ["players", "world", "channel", "energy", "lookup", "attachments", "net", "worldgen", "bossbars", "scoreboard", "teams"]
-experimental = ["players", "world", "channel", "energy", "lookup", "attachments", "net", "worldgen", "bossbars", "scoreboard", "teams"]
+capabilities = ["players", "world", "channel", "energy", "lookup", "attachments", "net", "worldgen", "bossbars", "scoreboard", "teams", "advancements", "registries-read"]
+experimental = ["players", "world", "channel", "energy", "lookup", "attachments", "net", "worldgen", "bossbars", "scoreboard", "teams", "advancements", "registries-read"]
 "#
                 .into(),
             ),
@@ -3751,7 +3751,7 @@ fn api26_spawn_point_reads_overworld_spawn_and_same_tick_changes() {
     // The server guest also exercises API 46 server displays.
     assert_eq!(
         horizon_mods::api_level::needed(imports.iter().map(String::as_str)).0,
-        46
+        47
     );
 }
 
@@ -4426,3 +4426,6 @@ mod api36;
 
 #[path = "displays/mod.rs"]
 mod displays;
+
+#[path = "advancements47/mod.rs"]
+mod advancements47;
