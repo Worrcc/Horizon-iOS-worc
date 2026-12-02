@@ -4,6 +4,7 @@ use horizon_mod_sdk::server::{
     TeleportTarget, channel, players, server_hooks, world,
 };
 mod death38;
+mod displays46;
 mod interop39;
 mod interop41;
 mod lifecycle40;
@@ -34,6 +35,7 @@ impl ServerMod for Guest {
                 .command("interop41")
                 .command("net42")
                 .command("worldgen43")
+                .command("displays46")
                 .command("pw31")
                 .command("w36")
                 .command("behaviour29")
@@ -183,6 +185,9 @@ impl ServerMod for Guest {
         }
         if name == "net42" {
             return net42::run(player, args);
+        }
+        if name == "displays46" {
+            return displays46::run(args);
         }
         if name == "worldgen43" {
             return worldgen43::run(player, args);

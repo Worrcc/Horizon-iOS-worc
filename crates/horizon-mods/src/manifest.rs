@@ -141,9 +141,13 @@ pub enum Capability {
     /// Deterministic feature sites for worldgen mods (capability `worldgen`,
     /// API level 43, experimental).
     Worldgen,
+    /// API 46: mod-owned server displays; experimental and opt-in.
+    Bossbars,
+    Scoreboard,
+    Teams,
 }
 impl Capability {
-    pub const ALL: [Capability; 22] = [
+    pub const ALL: [Capability; 25] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -166,6 +170,9 @@ impl Capability {
         Capability::Attachments,
         Capability::Net,
         Capability::Worldgen,
+        Capability::Bossbars,
+        Capability::Scoreboard,
+        Capability::Teams,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -181,6 +188,9 @@ impl Capability {
                 | Capability::Attachments
                 | Capability::Net
                 | Capability::Worldgen
+                | Capability::Bossbars
+                | Capability::Scoreboard
+                | Capability::Teams
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -208,6 +218,9 @@ impl Capability {
             Capability::Attachments => "attachments",
             Capability::Net => "net",
             Capability::Worldgen => "worldgen",
+            Capability::Bossbars => "bossbars",
+            Capability::Scoreboard => "scoreboard",
+            Capability::Teams => "teams",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -229,6 +242,9 @@ impl Capability {
                 | Capability::Attachments
                 | Capability::Net
                 | Capability::Worldgen
+                | Capability::Bossbars
+                | Capability::Scoreboard
+                | Capability::Teams
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -264,6 +280,9 @@ impl Capability {
                 "see the blocks, biomes and light your game has loaded around you"
             }
             Capability::Energy => "read and transfer energy in machines that store it",
+            Capability::Bossbars => "show its own boss bars to players",
+            Capability::Scoreboard => "create and display its own objectives and scores",
+            Capability::Teams => "manage its own teams and their player rules",
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::Net => "exchange messages with other server mods",
@@ -334,6 +353,9 @@ impl fmt::Display for Capability {
             Capability::Attachments => "attachments",
             Capability::Net => "net",
             Capability::Worldgen => "worldgen",
+            Capability::Bossbars => "bossbars",
+            Capability::Scoreboard => "scoreboard",
+            Capability::Teams => "teams",
         };
         f.write_str(name)
     }

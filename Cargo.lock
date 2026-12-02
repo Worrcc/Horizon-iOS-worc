@@ -1971,6 +1971,7 @@ dependencies = [
 name = "horizon-mods"
 version = "0.1.0"
 dependencies = [
+ "horizon-client-core",
  "horizon-shader-api",
  "libc",
  "log",

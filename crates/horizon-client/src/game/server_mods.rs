@@ -982,6 +982,7 @@ pub(super) mod run {
         /// Lends the levels' chunks to capability `world` for the calls up to
         /// [`Game::return_world`], when a running server mod has it.
         fn lend_world(&mut self, host: Option<&LanHost>) {
+            self.lend_mod_displays();
             if !self.mods.world {
                 return;
             }
@@ -1053,6 +1054,7 @@ pub(super) mod run {
             if !self.mods.mods.wants_machines() {
                 return run(&mut self.mods.mods);
             }
+            let displays = self.mods.mods.server_display_loan();
             let mut mods = std::mem::take(&mut self.mods.mods);
             let result = mods.with_machines(
                 |request, world| {
@@ -1064,7 +1066,16 @@ pub(super) mod run {
                     // loan, run the existing engine helper on its owning thread, then
                     // refresh the loan. No Game reference enters a Wasmtime Store.
                     self.swap_lent_chunks(lent);
+                    let had_displays = if let Some(data) = displays.take() {
+                        self.restore_mod_displays(data);
+                        true
+                    } else {
+                        false
+                    };
                     let result = self.wasm_destroy(request, host.as_deref_mut());
+                    if had_displays {
+                        displays.lend(self.take_mod_displays());
+                    }
                     let ids: Vec<String> = lent
                         .block_data
                         .keys()
@@ -1103,6 +1114,7 @@ pub(super) mod run {
 
         /// Puts back the chunks [`Game::lend_world`] lent.
         fn return_world(&mut self) {
+            self.return_mod_displays();
             let Some(view) = self.mods.mods.take_world() else {
                 return;
             };

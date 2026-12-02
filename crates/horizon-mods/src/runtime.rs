@@ -96,6 +96,11 @@ mod machines;
 pub use machines::*;
 mod attachments_host;
 use attachments_host::AttachmentStore;
+mod displays_host;
+pub use displays_host::{
+    BOSS_BAR_PLAYERS, DISPLAY_NAME_BYTES, DISPLAY_TITLE_CHARS, MOD_BOSS_BARS, MOD_OBJECTIVES,
+    MOD_SCORES, MOD_TEAMS, SCORE_HOLDER_CHARS, ServerDisplayLoan, ServerDisplays, TEAM_MEMBERS,
+};
 mod energy_host;
 mod lookup_host;
 use lookup_host::LookupDirectory;
@@ -1217,6 +1222,7 @@ struct State {
     energy_budget: (Option<u64>, usize),
     /// API 39: the shared provider directory.
     lookup: LookupDirectory,
+    displays: displays_host::DisplaySlot,
     storage_move_budget: (Option<u64>, usize),
     machines: machines::MachineState,
     limits: StoreLimits,
@@ -1238,6 +1244,7 @@ pub struct Mods {
     menu_leases: machines::MenuLeases,
     /// API 39: the provider directory shared by every running mod.
     lookup: LookupDirectory,
+    displays: displays_host::DisplaySlot,
     /// API 44: shared energy reservations for this tick.
     energy_ledger: EnergyLedger,
     /// API 42: messages to deliver on the next server tick.
@@ -1820,6 +1827,7 @@ impl Mods {
             features: HashMap::new(),
             energy_budget: (None, 0),
             lookup: self.lookup.clone(),
+            displays: self.displays.clone(),
             energy_ledger: self.energy_ledger.clone(),
             storage_move_budget: (None, 0),
             machines: machines::MachineState::new(
@@ -2841,6 +2849,21 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     )
     .map_err(|e| e.to_string())?;
     channel_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::bossbars::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::scoreboard::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::teams::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
     atmosphere_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     players::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
@@ -5792,6 +5815,7 @@ mod entity_tests {
             features: HashMap::new(),
             energy_budget: (None, 0),
             lookup: Default::default(),
+            displays: Default::default(),
             energy_ledger: Default::default(),
             storage_move_budget: (None, 0),
             machines: Default::default(),
@@ -5902,6 +5926,11 @@ mod entity_tests {
         let mut other = state();
         command::Host::run_mod_quiet(&mut other, lines);
         assert!(!other.out.is_empty());
+    }
+
+    #[test]
+    fn api46_pre_level_46_components_still_link() {
+        older_components_still_link(46);
     }
 
     #[test]

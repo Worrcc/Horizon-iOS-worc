@@ -84,7 +84,7 @@ fn api36_top_block_reads_at_or_below_a_height() {
 }
 
 #[test]
-fn api36_without_a_lent_world_top_block_is_none_and_the_guest_needs_level_45() {
+fn api36_without_a_lent_world_top_block_is_none_and_the_guest_needs_level_46() {
     let mut mods = load("horizon_mods_test_api20_server_guest.hmod");
     mods.set_snapshot(Snapshot {
         players: vec![alice()],
@@ -97,7 +97,7 @@ fn api36_without_a_lent_world_top_block_is_none_and_the_guest_needs_level_45() {
     assert!(imports.iter().any(|f| f == "world.top-block"));
     assert_eq!(
         horizon_mods::api_level::needed(imports.iter().map(String::as_str)).0,
-        45
+        46
     );
 }
 

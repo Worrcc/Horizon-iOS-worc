@@ -2713,10 +2713,86 @@ world horizon-mod {
     export events;
 }
 
+/// API 46, experimental: mod-owned boss bars. Requires capability and experimental
+/// opt-in `bossbars`. Local ids are [a-z0-9_.-]{1,32}; stored as
+/// horizon_mod:<mod-id>/<local-id> in data/minecraft/custom_boss_events.dat.
+/// Limits per mod: 16 bars, 64 player UUIDs per bar, titles 256 Unicode characters.
+/// Titles are literal text without control characters. Colours: pink, blue, red,
+/// green, yellow, purple, white. Styles: progress, notched_6, notched_10,
+/// notched_12, notched_20. Existing ids are errors; remove before recreating.
+/// Objects survive world saves/restarts; unloading or stopping their mod removes them.
+/// Calls require a loaded server world; dedicated-server init runs before world open.
+interface bossbars {
+    /// Create an owned bar with the given literal title, colour and style.
+    create: func(id: string, title: string, colour: string, style: string) -> result<_, string>;
+    /// Finite fraction in [0,1], saved at millionth precision.
+    set-progress: func(id: string, progress: f32) -> result<_, string>;
+    /// Replace the literal title of an owned bar.
+    set-title: func(id: string, title: string) -> result<_, string>;
+    /// Set the colour of an owned bar.
+    set-colour: func(id: string, colour: string) -> result<_, string>;
+    /// Player is a canonical hyphenated UUID, including offline players.
+    add-player: func(id: string, player: string) -> result<_, string>;
+    /// Remove a UUID from an owned bar; absent viewers are a no-op.
+    remove-player: func(id: string, player: string) -> result<_, string>;
+    /// Remove an owned bar and stop displaying it.
+    remove: func(id: string) -> result<_, string>;
+}
+
+/// API 46, experimental: mod-owned dummy objectives and scores. Requires
+/// capability and experimental opt-in `scoreboard`. Local names [a-z0-9_.-]{1,32}
+/// are stored as horizon_mod:<mod-id>/<name> in data/minecraft/scoreboard.dat.
+/// Limits per mod: 32 objectives, 1024 scores total; holders 1..40 Unicode
+/// characters without whitespace or controls; titles at most 256 characters.
+/// Existing names are errors. Unloading/stopping the mod removes its objects.
+/// Calls require a loaded server world; dedicated-server init runs before world open.
+interface scoreboard {
+    /// Create an owned writable dummy objective with a literal title.
+    create-objective: func(name: string, title: string) -> result<_, string>;
+    /// Remove an owned objective, its scores and its display slots.
+    remove-objective: func(name: string) -> result<_, string>;
+    /// list, sidebar, below_name or sidebar.team.<vanilla-colour>. None clears
+    /// a slot. A slot displaying another owner's objective cannot be changed.
+    set-display-slot: func(slot: string, objective: option<string>) -> result<_, string>;
+    /// Set a holder score in an owned objective.
+    set-score: func(objective: string, holder: string, value: s32) -> result<_, string>;
+    /// Fails on signed 32-bit overflow, without changing the score.
+    add-score: func(objective: string, holder: string, amount: s32) -> result<_, string>;
+    /// Reset one holder score in an owned objective; missing scores are a no-op.
+    reset-score: func(objective: string, holder: string) -> result<_, string>;
+}
+
+/// API 46, experimental: mod-owned teams in data/minecraft/scoreboard.dat.
+/// Requires capability and experimental opt-in `teams`. Local names
+/// [a-z0-9_.-]{1,32} are stored as horizon_mod:<mod-id>/<name>.
+/// Limits per mod: 32 teams, 256 members per team. Members follow scoreboard
+/// holder validation. A member of another owner's team cannot be moved or removed.
+/// Existing names are errors. Unloading/stopping the mod removes its teams.
+/// Calls require a loaded server world; dedicated-server init runs before world open.
+interface teams {
+    /// Create an owned team with vanilla default rules.
+    create: func(name: string) -> result<_, string>;
+    /// Remove an owned team and release its members.
+    remove: func(name: string) -> result<_, string>;
+    /// Join an owned team; may move a member from another team of this mod.
+    add-member: func(name: string, member: string) -> result<_, string>;
+    /// Leave this owned team; absent members are a no-op.
+    remove-member: func(name: string, member: string) -> result<_, string>;
+    /// Any vanilla team colour; none resets to the default.
+    set-colour: func(name: string, colour: option<string>) -> result<_, string>;
+    /// Maps directly to the engine team's allow_friendly_fire.
+    set-friendly-fire: func(name: string, enabled: bool) -> result<_, string>;
+    /// always, never, hideForOtherTeams, hideForOwnTeam; maps to nametag_visibility.
+    set-name-tag-visibility: func(name: string, visibility: string) -> result<_, string>;
+}
+
 /// A server mod (manifest `side = "server"`, `api = "0.3"`, experimental):
 /// runs where the world is simulated, on the dedicated server, a LAN host
 /// and single player's own server.
 world horizon-server-mod {
+    import bossbars;
+    import scoreboard;
+    import teams;
     import log;
     import storage;
     import players;

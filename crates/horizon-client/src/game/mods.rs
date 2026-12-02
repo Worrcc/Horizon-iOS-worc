@@ -914,6 +914,7 @@ impl Game<'_> {
                 && !native.iter().any(|m| m.id == id)
         };
         self.return_client_world();
+        self.clear_mod_displays();
         self.mods.mods = Mods::default();
         // `init` may define particle effects, checked against the loaded sprite sets.
         let particle_sets = self.mod_particle_sets();
@@ -924,7 +925,9 @@ impl Game<'_> {
         // The mods' `init` may read the world (capability `world-read`).
         self.lend_client_world(true);
         let runs = self.mod_runs();
+        self.lend_initial_mod_displays();
         self.mods.mods.load_into(runs, &paths, on, vanilla_command);
+        self.return_mod_displays();
         self.return_client_world();
         self.forget_client_world();
         self.ensure_mod_canvas_page();
@@ -1382,7 +1385,9 @@ impl Game<'_> {
         }
         self.mods.checked = Some(Instant::now());
         self.lend_client_world(true);
+        self.lend_mod_displays();
         let reloaded = self.with_mod_container(|mods| mods.reload_changed(vanilla_command));
+        self.return_mod_displays();
         self.return_client_world();
         self.forget_client_world();
         if reloaded {

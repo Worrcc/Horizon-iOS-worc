@@ -345,6 +345,8 @@ mod server_links;
 #[cfg(feature = "mods")]
 mod server_mod_actions;
 #[cfg(feature = "mods")]
+mod server_mod_displays;
+#[cfg(feature = "mods")]
 mod server_mod_effects;
 #[cfg(feature = "mods")]
 mod server_mod_energy;
@@ -16075,7 +16077,7 @@ impl Game<'_> {
             dedicated::events::record_server("saving", serde_json::json!({}));
         }
         #[cfg(feature = "mods")]
-        self.mods.mods.server_save(true, false);
+        self.with_mod_displays(|mods| mods.server_save(true, false));
         let result = (|| {
             self.save_level(wait)?;
             self.save_parked_levels(wait)?;
@@ -16085,7 +16087,7 @@ impl Game<'_> {
             Ok(())
         })();
         #[cfg(feature = "mods")]
-        self.mods.mods.server_save(false, result.is_ok());
+        self.with_mod_displays(|mods| mods.server_save(false, result.is_ok()));
         #[cfg(feature = "mods")]
         self.mods.mods.save_attachments();
         if result.is_ok() && dedicated {

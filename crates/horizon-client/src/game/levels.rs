@@ -474,13 +474,16 @@ impl Game<'_> {
         {
             self.native_lifecycle_server_tick_start(running);
             #[cfg(feature = "mods")]
-            self.mods.mods.deliver_net();
+            self.with_mod_displays(|mods| mods.deliver_net());
             #[cfg(feature = "mods")]
-            self.mods.mods.lifecycle_tick(true, self.ticks);
+            {
+                let tick = self.ticks;
+                self.with_mod_displays(|mods| mods.lifecycle_tick(true, tick));
+            }
             #[cfg(feature = "mods")]
             if self.mods.mods.wants_machine_ticks() {
                 let ticks = self.mod_machine_tick_snapshot();
-                self.mods.mods.machine_ticks(ticks);
+                self.with_mod_displays(|mods| mods.machine_ticks(ticks));
             }
         }
         let observe_level =
@@ -559,7 +562,10 @@ impl Game<'_> {
             self.tick_server_mods();
         }
         #[cfg(feature = "mods")]
-        self.mods.mods.lifecycle_tick(false, self.ticks);
+        {
+            let tick = self.ticks;
+            self.with_mod_displays(|mods| mods.lifecycle_tick(false, tick));
+        }
         self.native_lifecycle_server_tick_end(paused);
         Ok(())
     }

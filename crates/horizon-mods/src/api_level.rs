@@ -7,13 +7,33 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 45;
+pub const LEVEL: u32 = 46;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 229] = [
+pub const FUNCTIONS: [(&str, u32); 249] = [
+    ("bossbars.create", 46),
+    ("bossbars.set-progress", 46),
+    ("bossbars.set-title", 46),
+    ("bossbars.set-colour", 46),
+    ("bossbars.add-player", 46),
+    ("bossbars.remove-player", 46),
+    ("bossbars.remove", 46),
+    ("scoreboard.create-objective", 46),
+    ("scoreboard.remove-objective", 46),
+    ("scoreboard.set-display-slot", 46),
+    ("scoreboard.set-score", 46),
+    ("scoreboard.add-score", 46),
+    ("scoreboard.reset-score", 46),
+    ("teams.create", 46),
+    ("teams.remove", 46),
+    ("teams.add-member", 46),
+    ("teams.remove-member", 46),
+    ("teams.set-colour", 46),
+    ("teams.set-friendly-fire", 46),
+    ("teams.set-name-tag-visibility", 46),
     ("client-world.entities-near", 45),
     ("client-world.entity-kinds", 45),
     ("game.food-stats", 45),

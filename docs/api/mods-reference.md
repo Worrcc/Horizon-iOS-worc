@@ -29,6 +29,9 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `attachments` | [`attachments`](#attachments) | save its own data on blocks, chunks, worlds and creatures |
 | `net` | [`net`](#net) | exchange messages with other server mods |
 | `worldgen` | [`worldgen`](#worldgen) | place registered structures in newly generated chunks |
+| `bossbars` | [`bossbars`](#bossbars) | show its own boss bars to players |
+| `scoreboard` | [`scoreboard`](#scoreboard) | create and display its own objectives and scores |
+| `teams` | [`teams`](#teams) | manage its own teams and their player rules |
 
 ## World `channel-host`
 
@@ -48,7 +51,7 @@ A client mod: runs in the player's game.
 
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
 
-- Imports (what the game offers): `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`
+- Imports (what the game offers): `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`
 - Exports (what the mod provides): `server-events`, `net-events`
 
 ## World `horizon-ui-mod`
@@ -2597,3 +2600,50 @@ API level 28: optional client export, gated by capability `channel`.
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `message` | `func(name: string, data: list<u8>)` | A complete message from the same mod id on the server, at most 32/tick. |
+
+## `bossbars`
+
+Access: capability `bossbars`.
+
+API 46, experimental: mod-owned boss bars. Requires capability and experimental opt-in `bossbars`. Local ids are [a-z0-9_.-]{1,32}; stored as horizon_mod:<mod-id>/<local-id> in data/minecraft/custom_boss_events.dat. Limits per mod: 16 bars, 64 player UUIDs per bar, titles 256 Unicode characters. Titles are literal text without control characters. Colours: pink, blue, red, green, yellow, purple, white. Styles: progress, notched_6, notched_10, notched_12, notched_20. Existing ids are errors; remove before recreating. Objects survive world saves/restarts; unloading or stopping their mod removes them. Calls require a loaded server world; dedicated-server init runs before world open.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `create` | `func(id: string, title: string, colour: string, style: string) -> result<_, string>` | Create an owned bar with the given literal title, colour and style. |
+| `set-progress` | `func(id: string, progress: f32) -> result<_, string>` | Finite fraction in [0,1], saved at millionth precision. |
+| `set-title` | `func(id: string, title: string) -> result<_, string>` | Replace the literal title of an owned bar. |
+| `set-colour` | `func(id: string, colour: string) -> result<_, string>` | Set the colour of an owned bar. |
+| `add-player` | `func(id: string, player: string) -> result<_, string>` | Player is a canonical hyphenated UUID, including offline players. |
+| `remove-player` | `func(id: string, player: string) -> result<_, string>` | Remove a UUID from an owned bar; absent viewers are a no-op. |
+| `remove` | `func(id: string) -> result<_, string>` | Remove an owned bar and stop displaying it. |
+
+## `scoreboard`
+
+Access: capability `scoreboard`.
+
+API 46, experimental: mod-owned dummy objectives and scores. Requires capability and experimental opt-in `scoreboard`. Local names [a-z0-9_.-]{1,32} are stored as horizon_mod:<mod-id>/<name> in data/minecraft/scoreboard.dat. Limits per mod: 32 objectives, 1024 scores total; holders 1..40 Unicode characters without whitespace or controls; titles at most 256 characters. Existing names are errors. Unloading/stopping the mod removes its objects. Calls require a loaded server world; dedicated-server init runs before world open.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `create-objective` | `func(name: string, title: string) -> result<_, string>` | Create an owned writable dummy objective with a literal title. |
+| `remove-objective` | `func(name: string) -> result<_, string>` | Remove an owned objective, its scores and its display slots. |
+| `set-display-slot` | `func(slot: string, objective: option<string>) -> result<_, string>` | list, sidebar, below_name or sidebar.team.<vanilla-colour>. None clears a slot. A slot displaying another owner's objective cannot be changed. |
+| `set-score` | `func(objective: string, holder: string, value: s32) -> result<_, string>` | Set a holder score in an owned objective. |
+| `add-score` | `func(objective: string, holder: string, amount: s32) -> result<_, string>` | Fails on signed 32-bit overflow, without changing the score. |
+| `reset-score` | `func(objective: string, holder: string) -> result<_, string>` | Reset one holder score in an owned objective; missing scores are a no-op. |
+
+## `teams`
+
+Access: capability `teams`.
+
+API 46, experimental: mod-owned teams in data/minecraft/scoreboard.dat. Requires capability and experimental opt-in `teams`. Local names [a-z0-9_.-]{1,32} are stored as horizon_mod:<mod-id>/<name>. Limits per mod: 32 teams, 256 members per team. Members follow scoreboard holder validation. A member of another owner's team cannot be moved or removed. Existing names are errors. Unloading/stopping the mod removes its teams. Calls require a loaded server world; dedicated-server init runs before world open.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `create` | `func(name: string) -> result<_, string>` | Create an owned team with vanilla default rules. |
+| `remove` | `func(name: string) -> result<_, string>` | Remove an owned team and release its members. |
+| `add-member` | `func(name: string, member: string) -> result<_, string>` | Join an owned team; may move a member from another team of this mod. |
+| `remove-member` | `func(name: string, member: string) -> result<_, string>` | Leave this owned team; absent members are a no-op. |
+| `set-colour` | `func(name: string, colour: option<string>) -> result<_, string>` | Any vanilla team colour; none resets to the default. |
+| `set-friendly-fire` | `func(name: string, enabled: bool) -> result<_, string>` | Maps directly to the engine team's allow_friendly_fire. |
+| `set-name-tag-visibility` | `func(name: string, visibility: string) -> result<_, string>` | always, never, hideForOtherTeams, hideForOwnTeam; maps to nametag_visibility. |

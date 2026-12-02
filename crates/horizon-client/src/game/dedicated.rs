@@ -1003,6 +1003,11 @@ impl Game<'_> {
             game_mode == 1,
             None,
         )?)?;
+        #[cfg(feature = "mods")]
+        {
+            self.lend_initial_mod_displays();
+            self.return_mod_displays();
+        }
         if new_world {
             self.level.hardcore = props.hardcore;
         }
