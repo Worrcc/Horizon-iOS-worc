@@ -36,6 +36,8 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `registries-read` | [`registries-read`](#registries-read) | read loaded block, item and entity registries and tags |
 | `block-entities` | [`block-entities`](#block-entities) | save its own data and ticks on content mods’ blocks |
 | `fake-player` | [`fake-player`](#fake-player) | let its machines break blocks and use their items as a player would |
+| `loot-tables` | [`loot-tables`](#loot-tables) | add, remove and replace items in loot tables' rolls |
+| `entity-attributes` | [`entity-attributes`](#entity-attributes) | read creatures' attributes and change them with its own modifiers |
 
 ## World `channel-host`
 
@@ -55,7 +57,7 @@ A client mod: runs in the player's game.
 
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
 
-- Imports (what the game offers): `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`
 - Exports (what the mod provides): `server-events`, `net-events`
 
 ## World `horizon-ui-mod`
@@ -2727,6 +2729,61 @@ API 47, experimental. Requires capability and experimental opt-in `registries-re
 | `list-ids` | `func(kind: registry-kind, offset: u32, limit: u32) -> result<list<string>, string>` | List unique ids in this registry, in lexicographic order. |
 | `tag-contains` | `func(kind: registry-kind, tag: string, id: string) -> result<bool, string>` | Test membership of a known id in a known resolved tag. |
 | `tag-members` | `func(kind: registry-kind, tag: string, offset: u32, limit: u32) -> result<list<string>, string>` | List members of a known tag, in lexicographic order. |
+
+## `loot-tables`
+
+Access: capability `loot-tables`.
+
+API 50, experimental. Requires capability and experimental opt-in `loot-tables`. A mod changes every roll of a loot table, by id: chests, mob deaths, block drops, fishing, gameplay tables and `/loot`, but not a table another table nests, nor an inline table. The game applies the edit itself on each roll; the mod is not called. Edits last while the mod runs and go when it stops. At most 64 calls per mod per tick, including invalid calls.
+
+### record `loot-addition`
+
+| Field | Type | |
+| --- | --- | --- |
+| `item` | `string` | A registered item id. |
+| `count` | `u32` | 1 to the item's maximum stack size. |
+| `chance` | `f32` | 0 to 1: the share of rolls it joins, drawn from the roll's random. |
+
+### record `loot-edit`
+
+| Field | Type | |
+| --- | --- | --- |
+| `remove` | `list<string>` | Item ids whose stacks leave each roll, at most 16. |
+| `add` | `list<loot-addition>` | Stacks that join each roll after the removals, at most 8. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `set-table-edit` | `func(table: string, edit: option<loot-edit>) -> result<_, string>` | Set this mod's edit of a loaded loot table (`minecraft:chests/simple_dungeon`), replacing its earlier one; none removes it. At most 64 tables per mod. Errors: an unknown table or item, a count or chance out of range. |
+
+## `entity-attributes`
+
+Access: capability `entity-attributes`.
+
+API 50, experimental. Requires capability and experimental opt-in `entity-attributes`. Attributes of loaded mobs (not players): max_health, movement_speed, follow_range, attack_damage, knockback_resistance, spawn_reinforcements, jump_strength, burning_time, scale, flying_speed, attack_knockback, armor_toughness or step_height. A mod's modifiers have ids `<mod id>:<id>`, so mods never touch each other's or vanilla's. They are applied before the mob's dimension's next tick, removed from loaded mobs when the mod stops, and not kept when the mob is saved and loaded again. At most 64 calls per mod per tick, including invalid calls, and 16 modifiers per mod per mob.
+
+### enum `operation`
+
+| Case | |
+| --- | --- |
+| `add-value` |  |
+| `add-multiplied-base` |  |
+| `add-multiplied-total` |  |
+
+### record `attribute-modifier`
+
+| Field | Type | |
+| --- | --- | --- |
+| `attribute` | `string` |  |
+| `id` | `string` | This mod's id for it, without the `<mod id>:` prefix: 1 to 64 of a-z 0-9 _ - . / |
+| `amount` | `f64` | Finite, -1024 to 1024. |
+| `operation` | `operation` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `value` | `func(mob: u32, attribute: string) -> result<f64, string>` | The mob's current value (base, modifiers and effects), as at the start of the tick. |
+| `modifiers` | `func(mob: u32) -> result<list<attribute-modifier>, string>` | This mod's modifiers on the mob, as at the start of the tick. |
+| `add-modifier` | `func(mob: u32, modifier: attribute-modifier) -> result<_, string>` | Add the modifier, replacing this mod's one with the same attribute and id. |
+| `remove-modifier` | `func(mob: u32, attribute: string, id: string) -> result<_, string>` | Remove this mod's modifier; removing one it does not have is not an error. |
 
 ## `block-entities`
 

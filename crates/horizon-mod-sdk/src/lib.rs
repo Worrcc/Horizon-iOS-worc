@@ -545,8 +545,9 @@ pub mod server {
         WorldTime,
     };
     pub use horizon::mods::{
-        advancements, attachments, block_entities, bossbars, channel, energy, fake_player, lookup,
-        menus, net, registries_read, scoreboard, server_hooks, teams, worldgen,
+        advancements, attachments, block_entities, bossbars, channel, energy, entity_attributes,
+        fake_player, lookup, loot_tables, menus, net, registries_read, scoreboard, server_hooks,
+        teams, worldgen,
     };
     pub use lookup::TargetKind;
     pub use menus::MenuItem;

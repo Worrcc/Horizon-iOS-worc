@@ -7,13 +7,18 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 49;
+pub const LEVEL: u32 = 50;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 265] = [
+pub const FUNCTIONS: [(&str, u32); 270] = [
+    ("loot-tables.set-table-edit", 50),
+    ("entity-attributes.value", 50),
+    ("entity-attributes.modifiers", 50),
+    ("entity-attributes.add-modifier", 50),
+    ("entity-attributes.remove-modifier", 50),
     ("fake-player.use-item-as", 49),
     ("fake-player.break-with", 49),
     ("block-entities.bind-menu", 49),

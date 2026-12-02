@@ -102,6 +102,11 @@ pub use advancements_host::{
     AdvancementRequest,
 };
 mod block_entities_host;
+mod loot_attributes_host;
+pub use loot_attributes_host::{
+    API50_CALLS, ATTRIBUTE_MODIFIERS, AttributeModifier, AttributeOperation, LOOT_ADDS,
+    LOOT_REMOVES, LOOT_TABLES, LootAddition, LootEdit, MOB_ATTRIBUTES, MobAttributes,
+};
 mod fake_player_host;
 pub use block_entities_host::{
     API49_CALLS, API49_TICKS, BLOCK_ENTITY_DATA, BLOCK_ENTITY_SLOTS, BlockEntityImage,
@@ -474,6 +479,9 @@ pub struct Snapshot {
     /// Which world the player is in (`game.world-id`): `sp:<save folder>`
     /// or `mp:<address>`; none on the title screen.
     pub world_id: Option<String>,
+    /// API 50: loaded mobs' attribute values and modifiers, filled only
+    /// while a mod has capability `entity-attributes` ([`Mods::wants_attributes`]).
+    pub mob_attributes: Arc<[MobAttributes]>,
 }
 
 /// Capability `recipes`'s tables: `items` in the registry's order, which
@@ -608,6 +616,13 @@ pub enum Output {
     BlockDataWrite(BlockDataWrite),
     /// API 49: a block entity attachment change, applied after hooks.
     BlockEntityWrite(BlockEntityWrite),
+    /// API 50: add (`Some`) or remove a mod's modifier `<mod id>:<id>` on a mob.
+    AttributeModifier {
+        mob: u32,
+        attribute: String,
+        id: String,
+        change: Option<(f64, AttributeOperation)>,
+    },
     BreakProgress {
         mod_id: String,
         dimension: String,
@@ -1259,6 +1274,12 @@ struct State {
     /// API 49: block entity calls this tick (64) and the tick rotation.
     block_entity_budget: (Option<u64>, usize),
     block_entity_cursor: usize,
+    /// API 50: this mod's loot edits by table, their change count and the
+    /// per-tick budgets of `loot-tables` and `entity-attributes`.
+    loot_edits: std::collections::BTreeMap<String, LootEdit>,
+    loot_generation: u64,
+    loot_budget: (Option<u64>, usize),
+    attribute_budget: (Option<u64>, usize),
     storage_move_budget: (Option<u64>, usize),
     machines: machines::MachineState,
     limits: StoreLimits,
@@ -1303,6 +1324,8 @@ pub struct Mods {
     /// Moves on whenever a mod starts or stops: the game resends the server
     /// mods' commands to players when it changes.
     generation: u64,
+    /// API 50: the loot edits last handed out ([`Mods::take_loot_edits`]).
+    loot_seen: Option<(u64, u64)>,
 }
 
 impl Mods {
@@ -1871,6 +1894,10 @@ impl Mods {
             registry_budget: (None, 0),
             block_entity_budget: (None, 0),
             block_entity_cursor: 0,
+            loot_edits: Default::default(),
+            loot_generation: 0,
+            loot_budget: (None, 0),
+            attribute_budget: (None, 0),
             energy_ledger: self.energy_ledger.clone(),
             storage_move_budget: (None, 0),
             machines: machines::MachineState::new(
@@ -2895,6 +2922,16 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     .map_err(|e| e.to_string())?;
     channel_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::fake_player::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::loot_tables::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::entity_attributes::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
         |s| s,
     )
@@ -5886,6 +5923,10 @@ mod entity_tests {
             registry_budget: (None, 0),
             block_entity_budget: (None, 0),
             block_entity_cursor: 0,
+            loot_edits: Default::default(),
+            loot_generation: 0,
+            loot_budget: (None, 0),
+            attribute_budget: (None, 0),
             energy_ledger: Default::default(),
             storage_move_budget: (None, 0),
             machines: Default::default(),
@@ -5996,6 +6037,11 @@ mod entity_tests {
         let mut other = state();
         command::Host::run_mod_quiet(&mut other, lines);
         assert!(!other.out.is_empty());
+    }
+
+    #[test]
+    fn api50_pre_level_50_components_still_link() {
+        older_components_still_link(50);
     }
 
     #[test]

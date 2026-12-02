@@ -4,6 +4,8 @@ use horizon_mod_sdk::server::{
     TeleportTarget, channel, players, server_hooks, world,
 };
 mod advancements47;
+#[cfg(feature = "api50")]
+mod api50;
 #[cfg(feature = "blockentities49")]
 mod blockentities49;
 mod death38;
@@ -44,6 +46,7 @@ impl ServerMod for Guest {
                 .command("advancements47")
                 .command("events48")
                 .command("blockentities49")
+                .command("api50")
                 .command("pw31")
                 .command("w36")
                 .command("behaviour29")
@@ -226,6 +229,10 @@ impl ServerMod for Guest {
         }
         if name == "advancements47" {
             return advancements47::run(player, args);
+        }
+        #[cfg(feature = "api50")]
+        if name == "api50" {
+            return api50::run(args);
         }
         #[cfg(feature = "blockentities49")]
         if name == "blockentities49" {

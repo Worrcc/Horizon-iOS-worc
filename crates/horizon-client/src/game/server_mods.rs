@@ -184,6 +184,44 @@ pub(super) mod run {
     }
 
     /// A mob as capability `entities` reads it.
+    /// API 50: what `entity-attributes` reads of a mob; vanilla's own modifiers are left out.
+    fn mob_attributes(m: &Mob) -> horizon_mods::MobAttributes {
+        use horizon_client::mobs::finalize::{self, Attr, Op};
+        use horizon_mods::AttributeOperation as O;
+        let values = (horizon_mods::MOB_ATTRIBUTES.iter())
+            .filter_map(|n| Some((n.to_string(), finalize::value(m, Attr::from_name(n)?))))
+            .collect();
+        let modifiers = (m.extra.attributes.iter())
+            .flat_map(|s| &s.modifiers)
+            .filter(|x| !x.id.starts_with("minecraft:"))
+            .map(|x| horizon_mods::AttributeModifier {
+                attribute: x.attr.name().into(),
+                id: x.id.to_string(),
+                amount: x.amount,
+                operation: match x.op {
+                    Op::AddValue => O::AddValue,
+                    Op::AddMultipliedBase => O::AddMultipliedBase,
+                    Op::AddMultipliedTotal => O::AddMultipliedTotal,
+                },
+            })
+            .collect();
+        horizon_mods::MobAttributes {
+            mob: m.id,
+            values,
+            modifiers,
+        }
+    }
+    /// A host-checked `loot-tables` edit as the loot engines take it.
+    pub(in crate::game) fn loot_edit(
+        edit: horizon_mods::LootEdit,
+    ) -> horizon_world::loot::ModLootEdit {
+        horizon_world::loot::ModLootEdit {
+            remove: edit.remove,
+            add: (edit.add.into_iter())
+                .map(|a| (a.item, a.count.min(i32::MAX as u32) as i32, a.chance))
+                .collect(),
+        }
+    }
     fn mod_entity(m: &Mob, dimension: &str, rider: Option<&String>) -> ModEntity {
         ModEntity {
             id: m.id,
@@ -1488,6 +1526,14 @@ pub(super) mod run {
                 let kinds = kinds.filter(|k| !k.starts_with("minecraft:")).cloned();
                 snapshot.mob_kinds = kinds.collect::<Vec<_>>().into();
             }
+            if self.mods.mods.wants_attributes() {
+                let parked = self.levels.all_parked_mobs().flat_map(|(_, ms)| ms.iter());
+                snapshot.mob_attributes = (self.mobs.iter().chain(parked))
+                    .filter(|m| m.alive() && !m.removed)
+                    .map(mob_attributes)
+                    .collect::<Vec<_>>()
+                    .into();
+            }
             if self.mods.entities || self.mods.world || self.mods.mods.wants_players() {
                 let root = &self.options.resources;
                 if self
@@ -1543,6 +1589,34 @@ pub(super) mod run {
 
         /// Carries out server mods' orders to the mobs of the level in place, in order;
         /// those to mobs of another level wait for it, and those to mobs gone are dropped.
+        /// API 50, once per server tick: hand the running mods' loot edits to
+        /// the loot engines when they changed, and remove the modifiers of
+        /// mods that stopped (or lost `entity-attributes`) from loaded mobs.
+        pub(in crate::game) fn sync_mod_loot_and_attributes(&mut self) {
+            if let Some(edits) = self.mods.mods.take_loot_edits() {
+                let mut by_table: std::collections::HashMap<_, Vec<_>> = Default::default();
+                for (table, edit) in edits {
+                    by_table.entry(table).or_default().push(loot_edit(edit));
+                }
+                horizon_world::loot::set_mod_loot_edits(by_table);
+            }
+            let owners = self.mods.mods.attribute_owners();
+            let gone: Vec<String> = (self.mods.attribute_owners.iter())
+                .filter(|o| !owners.contains(o))
+                .cloned()
+                .collect();
+            self.mods.attribute_owners = owners;
+            if gone.is_empty() {
+                return;
+            }
+            let parked = self.levels.all_parked_mobs_mut();
+            for m in self.mobs.iter_mut().chain(parked) {
+                for id in &gone {
+                    horizon_client::mobs::orders::strip_mod_modifiers(m, id);
+                }
+            }
+        }
+
         pub(in crate::game) fn apply_mod_orders(&mut self) {
             self.apply_mod_item_drops();
             self.apply_mod_spawns();
@@ -1573,7 +1647,8 @@ pub(super) mod run {
                     Output::Strike { mob, .. }
                     | Output::Tame { mob, .. }
                     | Output::MobEffect { mob, .. }
-                    | Output::MobPush { mob, .. } => *mob,
+                    | Output::MobPush { mob, .. }
+                    | Output::AttributeModifier { mob, .. } => *mob,
                     _ => continue,
                 };
                 if self
@@ -1591,6 +1666,28 @@ pub(super) mod run {
                         Output::MobPush { mob, velocity } => {
                             if let Some(i) = self.mobs.iter().position(|m| m.id == mob) {
                                 self.apply_mod_order(i, EntityOrder::Push(velocity));
+                            }
+                        }
+                        Output::AttributeModifier {
+                            mob,
+                            attribute,
+                            id,
+                            change,
+                        } => {
+                            use horizon_client::mobs::finalize::Op;
+                            use horizon_mods::AttributeOperation as O;
+                            let change = change.map(|(amount, op)| {
+                                let op = match op {
+                                    O::AddValue => Op::AddValue,
+                                    O::AddMultipliedBase => Op::AddMultipliedBase,
+                                    O::AddMultipliedTotal => Op::AddMultipliedTotal,
+                                };
+                                (amount, op)
+                            });
+                            if let Some(m) = self.mobs.iter_mut().find(|m| m.id == mob) {
+                                horizon_client::mobs::orders::mod_modifier(
+                                    m, &attribute, id, change,
+                                );
                             }
                         }
                         Output::Tame { mob, owner } => {
@@ -2686,7 +2783,8 @@ pub(super) mod run {
                 op @ (Output::Strike { .. }
                 | Output::Tame { .. }
                 | Output::MobEffect { .. }
-                | Output::MobPush { .. }) => {
+                | Output::MobPush { .. }
+                | Output::AttributeModifier { .. }) => {
                     if self.mods.entity_operations.len() < MAX_QUEUED_ORDERS {
                         self.mods.entity_operations.push(op);
                     }

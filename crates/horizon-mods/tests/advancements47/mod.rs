@@ -16,6 +16,7 @@ fn call(operation: &str) -> bool {
         blocks: registry(),
         items: registry(),
         entities: registry(),
+        ..Default::default()
     });
     mods.load_into(
         Runs::Server,

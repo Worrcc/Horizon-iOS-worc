@@ -81,6 +81,10 @@ pub struct ServerRegistries {
     pub blocks: RegistryReadData,
     pub items: RegistryReadData,
     pub entities: RegistryReadData,
+    /// API 50: loaded loot table ids, for `loot-tables`.
+    pub loot_tables: BTreeSet<String>,
+    /// API 50: each item's maximum stack size, for `loot-tables`.
+    pub max_stacks: BTreeMap<String, u32>,
 }
 impl ServerRegistries {
     fn get(&self, kind: RegistryKind) -> &RegistryReadData {

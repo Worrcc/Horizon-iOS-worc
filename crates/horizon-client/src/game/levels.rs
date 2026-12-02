@@ -190,6 +190,10 @@ impl Levels {
     pub(super) fn all_parked_mobs(&self) -> impl Iterator<Item = (Dim, &[Mob])> {
         self.parked.iter().map(|(d, p)| (*d, p.mobs.as_slice()))
     }
+    #[cfg(feature = "mods")]
+    pub(super) fn all_parked_mobs_mut(&mut self) -> impl Iterator<Item = &mut Mob> {
+        self.parked.values_mut().flat_map(|p| p.mobs.iter_mut())
+    }
     /// The levels that are not in place, by dimension.
     /// The forced chunks of every level not in place, released.
     pub(super) fn release_parked_forced_chunks(&mut self) {
@@ -468,6 +472,10 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         let _damage_tick =
             super::server_mod_events::damage::tick_scope(server && running.is_some());
+        #[cfg(feature = "mods")]
+        if server {
+            self.sync_mod_loot_and_attributes();
+        }
         // A config edited while the server is paused (empty) still reloads.
         if server {
             self.native_configs_poll();

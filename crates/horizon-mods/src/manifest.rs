@@ -152,9 +152,13 @@ pub enum Capability {
     BlockEntities,
     /// API 49: a mod's machines break blocks and use items as a player would.
     FakePlayer,
+    /// API 50: edits to every roll of loot tables.
+    LootTables,
+    /// API 50: mob attribute values and the mod's own modifiers.
+    EntityAttributes,
 }
 impl Capability {
-    pub const ALL: [Capability; 29] = [
+    pub const ALL: [Capability; 31] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -184,6 +188,8 @@ impl Capability {
         Capability::RegistriesRead,
         Capability::BlockEntities,
         Capability::FakePlayer,
+        Capability::LootTables,
+        Capability::EntityAttributes,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -206,6 +212,8 @@ impl Capability {
                 | Capability::RegistriesRead
                 | Capability::BlockEntities
                 | Capability::FakePlayer
+                | Capability::LootTables
+                | Capability::EntityAttributes
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -240,6 +248,8 @@ impl Capability {
             Capability::RegistriesRead => "registries-read",
             Capability::BlockEntities => "block-entities",
             Capability::FakePlayer => "fake-player",
+            Capability::LootTables => "loot-tables",
+            Capability::EntityAttributes => "entity-attributes",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -268,6 +278,8 @@ impl Capability {
                 | Capability::RegistriesRead
                 | Capability::BlockEntities
                 | Capability::FakePlayer
+                | Capability::LootTables
+                | Capability::EntityAttributes
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -311,6 +323,10 @@ impl Capability {
             Capability::BlockEntities => "save its own data and ticks on content mods’ blocks",
             Capability::FakePlayer => {
                 "let its machines break blocks and use their items as a player would"
+            }
+            Capability::LootTables => "add, remove and replace items in loot tables' rolls",
+            Capability::EntityAttributes => {
+                "read creatures' attributes and change them with its own modifiers"
             }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
@@ -389,6 +405,8 @@ impl fmt::Display for Capability {
             Capability::RegistriesRead => "registries-read",
             Capability::BlockEntities => "block-entities",
             Capability::FakePlayer => "fake-player",
+            Capability::LootTables => "loot-tables",
+            Capability::EntityAttributes => "entity-attributes",
         };
         f.write_str(name)
     }

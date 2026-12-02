@@ -127,6 +127,10 @@ pub(super) struct ModsState {
     /// Server mods' `world.set-loot-table`: dimension, container, table, after the block writes.
     #[cfg(feature = "mods")]
     pub(super) loot_writes: Vec<(String, (i32, i32, i32), String)>,
+    /// API 50: running mods with `entity-attributes` last tick; a mod gone
+    /// from it has its modifiers removed from loaded mobs.
+    #[cfg(feature = "mods")]
+    pub(super) attribute_owners: Vec<String>,
     /// A running server mod has capability `entities`: its calls get the
     /// loaded mobs to read.
     #[cfg(feature = "mods")]
@@ -1225,6 +1229,7 @@ impl Game<'_> {
             placing: self.mod_recipe_screen(),
             creative: self.creative,
             world_id: self.mod_world_id(),
+            mob_attributes: Default::default(),
         }
     }
     /// The first block along the player's view within
@@ -1528,6 +1533,7 @@ impl Game<'_> {
                 | Output::NetMessage(_)
                 | Output::BlockDataWrite(_)
                 | Output::BlockEntityWrite(_)
+                | Output::AttributeModifier { .. }
                 | Output::BreakProgress { .. }
                 | Output::StorageDataWrite(_)
                 | Output::SpawnItemWithData { .. }

@@ -189,6 +189,48 @@ pub fn current_native_loot_place() -> Option<Rc<NativeLootPlace>> {
     NATIVE_LOOT_PLACE.with(|p| p.borrow().clone())
 }
 
+/// API 50: one server mod's change to every roll of a loot table: stacks of
+/// the `remove` items leave the roll, then each `add` (item, count, chance)
+/// joins it with that chance. The host checked ids, counts and caps.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ModLootEdit {
+    pub remove: Vec<String>,
+    pub add: Vec<(String, i32, f32)>,
+}
+
+thread_local! {
+    static MOD_LOOT: RefCell<Rc<HashMap<String, Vec<ModLootEdit>>>> = RefCell::default();
+}
+
+/// Replace the server mods' loot edits for rolls on this thread (the game's).
+pub fn set_mod_loot_edits(edits: HashMap<String, Vec<ModLootEdit>>) {
+    MOD_LOOT.with(|m| *m.borrow_mut() = Rc::new(edits));
+}
+
+/// Apply the mod edits of `table` to a top-level roll's stacks. A table no
+/// mod edits draws nothing more from `random`; one with an edit draws one
+/// float per addition whose chance is below 1.
+pub fn apply_mod_loot<T, R: RandomSource>(
+    table: &str,
+    out: &mut Vec<T>,
+    random: &mut R,
+    item: impl Fn(&T) -> &str,
+    make: impl Fn(&str, i32) -> T,
+) {
+    let edits = MOD_LOOT.with(|m| m.borrow().clone());
+    let Some(edits) = edits.get(table) else {
+        return;
+    };
+    for edit in edits {
+        out.retain(|s| !edit.remove.iter().any(|r| r == item(s)));
+        for (id, count, chance) in &edit.add {
+            if *chance >= 1.0 || random.next_float() < *chance {
+                out.push(make(id, *count));
+            }
+        }
+    }
+}
+
 /// One generated item stack.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LootStack {
@@ -493,6 +535,10 @@ impl LootTables {
     }
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+    /// Every table id, in no order.
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
     }
 }
 /// Each table kept as its JSON, the last of an id winning as in a map.
@@ -973,6 +1019,7 @@ impl LootData {
         let mut items = Vec::new();
         c.table_raw(table, json, &mut |_, stack| items.push(stack));
         *random = c.random;
+        mod_loot(table, &mut items, random);
         items
     }
     /// LootTable.getRandomItems for an entity context: the generated stacks
@@ -999,6 +1046,7 @@ impl LootData {
         let mut items = Vec::new();
         c.table_raw(table, json, &mut |c, stack| c.data.split(stack, &mut items));
         *random = c.random;
+        mod_loot(table, &mut items, random);
         items
     }
     /// LootTable.getRandomItems with an empty context (a trial spawner's
@@ -1024,6 +1072,7 @@ impl LootData {
         let mut items = Vec::new();
         c.table_raw(table, json, &mut |c, stack| c.data.split(stack, &mut items));
         *random = c.random;
+        mod_loot(table, &mut items, random);
         items
     }
     /// LootTable.createStackSplitter (every item is enabled).
@@ -1078,6 +1127,7 @@ impl LootData {
         let mut items = Vec::new();
         c.table_raw(table, json, &mut |c, stack| c.data.split(stack, &mut items));
         *random = c.random;
+        mod_loot(table, &mut items, random);
         let mut available: Vec<usize> = (0..slots).collect();
         shuffle(&mut available, random);
         shuffle_and_split(&mut items, available.len(), random);
@@ -1089,6 +1139,19 @@ impl LootData {
     }
 }
 
+/// [`apply_mod_loot`] for this engine's stacks (counts are within a stack).
+fn mod_loot(table: &str, items: &mut Vec<LootStack>, random: &mut impl RandomSource) {
+    apply_mod_loot(
+        table,
+        items,
+        random,
+        |s| &s.item,
+        |id, count| LootStack {
+            count,
+            ..LootStack::new(id)
+        },
+    );
+}
 /// `MobEffect.isInstantaneous`.
 fn is_instantaneous(effect: &str) -> bool {
     matches!(
