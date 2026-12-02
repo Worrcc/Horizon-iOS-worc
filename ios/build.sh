@@ -5,6 +5,7 @@
 #
 #   --sim                  for the iOS Simulator on Apple Silicon (aarch64-apple-ios-sim)
 #   --debug                a debug build (much slower in game; for debugging only)
+#   --quick                a faster-to-build release (thin LTO, 16 codegen units) for CI checks
 #   --sign IDENTITY        sign with this certificate ("Apple Development: Name (TEAMID)");
 #   --profile FILE         ...and this provisioning profile (.mobileprovision) for the device
 #   --bundle-id ID         the app's bundle id (default io.github.worrcc.horizon, or
@@ -31,6 +32,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --sim) target=aarch64-apple-ios-sim; platform=iPhoneSimulator ;;
         --debug) profile_dir=debug; cargo_profile=() ;;
+        --quick) profile_dir=ios-quick; cargo_profile=(--profile ios-quick) ;;
         --sign) identity="$2"; shift ;;
         --profile) provision="$2"; shift ;;
         --bundle-id) bundle_id="$2"; shift ;;

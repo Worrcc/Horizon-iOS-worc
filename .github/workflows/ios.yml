@@ -42,7 +42,8 @@ jobs:
             export HORIZON_IOS_SOURCE_VERSION="$base.${{ github.run_number }}"
             echo "HORIZON_IOS_SOURCE_VERSION=$HORIZON_IOS_SOURCE_VERSION" >> "$GITHUB_ENV"
           fi
-          ios/build.sh
+          # Pull requests only prove it builds: skip fat LTO (pushes keep it for the sideloaded IPA).
+          if [ "${{ github.event_name }}" = pull_request ]; then ios/build.sh --quick; else ios/build.sh; fi
       - name: Check the bundle
         run: |
           plutil -lint target/ios/Horizon.app/Info.plist
