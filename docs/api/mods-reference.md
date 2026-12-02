@@ -34,6 +34,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `teams` | [`teams`](#teams) | manage its own teams and their player rules |
 | `advancements` | [`advancements`](#advancements) | read, award and revoke players’ advancement criteria |
 | `registries-read` | [`registries-read`](#registries-read) | read loaded block, item and entity registries and tags |
+| `block-entities` | [`block-entities`](#block-entities) | save its own data and ticks on content mods’ blocks |
 
 ## World `channel-host`
 
@@ -53,7 +54,7 @@ A client mod: runs in the player's game.
 
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
 
-- Imports (what the game offers): `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`
+- Imports (what the game offers): `block-entities`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`
 - Exports (what the mod provides): `server-events`, `net-events`
 
 ## World `horizon-ui-mod`
@@ -2195,6 +2196,7 @@ API 48: an optional plain-text reply to the command sender (at most 256 characte
 | --- | --- | --- |
 | `player-died` | `func(player: player, dimension: string, at: death-point, drops: list<death-stack>) -> bool` | API 38: a player died. `drops` are the stacks vanilla would drop, after vanishing-curse removal and native loot hooks, in slot order. Only the first mod to opt in through `server-hooks.set-death-drops` is called. Returning true keeps all drops out of the world; the mod can then read them once with `players.claimed-deaths`. Returning false (or failing) leaves vanilla drops untouched, so no items are lost. |
 | `machine-ticked` | `func(dimension: string, pos: block-pos, state: string)` | API 40: the server tick is about to run its levels. Opt in with `server-hooks.set-lifecycle-hooks`. At most one call per tick. API 41: a watched content block with a container was ticked. At most 32 calls per mod per tick; opt in with `server-hooks.watch-machines`. |
+| `block-entity-ticked` | `func(dimension: string, pos: block-pos, state: string)` | API 49: a loaded block entity this mod attached with `ticking` set. At most 32 calls per mod per tick, rotating fairly over its entities. A trap or fuel overrun stops the mod, as for every hook; the world goes on. |
 | `server-tick-start` | `func(tick: u64)` | API 40: the server tick is about to run its levels. Opt in with `server-hooks.set-lifecycle-hooks`. At most one call per tick. |
 | `server-tick-end` | `func(tick: u64)` | API 40: the server tick's levels and mod work are done. |
 | `player-respawned` | `func(player: player, dimension: string, at: death-point)` | API 40: a player was placed by a respawn, in their respawn level. |
@@ -2724,3 +2726,33 @@ API 47, experimental. Requires capability and experimental opt-in `registries-re
 | `list-ids` | `func(kind: registry-kind, offset: u32, limit: u32) -> result<list<string>, string>` | List unique ids in this registry, in lexicographic order. |
 | `tag-contains` | `func(kind: registry-kind, tag: string, id: string) -> result<bool, string>` | Test membership of a known id in a known resolved tag. |
 | `tag-members` | `func(kind: registry-kind, tag: string, offset: u32, limit: u32) -> result<list<string>, string>` | List members of a known tag, in lexicographic order. |
+
+## `block-entities`
+
+Access: capability `block-entities`.
+
+API 49, experimental. Requires capability and experimental opt-in `block-entities` (it needs no capability `world`). A mod attaches a block entity to a loaded block of a content mod (not `minecraft:`), creating one when the block has none. One mod owns each attachment; other mods' calls on it are errors. It holds up to 8 i32 slots (say a machine's progress and fuel) and a data blob of at most 4096 bytes, saved with the block in a versioned compound; a newer version is kept as saved and every call on it errors. Items stay in the block's container: use `world.machine-stacks` and `world.set-machine-stacks`. Writes are queued and applied after the hook returns, before that dimension's next tick; `get` reads the state as of the hook's start, so a write shows from the next tick on. Breaking the block drops its container's items as before and removes the attachment. At most 64 calls per mod per tick, including invalid calls.
+
+### record `block-entity-pos`
+
+| Field | Type | |
+| --- | --- | --- |
+| `x` | `s32` |  |
+| `y` | `s32` |  |
+| `z` | `s32` |  |
+
+### record `block-entity-state`
+
+| Field | Type | |
+| --- | --- | --- |
+| `slots` | `list<s32>` | 0..8 values. |
+| `data` | `list<u8>` | 0..4096 bytes. |
+| `ticking` | `bool` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `attach` | `func(dimension: string, pos: block-entity-pos, ticking: bool) -> result<_, string>` | Attach (or, when already attached by this mod, change only `ticking`). |
+| `detach` | `func(dimension: string, pos: block-entity-pos) -> result<_, string>` | Remove this mod's attachment; a block entity made only for it goes too. The container's items are never touched. |
+| `get` | `func(dimension: string, pos: block-entity-pos) -> result<option<block-entity-state>, string>` | This mod's attachment, or none when the block has none. |
+| `set-slots` | `func(dimension: string, pos: block-entity-pos, slots: list<s32>) -> result<_, string>` | Replace all slots, at most 8. |
+| `set-data` | `func(dimension: string, pos: block-entity-pos, data: list<u8>) -> result<_, string>` | Replace the data blob, at most 4096 bytes. |

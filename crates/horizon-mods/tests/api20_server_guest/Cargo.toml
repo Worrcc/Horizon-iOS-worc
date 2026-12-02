@@ -16,3 +16,4 @@ workspace = true
 
 [features]
 events48 = []
+blockentities49 = []

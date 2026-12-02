@@ -121,6 +121,20 @@ pub struct ModBlockEntityFields {
     pub items: Vec<Option<ItemStack>>,
     pub data: Vec<i32>,
 }
+/// API 49: where a WASM server mod's block entity attachment is saved.
+pub const ATTACHMENT_KEY: &str = "horizon:block_entity";
+pub const ATTACHMENT_SLOTS: usize = 8;
+pub const ATTACHMENT_DATA: usize = 4096;
+/// API 49: one WASM server mod's data on a mod block entity. `made` says the
+/// host created the block entity for it, so detaching may remove it again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModAttachment {
+    pub owner: String,
+    pub slots: Vec<i32>,
+    pub data: Vec<u8>,
+    pub ticking: bool,
+    pub made: bool,
+}
 /// Which contents a `ModBlockEntity` has had: one per entity made (a clone
 /// is another), counted on by each change. Equal revisions, equal contents.
 /// Neither saved nor compared.
@@ -214,6 +228,79 @@ impl ModBlockEntity {
             Tag::compound([
                 ("amount", Tag::Long(amount as i64)),
                 ("capacity", Tag::Long(capacity as i64)),
+            ]),
+        );
+        Ok(())
+    }
+
+    /// API 49: the WASM server mod attachment saved under
+    /// `horizon:block_entity`, version 1. None when there is none. An unknown
+    /// version or a malformed compound is an error, and stays as saved.
+    pub fn attachment(&self) -> Result<Option<ModAttachment>, String> {
+        use horizon_world::nbt::JavaString;
+        let Some(tag) = self.nbt.get(&JavaString::from(ATTACHMENT_KEY)) else {
+            return Ok(None);
+        };
+        let Tag::Compound(c) = tag else {
+            return Err("block entity attachment is not a compound".into());
+        };
+        let get = |k: &str| c.get(&JavaString::from(k));
+        match get("version") {
+            Some(Tag::Int(1)) => {}
+            Some(Tag::Int(v)) => return Err(format!("unsupported block entity version {v}")),
+            _ => return Err("block entity attachment has no version".into()),
+        }
+        let (
+            Some(Tag::String(owner)),
+            Some(Tag::IntArray(slots)),
+            Some(Tag::ByteArray(data)),
+            Some(Tag::Byte(ticking)),
+            Some(Tag::Byte(made)),
+        ) = (
+            get("owner"),
+            get("slots"),
+            get("data"),
+            get("ticking"),
+            get("made"),
+        )
+        else {
+            return Err("malformed block entity attachment".into());
+        };
+        let owner = owner.to_string().map_err(|_| "owner is not UTF-8")?;
+        if owner.is_empty() || slots.len() > ATTACHMENT_SLOTS || data.len() > ATTACHMENT_DATA {
+            return Err("malformed block entity attachment".into());
+        }
+        Ok(Some(ModAttachment {
+            owner,
+            slots: slots.clone(),
+            data: data.clone(),
+            ticking: *ticking != 0,
+            made: *made != 0,
+        }))
+    }
+    /// API 49: replace (or with None remove) the attachment. Refuses to
+    /// overwrite one it cannot read, so a newer save's data is never lost.
+    pub fn set_attachment(&mut self, value: Option<&ModAttachment>) -> Result<(), String> {
+        use horizon_world::nbt::JavaString;
+        self.attachment()?;
+        let key = JavaString::from(ATTACHMENT_KEY);
+        let Some(a) = value else {
+            self.nbt.remove(&key);
+            return Ok(());
+        };
+        if a.owner.is_empty() || a.slots.len() > ATTACHMENT_SLOTS || a.data.len() > ATTACHMENT_DATA
+        {
+            return Err("block entity attachment out of bounds".into());
+        }
+        self.nbt.insert(
+            key,
+            Tag::compound([
+                ("version", Tag::Int(1)),
+                ("owner", Tag::String(a.owner.as_str().into())),
+                ("slots", Tag::IntArray(a.slots.clone())),
+                ("data", Tag::ByteArray(a.data.clone())),
+                ("ticking", Tag::Byte(a.ticking.into())),
+                ("made", Tag::Byte(a.made.into())),
             ]),
         );
         Ok(())
@@ -796,6 +883,41 @@ pub struct CommandBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn api49_attachment_roundtrips_and_newer_versions_stay_as_saved() {
+        let mut m = ModBlockEntity::default();
+        assert_eq!(m.attachment(), Ok(None));
+        let a = ModAttachment {
+            owner: "machine".into(),
+            slots: vec![1, -2, i32::MAX],
+            data: vec![0, 255, 7],
+            ticking: true,
+            made: false,
+        };
+        m.set_attachment(Some(&a)).unwrap();
+        assert_eq!(m.attachment(), Ok(Some(a.clone())));
+        let mut big = a.clone();
+        big.slots = vec![0; 9];
+        assert!(m.set_attachment(Some(&big)).is_err());
+        big.slots.clear();
+        big.data = vec![0; 4097];
+        assert!(m.set_attachment(Some(&big)).is_err());
+        m.set_attachment(None).unwrap();
+        assert_eq!(m.attachment(), Ok(None));
+        // A newer save: kept byte for byte, never read or overwritten.
+        let newer = Tag::compound([("version", Tag::Int(2)), ("x", Tag::Long(5))]);
+        m.nbt.insert(ATTACHMENT_KEY.into(), newer.clone());
+        assert!(m.attachment().unwrap_err().contains("version 2"));
+        assert!(m.set_attachment(Some(&a)).is_err());
+        assert!(m.set_attachment(None).is_err());
+        assert_eq!(m.nbt.get(&ATTACHMENT_KEY.into()), Some(&newer));
+        m.nbt.insert(
+            ATTACHMENT_KEY.into(),
+            Tag::compound([("version", Tag::Int(1))]),
+        );
+        assert!(m.attachment().is_err());
+    }
 
     #[test]
     fn a_mod_block_entitys_revision_moves_with_each_change_and_only_then() {

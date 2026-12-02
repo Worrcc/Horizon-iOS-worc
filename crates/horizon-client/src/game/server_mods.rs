@@ -244,6 +244,7 @@ pub(super) mod run {
             (String, (i32, i32, i32), String),
             Result<horizon_mods::BlockDataImage, String>,
         >,
+        block_entities: super::super::server_mod_block_entities::BlockEntitySnapshot,
         items: std::sync::Arc<std::collections::HashMap<String, u32>>,
         resources: std::path::PathBuf,
         world_root: std::path::PathBuf,
@@ -261,6 +262,16 @@ pub(super) mod run {
                 .get(&(dimension.into(), (pos.x, pos.y, pos.z), mod_id.into()))
                 .cloned()
                 .unwrap_or_else(|| Err("no content block inventory at loaded position".into()))
+        }
+        fn block_entity(
+            &self,
+            dimension: &str,
+            pos: horizon_mods::BlockChangePos,
+        ) -> Result<Option<horizon_mods::BlockEntityImage>, String> {
+            self.block_entities
+                .get(&(dimension.into(), (pos.x, pos.y, pos.z)))
+                .cloned()
+                .transpose()
         }
         fn storage(&mut self) -> Option<&mut horizon_mods::StorageView> {
             Some(&mut self.storage)
@@ -860,6 +871,25 @@ pub(super) mod run {
             result
         }
 
+        /// API 49: server mods' ticking block entities, with the world lent
+        /// so the callback can read and write them.
+        pub(in crate::game) fn mod_block_entity_ticks(&mut self) {
+            if !self.mods.mods.wants_block_entity_ticks() {
+                return;
+            }
+            let ticks = self.mod_block_entity_tick_snapshot();
+            if ticks.is_empty() {
+                return;
+            }
+            let players = self.server_players(self.lan.as_ref());
+            let snapshot = self.server_snapshot(players, None);
+            self.mods.mods.set_snapshot(snapshot);
+            self.lend_world(None);
+            self.with_machine_mods(None, |mods| mods.block_entity_ticks(ticks));
+            self.return_world();
+            self.show_mod_output();
+        }
+
         pub(in crate::game) fn mod_entity_died(
             &mut self,
             mut host: Option<&mut LanHost>,
@@ -1146,6 +1176,11 @@ pub(super) mod run {
                 })
                 .clone();
             let block_data = self.mod_block_data_snapshot(&self.mods.mods.block_data_mods());
+            let block_entities = if self.mods.mods.wants_block_entities() {
+                self.mod_block_entity_snapshot()
+            } else {
+                Default::default()
+            };
             let mut dims = vec![(self.dim.id(), std::mem::take(&mut self.world.chunks))];
             for (dim, chunks) in self.levels.parked_chunks() {
                 dims.push((dim.id(), std::mem::take(chunks)));
@@ -1162,6 +1197,7 @@ pub(super) mod run {
                     .clone(),
                 biomes,
                 block_data,
+                block_entities,
                 dims,
                 containers,
                 machine_stacks,
@@ -2078,6 +2114,7 @@ pub(super) mod run {
                         })
                     }
                     Output::BlockDataWrite(plan) => plan.dimension == dim,
+                    Output::BlockEntityWrite(plan) => plan.dimension == dim,
                     Output::MachineStackWrite(plan) => plan.dimension == dim,
                     Output::EnergyChange(plan) => plan.dimension == dim,
                     Output::BreakProgress { dimension, .. }
@@ -2168,6 +2205,7 @@ pub(super) mod run {
                         self.apply_mod_storage_move(plan, host.as_deref_mut())
                     }
                     Output::BlockDataWrite(plan) => self.apply_mod_block_data(plan),
+                    Output::BlockEntityWrite(plan) => self.apply_mod_block_entity(plan),
                     Output::MachineStackWrite(plan) => {
                         self.apply_mod_machine_stacks(plan, host.as_deref_mut())
                     }
@@ -2684,6 +2722,7 @@ pub(super) mod run {
                     self.mods.mods.receive_net(message);
                 }
                 operation @ (Output::BlockDataWrite(_)
+                | Output::BlockEntityWrite(_)
                 | Output::MachineStackWrite(_)
                 | Output::EnergyChange(_)
                 | Output::BreakProgress { .. }

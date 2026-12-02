@@ -1527,6 +1527,7 @@ impl Game<'_> {
                 | Output::EnergyChange(_)
                 | Output::NetMessage(_)
                 | Output::BlockDataWrite(_)
+                | Output::BlockEntityWrite(_)
                 | Output::BreakProgress { .. }
                 | Output::StorageDataWrite(_)
                 | Output::SpawnItemWithData { .. }

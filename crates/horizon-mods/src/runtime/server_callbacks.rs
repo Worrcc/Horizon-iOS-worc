@@ -48,6 +48,7 @@ pub(super) struct ServerCallbacks {
     pub player_died:
         Option<TypedFunc<(ServerPlayer, String, DeathPoint, Vec<DeathStack>), (bool,)>>,
     pub machine_ticked: Option<TypedFunc<(String, BlockPos, String), ()>>,
+    pub block_entity_ticked: Option<TypedFunc<(String, BlockPos, String), ()>>,
     pub server_tick_start: Option<TypedFunc<(u64,), ()>>,
     pub server_tick_end: Option<TypedFunc<(u64,), ()>>,
     pub player_respawned: Option<TypedFunc<(ServerPlayer, String, DeathPoint), ()>>,
@@ -109,6 +110,7 @@ impl ServerCallbacks {
             used: get!("block-used"),
             player_died: get!("player-died"),
             machine_ticked: get!("machine-ticked"),
+            block_entity_ticked: get!("block-entity-ticked"),
             server_tick_start: get!("server-tick-start"),
             server_tick_end: get!("server-tick-end"),
             player_respawned: get!("player-respawned"),

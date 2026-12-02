@@ -337,6 +337,17 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         assert!(status.success());
         let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
         std::fs::write(dir.join("events48.hmod"), Package::write(&event_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
+        // API 49: the same guest with its block entity commands and capability.
+        let status = Command::new(env!("CARGO"))
+            .current_dir(&root)
+            .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "blockentities49"])
+            .env("CARGO_TARGET_DIR", root.join("target"))
+            .status().unwrap();
+        assert!(status.success());
+        let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
+        let be_manifest = event_manifest.replace(r#""registries-read"]"#, r#""registries-read", "block-entities"]"#);
+        assert_eq!(be_manifest.matches("block-entities").count(), 2);
+        std::fs::write(dir.join("blockentities49.hmod"), Package::write(&be_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
         dir
     })
 }
@@ -4442,3 +4453,6 @@ mod advancements47;
 
 #[path = "events48/mod.rs"]
 mod events48;
+
+#[path = "blockentities49/mod.rs"]
+mod blockentities49;

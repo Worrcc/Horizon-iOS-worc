@@ -101,6 +101,11 @@ pub use advancements_host::{
     API47_CALLS, API47_PAGE_SIZE, AdvancementOperation, AdvancementProgress, AdvancementReply,
     AdvancementRequest,
 };
+mod block_entities_host;
+pub use block_entities_host::{
+    API49_CALLS, API49_TICKS, BLOCK_ENTITY_DATA, BLOCK_ENTITY_SLOTS, BlockEntityImage,
+    BlockEntityOp, BlockEntityState, BlockEntityTick, BlockEntityWrite, validate_block_entity,
+};
 mod registries_host;
 pub use registries_host::{RegistryKind, RegistryReadData, ServerRegistries};
 mod displays_host;
@@ -596,6 +601,8 @@ pub enum Output {
     /// API 39: a preimage-checked energy change, applied after hooks.
     EnergyChange(EnergyChange),
     BlockDataWrite(BlockDataWrite),
+    /// API 49: a block entity attachment change, applied after hooks.
+    BlockEntityWrite(BlockEntityWrite),
     BreakProgress {
         mod_id: String,
         dimension: String,
@@ -799,6 +806,14 @@ pub trait WorldView: std::any::Any + Send {
         _mod_id: &str,
     ) -> Result<BlockDataImage, String> {
         Err("no content block inventory at loaded position".into())
+    }
+    /// API 49: the attachment on a loaded mod block entity, if any.
+    fn block_entity(
+        &self,
+        _dimension: &str,
+        _pos: BlockChangePos,
+    ) -> Result<Option<BlockEntityImage>, String> {
+        Ok(None)
     }
 
     fn block_has_tag(&self, _block: &str, _tag: &str) -> bool {
@@ -1236,6 +1251,9 @@ struct State {
     registries: registries_host::RegistrySlot,
     advancement_budget: (Option<u64>, usize),
     registry_budget: (Option<u64>, usize),
+    /// API 49: block entity calls this tick (64) and the tick rotation.
+    block_entity_budget: (Option<u64>, usize),
+    block_entity_cursor: usize,
     storage_move_budget: (Option<u64>, usize),
     machines: machines::MachineState,
     limits: StoreLimits,
@@ -1381,9 +1399,10 @@ impl Mods {
     pub fn wants_world(&self) -> bool {
         self.entries.iter().any(|e| {
             e.status == Status::Running
-                && e.manifest
-                    .as_ref()
-                    .is_some_and(|m| m.capabilities.contains(&crate::Capability::World))
+                && e.manifest.as_ref().is_some_and(|m| {
+                    m.capabilities.contains(&crate::Capability::World)
+                        || m.capabilities.contains(&crate::Capability::BlockEntities)
+                })
         })
     }
     /// Whether lending inventories for capability `players` is useful.
@@ -1845,6 +1864,8 @@ impl Mods {
             registries: self.registries.clone(),
             advancement_budget: (None, 0),
             registry_budget: (None, 0),
+            block_entity_budget: (None, 0),
+            block_entity_cursor: 0,
             energy_ledger: self.energy_ledger.clone(),
             storage_move_budget: (None, 0),
             machines: machines::MachineState::new(
@@ -2866,6 +2887,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     )
     .map_err(|e| e.to_string())?;
     channel_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::block_entities::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::advancements::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
         |s| s,
@@ -5846,6 +5872,8 @@ mod entity_tests {
             registries: Default::default(),
             advancement_budget: (None, 0),
             registry_budget: (None, 0),
+            block_entity_budget: (None, 0),
+            block_entity_cursor: 0,
             energy_ledger: Default::default(),
             storage_move_budget: (None, 0),
             machines: Default::default(),
@@ -5956,6 +5984,11 @@ mod entity_tests {
         let mut other = state();
         command::Host::run_mod_quiet(&mut other, lines);
         assert!(!other.out.is_empty());
+    }
+
+    #[test]
+    fn api49_pre_level_49_components_still_link() {
+        older_components_still_link(49);
     }
 
     #[test]

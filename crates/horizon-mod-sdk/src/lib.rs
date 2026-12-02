@@ -545,8 +545,8 @@ pub mod server {
         WorldTime,
     };
     pub use horizon::mods::{
-        advancements, attachments, bossbars, channel, energy, lookup, menus, net, registries_read,
-        scoreboard, server_hooks, teams, worldgen,
+        advancements, attachments, block_entities, bossbars, channel, energy, lookup, menus, net,
+        registries_read, scoreboard, server_hooks, teams, worldgen,
     };
     pub use lookup::TargetKind;
     pub use menus::MenuItem;
@@ -730,6 +730,8 @@ pub mod server {
         fn net_message(&mut self, _from: &str, _name: &str, _data: &[u8]) {}
         /// API 41: a watched content block with a container was ticked.
         fn machine_ticked(&mut self, _dimension: &str, _pos: BlockPos, _state: &str) {}
+        /// API 49: one of this mod's ticking block entities; see `block_entities`.
+        fn block_entity_ticked(&mut self, _dimension: &str, _pos: BlockPos, _state: &str) {}
         /// API 40: the server tick is about to run its levels.
         fn server_tick_start(&mut self, _tick: u64) {}
         /// API 40: the server tick's levels and mod work are done.
@@ -1098,6 +1100,9 @@ macro_rules! export_server_mod {
                 }
                 fn machine_ticked(dimension: String, pos: BlockPos, state: String) {
                     with(|m| m.machine_ticked(&dimension, pos, &state))
+                }
+                fn block_entity_ticked(dimension: String, pos: BlockPos, state: String) {
+                    with(|m| m.block_entity_ticked(&dimension, pos, &state))
                 }
                 fn server_tick_start(tick: u64) {
                     with(|m| m.server_tick_start(tick))

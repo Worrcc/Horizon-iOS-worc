@@ -7,13 +7,18 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 48;
+pub const LEVEL: u32 = 49;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 257] = [
+pub const FUNCTIONS: [(&str, u32); 262] = [
+    ("block-entities.attach", 49),
+    ("block-entities.detach", 49),
+    ("block-entities.get", 49),
+    ("block-entities.set-slots", 49),
+    ("block-entities.set-data", 49),
     ("server-hooks.set-event-hooks", 48),
     ("advancements.award-criterion", 47),
     ("advancements.revoke-criterion", 47),
@@ -273,8 +278,9 @@ pub const FUNCTIONS: [(&str, u32); 257] = [
     ("entities.interactions", 10),
 ];
 
-/// Optional guest exports and decision types added at level 48.
-pub const EVENT_EXPORTS: [(&str, u32); 4] = [
+/// Optional guest exports and decision types added at level 48 and later.
+pub const EVENT_EXPORTS: [(&str, u32); 5] = [
+    ("server-events.block-entity-ticked", 49),
     ("server-events.player-damage", 48),
     ("server-events.command-executing", 48),
     ("server-events.item-dropped", 48),

@@ -347,6 +347,8 @@ mod server_mod_actions;
 #[cfg(any(feature = "mods", test))]
 mod server_mod_advancements;
 #[cfg(feature = "mods")]
+mod server_mod_block_entities;
+#[cfg(feature = "mods")]
 mod server_mod_displays;
 #[cfg(feature = "mods")]
 mod server_mod_effects;

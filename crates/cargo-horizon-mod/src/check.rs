@@ -336,6 +336,9 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
             Output::MakeBlockFall { pos, .. } => format!("queued falling block at {pos:?}"),
             Output::Menu(operation) => format!("queued menu: {operation:?}"),
             Output::BlockDataWrite(plan) => format!("queued block data for {}", plan.mod_id),
+            Output::BlockEntityWrite(plan) => {
+                format!("queued block entity {:?} at {:?}", plan.op, plan.pos)
+            }
             Output::BreakProgress { pos, stage, .. } => {
                 format!("queued break progress {pos:?}: {stage}")
             }

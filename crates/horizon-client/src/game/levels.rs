@@ -488,6 +488,8 @@ impl Game<'_> {
                 let ticks = self.mod_machine_tick_snapshot();
                 self.with_mod_displays(|mods| mods.machine_ticks(ticks));
             }
+            #[cfg(feature = "mods")]
+            self.mod_block_entity_ticks();
         }
         let observe_level =
             running.is_some() && (self.serving.is_some() || self.options.dedicated.is_some());

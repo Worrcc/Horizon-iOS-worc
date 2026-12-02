@@ -2175,6 +2175,10 @@ interface server-events {
     /// API 41: a watched content block with a container was ticked. At most
     /// 32 calls per mod per tick; opt in with `server-hooks.watch-machines`.
     machine-ticked: func(dimension: string, pos: block-pos, state: string);
+    /// API 49: a loaded block entity this mod attached with `ticking` set.
+    /// At most 32 calls per mod per tick, rotating fairly over its entities.
+    /// A trap or fuel overrun stops the mod, as for every hook; the world goes on.
+    block-entity-ticked: func(dimension: string, pos: block-pos, state: string);
     /// API 40: the server tick is about to run its levels. Opt in with
     /// `server-hooks.set-lifecycle-hooks`. At most one call per tick.
     server-tick-start: func(tick: u64);
@@ -2847,10 +2851,47 @@ interface registries-read {
     tag-members: func(kind: registry-kind, tag: string, offset: u32, limit: u32) -> result<list<string>, string>;
 }
 
+/// API 49, experimental. Requires capability and experimental opt-in
+/// `block-entities` (it needs no capability `world`). A mod attaches a
+/// block entity to a loaded block of a
+/// content mod (not `minecraft:`), creating one when the block has none. One
+/// mod owns each attachment; other mods' calls on it are errors. It holds up
+/// to 8 i32 slots (say a machine's progress and fuel) and a data blob of at most
+/// 4096 bytes, saved with the block in a versioned compound; a newer version
+/// is kept as saved and every call on it errors. Items stay in the block's
+/// container: use `world.machine-stacks` and `world.set-machine-stacks`.
+/// Writes are queued and applied after the hook returns, before that
+/// dimension's next tick; `get` reads the state as of the hook's start, so a
+/// write shows from the next tick on. Breaking the block drops its container's
+/// items as before and removes the attachment. At most 64 calls per mod per
+/// tick, including invalid calls.
+interface block-entities {
+    record block-entity-pos { x: s32, y: s32, z: s32 }
+    record block-entity-state {
+        /// 0..8 values.
+        slots: list<s32>,
+        /// 0..4096 bytes.
+        data: list<u8>,
+        ticking: bool,
+    }
+    /// Attach (or, when already attached by this mod, change only `ticking`).
+    attach: func(dimension: string, pos: block-entity-pos, ticking: bool) -> result<_, string>;
+    /// Remove this mod's attachment; a block entity made only for it goes too.
+    /// The container's items are never touched.
+    detach: func(dimension: string, pos: block-entity-pos) -> result<_, string>;
+    /// This mod's attachment, or none when the block has none.
+    get: func(dimension: string, pos: block-entity-pos) -> result<option<block-entity-state>, string>;
+    /// Replace all slots, at most 8.
+    set-slots: func(dimension: string, pos: block-entity-pos, slots: list<s32>) -> result<_, string>;
+    /// Replace the data blob, at most 4096 bytes.
+    set-data: func(dimension: string, pos: block-entity-pos, data: list<u8>) -> result<_, string>;
+}
+
 /// A server mod (manifest `side = "server"`, `api = "0.3"`, experimental):
 /// runs where the world is simulated, on the dedicated server, a LAN host
 /// and single player's own server.
 world horizon-server-mod {
+    import block-entities;
     import advancements;
     import registries-read;
     import bossbars;

@@ -4,6 +4,8 @@ use horizon_mod_sdk::server::{
     TeleportTarget, channel, players, server_hooks, world,
 };
 mod advancements47;
+#[cfg(feature = "blockentities49")]
+mod blockentities49;
 mod death38;
 mod displays46;
 #[cfg(feature = "events48")]
@@ -41,6 +43,7 @@ impl ServerMod for Guest {
                 .command("displays46")
                 .command("advancements47")
                 .command("events48")
+                .command("blockentities49")
                 .command("pw31")
                 .command("w36")
                 .command("behaviour29")
@@ -223,6 +226,10 @@ impl ServerMod for Guest {
         }
         if name == "advancements47" {
             return advancements47::run(player, args);
+        }
+        #[cfg(feature = "blockentities49")]
+        if name == "blockentities49" {
+            return blockentities49::run(args);
         }
         if name == "displays46" {
             return displays46::run(args);
@@ -646,6 +653,10 @@ impl ServerMod for Guest {
     }
     fn machine_ticked(&mut self, dimension: &str, pos: BlockPos, state: &str) {
         players::broadcast(&format!("machine {dimension} {} {state}", pos.y));
+    }
+    #[cfg(feature = "blockentities49")]
+    fn block_entity_ticked(&mut self, dimension: &str, pos: BlockPos, state: &str) {
+        blockentities49::ticked(dimension, pos, state);
     }
     fn server_tick_start(&mut self, tick: u64) {
         lifecycle40::tick_start(tick);
