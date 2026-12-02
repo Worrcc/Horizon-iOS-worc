@@ -17,6 +17,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.0.106",
+          "buildVersion": "0.2.0.106",
+          "date": "2026-12-02T14:02:04Z",
+          "localizedDescription": "Branch claude/minecraft-ios-port-w46z3k, commit 5e91c46b8.",
+          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-106/Horizon.ipa",
+          "size": 34548260,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "0.2.0.102",
           "buildVersion": "0.2.0.102",
           "date": "2026-12-02T04:56:58Z",
@@ -96,26 +105,17 @@
           "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-82/Horizon.ipa",
           "size": 34071859,
           "minOSVersion": "15.0"
-        },
-        {
-          "version": "0.2.0.81",
-          "buildVersion": "0.2.0.81",
-          "date": "2026-11-23T02:10:59Z",
-          "localizedDescription": "Branch claude/launcher-mods-shaders-controller-xfv3kk, commit f876c6df8.",
-          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-81/Horizon.ipa",
-          "size": 34065142,
-          "minOSVersion": "15.0"
         }
       ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.2.0.102",
-      "versionDate": "2026-12-02T04:56:58Z",
-      "versionDescription": "Branch claude/minecraft-ios-port-w46z3k, commit 5abe48920.",
-      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-102/Horizon.ipa",
-      "size": 34424248
+      "version": "0.2.0.106",
+      "versionDate": "2026-12-02T14:02:04Z",
+      "versionDescription": "Branch claude/minecraft-ios-port-w46z3k, commit 5e91c46b8.",
+      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-106/Horizon.ipa",
+      "size": 34548260
     }
   ],
   "news": []
