@@ -1389,6 +1389,16 @@ interface players {
     /// A system message to one player, after the mod's name; false when no
     /// player with that id is online. Up to 8 messages per call.
     tell: func(player: string, text: string) -> bool;
+    /// API 52: a rich system message to one player, after the mod's name, as a
+    /// JSON text component: `text`, `color` (a chat colour name or `#RRGGBB`),
+    /// `bold`, `italic`, `underlined`, `click_event` ({action: run_command |
+    /// suggest_command, command} or {action: open_url, url}, http or https),
+    /// `hover_event` ({action: show_text, value: component}), `extra` (a list of
+    /// components). A bare string is a component. Depth at most 8, 256 components
+    /// in all, 4096 characters of text and click values, 64 KiB of JSON; anything
+    /// else is an error. False when no player with that id is online, or the
+    /// mod's messages this call are used up (as `tell`).
+    tell-rich: func(player: string, component: string) -> result<bool, string>;
     /// A system message to every player and the server's log, after the
     /// mod's name. Counts toward the same 8 per call.
     broadcast: func(text: string);
@@ -2722,6 +2732,17 @@ interface channel-events {
     message: func(name: string, data: list<u8>);
 }
 
+/// API 52: text helpers that need no capability.
+interface text {
+    /// Replaces `%name%` and `${name}` in `template` with the value of `name`
+    /// from `vars` (at most 64 pairs; a repeated name takes its last value).
+    /// A placeholder whose name is not in `vars` stays as written, and a value is
+    /// not expanded again. Names are ASCII letters, digits, `_`, `.` and `-`. The
+    /// result is at most 4096 characters, else an error. The template is at most
+    /// 4096 characters too. At most 64 calls per mod per tick, with `tell-rich`.
+    format: func(template: string, vars: list<tuple<string, string>>) -> result<string, string>;
+}
+
 /// The game's additive channel imports and optional exports.
 world channel-host {
     import channel;
@@ -3024,6 +3045,7 @@ world horizon-server-mod {
     import worldgen;
     import server-hooks;
     import channel;
+    import text;
     export server-events;
     export net-events;
 }

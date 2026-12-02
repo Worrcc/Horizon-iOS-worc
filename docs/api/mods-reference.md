@@ -57,7 +57,7 @@ A client mod: runs in the player's game.
 
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
 
-- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
 - Exports (what the mod provides): `server-events`, `net-events`
 
 ## World `horizon-ui-mod`
@@ -1473,6 +1473,7 @@ API 31: which stacks clear-items removes.
 | `attacks` | `func() -> list<attack>` | Melee hits players landed during the last tick, oldest first, at most 256. |
 | `add-effect` | `func(player: string, id: string, seconds: u32, amplifier: u8) -> result<_, string>` | Apply a registered status effect; zero seconds removes it. Unknown effects or offline players are errors. Players' clients receive the change. |
 | `tell` | `func(player: string, text: string) -> bool` | A system message to one player, after the mod's name; false when no player with that id is online. Up to 8 messages per call. |
+| `tell-rich` | `func(player: string, component: string) -> result<bool, string>` | API 52: a rich system message to one player, after the mod's name, as a JSON text component: `text`, `color` (a chat colour name or `#RRGGBB`), `bold`, `italic`, `underlined`, `click_event` ({action: run_command \| suggest_command, command} or {action: open_url, url}, http or https), `hover_event` ({action: show_text, value: component}), `extra` (a list of components). A bare string is a component. Depth at most 8, 256 components in all, 4096 characters of text and click values, 64 KiB of JSON; anything else is an error. False when no player with that id is online, or the mod's messages this call are used up (as `tell`). |
 | `broadcast` | `func(text: string)` | A system message to every player and the server's log, after the mod's name. Counts toward the same 8 per call. |
 | `take-item` | `func(player: string, item: string, count: u32) -> result<u32, string>` | Remove up to count by registry id, main hand first, then the rest of the inventory (including armor and off hand). Creative consumes none but reports count. The return value and subsequent calls see the real inventory now; unknown items or offline players are errors. |
 | `give-item` | `func(player: string, item: string, count: u32) -> result<_, string>` | Add plain items to a player's inventory; drop overflow at their feet before that dimension's next tick. At most 100 stacks per call, as /give. Unknown items or offline players are errors. |
@@ -2642,6 +2643,16 @@ API level 28: optional client export, gated by capability `channel`.
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `message` | `func(name: string, data: list<u8>)` | A complete message from the same mod id on the server, at most 32/tick. |
+
+## `text`
+
+Access: not granted by any capability.
+
+API 52: text helpers that need no capability.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `format` | `func(template: string, vars: list<tuple<string, string>>) -> result<string, string>` | Replaces `%name%` and `${name}` in `template` with the value of `name` from `vars` (at most 64 pairs; a repeated name takes its last value). A placeholder whose name is not in `vars` stays as written, and a value is not expanded again. Names are ASCII letters, digits, `_`, `.` and `-`. The result is at most 4096 characters, else an error. The template is at most 4096 characters too. At most 64 calls per mod per tick, with `tell-rich`. |
 
 ## `bossbars`
 

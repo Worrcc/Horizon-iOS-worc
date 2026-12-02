@@ -2662,6 +2662,11 @@ pub(super) mod run {
                 Output::Tell { name, player, text } => {
                     self.tell_server_player(host, &player, named(&name, text));
                 }
+                Output::TellRich { name, player, text } => {
+                    let mut line = Text::literal(format!("[{name}] ")).with_color(text::GRAY);
+                    line.push(text);
+                    self.tell_server_player(host, &player, line);
+                }
                 Output::Reply {
                     player,
                     text,

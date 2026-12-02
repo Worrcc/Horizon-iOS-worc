@@ -351,7 +351,8 @@ impl Capability {
         if !version.starts_with("0.1.") {
             return Err(format!("needs API {version}; this Horizon runs {API}"));
         }
-        if interface == "log" {
+        // Capability-free: `text` only formats and validates.
+        if matches!(interface, "log" | "text") {
             return Ok(None);
         }
         // A recipe viewer's panel is part of capability `ui`, a mod's own

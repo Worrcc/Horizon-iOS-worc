@@ -137,6 +137,7 @@ pub use server_bindings::horizon::mods::server_hooks::{
     BehaviourConfig, EventConfig, LifecycleConfig,
 };
 mod channel_host;
+mod text_host;
 pub use channel_host::{CHANNEL_DATA, CHANNEL_MESSAGES, ChannelPeers};
 mod atmosphere_host;
 pub use atmosphere_host::{AtmosphereEmitter, AtmosphereMix, AtmosphereScene, EyeMedium};
@@ -565,6 +566,12 @@ pub enum Output {
         name: String,
         player: String,
         text: String,
+    },
+    /// API 52: `players.tell-rich`: a validated rich text after the mod's name.
+    TellRich {
+        name: String,
+        player: String,
+        text: horizon_client_core::text::Text,
     },
     /// `players.broadcast`: a line after the mod's name, to every player.
     Broadcast {
@@ -1274,6 +1281,8 @@ struct State {
     registry_budget: (Option<u64>, usize),
     /// API 49: block entity calls this tick (64) and the tick rotation.
     block_entity_budget: (Option<u64>, usize),
+    /// API 52: `text` and `tell-rich` calls this tick (64).
+    text_budget: (Option<u64>, usize),
     block_entity_cursor: usize,
     /// API 51: the distinct models this mod has bound (`set-model`).
     block_entity_models: std::collections::HashSet<String>,
@@ -1896,6 +1905,7 @@ impl Mods {
             advancement_budget: (None, 0),
             registry_budget: (None, 0),
             block_entity_budget: (None, 0),
+            text_budget: (None, 0),
             block_entity_cursor: 0,
             block_entity_models: Default::default(),
             loot_edits: Default::default(),
@@ -2973,6 +2983,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     atmosphere_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     players::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::text::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
     mod_world::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     entities::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
@@ -3472,7 +3487,10 @@ impl State {
             .filter(|o| {
                 matches!(
                     o,
-                    Output::Chat { .. } | Output::Tell { .. } | Output::Broadcast { .. }
+                    Output::Chat { .. }
+                        | Output::Tell { .. }
+                        | Output::TellRich { .. }
+                        | Output::Broadcast { .. }
                 )
             })
             .count();
@@ -5122,6 +5140,12 @@ impl players::Host for State {
                 text: clip(text),
             })
     }
+    fn tell_rich(&mut self, player: String, component: String) -> Result<bool, String> {
+        self.text_call()?;
+        let text = text_host::parse_rich(&component)?;
+        Ok(self.snapshot.players.iter().any(|p| p.id == player)
+            && self.say(|name| Output::TellRich { name, player, text }))
+    }
     fn broadcast(&mut self, text: String) {
         self.say(|name| Output::Broadcast {
             name,
@@ -5926,6 +5950,7 @@ mod entity_tests {
             advancement_budget: (None, 0),
             registry_budget: (None, 0),
             block_entity_budget: (None, 0),
+            text_budget: (None, 0),
             block_entity_cursor: 0,
             block_entity_models: Default::default(),
             loot_edits: Default::default(),

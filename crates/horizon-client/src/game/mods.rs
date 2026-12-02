@@ -1520,6 +1520,7 @@ impl Game<'_> {
                     Text::literal(line).with_color(text::RED)
                 }
                 server @ (Output::Tell { .. }
+                | Output::TellRich { .. }
                 | Output::Broadcast { .. }
                 | Output::Reply { .. }
                 | Output::SetBlocks { .. }

@@ -371,6 +371,15 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         let models_manifest = event_manifest.replace(r#""registries-read"]"#, r#""registries-read", "block-entities"]"#);
         assert_eq!(models_manifest.matches("block-entities").count(), 2);
         std::fs::write(dir.join("models51.hmod"), Package::write(&models_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
+        // API 52: the same guest with its text commands (no capability needed).
+        let status = Command::new(env!("CARGO"))
+            .current_dir(&root)
+            .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "text52"])
+            .env("CARGO_TARGET_DIR", root.join("target"))
+            .status().unwrap();
+        assert!(status.success());
+        let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
+        std::fs::write(dir.join("text52.hmod"), Package::write(&event_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
         dir
     })
 }
@@ -4485,3 +4494,6 @@ mod api50;
 
 #[path = "models51/mod.rs"]
 mod models51;
+
+#[path = "text52/mod.rs"]
+mod text52;
