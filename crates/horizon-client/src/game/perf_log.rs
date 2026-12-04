@@ -137,10 +137,7 @@ impl Game<'_> {
         match self.phone_perf.offer {
             PhoneOffer::Done => {}
             PhoneOffer::NotYet => {
-                if self.title.is_none()
-                    || !super::account::idle()
-                    || self.started.elapsed() < Duration::from_secs(3)
-                {
+                if self.title.is_none() || self.started.elapsed() < Duration::from_secs(3) {
                     return;
                 }
                 if !self.settings.horizon.phone_defaults_offered

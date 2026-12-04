@@ -21,7 +21,6 @@
   "horizon.touch.pause": "Pause",
   "horizon.touch.keyboard": "Aa",
   "horizon.touch.back": "Back",
-  "horizon.touch.sign_in": "Sign in",
   "horizon.perf.heat_state": "Heat: %s",
   "horizon.perf.heat.nominal": "Nominal",
   "horizon.perf.heat.fair": "Fair",

@@ -343,6 +343,24 @@ fn profile(token: &str) -> Result<Option<(String, String)>, String> {
     }
 }
 
+/// The signed-in account's active skin, using the same services request as its profile.
+pub fn skin_url(token: &str) -> Result<Option<String>, String> {
+    let (status, profile) = send(
+        bearer(
+            request("GET", &format!("{MINECRAFT}/minecraft/profile")),
+            token,
+        ),
+        None,
+        "the Minecraft services",
+    )?;
+    if status != 200 {
+        return Err(format!(
+            "Could not fetch the Minecraft skin profile (HTTP {status})."
+        ));
+    }
+    Ok(crate::skins::services_profile_textures(&profile).skin)
+}
+
 /// The account as the keychain keeps it, between runs.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Stored {

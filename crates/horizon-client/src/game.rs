@@ -22177,7 +22177,6 @@ impl Loading {
                 .touch
                 .touch(t, size, self.gui.as_ref().map(|g| &g.atlas))
             {
-                touch::MenuTouchAction::Account => account::tapped(),
                 touch::MenuTouchAction::ToggleKeyboard => {
                     if let Some(window) = &self.window {
                         window.set_ime_allowed(false);

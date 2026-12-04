@@ -1,66 +1,53 @@
-//! The Microsoft account on iOS, where no launcher signs the player in (`msa.rs` does the
-//! requests). A button on the title screens starts the device-code sign-in: alerts show the
-//! code, copy it and open the browser, and say how it ended. The account is kept in the
-//! keychain and renewed at the next start, in the background, before anything joins a server.
-//! The state lives here, not in `Game` or `Loading`, so a sign-in carries over from the startup
-//! menu to the game.
-// Only the iOS app signs in itself; elsewhere the launcher does.
+//! The Crow launcher writes the Microsoft account to the keychain. Horizon reads it at
+//! launch, renews it in the background, and shows the player's skin head on the title screens.
+//! There is no sign-in button or account alert. State survives the startup menu's transition
+//! to the game.
 #![cfg_attr(not(target_os = "ios"), allow(dead_code))]
 use horizon_client::{
-    clipboard::{Clipboard, SystemClipboard},
     hud::{HudAtlas, HudBatch},
-    msa::{self, DeviceCode, Stored},
+    hud_layout,
+    msa::{self, Stored},
+    skins, tab_list,
     touch_controls::Layout,
 };
-use horizon_ios::AlertId;
-use std::cell::RefCell;
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-    mpsc::{Receiver, TryRecvError, channel},
+use std::{
+    cell::RefCell,
+    sync::mpsc::{Receiver, TryRecvError, channel},
 };
 
 /// The keychain item holding the account (`Stored` as JSON).
 const KEY: &str = "microsoft-account";
 
-/// No sign-in is under way, so another alert may be shown without replacing one of its.
-pub(super) fn idle() -> bool {
-    STATE.with_borrow(|s| matches!(s.step, Step::Idle))
-}
-
-enum Step {
-    Idle,
-    /// Asking Microsoft for a code.
-    Starting(Receiver<Result<DeviceCode, String>>),
-    /// The code is up; the player signs in in the browser while a thread polls.
-    Waiting {
-        code: DeviceCode,
-        alert: AlertId,
-        cancel: Arc<AtomicBool>,
-        done: Receiver<Result<Stored, String>>,
-    },
-    /// "Signed in as ...", with Sign out.
-    SignedIn(AlertId),
-    /// A message: nothing more to do once answered.
-    Message(AlertId),
-}
-
+#[derive(Default)]
 struct State {
-    step: Step,
-    /// The signed-in player's name, for the button.
-    name: Option<String>,
-    /// The renewal started at launch.
+    uuid: Option<u128>,
+    skin: Option<String>,
+    skin_fetch: Option<Receiver<Result<Option<String>, String>>>,
     renewing: Option<Receiver<Result<Stored, String>>>,
 }
 
+impl State {
+    fn load_skin(&mut self, stored: &Stored) {
+        let Some(session) = stored.session() else {
+            return;
+        };
+        self.uuid = Some(session.uuid);
+        let (send, receive) = channel();
+        match std::thread::Builder::new()
+            .name("Account skin".into())
+            .spawn(move || {
+                let _ = send.send(msa::skin_url(session.access_token()));
+            }) {
+            Ok(_) => self.skin_fetch = Some(receive),
+            Err(e) => log::warn!("Horizon: could not start account skin lookup: {e}"),
+        }
+    }
+}
+
 thread_local! {
-    static STATE: RefCell<State> = const {
-        RefCell::new(State {
-            step: Step::Idle,
-            name: None,
-            renewing: None,
-        })
-    };
+    static STATE: RefCell<State> = const { RefCell::new(State {
+        uuid: None, skin: None, skin_fetch: None, renewing: None,
+    }) };
 }
 
 /// At launch: the kept account plays at once if its Minecraft token is still good, else it is
@@ -70,9 +57,9 @@ pub(super) fn start() {
     let Some(stored) = horizon_ios::keychain::get(KEY).and_then(|t| Stored::from_json(&t)) else {
         return;
     };
-    STATE.with_borrow_mut(|s| s.name = Some(stored.name.clone()));
     if stored.fresh() {
         use_account(&stored);
+        STATE.with_borrow_mut(|s| s.load_skin(&stored));
         return;
     }
     let Some(client_id) = msa::client_id() else {
@@ -84,8 +71,9 @@ pub(super) fn start() {
         .spawn(move || {
             let _ = send.send(stored.renew(&client_id));
         });
-    if spawned.is_ok() {
-        STATE.with_borrow_mut(|s| s.renewing = Some(receive));
+    match spawned {
+        Ok(_) => STATE.with_borrow_mut(|s| s.renewing = Some(receive)),
+        Err(e) => log::warn!("Horizon: could not start Microsoft account renewal: {e}"),
     }
 }
 
@@ -107,93 +95,7 @@ fn keep(stored: &Stored) {
     }
 }
 
-/// The button's label.
-fn label() -> String {
-    STATE.with_borrow(|s| match &s.name {
-        Some(name) => name.clone(),
-        None => horizon_client::lang::get_or("horizon.touch.sign_in", "Sign in"),
-    })
-}
-
-fn button_rect(layout: &Layout, atlas: &HudAtlas) -> [f32; 4] {
-    let w = HudBatch::text_width(atlas, &label()) + 10.0;
-    [layout.width - w - 4.0, 4.0, w, 16.0]
-}
-
-/// Whether `at` (GUI pixels) is on the account button.
-pub(super) fn hit(layout: &Layout, atlas: &HudAtlas, at: (f32, f32)) -> bool {
-    let [x, y, w, h] = button_rect(layout, atlas);
-    at.0 >= x - 2.0 && at.0 < x + w + 2.0 && at.1 >= y - 2.0 && at.1 < y + h + 2.0
-}
-
-pub(super) fn draw(batch: &mut HudBatch, atlas: &HudAtlas, layout: &Layout) {
-    let busy = STATE.with_borrow(|s| !matches!(s.step, Step::Idle));
-    super::touch::draw_button(batch, atlas, button_rect(layout, atlas), &label(), busy);
-}
-
-/// The account button was tapped.
-pub(super) fn tapped() {
-    STATE.with_borrow_mut(|s| {
-        if !matches!(s.step, Step::Idle) {
-            return;
-        }
-        if let Some(name) = &s.name {
-            s.step = Step::SignedIn(horizon_ios::show_alert(
-                "Microsoft account",
-                &format!("Signed in as {name}. Online-mode servers see this account."),
-                &["OK", "Sign out"],
-            ));
-            return;
-        }
-        let Some(client_id) = msa::client_id() else {
-            s.step = Step::Message(horizon_ios::show_alert(
-                "Microsoft sign-in",
-                msa::NOT_CONFIGURED,
-                &["OK"],
-            ));
-            return;
-        };
-        let (send, receive) = channel();
-        let spawned = std::thread::Builder::new()
-            .name("Microsoft sign-in".into())
-            .spawn(move || {
-                let _ = send.send(msa::device_code(&client_id));
-            });
-        s.step = match spawned {
-            Ok(_) => Step::Starting(receive),
-            Err(e) => Step::Message(horizon_ios::show_alert(
-                "Microsoft sign-in",
-                &format!("Could not start the sign-in: {e}"),
-                &["OK"],
-            )),
-        };
-    });
-}
-
-fn message(text: &str) -> Step {
-    Step::Message(horizon_ios::show_alert("Microsoft sign-in", text, &["OK"]))
-}
-
-fn waiting_alert(code: &DeviceCode, first: bool) -> AlertId {
-    let text = if first {
-        format!(
-            "Your code is {}\n\nTap Copy & Open: the code is copied and the sign-in page opens. \
-             Paste the code there and sign in with the Microsoft account that owns Minecraft: \
-             Java Edition, then come back to Horizon.",
-            code.user_code
-        )
-    } else {
-        format!(
-            "Waiting for you to sign in at {}\n\nCode: {}\n\nThis closes by itself once you \
-             are signed in.",
-            code.verification_uri, code.user_code
-        )
-    };
-    let open = if first { "Copy & Open" } else { "Open Again" };
-    horizon_ios::show_alert("Sign in with Microsoft", &text, &[open, "Cancel"])
-}
-
-/// Once a frame: the sign-in's threads and alerts.
+/// Once a frame: receive account renewal and skin profile results without showing alerts.
 pub(super) fn update() {
     STATE.with_borrow_mut(|s| {
         if let Some(renewing) = &s.renewing {
@@ -201,117 +103,141 @@ pub(super) fn update() {
                 Ok(Ok(stored)) => {
                     keep(&stored);
                     use_account(&stored);
-                    s.name = Some(stored.name);
+                    s.load_skin(&stored);
                     s.renewing = None;
                 }
                 Ok(Err(e)) => {
-                    // Offline, or the sign-in expired: the button offers a new one.
                     log::warn!("Horizon: the Microsoft account was not renewed: {e}");
-                    s.name = None;
+                    s.uuid = None;
+                    s.skin = None;
                     s.renewing = None;
                 }
                 Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => s.renewing = None,
+                Err(TryRecvError::Disconnected) => {
+                    log::warn!("Horizon: Microsoft account renewal stopped");
+                    s.uuid = None;
+                    s.skin = None;
+                    s.renewing = None;
+                }
             }
         }
-        let step = std::mem::replace(&mut s.step, Step::Idle);
-        s.step = match step {
-            Step::Idle => Step::Idle,
-            Step::Starting(receive) => match receive.try_recv() {
-                Ok(Ok(code)) => {
-                    let cancel = Arc::new(AtomicBool::new(false));
-                    let (send, done) = channel();
-                    let thread_code = code.clone();
-                    let thread_cancel = cancel.clone();
-                    let client_id = msa::client_id().unwrap_or_default();
-                    let spawned = std::thread::Builder::new()
-                        .name("Microsoft sign-in".into())
-                        .spawn(move || {
-                            let cancelled = || thread_cancel.load(Ordering::Relaxed);
-                            let _ = send.send(msa::finish(&client_id, &thread_code, &cancelled));
-                        });
-                    match spawned {
-                        Ok(_) => Step::Waiting {
-                            alert: waiting_alert(&code, true),
-                            code,
-                            cancel,
-                            done,
-                        },
-                        Err(e) => message(&format!("Could not start the sign-in: {e}")),
+        if let Some(receive) = &s.skin_fetch {
+            match receive.try_recv() {
+                Ok(result) => {
+                    match result {
+                        Ok(url) => s.skin = url,
+                        Err(e) => log::warn!("Horizon: could not fetch account skin: {e}"),
                     }
+                    s.skin_fetch = None;
                 }
-                Ok(Err(e)) => message(&e),
-                Err(TryRecvError::Empty) => Step::Starting(receive),
-                Err(TryRecvError::Disconnected) => message("The sign-in stopped."),
-            },
-            Step::Waiting {
-                code,
-                alert,
-                cancel,
-                done,
-            } => match done.try_recv() {
-                Ok(Ok(stored)) => {
-                    horizon_ios::dismiss_alert(alert);
-                    keep(&stored);
-                    use_account(&stored);
-                    let name = stored.name.clone();
-                    s.name = Some(stored.name);
-                    message(&format!(
-                        "Signed in as {name}. You can join online-mode servers now."
-                    ))
-                }
-                Ok(Err(e)) => {
-                    horizon_ios::dismiss_alert(alert);
-                    if cancel.load(Ordering::Relaxed) {
-                        Step::Idle
-                    } else {
-                        message(&e)
-                    }
-                }
+                Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
-                    horizon_ios::dismiss_alert(alert);
-                    message("The sign-in stopped.")
+                    log::warn!("Horizon: account skin lookup stopped");
+                    s.skin_fetch = None;
                 }
-                Err(TryRecvError::Empty) => match horizon_ios::alert_answer(alert) {
-                    Some(0) => {
-                        SystemClipboard::default().set(&code.user_code);
-                        horizon_ios::open_url(&code.verification_uri);
-                        Step::Waiting {
-                            alert: waiting_alert(&code, false),
-                            code,
-                            cancel,
-                            done,
-                        }
-                    }
-                    Some(_) => {
-                        // Cancel: the thread ends at its next check.
-                        cancel.store(true, Ordering::Relaxed);
-                        Step::Idle
-                    }
-                    None => Step::Waiting {
-                        code,
-                        alert,
-                        cancel,
-                        done,
-                    },
-                },
-            },
-            Step::SignedIn(alert) => match horizon_ios::alert_answer(alert) {
-                Some(1) => {
-                    horizon_ios::keychain::remove(KEY);
-                    s.name = None;
-                    message(
-                        "Signed out. This run still plays as the account; from the next start, \
-                         Horizon plays offline until you sign in again.",
-                    )
-                }
-                Some(_) => Step::Idle,
-                None => Step::SignedIn(alert),
-            },
-            Step::Message(alert) => match horizon_ios::alert_answer(alert) {
-                Some(_) => Step::Idle,
-                None => Step::Message(alert),
-            },
-        };
+            }
+        }
     });
+}
+
+impl super::Game<'_> {
+    pub(super) fn update_account_skin(&mut self) {
+        STATE.with_borrow_mut(|s| {
+            let (Some(uuid), Some(url)) = (s.uuid, s.skin.as_deref()) else {
+                return;
+            };
+            match self
+                .skin_downloads
+                .borrow_mut()
+                .state(skins::Kind::Skin, url)
+            {
+                skins::Download::Failed => {
+                    log::warn!("Horizon: account skin download failed");
+                    s.skin = None;
+                    return;
+                }
+                skins::Download::Pending => return,
+                skins::Download::Ready => {}
+            }
+            if let Some(hash) = skins::texture_hash(url) {
+                self.face_skin(uuid, &skins::skin_location(&hash));
+            }
+        });
+        self.flush_skin_slots();
+    }
+}
+
+pub(super) fn draw_head(batch: &mut HudBatch, atlas: &HudAtlas, layout: &Layout) {
+    STATE.with_borrow(|s| {
+        let Some(uuid) = s.uuid else { return };
+        let skin = s
+            .skin
+            .as_deref()
+            .and_then(skins::texture_hash)
+            .map(|hash| skins::skin_location(&hash));
+        let skin = skin
+            .as_deref()
+            .filter(|skin| atlas.sprites.contains_key(*skin))
+            .unwrap_or_else(|| tab_list::default_skin(uuid));
+        let mut draws = Vec::new();
+        tab_list::face(
+            &mut draws,
+            skin,
+            (layout.width - 16.0 - 4.0) as i32,
+            4,
+            16,
+            true,
+            false,
+            u32::MAX,
+        );
+        hud_layout::paint(batch, atlas, &draws);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skin_profile_failure_keeps_default_and_failed_renewal_hides_head() {
+        let (send, receive) = channel();
+        STATE.with_borrow_mut(|s| {
+            *s = State {
+                uuid: Some(42),
+                skin_fetch: Some(receive),
+                ..State::default()
+            }
+        });
+        send.send(Err("offline".into())).unwrap();
+        update();
+        STATE.with_borrow(|s| {
+            assert_eq!(s.uuid, Some(42));
+            assert!(s.skin.is_none());
+            assert!(s.skin_fetch.is_none());
+        });
+        let (send, receive) = channel();
+        STATE.with_borrow_mut(|s| s.renewing = Some(receive));
+        send.send(Err("expired".into())).unwrap();
+        update();
+        STATE.with_borrow(|s| assert!(s.uuid.is_none()));
+    }
+
+    #[test]
+    fn skin_profile_result_reaches_title_state() {
+        let (send, receive) = channel();
+        STATE.with_borrow_mut(|s| {
+            *s = State {
+                uuid: Some(42),
+                skin_fetch: Some(receive),
+                ..State::default()
+            }
+        });
+        let url = "https://textures.minecraft.net/texture/abc";
+        send.send(Ok(Some(url.into()))).unwrap();
+        update();
+        STATE.with_borrow(|s| {
+            assert_eq!(s.skin.as_deref(), Some(url));
+            assert!(s.skin_fetch.is_none());
+        });
+    }
 }
