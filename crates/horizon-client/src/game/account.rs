@@ -8,7 +8,7 @@ use horizon_client::{
     hud_layout,
     msa::{self, Stored},
     skins, tab_list,
-    touch_controls::Layout,
+    touch_controls::{Button, Layout},
 };
 use std::{
     cell::RefCell,
@@ -180,11 +180,12 @@ pub(super) fn draw_head(batch: &mut HudBatch, atlas: &HudAtlas, layout: &Layout)
             .filter(|skin| atlas.sprites.contains_key(*skin))
             .unwrap_or_else(|| tab_list::default_skin(uuid));
         let mut draws = Vec::new();
+        let [x, y, _, _] = layout.button(Button::Pause);
         tab_list::face(
             &mut draws,
             skin,
-            (layout.width - 16.0 - 4.0) as i32,
-            4,
+            (x + 2.0) as i32,
+            (y + 2.0) as i32,
             16,
             true,
             false,
@@ -197,6 +198,45 @@ pub(super) fn draw_head(batch: &mut HudBatch, atlas: &HudAtlas, layout: &Layout)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn touch_title_head_is_inside_top_row_and_below_back() {
+        let mut atlas =
+            HudAtlas::fonts(std::path::Path::new("/nonexistent-account-head-test")).unwrap();
+        atlas.sprites.insert(
+            tab_list::default_skin(42).into(),
+            horizon_client::hud::Rect {
+                u0: 0.0,
+                v0: 0.0,
+                u1: 1.0,
+                v1: 1.0,
+                w: 64,
+                h: 64,
+            },
+        );
+        STATE.with_borrow_mut(|s| {
+            *s = State {
+                uuid: Some(42),
+                ..State::default()
+            }
+        });
+        for size in [[1280, 720], [2532, 1170]] {
+            let mut batch = HudBatch::new(size);
+            let layout = Layout {
+                width: batch.width,
+                height: batch.height,
+                main_hand_left: false,
+            };
+            draw_head(&mut batch, &atlas, &layout);
+            assert_eq!(batch.vertices.len(), 12, "face and hat both draw");
+            for vertex in &batch.vertices {
+                let [x, y] = vertex.pos;
+                assert!((layout.width - 24.0..=layout.width - 4.0).contains(&x));
+                assert!((54.0..=74.0).contains(&y));
+            }
+        }
+        STATE.with_borrow_mut(|s| *s = State::default());
+    }
 
     #[test]
     fn skin_profile_failure_keeps_default_and_failed_renewal_hides_head() {

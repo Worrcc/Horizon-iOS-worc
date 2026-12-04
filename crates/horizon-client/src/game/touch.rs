@@ -738,7 +738,7 @@ impl Game<'_> {
         enabled() && (self.touch.controls.used || forced())
     }
     fn touch_playing(&self) -> bool {
-        self.title.is_none() || self.screen != Screen::Playing
+        self.title.is_none()
             && self.screen == Screen::Playing
             && self.player.is_some()
             && self.server_packs.prompt.is_none()
@@ -748,7 +748,7 @@ impl Game<'_> {
             && !self.dialog_open()
     }
 
-    /// Back (Esc) is shown on screens over a world; the title screens have their own buttons.
+    /// Back (Esc) is shown on screens over a world and on title submenus.
     fn touch_back_shown(&self) -> bool {
         self.title.is_none() || self.screen != Screen::Playing
     }
