@@ -17,6 +17,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.0.109",
+          "buildVersion": "0.2.0.109",
+          "date": "2026-12-04T20:46:53Z",
+          "localizedDescription": "Branch claude/crow-account-head, commit ee7bee25d.",
+          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-109/Horizon.ipa",
+          "size": 34047641,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "0.2.0.108",
           "buildVersion": "0.2.0.108",
           "date": "2026-12-04T18:11:15Z",
@@ -96,26 +105,17 @@
           "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-95/Horizon.ipa",
           "size": 34240871,
           "minOSVersion": "15.0"
-        },
-        {
-          "version": "0.2.0.91",
-          "buildVersion": "0.2.0.91",
-          "date": "2026-11-24T23:45:01Z",
-          "localizedDescription": "Branch claude/afterlight-api, commit 14adc6e89.",
-          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-91/Horizon.ipa",
-          "size": 34202666,
-          "minOSVersion": "15.0"
         }
       ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.2.0.108",
-      "versionDate": "2026-12-04T18:11:15Z",
-      "versionDescription": "Branch claude/crow-account-head, commit b2e02f043.",
-      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-108/Horizon.ipa",
-      "size": 34051298
+      "version": "0.2.0.109",
+      "versionDate": "2026-12-04T20:46:53Z",
+      "versionDescription": "Branch claude/crow-account-head, commit ee7bee25d.",
+      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-109/Horizon.ipa",
+      "size": 34047641
     }
   ],
   "news": []
