@@ -17,6 +17,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.0.110",
+          "buildVersion": "0.2.0.110",
+          "date": "2026-12-07T06:58:01Z",
+          "localizedDescription": "Branch claude/skyblock-client-api, commit c904b3d7d.",
+          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-110/Horizon.ipa",
+          "size": 34584946,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "0.2.0.109",
           "buildVersion": "0.2.0.109",
           "date": "2026-12-04T20:46:53Z",
@@ -96,26 +105,17 @@
           "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-100/Horizon.ipa",
           "size": 34235350,
           "minOSVersion": "15.0"
-        },
-        {
-          "version": "0.2.0.95",
-          "buildVersion": "0.2.0.95",
-          "date": "2026-11-27T02:40:24Z",
-          "localizedDescription": "Branch claude/horizon-combined, commit d298f33ee.",
-          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-95/Horizon.ipa",
-          "size": 34240871,
-          "minOSVersion": "15.0"
         }
       ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.2.0.109",
-      "versionDate": "2026-12-04T20:46:53Z",
-      "versionDescription": "Branch claude/crow-account-head, commit ee7bee25d.",
-      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-109/Horizon.ipa",
-      "size": 34047641
+      "version": "0.2.0.110",
+      "versionDate": "2026-12-07T06:58:01Z",
+      "versionDescription": "Branch claude/skyblock-client-api, commit c904b3d7d.",
+      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-110/Horizon.ipa",
+      "size": 34584946
     }
   ],
   "news": []
