@@ -78,7 +78,7 @@ impl Game<'_> {
     pub(super) fn wasm_destroy(
         &mut self,
         request: DestroyRequest,
-        mut host: Option<&mut LanHost>,
+        host: Option<&mut LanHost>,
     ) -> Result<Vec<horizon_mods::MachineStack>, String> {
         let old = self.dim;
         // A machine has no player. Park the borrowed actor while switching
@@ -86,7 +86,7 @@ impl Game<'_> {
         let player = self.player.take();
         let acting = self.lan_acting.take();
         let acting_uuid = self.lan_acting_uuid.take();
-        let result = self.wasm_destroy_without_actor(request, host.as_deref_mut(), old);
+        let result = self.wasm_destroy_without_actor(request, host, old);
         self.player = player;
         self.lan_acting = acting;
         self.lan_acting_uuid = acting_uuid;

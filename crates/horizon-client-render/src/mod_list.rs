@@ -19,10 +19,15 @@ const LEGACY_DIR: &str = "horizon-mods";
 /// `mods/` already exists (then both stay as they are).
 pub fn migrate(home: &Path) {
     let (old, new) = (home.join(LEGACY_DIR), home.join(DIR));
-    if old.is_dir() && !new.exists() {
-        if let Err(e) = fs::rename(&old, &new) {
-            log::warn!("Horizon: could not move {} to {}: {e}", old.display(), new.display());
-        }
+    if old.is_dir()
+        && !new.exists()
+        && let Err(e) = fs::rename(&old, &new)
+    {
+        log::warn!(
+            "Horizon: could not move {} to {}: {e}",
+            old.display(),
+            new.display()
+        );
     }
 }
 /// Where the launcher installs native mods (`<id>.hnmod`), beside [`DIR`]. They run only in a

@@ -117,36 +117,6 @@ impl State {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn api47_validators_and_call_caps() {
-        assert!(page_limit(0).is_err());
-        assert!(page_limit(128).is_ok());
-        assert!(page_limit(129).is_err());
-        assert!(criterion_name("").is_err());
-        assert!(criterion_name("a\n").is_err());
-        assert!(criterion_name(&"é".repeat(128)).is_ok());
-        assert!(criterion_name(&"é".repeat(129)).is_err());
-        let mut state = super::super::entity_tests::state();
-        state.server = true;
-        for tick in [0, 1] {
-            state.snapshot = Arc::new(Snapshot {
-                tick,
-                ..Default::default()
-            });
-            for _ in 0..API47_CALLS {
-                assert!(state.api47_call(true).is_ok());
-                assert!(state.api47_call(false).is_ok());
-            }
-            assert!(state.api47_call(true).is_err());
-            assert!(state.api47_call(false).is_err());
-        }
-        state.server = false;
-        assert_eq!(state.api47_call(true).unwrap_err(), "server only");
-    }
-}
 impl advancements::Host for State {
     fn award_criterion(
         &mut self,
@@ -177,5 +147,36 @@ impl advancements::Host for State {
             AdvancementReply::Progress(progress) => Ok(progress),
             _ => Err("unexpected advancement reply".into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn api47_validators_and_call_caps() {
+        assert!(page_limit(0).is_err());
+        assert!(page_limit(128).is_ok());
+        assert!(page_limit(129).is_err());
+        assert!(criterion_name("").is_err());
+        assert!(criterion_name("a\n").is_err());
+        assert!(criterion_name(&"é".repeat(128)).is_ok());
+        assert!(criterion_name(&"é".repeat(129)).is_err());
+        let mut state = super::super::entity_tests::state();
+        state.server = true;
+        for tick in [0, 1] {
+            state.snapshot = Arc::new(Snapshot {
+                tick,
+                ..Default::default()
+            });
+            for _ in 0..API47_CALLS {
+                assert!(state.api47_call(true).is_ok());
+                assert!(state.api47_call(false).is_ok());
+            }
+            assert!(state.api47_call(true).is_err());
+            assert!(state.api47_call(false).is_err());
+        }
+        state.server = false;
+        assert_eq!(state.api47_call(true).unwrap_err(), "server only");
     }
 }

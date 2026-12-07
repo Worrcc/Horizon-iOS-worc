@@ -277,7 +277,7 @@ impl Hub {
             .unwrap_or_else(|| message.content.clone());
         let bound = play::ChatTypeBound {
             chat_type: self.chat_type,
-            name: self.player_display_name(uuid, &name),
+            name: self.player_display_name(uuid, name),
             target: None,
         };
         let line = format!("<{name}> {displayed}");

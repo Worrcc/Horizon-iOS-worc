@@ -791,7 +791,7 @@ mod tests {
         let before = count(slots.clone()) + 5;
         let rest = put_back(Some(&mut slots), 1, Some(bowl(4)), vec![stew.clone()]);
         assert_eq!(slots[1], Some(bowl(4)));
-        assert_eq!(rest, [stew.clone()]);
+        assert_eq!(rest.first(), Some(&stew));
         // One bowl became one stew: as many items as before.
         assert_eq!(
             count(slots.clone()) + count(rest.into_iter().map(Some)),

@@ -113,7 +113,7 @@ impl Game<'_> {
             peer.budget = (self.ticks, 0);
         }
         // Bound offers and fragments before allocating or running any guest.
-        if peer.budget.1 >= wire::MAX_MODS * 32 * 3 + 1 {
+        if peer.budget.1 > wire::MAX_MODS * 32 * 3 {
             return;
         }
         peer.budget.1 += 1;
@@ -164,7 +164,7 @@ impl Game<'_> {
         if peer.budget.0 != self.ticks {
             peer.budget = (self.ticks, 0);
         }
-        if peer.budget.1 >= wire::MAX_MODS * 32 * 3 + 1 {
+        if peer.budget.1 > wire::MAX_MODS * 32 * 3 {
             return;
         }
         peer.budget.1 += 1;

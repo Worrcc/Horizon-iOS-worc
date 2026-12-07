@@ -3158,3 +3158,32 @@ impl super::GameLevel<'_> {
     ) {
     }
 }
+
+/// API 48: the server mods' player-damage hook for `native_hooks::hurt_server`.
+/// Lives here (a helper file, not a hook file) so the calling site in
+/// `native_hooks.rs` stays free of `cfg` and macros, which horizon-mixins
+/// forbids (`tests::hook_points_stay_hookable`).
+#[cfg(feature = "mods")]
+pub(super) fn hurt_player(
+    player: bool,
+    entity: i32,
+    causing: i32,
+    source: &str,
+    amount: &mut f32,
+    canceled: &mut bool,
+) {
+    if !*canceled && player {
+        *canceled = super::server_mod_events::damage::hurt(entity, causing, source, amount);
+    }
+}
+
+#[cfg(not(feature = "mods"))]
+pub(super) fn hurt_player(
+    _player: bool,
+    _entity: i32,
+    _causing: i32,
+    _source: &str,
+    _amount: &mut f32,
+    _canceled: &mut bool,
+) {
+}
