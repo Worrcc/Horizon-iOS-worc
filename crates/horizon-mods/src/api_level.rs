@@ -7,13 +7,19 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 54;
+pub const LEVEL: u32 = 55;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 275] = [
+pub const FUNCTIONS: [(&str, u32); 281] = [
+    ("game.objectives", 55),
+    ("game.scoreboard", 55),
+    ("game.tab-list", 55),
+    ("container.slot-details", 55),
+    ("input.held-details", 55),
+    ("chat.set-incoming-filter", 55),
     ("block-entities.set-animation", 54),
     ("world.transfer-items", 53),
     ("text.format", 52),
@@ -292,14 +298,16 @@ pub const FUNCTIONS: [(&str, u32); 275] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 5] = [
+pub const EVENT_EXPORTS: [(&str, u32); 6] = [
+    ("chat-events.filter", 55),
     ("server-events.block-entity-ticked", 49),
     ("server-events.player-damage", 48),
     ("server-events.command-executing", 48),
     ("server-events.item-dropped", 48),
     ("server-events.entity-died", 48),
 ];
-pub const EVENT_TYPES: [(&str, u32); 3] = [
+pub const EVENT_TYPES: [(&str, u32); 4] = [
+    ("chat-events.decision", 55),
     ("server-hooks.event-config", 48),
     ("server-events.damage-decision", 48),
     ("server-events.command-decision", 48),

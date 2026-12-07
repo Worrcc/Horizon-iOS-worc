@@ -71,6 +71,8 @@
 //! Level 35 adds [`client_world::entities_near`] (64 blocks, 256 entries, four calls per frame)
 //! and [`client_world::entity_kinds`], [`game::food_stats`], [`game::food_value`] and
 //! [`render::hud_bars`]. These generated wrappers return `Result`; exhaustion is optional.
+//! Level 55 adds client scoreboard/Tab reads, full held/container item details and opt-in
+//! pre-display chat decisions through [`Mod::incoming_chat`].
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
 //! column, read from the blocks; [`server::surface_block`] is its whole-column shorthand.
@@ -91,6 +93,9 @@ wit_bindgen::generate!({
 });
 
 pub use exports::horizon::mods::channel_events::Guest as __ChannelEventsGuest;
+pub use exports::horizon::mods::chat_events::{
+    Decision as IncomingChatDecision, Guest as __ChatEventsGuest, Incoming as IncomingChat,
+};
 pub use exports::horizon::mods::container_events::{
     Guest as __ContainerEventsGuest, PointerKind as ContainerPointerKind,
 };
@@ -329,6 +334,11 @@ pub trait Mod: Sized + 'static {
     }
     /// A chat line the player received, when [`Registration::chat`] is set.
     fn chat(&mut self, _text: &str) {}
+    /// API 55: decide an incoming server message before vanilla displays it.
+    /// Called only after `chat::set_incoming_filter(true)`, in mod load order.
+    fn incoming_chat(&mut self, _message: IncomingChat) -> IncomingChatDecision {
+        IncomingChatDecision::Allow
+    }
     /// A row of one of the mod's `list` widgets was picked (capability
     /// `ui`): the widget's `id` and the row.
     fn ui_select(&mut self, _id: u32, _row: u32) {}
@@ -450,6 +460,13 @@ macro_rules! export_mod {
                     with(|m| $crate::Mod::channel_message(m, &name, &data))
                 }
             }
+            impl $crate::__ChatEventsGuest for Export {
+                fn filter(message: $crate::IncomingChat) -> $crate::IncomingChatDecision {
+                    let mut decision = $crate::IncomingChatDecision::Allow;
+                    with(|m| decision = $crate::Mod::incoming_chat(m, message));
+                    decision
+                }
+            }
             impl $crate::__UiEventsGuest for Export {
                 fn pointer(kind: $crate::PointerKind, x: f32, y: f32, button: u32) {
                     with(|m| $crate::Mod::ui_pointer(m, kind, x, y, button))
@@ -505,6 +522,7 @@ macro_rules! export_mod {
             let _ = (
                 <Export as $crate::__Guest>::init,
                 <Export as $crate::__UiEventsGuest>::select,
+                <Export as $crate::__ChatEventsGuest>::filter,
             );
         };
     };

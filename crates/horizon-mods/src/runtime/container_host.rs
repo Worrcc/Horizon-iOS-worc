@@ -12,6 +12,9 @@ mod bindings {
     wasmtime::component::bindgen!({
         path: "../horizon-mod-sdk/wit",
         world: "container-host",
+        with: {
+            "horizon:mods/game": super::super::bindings::horizon::mods::game,
+        },
     });
 }
 pub(super) use bindings::ContainerHost;
@@ -25,11 +28,17 @@ pub use bindings::horizon::mods::container::{
 #[derive(Debug)]
 pub enum ContainerRequest {
     State,
+    SlotDetails(u32),
     Click { slot: u32, button: u32, shift: bool },
     TakeDrag,
 }
-/// Answer to a live read; mutation calls answer with None.
-pub type ContainerReply = Option<ContainerState>;
+#[derive(Clone, Debug)]
+pub enum ContainerResponse {
+    State(ContainerState),
+    SlotDetails(ItemInfo),
+}
+/// Answer to a live read; mutation calls and missing values answer with None.
+pub type ContainerReply = Option<ContainerResponse>;
 type Message = (ContainerRequest, SyncSender<ContainerReply>);
 pub(super) type Bridge = Arc<Mutex<Option<Sender<Message>>>>;
 
@@ -92,10 +101,14 @@ impl ContainerData {
     }
     fn request(&mut self, request: ContainerRequest) -> ContainerReply {
         // Fuel alone cannot bound work done by the game for a guest loop.
-        if self.actions >= 256 && !matches!(request, ContainerRequest::State) {
+        let mutation = !matches!(
+            request,
+            ContainerRequest::State | ContainerRequest::SlotDetails(_)
+        );
+        if self.actions >= 256 && mutation {
             return None;
         }
-        if !matches!(request, ContainerRequest::State) {
+        if mutation {
             self.actions += 1;
         }
         let bridge = self.bridge.lock().ok()?.clone()?;
@@ -110,7 +123,16 @@ impl ContainerData {
 
 impl container::Host for State {
     fn state(&mut self) -> Option<ContainerState> {
-        self.container.request(ContainerRequest::State)
+        match self.container.request(ContainerRequest::State) {
+            Some(ContainerResponse::State(state)) => Some(state),
+            _ => None,
+        }
+    }
+    fn slot_details(&mut self, slot: u32) -> Option<ItemInfo> {
+        match self.container.request(ContainerRequest::SlotDetails(slot)) {
+            Some(ContainerResponse::SlotDetails(info)) => Some(info),
+            _ => None,
+        }
     }
     fn click(&mut self, slot: u32, button: u32, shift: bool) {
         if button <= 1 {

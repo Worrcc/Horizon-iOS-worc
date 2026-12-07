@@ -72,6 +72,14 @@ impl Game<'_> {
             slot: self.selected as u32,
         })
     }
+    /// API 55: the same live main-hand stack with its tooltip and components.
+    pub(super) fn wasm_held_details(&self) -> Option<horizon_mods::ItemInfo> {
+        if self.title.is_some() || self.player.is_none() {
+            return None;
+        }
+        let stack = self.inventory.get(self.selected)?.as_ref()?;
+        Some(self.mod_item_info(stack))
+    }
     /// The use button while playing: true when a mod claimed the held item,
     /// so the game does nothing else with it (no placing, eating, swing).
     pub(super) fn wasm_mod_use(&mut self, button: MouseButton, pressed: bool) -> bool {

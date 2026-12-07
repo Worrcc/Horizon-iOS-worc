@@ -218,6 +218,27 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
                     )
                     .unwrap();
                 }
+                let (stripped, mut metadata) = wit_component::metadata::decode(&core).unwrap();
+                let interfaces = &metadata.resolve.interfaces;
+                metadata.resolve.worlds[metadata.world]
+                    .exports
+                    .retain(|_, item| {
+                        !matches!(item, wit_parser::WorldItem::Interface {id, ..}
+                        if interfaces[*id].name.as_deref() == Some("chat-events"))
+                    });
+                let mut legacy = stripped.unwrap();
+                wit_component::embed_component_metadata(
+                    &mut legacy,
+                    &metadata.resolve,
+                    metadata.world,
+                    wit_component::StringEncoding::UTF8,
+                )
+                .unwrap();
+                std::fs::write(
+                    dir.join("legacy_no_chat_events.hmod"),
+                    Package::write(&manifest, &componentize(&legacy).unwrap()).unwrap(),
+                )
+                .unwrap();
             }
             if name == "horizon_mods_test_api20_server_guest" {
                 let (stripped28, mut metadata28) = wit_component::metadata::decode(&core).unwrap();
@@ -584,8 +605,8 @@ experimental = ["ui", "render", "input", "recipes", "world-read", "container", "
         needed(imports(&wasm).unwrap().iter().map(String::as_str)).0
     };
     assert_eq!(level("coords_hud.hmod"), 0);
-    // The UI guest also exercises API 35's paged item reads.
-    assert_eq!(level("horizon_mods_test_ui_guest.hmod"), 35);
+    // The UI guest also exercises API 55's client details and chat filter.
+    assert_eq!(level("horizon_mods_test_ui_guest.hmod"), 55);
     // canvas-test now draws items over its canvas screen (level 28).
     assert_eq!(level("canvas_test.hmod"), 28);
 }
@@ -3189,7 +3210,8 @@ fn api21_chat_open_queues_only_a_capped_prefill_and_legacy_chat_still_links() {
 #[test]
 fn container_calls_read_live_updates_and_events_are_optional() {
     use horizon_mods::{
-        ContainerPointerKind as K, ContainerRequest as Q, ContainerStack, ContainerState,
+        ContainerPointerKind as K, ContainerRequest as Q, ContainerResponse as R, ContainerStack,
+        ContainerState, ItemInfo,
     };
     let mut mods = load("horizon_mods_test_ui_guest.hmod");
     assert_eq!(mods.entries()[0].status, Status::Running);
@@ -3206,7 +3228,17 @@ fn container_calls_read_live_updates_and_events_are_optional() {
     let mut took = false;
     mods.with_container(
         |q| match q {
-            Q::State => Some(state.clone()),
+            Q::State => Some(R::State(state.clone())),
+            Q::SlotDetails(slot) => {
+                assert_eq!(slot, 9);
+                Some(R::SlotDetails(ItemInfo {
+                    item: "minecraft:diamond_sword".into(),
+                    count: 1,
+                    display_name: "§bHyperion".into(),
+                    lore: vec!["§7Ability: Wither Impact".into(), "§8Legendary".into()],
+                    components: "[minecraft:custom_name=\"Hyperion\"]".into(),
+                }))
+            }
             Q::Click {
                 slot,
                 button,
@@ -3228,14 +3260,20 @@ fn container_calls_read_live_updates_and_events_are_optional() {
         },
         |mods| {
             assert!(mods.command("container_click 9 1 shift"));
+            assert!(mods.command("api55_container_details 9"));
             mods.container_pointer(K::Down, 10.0, 20.0, 1, Some(9), false);
         },
     );
     assert!(took);
+    let output = mods.drain();
     assert!(
-        mods.drain()
+        output
             .iter()
             .any(|o| matches!(o, Output::Chat {text, ..} if text == "after click carried 7"))
+    );
+    assert!(
+        output.iter().any(|o| matches!(o, Output::Chat {text, ..}
+            if text == "slot minecraft:diamond_sword §bHyperion §7Ability: Wither Impact|§8Legendary [minecraft:custom_name=\"Hyperion\"]"))
     );
     mods.command("container_latch on");
     let mut latched_click = false;
@@ -3273,6 +3311,140 @@ fn container_calls_read_live_updates_and_events_are_optional() {
     assert!(!partial.container_scroll(1.0, 2.0, 1.0, Some(0)));
     partial.container_pointer(K::Drag, 1.0, 2.0, 0, Some(0), false);
     assert_eq!(partial.drain().len(), 1, "present pointer still runs");
+}
+
+#[test]
+fn api55_snapshot_reads_cross_the_component_boundary() {
+    use horizon_mods::{ItemInfo, ObjectiveInfo, ScoreLine, ScoreboardView, TabEntry, TabView};
+    let mut mods = load("horizon_mods_test_ui_guest.hmod");
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    mods.set_snapshot(Snapshot {
+        objectives: vec![ObjectiveInfo {
+            name: "obj".into(),
+            display_name: "SkyBlock".into(),
+            criteria: "dummy".into(),
+        }],
+        scoreboard: Some(ScoreboardView {
+            title: "SkyBlock".into(),
+            lines: vec![ScoreLine {
+                owner: "Purse".into(),
+                display_name: "Purse".into(),
+                score: 123,
+                formatted_score: "123".into(),
+            }],
+        }),
+        tab: Some(TabView {
+            header: "Header".into(),
+            footer: "Footer".into(),
+            entries: vec![TabEntry {
+                name: "Steve".into(),
+                display_name: "[VIP] Steve".into(),
+                game_mode: 0,
+                latency: 12,
+                list_order: 0,
+                score: None,
+            }],
+        }),
+        held_details: Some(ItemInfo {
+            item: "minecraft:diamond_sword".into(),
+            count: 1,
+            display_name: "Hyperion".into(),
+            lore: vec!["Ability: Wither Impact".into(), "Legendary".into()],
+            components: "[custom_data={}]".into(),
+        }),
+        ..player()
+    });
+    let (chat, errors) = said(&mut mods, "api55_reads");
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        chat,
+        [
+            "objectives 1 obj",
+            "scoreboard SkyBlock 1 Purse",
+            "tab Header 1 [VIP] Steve",
+            "held minecraft:diamond_sword Hyperion Ability: Wither Impact|Legendary [custom_data={}]",
+        ]
+    );
+}
+
+fn api55_message(text: &str) -> horizon_mods::IncomingChat {
+    horizon_mods::IncomingChat {
+        text: text.into(),
+        component: format!("{{\"text\":\"{text}\"}}"),
+        system: false,
+        overlay: false,
+        sender: "00000000-0000-0000-0000-000000000001".into(),
+        chat_type: Some("minecraft:chat".into()),
+    }
+}
+
+#[test]
+fn api55_incoming_chat_chains_suppresses_and_always_drains() {
+    use horizon_mods::IncomingChatDecision as Decision;
+    let package = Package::read(&mods_dir().join("horizon_mods_test_ui_guest.hmod")).unwrap();
+    let dir = std::env::temp_dir().join(format!("horizon-chat-pair-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let second = dir.join("second.hmod");
+    std::fs::write(
+        &second,
+        Package::write(
+            &UI_MANIFEST.replace("test_ui_guest", "second_ui_guest"),
+            package.wasm.as_ref().unwrap(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let mut mods = Mods::load(
+        &[mods_dir().join("horizon_mods_test_ui_guest.hmod"), second],
+        |_| true,
+        |_| false,
+    );
+    assert!(mods.entries().iter().all(|e| e.status == Status::Running));
+    assert!(mods.wants_incoming_chat());
+    let decision = mods.incoming_chat(api55_message("chain"));
+    assert!(matches!(decision, Decision::Replace(text) if text == "second"));
+    let output = mods.drain();
+    assert_eq!(
+        output.len(),
+        2,
+        "both filters ran and their output survived"
+    );
+    assert!(matches!(&output[0], Output::Chat { text, .. }
+        if text.starts_with("incoming chain {\"text\":\"chain\"} false false 00000000-0000-0000-0000-000000000001 minecraft:chat")));
+    assert!(matches!(&output[1], Output::Chat { text, .. }
+        if text.starts_with("incoming first {\"text\":\"first\"} false false")));
+
+    assert!(matches!(
+        mods.incoming_chat(api55_message("suppress")),
+        Decision::Suppress
+    ));
+    assert_eq!(
+        mods.drain().len(),
+        1,
+        "suppression short-circuits the second mod"
+    );
+
+    let mut one = load("horizon_mods_test_ui_guest.hmod");
+    assert!(one.command("incoming_filter off"));
+    one.drain();
+    assert!(!one.wants_incoming_chat());
+    assert!(matches!(
+        one.incoming_chat(api55_message("chain")),
+        Decision::Allow
+    ));
+    assert!(
+        one.drain().is_empty(),
+        "disabled filters make no guest calls"
+    );
+
+    let mut old = load("legacy_no_chat_events.hmod");
+    assert!(!old.wants_incoming_chat());
+    assert!(matches!(
+        old.incoming_chat(api55_message("chain")),
+        Decision::Allow
+    ));
+    assert!(old.drain().is_empty(), "the optional export may be absent");
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -3369,10 +3541,10 @@ fn api25_touch_context_crosses_the_sandbox_and_imports_require_input() {
             .iter()
             .any(|f| f == "input.set-touch-button-context")
     );
-    // The UI guest's newest import is API 35's paged item reads.
+    // The UI guest's newest imports are API 55's client details and chat filter.
     assert_eq!(
         horizon_mods::api_level::needed(functions.iter().map(String::as_str)).0,
-        35
+        55
     );
     let manifest = horizon_mods::Manifest::parse(&UI_MANIFEST.replace("\"input\", ", "")).unwrap();
     assert!(

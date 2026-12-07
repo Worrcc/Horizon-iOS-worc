@@ -14,8 +14,8 @@ use {
         touch_controls::Output,
     },
     horizon_mods::{
-        ContainerPart, ContainerPointerKind, ContainerReply, ContainerRequest, ContainerSlot,
-        ContainerStack, ContainerState, Mods,
+        ContainerPart, ContainerPointerKind, ContainerReply, ContainerRequest, ContainerResponse,
+        ContainerSlot, ContainerStack, ContainerState, Mods,
     },
     std::{
         collections::HashMap,
@@ -91,7 +91,12 @@ impl Game<'_> {
             return None;
         }
         match request {
-            ContainerRequest::State => self.mod_container_state(),
+            ContainerRequest::State => self.mod_container_state().map(ContainerResponse::State),
+            ContainerRequest::SlotDetails(slot) => self
+                .slot_view(slot as usize)
+                .as_ref()
+                .map(|stack| self.mod_item_info(stack))
+                .map(ContainerResponse::SlotDetails),
             ContainerRequest::Click {
                 slot,
                 button,

@@ -110,9 +110,75 @@ interface game {
     /// `mp:<address>` on a server (`mp:lan` for a LAN game found on the
     /// network). None on the title screen.
     world-id: func() -> option<string>;
+
+    /// API level 55: one objective known to this client.
+    record objective-info {
+        name: string,
+        /// Plain display text, in the client's language.
+        display-name: string,
+        criteria: string,
+    }
+    /// API level 55: one visible sidebar row, highest score first as the HUD orders it.
+    record score-line {
+        /// The score holder, before team or per-score display formatting.
+        owner: string,
+        /// The plain left-hand text, including team and per-score formatting.
+        display-name: string,
+        score: s32,
+        /// The plain right-hand text after the score's number format (possibly empty).
+        formatted-score: string,
+    }
+    /// API level 55: the sidebar selected for the local player, with at most 15 visible rows.
+    record scoreboard-view {
+        /// The selected objective's plain display title.
+        title: string,
+        lines: list<score-line>,
+    }
+    /// API level 55: one listed player in the same order as the HUD's Tab list.
+    record tab-entry {
+        /// Profile name, used for team and list-objective score lookup.
+        name: string,
+        /// Plain custom display name, or the team-formatted profile name.
+        display-name: string,
+        /// Vanilla game-type id: 0 survival, 1 creative, 2 adventure, 3 spectator.
+        game-mode: s32,
+        /// Milliseconds; negative when unknown.
+        latency: s32,
+        list-order: s32,
+        /// The holder's score in the objective selected for the `list` slot, if any.
+        score: option<s32>,
+    }
+    /// API level 55: the client-known Tab list, whether or not the player currently holds Tab.
+    record tab-view {
+        /// Plain text; empty when no custom header/footer is set.
+        header: string,
+        footer: string,
+        /// At most 80 listed entries, in the HUD's order.
+        entries: list<tab-entry>,
+    }
+    /// API level 55: every objective known to this client; empty on the title screen.
+    objectives: func() -> list<objective-info>;
+    /// API level 55: the sidebar the HUD would draw; none on the title screen or with none selected.
+    scoreboard: func() -> option<scoreboard-view>;
+    /// API level 55: the client-known Tab list; none on the title screen.
+    tab-list: func() -> option<tab-view>;
+
+    /// API level 55: a full client-known item stack and its displayed details.
+    record item-info {
+        /// Namespaced item id.
+        item: string,
+        count: u32,
+        /// Plain item hover name, without display brackets.
+        display-name: string,
+        /// Plain tooltip lines after the name, using the game's normal tooltip formatting.
+        lore: list<string>,
+        /// Explicit components in vanilla item syntax, bounded to 65536 characters. Whole
+        /// leading entries are kept when the bound is reached; "" means no explicit components.
+        components: string,
+    }
 }
 
-/// Capability `chat`: messages only the local player sees.
+/// Capability `chat`: messages only the local player sees, and opt-in incoming chat filtering.
 interface chat {
     /// Shown in chat after the mod's name, like a system message.
     show: func(text: string);
@@ -121,6 +187,37 @@ interface chat {
     /// Nothing is sent by the mod. Closes the mod's own open screen first. Ignored when there is no
     /// world, or when chat is hidden in the player's settings (as the chat key is).
     open: func(text: string);
+    /// API level 55: enable or disable this mod's `chat-events.filter` callback. Off by default.
+    set-incoming-filter: func(on: bool);
+}
+
+/// API level 55: optional pre-display chat decisions for capability `chat`.
+interface chat-events {
+    /// A server chat message after vanilla decoration but before it is displayed.
+    record incoming {
+        /// Current plain text, including earlier mods' replacements.
+        text: string,
+        /// Current vanilla JSON text component, including earlier mods' replacements.
+        component: string,
+        /// System rather than player/disguised chat.
+        system: bool,
+        /// Displayed as an action-bar overlay rather than a chat-box line.
+        overlay: bool,
+        /// Canonical sender UUID, or the nil UUID for system/disguised messages.
+        sender: string,
+        /// Registry name of the bound chat type; none for system or inline chat types.
+        chat-type: option<string>,
+    }
+    variant decision {
+        /// Keep the current message and continue to the next filtering mod.
+        allow,
+        /// Stop processing and suppress vanilla display. Later mods are not called.
+        suppress,
+        /// Replace with plain literal text; later mods receive that replacement.
+        replace(string),
+    }
+    /// Called only while this mod's incoming filter is enabled. Mods run in load order.
+    filter: func(message: incoming) -> decision;
 }
 
 /// Capability `hud`: one panel of text lines per mod, drawn by the game
@@ -279,6 +376,7 @@ interface ui-events {
 /// Creative inventory is excluded. Calls are synchronous: state after click
 /// includes client prediction, and the normal container-click packet is sent.
 interface container {
+    use game.{item-info};
     enum part { player-main, hotbar, container, crafting-output, armor, offhand, other }
     record stack {
         /// Namespaced item id. Count is not part of same-key.
@@ -321,6 +419,9 @@ interface container {
     /// None without an open container screen, including creative inventory.
     /// Reads the live menu, including clicks earlier in the same callback.
     state: func() -> option<container-state>;
+    /// API level 55: full details of a live slot stack; none for an empty/invalid slot
+    /// or without an open non-creative container screen. Uses the same live menu as state().
+    slot-details: func(slot: u32) -> option<item-info>;
     /// A real slot click: button 0 left or 1 right; shift selects QUICK_MOVE,
     /// otherwise PICKUP. Invalid slots/buttons and closed screens are ignored.
     /// At most 256 mutations per hook. Shift latches do not apply: `shift` alone decides. Uses the player's prediction
@@ -369,6 +470,7 @@ interface container-events {
 /// the mod's own keys. Events wait for `poll`, at most 256.
 interface input {
     use render.{corner};
+    use game.{item-info};
     /// API level 27: assistance for controller and touch look.
     record aim-assist {
         /// Entity ids, "*" (every mob but players) or "#hostile" (monsters); at most 32 entries.
@@ -482,6 +584,9 @@ interface input {
     register-key: func(name: string, label: string, key: string) -> result<_, string>;
     /// The main hand's stack, as of this tick; none when it is empty.
     held: func() -> option<held-item>;
+    /// API level 55: full details of the main-hand stack, as of this tick;
+    /// none when empty or on the title screen.
+    held-details: func() -> option<item-info>;
     /// The events since the last call, oldest first.
     poll: func() -> list<event>;
     /// Takes the mouse wheel while playing (true) or gives it back: while
@@ -3116,6 +3221,7 @@ world horizon-ui-mod {
     import channel;
     export channel-events;
     import atmosphere;
+    export chat-events;
 }
 
 /// The game's side of `horizon-ui-mod` beyond `horizon-mod`.
@@ -3129,6 +3235,8 @@ world render-host {
     import render;
     import input;
     import canvas;
+    /// API 55: `input` uses `game`'s item details.
+    import game;
 }
 
 /// The game's side of capability `world-read` (imports only).
@@ -3147,6 +3255,14 @@ world recipes-host {
 world container-host {
     import container;
     export container-events;
+    /// API 55: `container` uses `game`'s item details.
+    import game;
+}
+
+/// The game's incoming-chat import and optional pre-display export.
+world chat-host {
+    import chat;
+    export chat-events;
 }
 
 /// The game's side of capability `atmosphere` (imports only).

@@ -1681,9 +1681,9 @@ impl Game<'_> {
         shown
     }
 
-    /// NeoForge's `ClientChatReceivedEvent` (`ClientHooks.onClientChat`,
-    /// `onClientPlayerChat` and `onClientSystemChat`): mods may replace
-    /// `line` or cancel it. False when cancelled.
+    /// Native and API-55 WASM pre-display chat hooks: mods may replace `line`
+    /// or suppress it. WASM filters run in load order after the native hook;
+    /// every return path drains their queued output.
     fn chat_received(
         &mut self,
         system: bool,
@@ -1692,7 +1692,12 @@ impl Game<'_> {
         chat_type: Option<i32>,
         line: &mut horizon_client::text::Text,
     ) -> bool {
-        if horizon_client::mod_api::mods().is_empty() {
+        let native = !horizon_client::mod_api::mods().is_empty();
+        #[cfg(feature = "mods")]
+        let wasm = self.mods.mods.wants_incoming_chat();
+        #[cfg(not(feature = "mods"))]
+        let wasm = false;
+        if !native && !wasm {
             return true;
         }
         let registries = self.remote.as_ref().map(|r| Arc::clone(&r.registries));
@@ -1700,7 +1705,30 @@ impl Game<'_> {
             .zip(registries.as_deref())
             .and_then(|(id, registries)| registries.name("minecraft:chat_type", id));
         let mut cancel = false;
-        self.native_client_chat_received(system, overlay, sender, name, line, &mut cancel);
+        if native {
+            self.native_client_chat_received(system, overlay, sender, name, line, &mut cancel);
+        }
+        #[cfg(feature = "mods")]
+        if !cancel && wasm {
+            let message = horizon_mods::IncomingChat {
+                text: line.plain(),
+                component: line.component().to_string(),
+                system,
+                overlay,
+                sender: horizon_client::save::uuid_text(
+                    horizon_client::lan::playerdata::uuid_ints(sender),
+                ),
+                chat_type: name.map(str::to_owned),
+            };
+            match self.mods_incoming_chat(message) {
+                horizon_mods::IncomingChatDecision::Allow => {}
+                horizon_mods::IncomingChatDecision::Suppress => cancel = true,
+                horizon_mods::IncomingChatDecision::Replace(text) => {
+                    *line = horizon_client::text::Text::literal(text);
+                }
+            }
+        }
+        self.show_mod_output();
         !cancel
     }
 
@@ -5251,6 +5279,20 @@ impl Game<'_> {
             _ => {}
         }
     }
+    /// API 55's read-only player list: no skin downloads or atlas updates.
+    #[cfg(feature = "mods")]
+    pub(super) fn mod_remote_tab_players(
+        &self,
+    ) -> Option<Vec<horizon_client::tab_list::TabPlayer>> {
+        let r = self.remote.as_ref()?;
+        Some(
+            r.listed
+                .iter()
+                .filter_map(|u| r.tab_players.get(u).cloned())
+                .collect(),
+        )
+    }
+
     /// The player list's view of the connection: the listed players (with
     /// their downloaded skins once ready), online mode, and which players
     /// are in the level with an upside-down name.

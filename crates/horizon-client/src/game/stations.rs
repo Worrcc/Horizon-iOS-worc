@@ -2113,6 +2113,31 @@ impl Game<'_> {
     ) -> Vec<(horizon_client::text::Text, u32)> {
         self.stack_tooltip_lines(stack, false, false)
     }
+
+    /// API 55: the real stack, its ordinary tooltip and the same component
+    /// serializer as the recipe APIs, without changing the older slot record.
+    #[cfg(feature = "mods")]
+    pub(super) fn mod_item_info(&self, stack: &ItemStack) -> horizon_mods::ItemInfo {
+        let plain = |text: horizon_client::text::Text| text.resolve_legacy().plain();
+        let display = horizon_client::item_tooltip::TooltipDisplay::for_stack(stack);
+        let mut lines = self.stack_tooltip(stack);
+        let display_name =
+            if display.name_visible(self.screen == Screen::Creative) && !lines.is_empty() {
+                plain(lines.remove(0).0)
+            } else {
+                plain(horizon_client::item_tooltip::styled_name(stack, || {
+                    self.stack_hover_name(stack)
+                }))
+            };
+        horizon_mods::ItemInfo {
+            item: stack.item.to_string(),
+            count: stack.count,
+            display_name,
+            lore: lines.into_iter().map(|(text, _)| plain(text)).collect(),
+            components: super::native_recipes::bounded_components(stack),
+        }
+    }
+
     /// `ItemStack.getRarity`'s colour for the name line and a `[name]` link.
     fn rarity_color(&self, stack: &ItemStack) -> u32 {
         let props = self.stations().enchantments.props(&stack.item);

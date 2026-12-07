@@ -14,7 +14,7 @@ use horizon_client::{
     save::{self, uuid_from_text, uuid_text},
     scoreboard::{self as sb, Comp, Scoreboard, literal},
     scoreboard_cmd::{self, Env, Holder},
-    tab_list::TabPlayer,
+    tab_list::{self, TabPlayer},
     text::Text,
 };
 use horizon_world::nbt::Tag;
@@ -95,6 +95,67 @@ fn root_owner(mut owner: [i32; 4], pet_owner: impl Fn([i32; 4]) -> Option<[i32; 
         }
     }
     owner
+}
+
+#[cfg(feature = "mods")]
+fn api55_plain(text: &Text) -> String {
+    text.resolve_legacy().plain()
+}
+
+#[cfg(feature = "mods")]
+fn api55_scoreboard_view(
+    board: &Scoreboard,
+    objective: &sb::Objective,
+) -> horizon_mods::ScoreboardView {
+    let format = objective.format_or_default(sb::NumberFormat::sidebar_default());
+    let lines = hud_overlays::sidebar_scores(board, objective)
+        .into_iter()
+        .map(|entry| {
+            let display = board
+                .players_team(&entry.owner)
+                .map(|team| team.formatted_name(entry.owner_name()))
+                .unwrap_or_else(|| entry.owner_name());
+            let formatted_score = api55_plain(&entry.format_value(&format));
+            horizon_mods::ScoreLine {
+                owner: entry.owner,
+                display_name: api55_plain(&display),
+                score: entry.value,
+                formatted_score,
+            }
+        })
+        .collect();
+    horizon_mods::ScoreboardView {
+        title: api55_plain(&objective.display_text()),
+        lines,
+    }
+}
+
+#[cfg(feature = "mods")]
+fn api55_tab_view(
+    players: &[TabPlayer],
+    board: &Scoreboard,
+    header: Option<&Text>,
+    footer: Option<&Text>,
+) -> horizon_mods::TabView {
+    let objective = board.display_objective(sb::SLOT_LIST);
+    let entries = tab_list::sorted_players(players, board)
+        .into_iter()
+        .map(|player| horizon_mods::TabEntry {
+            name: player.name.clone(),
+            display_name: api55_plain(&tab_list::name_for_display(player, board)),
+            game_mode: player.game_mode,
+            latency: player.latency,
+            list_order: player.list_order,
+            score: objective
+                .and_then(|o| board.score(&player.name, &o.name))
+                .map(|score| score.value),
+        })
+        .collect();
+    horizon_mods::TabView {
+        header: header.map_or_else(String::new, api55_plain),
+        footer: footer.map_or_else(String::new, api55_plain),
+        entries,
+    }
 }
 
 impl Game<'_> {
@@ -755,6 +816,62 @@ impl Game<'_> {
             .and_then(|slot| board.display_objective(&slot));
         team_slot.or_else(|| board.display_objective(sb::SLOT_SIDEBAR))
     }
+
+    /// API 55: objective metadata already known to this client.
+    #[cfg(feature = "mods")]
+    pub(super) fn mod_objectives(&self) -> Vec<horizon_mods::ObjectiveInfo> {
+        if self.title.is_some() || self.player.is_none() {
+            return Vec::new();
+        }
+        self.score
+            .board
+            .objectives
+            .iter()
+            .map(|objective| horizon_mods::ObjectiveInfo {
+                name: objective.name.clone(),
+                display_name: api55_plain(&objective.display_text()),
+                criteria: objective.criteria.clone(),
+            })
+            .collect()
+    }
+
+    /// API 55: exactly the selected objective and rows the HUD sidebar lays out.
+    #[cfg(feature = "mods")]
+    pub(super) fn mod_scoreboard(&self) -> Option<horizon_mods::ScoreboardView> {
+        if self.title.is_some() || self.player.is_none() {
+            return None;
+        }
+        self.sidebar_objective()
+            .map(|objective| api55_scoreboard_view(&self.score.board, objective))
+    }
+
+    /// API 55: the current list even while the Tab key is up, without skin work.
+    #[cfg(feature = "mods")]
+    pub(super) fn mod_tab_list(&self) -> Option<horizon_mods::TabView> {
+        if self.title.is_some() || self.player.is_none() {
+            return None;
+        }
+        let players = if let Some(players) = self.mod_remote_tab_players() {
+            players
+        } else {
+            let uuid = self.level.player_uuid.map_or(0, |u| {
+                u.iter()
+                    .fold(0u128, |a, &w| (a << 32) | u128::from(w as u32))
+            });
+            let mut me = TabPlayer::new(uuid, PLAYER_NAME);
+            me.game_mode = self.mode_id();
+            me.skin = "entity/player/wide/steve".into();
+            let guests = self.lan.as_ref().map_or(&[][..], |h| &h.hub.guests);
+            local_tab_players(me, guests)
+        };
+        Some(api55_tab_view(
+            &players,
+            &self.score.board,
+            self.tab_list.header.as_ref(),
+            self.tab_list.footer.as_ref(),
+        ))
+    }
+
     /// The sidebar the HUD shows: its objective and its lines, for `status`.
     pub(super) fn sidebar_status(&self) -> serde_json::Value {
         let board = &self.score.board;
@@ -1120,5 +1237,80 @@ mod team_tests {
             rec.changed_scores(20, -5, 0, 0, 0),
             vec![(sb::CRITERIA_AIR, -5)]
         );
+    }
+}
+
+#[cfg(all(test, feature = "mods"))]
+mod api55_tests {
+    use super::*;
+
+    fn objective(board: &mut Scoreboard, name: &str, title: &str) {
+        assert!(board.add_objective(
+            name,
+            "dummy",
+            literal(title),
+            sb::RenderType::Integer,
+            false,
+            None,
+        ));
+    }
+
+    #[test]
+    fn sidebar_view_matches_visible_order_format_and_cap() {
+        let mut board = Scoreboard::default();
+        objective(&mut board, "sidebar", "§bSKYBLOCK");
+        for value in 0..18 {
+            let owner = format!("p{value:02}");
+            board.score_mut(&owner, "sidebar").value = value;
+        }
+        board.score_mut("#hidden", "sidebar").value = 100;
+        board.score_mut("p17", "sidebar").display = Some(literal("§aCustom"));
+
+        let view = api55_scoreboard_view(&board, board.objective("sidebar").unwrap());
+        assert_eq!(view.title, "SKYBLOCK");
+        assert_eq!(view.lines.len(), 15);
+        assert_eq!(view.lines[0].owner, "p17");
+        assert_eq!(view.lines[0].display_name, "Custom");
+        assert_eq!(view.lines[0].score, 17);
+        assert_eq!(view.lines[0].formatted_score, "17");
+        assert_eq!(view.lines[14].owner, "p03");
+        assert!(view.lines.iter().all(|line| line.owner != "#hidden"));
+    }
+
+    #[test]
+    fn tab_view_uses_hud_order_names_scores_and_plain_decoration() {
+        let mut board = Scoreboard::default();
+        objective(&mut board, "list", "List");
+        board.set_display_objective(sb::SLOT_LIST, Some("list"));
+        board.score_mut("High", "list").value = 42;
+        let mut low = TabPlayer::new(1, "Low");
+        low.latency = 15;
+        let mut high = TabPlayer::new(2, "High");
+        high.list_order = 5;
+        high.game_mode = 1;
+        high.latency = 30;
+        high.display_name = Some(literal("§c[VIP] High"));
+
+        let view = api55_tab_view(
+            &[low, high],
+            &board,
+            Some(&Text::legacy("§bHeader")),
+            Some(&Text::legacy("§aFooter")),
+        );
+        assert_eq!(view.header, "Header");
+        assert_eq!(view.footer, "Footer");
+        assert_eq!(view.entries.len(), 2);
+        assert_eq!(view.entries[0].name, "High");
+        assert_eq!(view.entries[0].display_name, "[VIP] High");
+        assert_eq!(view.entries[0].game_mode, 1);
+        assert_eq!(view.entries[0].latency, 30);
+        assert_eq!(view.entries[0].list_order, 5);
+        assert_eq!(view.entries[0].score, Some(42));
+        assert_eq!(view.entries[1].score, None);
+
+        let many: Vec<_> = (0..90)
+            .map(|i| TabPlayer::new(i, format!("Player{i}")))
+            .collect();
+        assert_eq!(api55_tab_view(&many, &board, None, None).entries.len(), 80);
     }
 }

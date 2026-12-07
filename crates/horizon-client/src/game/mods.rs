@@ -28,8 +28,8 @@ use {
         ui,
     },
     horizon_mods::{
-        Clock, ModKey, Mods, Output, Player, Runs, ServerPlayer, Snapshot, Status, UiScreen,
-        UiWidget,
+        Clock, IncomingChat, IncomingChatDecision, ModKey, Mods, Output, Player, Runs,
+        ServerPlayer, Snapshot, Status, UiScreen, UiWidget,
     },
     std::time::Instant,
     winit::{event::MouseButton, keyboard::KeyCode},
@@ -1156,6 +1156,10 @@ impl Game<'_> {
             clock,
             gui_size: self.gui_size(),
             held: self.wasm_held(),
+            held_details: self.wasm_held_details(),
+            objectives: self.mod_objectives(),
+            scoreboard: self.mod_scoreboard(),
+            tab: self.mod_tab_list(),
             frame: self.frame_reading(),
             mappings,
             cps,
@@ -1455,6 +1459,14 @@ impl Game<'_> {
         self.with_mod_container(|mods| mods.chat(line));
         self.return_client_world();
         self.show_mod_output();
+    }
+    /// API 55: pre-display filtering; the caller drains output on its way out,
+    /// including suppression and a stopped guest.
+    pub(super) fn mods_incoming_chat(&mut self, message: IncomingChat) -> IncomingChatDecision {
+        self.lend_client_world(false);
+        let decision = self.with_mod_container(|mods| mods.incoming_chat(message));
+        self.return_client_world();
+        decision
     }
     /// What mods showed: client mods' lines into the chat, server mods'
     /// to their players.

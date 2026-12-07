@@ -16,12 +16,13 @@ use wasmtime::{
 };
 
 mod budget;
+mod chat_host;
 mod container_host;
 mod engine;
 pub use budget::LimitMode;
 pub use container_host::{
     ContainerButton, ContainerPart, ContainerPointerKind, ContainerReply, ContainerRequest,
-    ContainerShift, ContainerSlot, ContainerStack, ContainerState,
+    ContainerResponse, ContainerShift, ContainerSlot, ContainerStack, ContainerState,
 };
 use container_host::{ContainerCallbacks, ContainerData, ContainerHost};
 
@@ -53,7 +54,10 @@ mod ui_bindings {
     });
 }
 pub use bindings::horizon::mods::{
-    game::{Clock, EntityHit, FoodInfo, FoodState, Hit, Player},
+    game::{
+        Clock, EntityHit, FoodInfo, FoodState, Hit, ItemInfo, ObjectiveInfo, Player, ScoreLine,
+        ScoreboardView, TabEntry, TabView,
+    },
     hud::{Corner, Line},
 };
 use bindings::{
@@ -61,6 +65,7 @@ use bindings::{
     exports::horizon::mods::events::Registration,
     horizon::mods::{chat, command, game, hud, log as mod_log, storage},
 };
+pub use chat_host::{IncomingChat, IncomingChatDecision};
 pub use server_bindings::{
     exports::horizon::mods::server_events::{
         Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, CommandDecision,
@@ -191,6 +196,9 @@ mod render_bindings {
         path: "../horizon-mod-sdk/wit",
         world: "render-host",
         additional_derives: [PartialEq],
+        with: {
+            "horizon:mods/game": super::bindings::horizon::mods::game,
+        },
     });
 }
 use render_bindings::horizon::mods::input;
@@ -401,6 +409,13 @@ pub struct Snapshot {
     pub gui_size: (f32, f32),
     /// The main hand's stack (capability `input`'s `held`).
     pub held: Option<HeldItem>,
+    /// API 55: full main-hand stack details; none when empty or on the title screen.
+    pub held_details: Option<ItemInfo>,
+    /// API 55: objectives and the selected sidebar known to this client.
+    pub objectives: Vec<ObjectiveInfo>,
+    pub scoreboard: Option<ScoreboardView>,
+    /// API 55: the client-known Tab list; none on the title screen.
+    pub tab: Option<TabView>,
     /// The game's frame counter: fps, min, 1% low (`render.frame-stats`).
     pub frame: (u32, u32, u32),
     /// The movement and click mappings `input.mapping` answers for:
@@ -1021,6 +1036,7 @@ struct Running {
     /// Optional UI callbacks; empty for a mod built before ui or a server mod.
     ui: UiCallbacks,
     container: ContainerCallbacks,
+    chat: chat_host::ChatCallbacks,
     hooks: Hooks,
     /// It imports `game.raycast`.
     raycasts: bool,
@@ -1219,6 +1235,8 @@ struct State {
     panel: Option<Panel>,
     ui: UiState,
     container: ContainerData,
+    /// API 55: this client mod opted into pre-display incoming chat decisions.
+    incoming_filter: bool,
     /// Capability `render`'s HUD shapes, drawn until replaced.
     shapes: Vec<Shape>,
     world_lines: ModWorldLines,
@@ -1870,6 +1888,7 @@ impl Mods {
             panel: None,
             ui: UiState::default(),
             container: ContainerData::new(container_bridge, &container_shift),
+            incoming_filter: false,
             shapes: Vec::new(),
             world_lines: ModWorldLines::default(),
             corner: None,
@@ -1951,6 +1970,11 @@ impl Mods {
         } else {
             ContainerCallbacks::default()
         };
+        let chat = if !server && m.capabilities.contains(&crate::Capability::Chat) {
+            chat_host::ChatCallbacks::new(&mut store, &instance)
+        } else {
+            chat_host::ChatCallbacks::default()
+        };
         let channel_callback = channel_host::callback(&mut store, &instance);
         store.data_mut().channel_callback = channel_callback;
         let (mut hooks, ui) = if server {
@@ -2000,6 +2024,7 @@ impl Mods {
             store,
             ui,
             container,
+            chat,
             hooks,
             raycasts: functions
                 .iter()
@@ -3045,6 +3070,9 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
         })
         .map_err(|e| e.to_string())?;
     linker.allow_shadowing(false);
+    // Container and render both refer to game.item-info, so their generated
+    // linkers repeat the same game::Host implementation as the base world.
+    linker.allow_shadowing(true);
     ContainerHost::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     UiHost::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
@@ -3065,11 +3093,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
             },
         )
         .map_err(|e| e.to_string())?;
-    linker.allow_shadowing(false);
     WorldReadHost::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     RecipesHost::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
+    linker.allow_shadowing(false);
     Ok(linker)
 }
 
@@ -3245,6 +3273,15 @@ impl game::Host for State {
                 .as_ref()
                 .is_none_or(|(block, _)| at < block))
         .then(|| hit.clone())
+    }
+    fn objectives(&mut self) -> Vec<ObjectiveInfo> {
+        self.snapshot.objectives.clone()
+    }
+    fn scoreboard(&mut self) -> Option<ScoreboardView> {
+        self.snapshot.scoreboard.clone()
+    }
+    fn tab_list(&mut self) -> Option<TabView> {
+        self.snapshot.tab.clone()
     }
 }
 impl browser::Host for State {
@@ -3518,6 +3555,9 @@ impl chat::Host for State {
     }
     fn open(&mut self, text: String) {
         self.ui.chat = Some(clip_to(text, 256));
+    }
+    fn set_incoming_filter(&mut self, on: bool) {
+        self.incoming_filter = on;
     }
 }
 impl mod_world::Host for State {
@@ -5476,6 +5516,9 @@ impl input::Host for State {
     fn held(&mut self) -> Option<HeldItem> {
         self.snapshot.held.clone()
     }
+    fn held_details(&mut self) -> Option<ItemInfo> {
+        self.snapshot.held_details.clone()
+    }
     fn poll(&mut self) -> Vec<InputEvent> {
         self.input.events.drain(..).collect()
     }
@@ -5931,6 +5974,7 @@ mod entity_tests {
             panel: None,
             ui: UiState::default(),
             container: ContainerData::default(),
+            incoming_filter: false,
             shapes: Vec::new(),
             world_lines: ModWorldLines::default(),
             corner: None,
@@ -6123,7 +6167,9 @@ mod entity_tests {
     fn older_components_still_link(level: u32) {
         use wit_parser::{ManglingAndAbi, Resolve};
         for (world_name, wanted) in [
-            ("render-host", &["input", "render", "canvas"][..]),
+            // API 55: `input` uses `game`'s item details, so the world imports
+            // `game` too.
+            ("render-host", &["input", "render", "canvas", "game"][..]),
             ("world-read-host", &["client-world"][..]),
             ("horizon-mod", &["command"][..]),
             ("horizon-server-mod", &["world"][..]),
@@ -6604,7 +6650,13 @@ mod entity_tests {
                 interface.functions.retain(|name, _| {
                     !matches!(
                         name.as_str(),
-                        "raycast-entity" | "world-id" | "food-stats" | "food-value"
+                        "raycast-entity"
+                            | "world-id"
+                            | "food-stats"
+                            | "food-value"
+                            | "objectives"
+                            | "scoreboard"
+                            | "tab-list"
                     )
                 });
             }

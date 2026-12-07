@@ -64,8 +64,8 @@ A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs whe
 
 A mod with widgets (capability `ui`): the SDK builds every mod against this world. Mods built for `horizon-mod` alone (no `ui-events` export) still load and simply hear nothing of their widgets.
 
-- Imports (what the game offers): `ui`, `render`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `log`, `game`, `chat`, `hud`, `storage`, `command`
-- Exports (what the mod provides): `ui-events`, `container-events`, `channel-events`, `events`
+- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `log`, `chat`, `hud`, `storage`, `command`
+- Exports (what the mod provides): `ui-events`, `container-events`, `channel-events`, `chat-events`, `events`
 
 ## World `ui-host`
 
@@ -78,7 +78,7 @@ The game's side of `horizon-ui-mod` beyond `horizon-mod`.
 
 The game's side of capability `render` (imports only).
 
-- Imports (what the game offers): `render`, `input`, `canvas`
+- Imports (what the game offers): `render`, `game`, `input`, `canvas`
 - Exports (what the mod provides): 
 
 ## World `world-read-host`
@@ -99,8 +99,15 @@ The game's side of capability `recipes` (imports only).
 
 The game's additive container imports and optional exports.
 
-- Imports (what the game offers): `container`
+- Imports (what the game offers): `game`, `container`
 - Exports (what the mod provides): `container-events`
+
+## World `chat-host`
+
+The game's incoming-chat import and optional pre-display export.
+
+- Imports (what the game offers): `chat`
+- Exports (what the mod provides): `chat-events`
 
 ## World `atmosphere-host`
 
@@ -203,6 +210,71 @@ A living entity under the crosshair, including players and content mobs.
 | `y` | `f64` |  |
 | `z` | `f64` |  |
 
+### record `objective-info`
+
+API level 55: one objective known to this client.
+
+| Field | Type | |
+| --- | --- | --- |
+| `name` | `string` |  |
+| `display-name` | `string` | Plain display text, in the client's language. |
+| `criteria` | `string` |  |
+
+### record `score-line`
+
+API level 55: one visible sidebar row, highest score first as the HUD orders it.
+
+| Field | Type | |
+| --- | --- | --- |
+| `owner` | `string` | The score holder, before team or per-score display formatting. |
+| `display-name` | `string` | The plain left-hand text, including team and per-score formatting. |
+| `score` | `s32` |  |
+| `formatted-score` | `string` | The plain right-hand text after the score's number format (possibly empty). |
+
+### record `scoreboard-view`
+
+API level 55: the sidebar selected for the local player, with at most 15 visible rows.
+
+| Field | Type | |
+| --- | --- | --- |
+| `title` | `string` | The selected objective's plain display title. |
+| `lines` | `list<score-line>` |  |
+
+### record `tab-entry`
+
+API level 55: one listed player in the same order as the HUD's Tab list.
+
+| Field | Type | |
+| --- | --- | --- |
+| `name` | `string` | Profile name, used for team and list-objective score lookup. |
+| `display-name` | `string` | Plain custom display name, or the team-formatted profile name. |
+| `game-mode` | `s32` | Vanilla game-type id: 0 survival, 1 creative, 2 adventure, 3 spectator. |
+| `latency` | `s32` | Milliseconds; negative when unknown. |
+| `list-order` | `s32` |  |
+| `score` | `option<s32>` | The holder's score in the objective selected for the `list` slot, if any. |
+
+### record `tab-view`
+
+API level 55: the client-known Tab list, whether or not the player currently holds Tab.
+
+| Field | Type | |
+| --- | --- | --- |
+| `header` | `string` | Plain text; empty when no custom header/footer is set. |
+| `footer` | `string` |  |
+| `entries` | `list<tab-entry>` | At most 80 listed entries, in the HUD's order. |
+
+### record `item-info`
+
+API level 55: a full client-known item stack and its displayed details.
+
+| Field | Type | |
+| --- | --- | --- |
+| `item` | `string` | Namespaced item id. |
+| `count` | `u32` |  |
+| `display-name` | `string` | Plain item hover name, without display brackets. |
+| `lore` | `list<string>` | Plain tooltip lines after the name, using the game's normal tooltip formatting. |
+| `components` | `string` | Explicit components in vanilla item syntax, bounded to 65536 characters. Whole leading entries are kept when the bound is reached; "" means no explicit components. |
+
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `food-stats` | `func() -> result<option<food-state>, string>` | API level 45: none outside a world; read-only, client mods only. |
@@ -212,17 +284,52 @@ A living entity under the crosshair, including players and content mobs.
 | `raycast` | `func(distance: f32) -> option<hit>` | The first block along the player's view (fluids pass), up to `distance` blocks (at most 1024; past the loaded chunks, across the distant terrain when LOD Distance is on), as of this tick. None when nothing is hit, and on the title screen. |
 | `raycast-entity` | `func(distance: f32) -> option<entity-hit>` | API level 16: nearest loaded living entity along the view, before any block, within distance (at most 1024). None outside a world. Health is the real value known to this client as of this tick. |
 | `world-id` | `func() -> option<string>` | API level 17: which world the player is in, for a mod that keeps something per world (waypoints): `sp:<save folder>` in single player, `mp:<address>` on a server (`mp:lan` for a LAN game found on the network). None on the title screen. |
+| `objectives` | `func() -> list<objective-info>` | API level 55: every objective known to this client; empty on the title screen. |
+| `scoreboard` | `func() -> option<scoreboard-view>` | API level 55: the sidebar the HUD would draw; none on the title screen or with none selected. |
+| `tab-list` | `func() -> option<tab-view>` | API level 55: the client-known Tab list; none on the title screen. |
 
 ## `chat`
 
 Access: capability `chat`.
 
-Capability `chat`: messages only the local player sees.
+Capability `chat`: messages only the local player sees, and opt-in incoming chat filtering.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `show` | `func(text: string)` | Shown in chat after the mod's name, like a system message. |
 | `open` | `func(text: string)` | API level 21: opens the chat box with `text` typed in (at most 256 characters, cursor at the end), as if the player had opened chat and typed it: they edit it and send it, or close it. Nothing is sent by the mod. Closes the mod's own open screen first. Ignored when there is no world, or when chat is hidden in the player's settings (as the chat key is). |
+| `set-incoming-filter` | `func(on: bool)` | API level 55: enable or disable this mod's `chat-events.filter` callback. Off by default. |
+
+## `chat-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 55: optional pre-display chat decisions for capability `chat`.
+
+### record `incoming`
+
+A server chat message after vanilla decoration but before it is displayed.
+
+| Field | Type | |
+| --- | --- | --- |
+| `text` | `string` | Current plain text, including earlier mods' replacements. |
+| `component` | `string` | Current vanilla JSON text component, including earlier mods' replacements. |
+| `system` | `bool` | System rather than player/disguised chat. |
+| `overlay` | `bool` | Displayed as an action-bar overlay rather than a chat-box line. |
+| `sender` | `string` | Canonical sender UUID, or the nil UUID for system/disguised messages. |
+| `chat-type` | `option<string>` | Registry name of the bound chat type; none for system or inline chat types. |
+
+### variant `decision`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  | Keep the current message and continue to the next filtering mod. |
+| `suppress` |  | Stop processing and suppress vanilla display. Later mods are not called. |
+| `replace` | `string` | Replace with plain literal text; later mods receive that replacement. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `filter` | `func(message: incoming) -> decision` | Called only while this mod's incoming filter is enabled. Mods run in load order. |
 
 ## `hud`
 
@@ -376,6 +483,10 @@ Access: capability `container`.
 
 API level 22. Capability `container` (experimental: also list it in `experimental`): inspect and click the open survival/container screen. Creative inventory is excluded. Calls are synchronous: state after click includes client prediction, and the normal container-click packet is sent.
 
+### type `item-info`
+
+`type item-info = item-info`
+
 ### enum `part`
 
 | Case | |
@@ -425,6 +536,7 @@ API level 22. Capability `container` (experimental: also list it in `experimenta
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `state` | `func() -> option<container-state>` | None without an open container screen, including creative inventory. Reads the live menu, including clicks earlier in the same callback. |
+| `slot-details` | `func(slot: u32) -> option<item-info>` | API level 55: full details of a live slot stack; none for an empty/invalid slot or without an open non-creative container screen. Uses the same live menu as state(). |
 | `click` | `func(slot: u32, button: u32, shift: bool)` | A real slot click: button 0 left or 1 right; shift selects QUICK_MOVE, otherwise PICKUP. Invalid slots/buttons and closed screens are ignored. At most 256 mutations per hook. Shift latches do not apply: `shift` alone decides. Uses the player's prediction and network path in single player, LAN and multiplayer alike. |
 | `take-drag` | `func()` | Take over the press in progress (either button). Stop vanilla quick craft without sending it, and suppress that button's coming release click. Works in pointer(down), before vanilla starts the drag. No button down: no-op. Screen close clears the takeover and pending release suppression. |
 | `set-shift-latch` | `func(on: bool)` | Treat the player's container clicks and the pointer events' shift as Shift-held while on (not `click`, whose `shift` is used as given). Per mod, ORed together; survives screen changes, cleared on unload/stop. |
@@ -630,6 +742,10 @@ Capability `input` (experimental: the manifest needs `experimental = ["input"]`)
 
 `type corner = corner`
 
+### type `item-info`
+
+`type item-info = item-info`
+
 ### record `aim-assist`
 
 API level 27: assistance for controller and touch look.
@@ -722,6 +838,7 @@ A mapping as the player has bound it.
 | `claim-items` | `func(ids: list<string>)` | The items whose use the mod handles instead of the game, by id (at most 64). Replaces the previous list. |
 | `register-key` | `func(name: string, label: string, key: string) -> result<_, string>` | A key of the mod's: `name` comes back in `key-down` and `key-up`, `label` says what it does, `key` is the key as options.txt writes it (`key.keyboard.r`), the default: the player can bind another one on the mod's page in Options > Mods, and that one wins. At most 16; an unknown key is an error. While touch controls are shown, keys without set-touch-button get automatic 20px slot buttons, in registration order down the right side. The player can move or hide them in Edit Touch Layout. Controller Settings > Bindings lists every registered key, unbound by default. A player-chosen button or two-button combination sends the same key-down/key-up events while playing, independently of the keyboard and touch bindings. |
 | `held` | `func() -> option<held-item>` | The main hand's stack, as of this tick; none when it is empty. |
+| `held-details` | `func() -> option<item-info>` | API level 55: full details of the main-hand stack, as of this tick; none when empty or on the title screen. |
 | `poll` | `func() -> list<event>` | The events since the last call, oldest first. |
 | `claim-wheel` | `func(on: bool)` | Takes the mouse wheel while playing (true) or gives it back: while taken, its steps are the mod's `wheel` events and the hotbar doesn't move. The game gives it back when the mod stops. |
 | `mapping` | `func(name: string) -> option<mapping-state>` | A movement or click mapping as the player has bound it: `key.forward`, `key.left`, `key.back`, `key.right`, `key.jump`, `key.sneak`, `key.sprint`, `key.attack` or `key.use`. None for another name. |

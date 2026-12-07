@@ -64,24 +64,67 @@ impl Index {
     }
 }
 
+/// API 55's component-string bound, in Unicode characters.
+pub(super) const ITEM_COMPONENT_CHARS: usize = 65536;
+
 /// A stack's components beyond its item's, as vanilla's item syntax writes
 /// them (`[minecraft:potion_contents={potion:"minecraft:swiftness"}]`), or "".
-pub(super) fn components(s: &ItemStack) -> String {
+/// With a limit, only whole leading entries that fit are kept, so the result
+/// remains valid item syntax rather than a truncated token.
+fn components_with_limit(s: &ItemStack, limit: Option<usize>) -> String {
     use horizon_world::nbt::Tag;
     let Some(Tag::Compound(entries)) = horizon_client::item_data::encode_components(s) else {
         return String::new();
     };
-    let parts: Vec<String> = entries
-        .iter()
-        .map(|(k, v)| {
-            format!(
-                "{}={}",
-                k.to_string_lossy(),
-                horizon_client::snbt::to_snbt(v)
-            )
-        })
-        .collect();
-    format!("[{}]", parts.join(","))
+    let mut out = String::from("[");
+    let mut chars = 1;
+    for (i, (key, value)) in entries.iter().enumerate() {
+        let part = format!(
+            "{}={}",
+            key.to_string_lossy(),
+            horizon_client::snbt::to_snbt(value)
+        );
+        let extra = part.chars().count() + usize::from(i > 0);
+        if limit.is_some_and(|limit| chars + extra + 1 > limit) {
+            break;
+        }
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&part);
+        chars += extra;
+    }
+    out.push(']');
+    out
+}
+
+pub(super) fn components(s: &ItemStack) -> String {
+    components_with_limit(s, None)
+}
+
+pub(super) fn bounded_components(s: &ItemStack) -> String {
+    components_with_limit(s, Some(ITEM_COMPONENT_CHARS))
+}
+
+#[cfg(test)]
+mod component_limit_tests {
+    use super::*;
+
+    #[test]
+    fn api55_component_limit_keeps_whole_valid_entries() {
+        let stack = ItemStack::new("minecraft:potion", 1).with_potion("minecraft:swiftness");
+        let full = components(&stack);
+        assert!(full.contains("potion_contents="));
+        assert_eq!(
+            components_with_limit(&stack, Some(full.chars().count())),
+            full
+        );
+        assert_eq!(
+            components_with_limit(&stack, Some(full.chars().count() - 1)),
+            "[]"
+        );
+        assert_eq!(bounded_components(&stack), full);
+    }
 }
 
 fn recipe(id: String, kind: RecipeKind) -> Recipe {
