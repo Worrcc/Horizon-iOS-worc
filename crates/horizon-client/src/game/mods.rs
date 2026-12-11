@@ -397,6 +397,7 @@ pub(super) fn installed_on_disk(dev: &[std::path::PathBuf]) -> Vec<mod_list::Ins
                         .capabilities
                         .contains(&horizon_mods::Capability::Registries),
                     native: None,
+                    http_hosts: m.http_hosts.iter().cloned().collect(),
                 }
             }
             Err(e) => mod_list::Installed {
@@ -412,6 +413,7 @@ pub(super) fn installed_on_disk(dev: &[std::path::PathBuf]) -> Vec<mod_list::Ins
                 has_settings: false,
                 content: false,
                 native: None,
+                http_hosts: Default::default(),
             },
         })
         .collect()
@@ -456,6 +458,33 @@ fn native_declared() -> &'static (
         (blocks, items)
     })
 }
+/// The ids in `list.enabled` whose current `http-hosts` the player approved
+/// (`grant.<id>`); startup content and data packs read this, not the raw set.
+pub(super) fn consented_ids(list: &mod_list::ModList) -> std::collections::BTreeSet<String> {
+    let here = std::env::current_dir().unwrap_or_default();
+    let asked: Vec<(String, std::collections::BTreeSet<String>)> =
+        horizon_mods::find(&here.join(mod_list::DIR))
+            .iter()
+            .filter_map(|p| horizon_mods::Package::read(p).ok())
+            .map(|p| (p.manifest.id, p.manifest.http_hosts.into_iter().collect()))
+            .collect();
+    consented_from(list, &asked)
+}
+
+fn consented_from(
+    list: &mod_list::ModList,
+    asked: &[(String, std::collections::BTreeSet<String>)],
+) -> std::collections::BTreeSet<String> {
+    list.enabled
+        .iter()
+        .filter(|id| {
+            let hosts = asked.iter().find(|(a, _)| a == *id).map(|(_, h)| h.clone());
+            list.consented(id, &hosts.unwrap_or_default())
+        })
+        .cloned()
+        .collect()
+}
+
 /// The native mods' standalone models (`native_standalone_models`), set once
 /// before the resources first load.
 pub(super) fn register_standalone_models() {
@@ -823,6 +852,7 @@ fn not_built(dir: &std::path::Path, built: &str, rows: &[Installed]) -> Vec<Inst
                 has_settings: false,
                 content: false,
                 native: None,
+                http_hosts: Default::default(),
             });
         }
     }
@@ -912,9 +942,22 @@ impl Game<'_> {
         // A native implementation built into this game takes over its own id.
         let mut native = Vec::new();
         self.native_mods(&mut native);
-        let enabled = self.settings.mods.enabled.clone();
+        // A mod whose manifest asks for `http-hosts` other than the ones the player
+        // approved stays off until it is turned on again.
+        let asked: Vec<(String, std::collections::BTreeSet<String>)> = paths
+            .iter()
+            .filter_map(|p| horizon_mods::Package::read(p).ok())
+            .map(|p| (p.manifest.id, p.manifest.http_hosts.into_iter().collect()))
+            .collect();
+        let mods_list = self.settings.mods.clone();
         let on = |id: &str| {
-            (enabled.contains(id) || dev_ids.iter().any(|d| d == id))
+            let hosts = asked
+                .iter()
+                .find(|(a, _)| a == id)
+                .map(|(_, h)| h.clone())
+                .unwrap_or_default();
+            ((mods_list.enabled.contains(id) && mods_list.consented(id, &hosts))
+                || dev_ids.iter().any(|d| d == id))
                 && !native.iter().any(|m| m.id == id)
         };
         self.return_client_world();
@@ -988,6 +1031,7 @@ impl Game<'_> {
                         has_settings: false,
                         content: false,
                         native: None,
+                        http_hosts: Default::default(),
                     };
                 };
                 // What it may do first: the row cuts long descriptions.
@@ -1012,6 +1056,7 @@ impl Game<'_> {
                         .capabilities
                         .contains(&horizon_mods::Capability::Registries),
                     native: None,
+                    http_hosts: m.http_hosts.iter().cloned().collect(),
                 }
             })
             .collect();
@@ -2990,5 +3035,29 @@ mod frame_gate_tests {
             handed += gate.step(ms(frame), rate).unwrap_or_default();
         }
         assert_eq!(handed, elapsed);
+    }
+}
+
+#[cfg(test)]
+mod consent_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// Startup content and data packs read `consented_from`: an enabled http mod
+    /// with no approval, or an approval of other hosts, is left out.
+    #[test]
+    fn unconsented_http_mod_is_not_enabled() {
+        let hosts = |h: &[&str]| h.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+        let mut list = mod_list::ModList::default();
+        list.enabled.extend(["net".to_owned(), "plain".to_owned()]);
+        let asked = [
+            ("net".to_owned(), hosts(&["a.example"])),
+            ("plain".to_owned(), hosts(&[])),
+        ];
+        assert_eq!(consented_from(&list, &asked), hosts(&["plain"]));
+        list.granted.insert("net".into(), hosts(&["b.example"]));
+        assert_eq!(consented_from(&list, &asked), hosts(&["plain"]));
+        list.granted.insert("net".into(), hosts(&["a.example"]));
+        assert_eq!(consented_from(&list, &asked), hosts(&["net", "plain"]));
     }
 }

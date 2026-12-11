@@ -10233,6 +10233,7 @@ impl Game<'_> {
                 has_settings: false,
                 content: false,
                 native: Some(page),
+                http_hosts: Default::default(),
             });
         }
     }

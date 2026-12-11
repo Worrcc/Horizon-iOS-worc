@@ -26,8 +26,9 @@ id = "test_ui_guest"
 name = "Test UI Guest"
 version = "0.1.0"
 api = "0.1"
-capabilities = ["game-read", "chat", "command", "ui", "render", "input", "recipes", "container", "channel", "atmosphere"]
-experimental = ["ui", "render", "input", "recipes", "container", "channel", "atmosphere"]
+capabilities = ["game-read", "chat", "command", "ui", "render", "input", "recipes", "container", "channel", "atmosphere", "http"]
+http-hosts = ["listed.example"]
+experimental = ["ui", "render", "input", "recipes", "container", "channel", "atmosphere", "http"]
 "#;
 const CANVAS_MANIFEST: &str = r#"
 id = "test_canvas_guest"
@@ -236,6 +237,28 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
                 .unwrap();
                 std::fs::write(
                     dir.join("legacy_no_chat_events.hmod"),
+                    Package::write(&manifest, &componentize(&legacy).unwrap()).unwrap(),
+                )
+                .unwrap();
+                // API 56: an older component without the optional container-clicks export.
+                let (stripped, mut metadata) = wit_component::metadata::decode(&core).unwrap();
+                let interfaces = &metadata.resolve.interfaces;
+                metadata.resolve.worlds[metadata.world]
+                    .exports
+                    .retain(|_, item| {
+                        !matches!(item, wit_parser::WorldItem::Interface {id, ..}
+                        if interfaces[*id].name.as_deref() == Some("container-clicks"))
+                    });
+                let mut legacy = stripped.unwrap();
+                wit_component::embed_component_metadata(
+                    &mut legacy,
+                    &metadata.resolve,
+                    metadata.world,
+                    wit_component::StringEncoding::UTF8,
+                )
+                .unwrap();
+                std::fs::write(
+                    dir.join("legacy_no_container_clicks.hmod"),
                     Package::write(&manifest, &componentize(&legacy).unwrap()).unwrap(),
                 )
                 .unwrap();
@@ -591,8 +614,9 @@ id = "too_new"
 name = "Too New"
 version = "0.1.0"
 api = "0.1"
-capabilities = ["game-read", "chat", "hud", "storage", "command", "ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere"]
-experimental = ["ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere"]
+capabilities = ["game-read", "chat", "hud", "storage", "command", "ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http"]
+http-hosts = ["listed.example"]
+experimental = ["ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http"]
 "#;
     std::fs::write(dir.join("horizon-mod.toml"), manifest).unwrap();
     std::fs::write(dir.join("mod.wasm"), wasm).unwrap();
@@ -605,8 +629,8 @@ experimental = ["ui", "render", "input", "recipes", "world-read", "container", "
         needed(imports(&wasm).unwrap().iter().map(String::as_str)).0
     };
     assert_eq!(level("coords_hud.hmod"), 0);
-    // The UI guest also exercises API 55's client details and chat filter.
-    assert_eq!(level("horizon_mods_test_ui_guest.hmod"), 55);
+    // The UI guest exercises API 58's http and tooltip hook (API 56 before them).
+    assert_eq!(level("horizon_mods_test_ui_guest.hmod"), 58);
     // canvas-test now draws items over its canvas screen (level 28).
     assert_eq!(level("canvas_test.hmod"), 28);
 }
@@ -3253,6 +3277,7 @@ fn container_calls_read_live_updates_and_events_are_optional() {
                 });
                 None
             }
+            Q::Title => Some(R::Title("Chest".into())),
             Q::TakeDrag => {
                 took = true;
                 None
@@ -3448,6 +3473,58 @@ fn api55_incoming_chat_chains_suppresses_and_always_drains() {
 }
 
 #[test]
+fn api56_title_clock_and_container_veto_are_optional() {
+    use horizon_mods::{ContainerRequest as Q, ContainerResponse as R};
+    let now_ms = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64
+    };
+    // Off by default: no veto, and no container/title bridge outside a hook.
+    let mut mods = load("horizon_mods_test_ui_guest.hmod");
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    let before = now_ms();
+    let (chat, errors) = said(&mut mods, "api56_reads");
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(chat.len(), 3);
+    assert_eq!(chat[0], "title-len 4");
+    assert_eq!(chat[1], "title none");
+    let clock: u64 = chat[2].strip_prefix("clock ").unwrap().parse().unwrap();
+    assert!((before..=now_ms()).contains(&clock));
+    // A live title crosses the bridge and is clipped by characters, not UTF-8 bytes.
+    mods.with_container(
+        |request| match request {
+            Q::Title => Some(R::Title("界".repeat(257))),
+            _ => panic!("unexpected container request: {request:?}"),
+        },
+        |mods| {
+            let (chat, errors) = said(mods, "api56_reads");
+            assert!(errors.is_empty(), "{errors:?}");
+            assert_eq!(chat[0], "title-len 256");
+            assert_eq!(chat[1], format!("title {}", "界".repeat(250)));
+        },
+    );
+    assert!(!mods.container_click_veto(3, 0, false));
+    assert!(mods.command("container_veto on"));
+    assert!(mods.container_click_veto(3, 0, false));
+    mods.drain();
+    assert!(!mods.container_click_veto(3, 2, false));
+    assert!(
+        mods.drain().is_empty(),
+        "middle button never calls the hook"
+    );
+    assert!(mods.command("container_veto off"));
+    assert!(!mods.container_click_veto(3, 1, true));
+    // A component built before container-clicks existed still loads and is never asked.
+    let mut old = load("legacy_no_container_clicks.hmod");
+    assert_eq!(old.entries()[0].status, Status::Running);
+    assert!(old.command("container_veto on"));
+    assert!(!old.container_click_veto(3, 0, false));
+    assert!(old.drain().is_empty(), "the optional export may be absent");
+}
+
+#[test]
 fn container_buttons_are_owned_bounded_and_latches_clear_on_stop() {
     use horizon_mods::ContainerPointerKind as K;
     let mut mods = load("horizon_mods_test_ui_guest.hmod");
@@ -3503,6 +3580,20 @@ fn container_scroll_stops_at_first_consumer_and_requires_capability() {
     assert_eq!(mods.drain().len(), 2, "both hear an unconsumed scroll");
     assert!(mods.container_scroll(1.0, 2.0, 1.0, Some(9)));
     assert_eq!(mods.drain().len(), 1, "only the first consumer hears it");
+    assert!(mods.command("container_veto on"));
+    assert!(mods.container_click_veto(9, 0, false));
+    assert_eq!(mods.drain().len(), 2, "a veto still asks every mod");
+    assert!(mods.command("container_veto off"));
+    mods.command("container_latch on");
+    assert!(!mods.container_click_veto(9, 1, false));
+    let output = mods.drain();
+    assert_eq!(output.len(), 2);
+    assert!(
+        output.iter().all(|o| matches!(o, Output::Chat { text, .. }
+        if text == "container veto 9 1 true")),
+        "veto hooks see latched shift"
+    );
+    mods.command("container_latch off");
     mods.container_button(0, 0);
     mods.container_button(1, 0);
     assert!(mods.container_shift_latched());
@@ -3541,10 +3632,10 @@ fn api25_touch_context_crosses_the_sandbox_and_imports_require_input() {
             .iter()
             .any(|f| f == "input.set-touch-button-context")
     );
-    // The UI guest's newest imports are API 55's client details and chat filter.
+    // The UI guest's newest imports are API 58's http and tooltip hook.
     assert_eq!(
         horizon_mods::api_level::needed(functions.iter().map(String::as_str)).0,
-        55
+        58
     );
     let manifest = horizon_mods::Manifest::parse(&UI_MANIFEST.replace("\"input\", ", "")).unwrap();
     assert!(
@@ -4119,6 +4210,34 @@ fn said(mods: &mut Mods, command: &str) -> (Vec<String>, Vec<String>) {
         }
     }
     (chat, errors)
+}
+
+#[test]
+fn api57_http_to_an_unlisted_host_is_denied_by_the_guest_call() {
+    let mut mods = load("horizon_mods_test_ui_guest.hmod");
+    let (chat, errors) = said(&mut mods, "http_denied");
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(chat, vec!["denied".to_string()]);
+}
+
+#[test]
+fn api58_tooltip_lines_round_trip_through_the_guest_and_cache() {
+    let mut mods = load("horizon_mods_test_ui_guest.hmod");
+    assert!(!mods.wants_tooltips());
+    let (_, errors) = said(&mut mods, "tooltip_on");
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(mods.wants_tooltips());
+    let item = horizon_mods::ItemInfo {
+        item: "minecraft:diamond".into(),
+        count: 3,
+        display_name: "Diamond".into(),
+        lore: Vec::new(),
+        components: String::new(),
+    };
+    let first = mods.tooltip_lines(&item);
+    assert_eq!(first, vec!["tip minecraft:diamond x3".to_string()]);
+    // A warm hover answers from the cache with the same lines.
+    assert_eq!(mods.tooltip_lines(&item), first);
 }
 
 #[test]

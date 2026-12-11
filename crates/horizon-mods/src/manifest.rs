@@ -67,6 +67,10 @@ pub struct Manifest {
     /// reject this field.
     #[serde(default)]
     pub datapacks: Vec<String>,
+    /// API 58: the hosts capability `http` may fetch from (HTTPS only).
+    /// Changing this list turns the mod off until the player turns it on again.
+    #[serde(default, rename = "http-hosts")]
+    pub http_hosts: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -156,9 +160,12 @@ pub enum Capability {
     LootTables,
     /// API 50: mob attribute values and the mod's own modifiers.
     EntityAttributes,
+    /// API 58: HTTPS requests to the hosts listed in `http-hosts` (client
+    /// mods; interface `http`, experimental).
+    Http,
 }
 impl Capability {
-    pub const ALL: [Capability; 31] = [
+    pub const ALL: [Capability; 32] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -190,6 +197,7 @@ impl Capability {
         Capability::FakePlayer,
         Capability::LootTables,
         Capability::EntityAttributes,
+        Capability::Http,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -250,6 +258,7 @@ impl Capability {
             Capability::FakePlayer => "fake-player",
             Capability::LootTables => "loot-tables",
             Capability::EntityAttributes => "entity-attributes",
+            Capability::Http => "http",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -280,6 +289,7 @@ impl Capability {
                 | Capability::FakePlayer
                 | Capability::LootTables
                 | Capability::EntityAttributes
+                | Capability::Http
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -328,6 +338,7 @@ impl Capability {
             Capability::EntityAttributes => {
                 "read creatures' attributes and change them with its own modifiers"
             }
+            Capability::Http => "fetch web pages from the hosts it lists",
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::Net => "exchange messages with other server mods",
@@ -338,6 +349,14 @@ impl Capability {
     pub fn describe_with_storage(self, storage_mb: Option<u16>) -> String {
         if let (Self::Storage, Some(mb)) = (self, storage_mb) {
             format!("save up to {mb} MB to disk")
+        } else {
+            self.describe().to_owned()
+        }
+    }
+    /// What the player reads, naming the hosts `http` reaches.
+    pub fn describe_with_hosts(self, hosts: &[String]) -> String {
+        if self == Self::Http && !hosts.is_empty() {
+            format!("fetch web pages from {}", hosts.join(", "))
         } else {
             self.describe().to_owned()
         }
@@ -408,6 +427,7 @@ impl fmt::Display for Capability {
             Capability::FakePlayer => "fake-player",
             Capability::LootTables => "loot-tables",
             Capability::EntityAttributes => "entity-attributes",
+            Capability::Http => "http",
         };
         f.write_str(name)
     }
@@ -425,6 +445,7 @@ impl Manifest {
         if m.storage_mb.is_some_and(|mb| !(1..=1024).contains(&mb)) {
             return Err(format!("{MANIFEST}: storage-mb must be 1..=1024 MB"));
         }
+        m.check_http_hosts()?;
         let id_ok = (1..=64).contains(&m.id.len())
             && m.id
                 .bytes()
@@ -517,6 +538,47 @@ impl Manifest {
             }
         }
         Ok(m)
+    }
+    /// `http-hosts` and capability `http` come as a pair: 1..=8 public DNS
+    /// names (lowercase, two or more labels, no IP literal, no `.local` or
+    /// `.internal`), each listed once.
+    fn check_http_hosts(&self) -> Result<(), String> {
+        if self.capabilities.contains(&Capability::Http) == self.http_hosts.is_empty() {
+            return Err(format!(
+                "{MANIFEST}: capability http and http-hosts come together"
+            ));
+        }
+        if self.http_hosts.len() > 8 {
+            return Err(format!("{MANIFEST}: at most 8 http-hosts"));
+        }
+        for (i, host) in self.http_hosts.iter().enumerate() {
+            let labels: Vec<&str> = host.split('.').collect();
+            let label_ok = |l: &str| {
+                (1..=63).contains(&l.len())
+                    && !l.starts_with('-')
+                    && !l.ends_with('-')
+                    && l.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            };
+            let ip_like = labels.iter().all(|l| l.bytes().all(|b| b.is_ascii_digit()));
+            let reserved = labels
+                .last()
+                .is_some_and(|l| matches!(*l, "local" | "internal"));
+            let ok = host.len() <= 253
+                && labels.len() >= 2
+                && labels.iter().all(|l| label_ok(l))
+                && !ip_like
+                && !reserved;
+            if !ok {
+                return Err(format!(
+                    "{MANIFEST}: http-hosts entry {host:?} is not a public lowercase DNS name"
+                ));
+            }
+            if self.http_hosts[..i].contains(host) {
+                return Err(format!("{MANIFEST}: http-hosts lists {host} twice"));
+            }
+        }
+        Ok(())
     }
     /// The namespaces the mod's content owns: its id, then `namespaces`.
     pub fn owned_namespaces(&self) -> impl Iterator<Item = &str> {

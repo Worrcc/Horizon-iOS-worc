@@ -18,6 +18,9 @@ use wasmtime::{
 mod budget;
 mod chat_host;
 mod container_host;
+mod http_host;
+mod tooltip_host;
+pub use http_host::{set_http_fetcher, Fetcher, RawResponse};
 mod engine;
 pub use budget::LimitMode;
 pub use container_host::{
@@ -1037,6 +1040,10 @@ struct Running {
     ui: UiCallbacks,
     container: ContainerCallbacks,
     chat: chat_host::ChatCallbacks,
+    /// API 57: the mod's `http-events.response` export.
+    http: http_host::HttpCallbacks,
+    /// API 58: the mod's `tooltip-events.lines` export.
+    tooltip: tooltip_host::TooltipCallbacks,
     hooks: Hooks,
     /// It imports `game.raycast`.
     raycasts: bool,
@@ -1237,6 +1244,10 @@ struct State {
     container: ContainerData,
     /// API 55: this client mod opted into pre-display incoming chat decisions.
     incoming_filter: bool,
+    /// API 58: this client mod opted into `tooltip-events.lines` (step C calls it).
+    tooltip_hook: bool,
+    /// API 57: the mod's http allowlist, requests in flight, cache and budgets.
+    http: http_host::HttpState,
     /// Capability `render`'s HUD shapes, drawn until replaced.
     shapes: Vec<Shape>,
     world_lines: ModWorldLines,
@@ -1360,6 +1371,10 @@ pub struct Mods {
     generation: u64,
     /// API 50: the loot edits last handed out ([`Mods::take_loot_edits`]).
     loot_seen: Option<(u64, u64)>,
+    /// API 58: tooltip answers by item, with the tick each was asked on.
+    tooltip_cache: HashMap<tooltip_host::TooltipKey, (u64, Vec<String>)>,
+    /// The last tick passed to [`Mods::tick`].
+    tooltip_now: u64,
 }
 
 impl Mods {
@@ -1889,6 +1904,8 @@ impl Mods {
             ui: UiState::default(),
             container: ContainerData::new(container_bridge, &container_shift),
             incoming_filter: false,
+            tooltip_hook: false,
+            http: http_host::HttpState::new(m.http_hosts.clone()),
             shapes: Vec::new(),
             world_lines: ModWorldLines::default(),
             corner: None,
@@ -1975,6 +1992,16 @@ impl Mods {
         } else {
             chat_host::ChatCallbacks::default()
         };
+        let http = if !server && m.capabilities.contains(&crate::Capability::Http) {
+            http_host::HttpCallbacks::new(&mut store, &instance)
+        } else {
+            http_host::HttpCallbacks::default()
+        };
+        let tooltip = if !server {
+            tooltip_host::TooltipCallbacks::new(&mut store, &instance)
+        } else {
+            tooltip_host::TooltipCallbacks::default()
+        };
         let channel_callback = channel_host::callback(&mut store, &instance);
         store.data_mut().channel_callback = channel_callback;
         let (mut hooks, ui) = if server {
@@ -2025,6 +2052,8 @@ impl Mods {
             ui,
             container,
             chat,
+            http,
+            tooltip,
             hooks,
             raycasts: functions
                 .iter()
@@ -2245,6 +2274,8 @@ impl Mods {
 
     /// A game tick.
     pub fn tick(&mut self, tick: u64) {
+        self.tooltip_now = tick;
+        self.deliver_http();
         self.each_client(FUEL_TICK, |h| h.tick, |m, s| m.call_tick(s, tick));
     }
     /// A rendered frame, `seconds` after the last.
@@ -3070,6 +3101,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
         })
         .map_err(|e| e.to_string())?;
     linker.allow_shadowing(false);
+    http_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     // Container and render both refer to game.item-info, so their generated
     // linkers repeat the same game::Host implementation as the base world.
     linker.allow_shadowing(true);
@@ -3225,6 +3257,10 @@ fn mod_log_line(id: &str, level: mod_log::Level, message: &str) {
     );
 }
 impl game::Host for State {
+    /// API 58: the host asks mods for extra tooltip lines only when this is on.
+    fn set_tooltip_hook(&mut self, on: bool) {
+        self.tooltip_hook = on;
+    }
     fn food_stats(&mut self) -> Result<Option<FoodState>, String> {
         if self.server {
             return Err("food-stats is client-only".into());
@@ -3254,6 +3290,14 @@ impl game::Host for State {
     }
     fn get_clock(&mut self) -> Option<Clock> {
         self.snapshot.clock
+    }
+    /// API 56: host UTC wall time, not the world's clock; 0 if the host clock is before 1970.
+    fn wall_clock_ms(&mut self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|d| u64::try_from(d.as_millis()).ok())
+            .unwrap_or(0)
     }
     fn raycast(&mut self, distance: f32) -> Option<Hit> {
         let (at, hit) = self.snapshot.view_hit.as_ref()?;
@@ -5975,6 +6019,8 @@ mod entity_tests {
             ui: UiState::default(),
             container: ContainerData::default(),
             incoming_filter: false,
+            tooltip_hook: false,
+            http: http_host::HttpState::new(Vec::new()),
             shapes: Vec::new(),
             world_lines: ModWorldLines::default(),
             corner: None,
@@ -6657,6 +6703,8 @@ mod entity_tests {
                             | "objectives"
                             | "scoreboard"
                             | "tab-list"
+                            | "wall-clock-ms"
+                            | "set-tooltip-hook"
                     )
                 });
             }

@@ -69,6 +69,9 @@ interface game {
     get-player: func() -> option<player>;
     /// None on the title screen.
     get-clock: func() -> option<clock>;
+    /// API level 56: the host's wall clock as milliseconds since the Unix epoch (UTC).
+    /// This is real time on the host, not the game's world time; use `get-clock` for that.
+    wall-clock-ms: func() -> u64;
     /// A block along the player's view.
     record hit {
         /// The block hit.
@@ -162,6 +165,8 @@ interface game {
     scoreboard: func() -> option<scoreboard-view>;
     /// API level 55: the client-known Tab list; none on the title screen.
     tab-list: func() -> option<tab-view>;
+    /// API level 58: enable or disable this mod's `tooltip-events.lines` callback. Off by default.
+    set-tooltip-hook: func(on: bool);
 
     /// API level 55: a full client-known item stack and its displayed details.
     record item-info {
@@ -422,6 +427,9 @@ interface container {
     /// API level 55: full details of a live slot stack; none for an empty/invalid slot
     /// or without an open non-creative container screen. Uses the same live menu as state().
     slot-details: func(slot: u32) -> option<item-info>;
+    /// API level 56: the open container's title, clipped to 256 characters. None without
+    /// an open container screen or when no server-sent title is known (e.g. player inventory).
+    title: func() -> option<string>;
     /// A real slot click: button 0 left or 1 right; shift selects QUICK_MOVE,
     /// otherwise PICKUP. Invalid slots/buttons and closed screens are ignored.
     /// At most 256 mutations per hook. Shift latches do not apply: `shift` alone decides. Uses the player's prediction
@@ -463,6 +471,16 @@ interface container-events {
     opened: func();
     /// The container screen closed; state() is now None.
     closed: func();
+}
+
+/// API level 56: optional container click veto for capability `container`.
+/// A missing export is ignored, so older mods keep loading unchanged.
+interface container-clicks {
+    /// Asked when the player presses a mouse button on a slot, before vanilla handles
+    /// the press. True cancels that press (vanilla does not start the click or drag).
+    /// Left/right presses only: releases, number-key swaps and Q-drop are not asked.
+    /// A veto also prevents double-click collect on that press. Any true cancels; all mods are asked.
+    veto: func(slot: u32, button: u32, shift: bool) -> bool;
 }
 
 /// Capability `input` (experimental: the manifest needs
@@ -2859,6 +2877,109 @@ interface text {
     format: func(template: string, vars: list<tuple<string, string>>) -> result<string, string>;
 }
 
+/// API level 57, capability `http`: GET a URL whose host the mod declared in
+/// `http-hosts` in its manifest. The answer arrives later through
+/// `http-events.response`, keyed by the id `get` returns.
+interface http {
+    /// Why a fetch failed. `bad-status` carries the HTTP status.
+    variant http-error {
+        invalid-url,
+        host-not-listed,
+        blocked-address,
+        bad-status(u16),
+        tls-failed,
+        timeout,
+        too-large,
+        too-many-requests,
+        budget-exhausted,
+        queue-full,
+        offline,
+        cancelled,
+    }
+
+    record http-response {
+        body: list<u8>,
+        from-cache: bool,
+    }
+
+    variant http-outcome {
+        ok(http-response),
+        failed(http-error),
+    }
+
+    /// Start a GET, or reuse a cached body no older than `max-age-seconds`.
+    /// Returns the request id; errors are reported before any request is sent.
+    get: func(url: string, max-age-seconds: u32) -> result<u32, http-error>;
+    /// Cancel a pending request. True if it was still pending.
+    cancel: func(id: u32) -> bool;
+}
+
+/// API level 57: the mod's response callback for `http.get`.
+/// The types are repeated here rather than `use`d from `http`: a `use` of an
+/// imported interface makes every guest import it, even one that never fetches.
+interface http-events {
+    /// Same as `http.http-error`.
+    variant http-error {
+        invalid-url,
+        host-not-listed,
+        blocked-address,
+        bad-status(u16),
+        tls-failed,
+        timeout,
+        too-large,
+        too-many-requests,
+        budget-exhausted,
+        queue-full,
+        offline,
+        cancelled,
+    }
+
+    /// Same as `http.http-response`.
+    record http-response {
+        body: list<u8>,
+        from-cache: bool,
+    }
+
+    /// Same as `http.http-outcome`.
+    variant http-outcome {
+        ok(http-response),
+        failed(http-error),
+    }
+
+    /// The answer to `http.get` call `id`, delivered once: `ok` with the body, or `failed`.
+    response: func(id: u32, outcome: http-outcome);
+}
+
+/// API level 58: the mod's tooltip callback, called with an item the player is
+/// hovering. Lines are appended under the vanilla tooltip. Needs `set-tooltip-hook`.
+interface tooltip-events {
+    /// Same fields as `game.item-info`, repeated so this export does not `use` the
+    /// `game` import (see `http-events`).
+    record tooltip-item {
+        item: string,
+        count: u32,
+        display-name: string,
+        lore: list<string>,
+        components: string,
+    }
+
+    /// Extra lines for a hovered item. The host keeps the answer for about a second,
+    /// so a steady hover makes no call. At most 8 lines of 256 characters are kept.
+    lines: func(item: tooltip-item) -> list<string>;
+}
+
+/// The game's http imports and the mod's response export.
+world http-host {
+    import http;
+    export http-events;
+}
+
+/// The game's tooltip imports and the mod's tooltip export.
+world tooltip-host {
+    import game;
+    export tooltip-events;
+}
+
 /// The game's additive channel imports and optional exports.
 world channel-host {
     import channel;
@@ -3218,10 +3339,16 @@ world horizon-ui-mod {
     export ui-events;
     import container;
     export container-events;
+    export container-clicks;
     import channel;
     export channel-events;
     import atmosphere;
     export chat-events;
+    /// API 57: `http` fetches and its response export.
+    import http;
+    export http-events;
+    /// API 58: tooltip lines for hovered items.
+    export tooltip-events;
 }
 
 /// The game's side of `horizon-ui-mod` beyond `horizon-mod`.
@@ -3255,6 +3382,8 @@ world recipes-host {
 world container-host {
     import container;
     export container-events;
+    /// API 56: optional click veto export.
+    export container-clicks;
     /// API 55: `container` uses `game`'s item details.
     import game;
 }

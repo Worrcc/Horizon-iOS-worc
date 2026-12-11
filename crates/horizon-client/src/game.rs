@@ -22865,10 +22865,10 @@ pub fn run_with() -> Result<()> {
         });
     options.resources = mods::content_root(
         &options.resources,
-        &early_settings.mods.enabled,
+        &mods::consented_ids(&early_settings.mods),
         &options.dev_mods,
     );
-    mods::register_mod_datapacks(&early_settings.mods.enabled, &options.dev_mods);
+    mods::register_mod_datapacks(&mods::consented_ids(&early_settings.mods), &options.dev_mods);
     let loaded = load_resources(
         options.resources.clone(),
         launch_world(&options),

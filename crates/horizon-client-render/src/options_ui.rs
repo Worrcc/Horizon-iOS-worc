@@ -6353,6 +6353,7 @@ mod tests {
                 has_settings: false,
                 content: false,
                 native: None,
+                http_hosts: Default::default(),
             });
         }
         let (widgets, ..) = ui.layout(&s, size.0, size.1);
@@ -6421,6 +6422,7 @@ mod tests {
             dev: false,
             has_settings: false,
             content: false,
+            http_hosts: Default::default(),
             native: Some(crate::mod_list::NativePage {
                 buttons: vec!["Setting".into()],
                 ..Default::default()
@@ -6468,6 +6470,7 @@ mod tests {
             dev: false,
             has_settings: false,
             content: false,
+            http_hosts: Default::default(),
             native: Some(crate::mod_list::NativePage::default()),
         });
         ui.show(Page::Mods);
@@ -6522,6 +6525,7 @@ mod tests {
             dev: false,
             has_settings: false,
             content: false,
+            http_hosts: Default::default(),
             native: Some(crate::mod_list::NativePage {
                 keys: vec![["zoom".into(), "Zoom key".into(), "key.keyboard.z".into()]],
                 buttons: Vec::new(),
@@ -7868,6 +7872,7 @@ mod tests {
                 has_settings: false,
                 content: id == "content",
                 native,
+                http_hosts: Default::default(),
             };
         s.mods.installed = vec![
             installed("content", None),

@@ -7,13 +7,18 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 55;
+pub const LEVEL: u32 = 58;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 281] = [
+pub const FUNCTIONS: [(&str, u32); 286] = [
+    ("game.set-tooltip-hook", 58),
+    ("http.get", 57),
+    ("http.cancel", 57),
+    ("game.wall-clock-ms", 56),
+    ("container.title", 56),
     ("game.objectives", 55),
     ("game.scoreboard", 55),
     ("game.tab-list", 55),
@@ -298,7 +303,10 @@ pub const FUNCTIONS: [(&str, u32); 281] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 6] = [
+pub const EVENT_EXPORTS: [(&str, u32); 9] = [
+    ("tooltip-events.lines", 58),
+    ("http-events.response", 57),
+    ("container-clicks.veto", 56),
     ("chat-events.filter", 55),
     ("server-events.block-entity-ticked", 49),
     ("server-events.player-damage", 48),

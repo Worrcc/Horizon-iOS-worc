@@ -1405,6 +1405,7 @@ mod tests {
             has_settings: false,
             content: false,
             native: Some(NativePage::default()),
+            http_hosts: Default::default(),
         };
         s.mods.installed = vec![installed("fps_overlay"), installed("zoom")];
         s.mods.disabled.insert("fps_overlay".into());

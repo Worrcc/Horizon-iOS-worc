@@ -38,6 +38,21 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `fake-player` | [`fake-player`](#fake-player) | let its machines break blocks and use their items as a player would |
 | `loot-tables` | [`loot-tables`](#loot-tables) | add, remove and replace items in loot tables' rolls |
 | `entity-attributes` | [`entity-attributes`](#entity-attributes) | read creatures' attributes and change them with its own modifiers |
+| `http` | [`http`](#http) | fetch web pages from the hosts it lists |
+
+## World `http-host`
+
+The game's http imports and the mod's response export.
+
+- Imports (what the game offers): `http`
+- Exports (what the mod provides): `http-events`
+
+## World `tooltip-host`
+
+The game's tooltip imports and the mod's tooltip export.
+
+- Imports (what the game offers): `game`
+- Exports (what the mod provides): `tooltip-events`
 
 ## World `channel-host`
 
@@ -64,8 +79,8 @@ A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs whe
 
 A mod with widgets (capability `ui`): the SDK builds every mod against this world. Mods built for `horizon-mod` alone (no `ui-events` export) still load and simply hear nothing of their widgets.
 
-- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `log`, `chat`, `hud`, `storage`, `command`
-- Exports (what the mod provides): `ui-events`, `container-events`, `channel-events`, `chat-events`, `events`
+- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Exports (what the mod provides): `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `events`
 
 ## World `ui-host`
 
@@ -100,7 +115,7 @@ The game's side of capability `recipes` (imports only).
 The game's additive container imports and optional exports.
 
 - Imports (what the game offers): `game`, `container`
-- Exports (what the mod provides): `container-events`
+- Exports (what the mod provides): `container-events`, `container-clicks`
 
 ## World `chat-host`
 
@@ -281,12 +296,14 @@ API level 55: a full client-known item stack and its displayed details.
 | `food-value` | `func(item: string) -> result<option<food-info>, string>` | API level 45: default food component from loaded item data. Invalid namespaced ids are errors; unknown and non-food items return none. |
 | `get-player` | `func() -> option<player>` | None on the title screen. |
 | `get-clock` | `func() -> option<clock>` | None on the title screen. |
+| `wall-clock-ms` | `func() -> u64` | API level 56: the host's wall clock as milliseconds since the Unix epoch (UTC). This is real time on the host, not the game's world time; use `get-clock` for that. |
 | `raycast` | `func(distance: f32) -> option<hit>` | The first block along the player's view (fluids pass), up to `distance` blocks (at most 1024; past the loaded chunks, across the distant terrain when LOD Distance is on), as of this tick. None when nothing is hit, and on the title screen. |
 | `raycast-entity` | `func(distance: f32) -> option<entity-hit>` | API level 16: nearest loaded living entity along the view, before any block, within distance (at most 1024). None outside a world. Health is the real value known to this client as of this tick. |
 | `world-id` | `func() -> option<string>` | API level 17: which world the player is in, for a mod that keeps something per world (waypoints): `sp:<save folder>` in single player, `mp:<address>` on a server (`mp:lan` for a LAN game found on the network). None on the title screen. |
 | `objectives` | `func() -> list<objective-info>` | API level 55: every objective known to this client; empty on the title screen. |
 | `scoreboard` | `func() -> option<scoreboard-view>` | API level 55: the sidebar the HUD would draw; none on the title screen or with none selected. |
 | `tab-list` | `func() -> option<tab-view>` | API level 55: the client-known Tab list; none on the title screen. |
+| `set-tooltip-hook` | `func(on: bool)` | API level 58: enable or disable this mod's `tooltip-events.lines` callback. Off by default. |
 
 ## `chat`
 
@@ -537,6 +554,7 @@ API level 22. Capability `container` (experimental: also list it in `experimenta
 | --- | --- | --- |
 | `state` | `func() -> option<container-state>` | None without an open container screen, including creative inventory. Reads the live menu, including clicks earlier in the same callback. |
 | `slot-details` | `func(slot: u32) -> option<item-info>` | API level 55: full details of a live slot stack; none for an empty/invalid slot or without an open non-creative container screen. Uses the same live menu as state(). |
+| `title` | `func() -> option<string>` | API level 56: the open container's title, clipped to 256 characters. None without an open container screen or when no server-sent title is known (e.g. player inventory). |
 | `click` | `func(slot: u32, button: u32, shift: bool)` | A real slot click: button 0 left or 1 right; shift selects QUICK_MOVE, otherwise PICKUP. Invalid slots/buttons and closed screens are ignored. At most 256 mutations per hook. Shift latches do not apply: `shift` alone decides. Uses the player's prediction and network path in single player, LAN and multiplayer alike. |
 | `take-drag` | `func()` | Take over the press in progress (either button). Stop vanilla quick craft without sending it, and suppress that button's coming release click. Works in pointer(down), before vanilla starts the drag. No button down: no-op. Screen close clears the takeover and pending release suppression. |
 | `set-shift-latch` | `func(on: bool)` | Treat the player's container clicks and the pointer events' shift as Shift-held while on (not `click`, whose `shift` is used as given). Per mod, ORed together; survives screen changes, cleared on unload/stop. |
@@ -564,6 +582,16 @@ Optional API level 22 exports for capability `container`. Each missing function 
 | `button` | `func(id: u32)` | The player clicked/tapped one of this mod's screen buttons. |
 | `opened` | `func()` | A survival or container screen opened (never creative inventory). |
 | `closed` | `func()` | The container screen closed; state() is now None. |
+
+## `container-clicks`
+
+Access: exported by the mod: the game calls it.
+
+API level 56: optional container click veto for capability `container`. A missing export is ignored, so older mods keep loading unchanged.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `veto` | `func(slot: u32, button: u32, shift: bool) -> bool` | Asked when the player presses a mouse button on a slot, before vanilla handles the press. True cancels that press (vanilla does not start the click or drag). Left/right presses only: releases, number-key swaps and Q-drop are not asked. A veto also prevents double-click collect on that press. Any true cancels; all mods are asked. |
 
 ## `render`
 
@@ -2771,6 +2799,119 @@ API 52: text helpers that need no capability.
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `format` | `func(template: string, vars: list<tuple<string, string>>) -> result<string, string>` | Replaces `%name%` and `${name}` in `template` with the value of `name` from `vars` (at most 64 pairs; a repeated name takes its last value). A placeholder whose name is not in `vars` stays as written, and a value is not expanded again. Names are ASCII letters, digits, `_`, `.` and `-`. The result is at most 4096 characters, else an error. The template is at most 4096 characters too. At most 64 calls per mod per tick, with `tell-rich`. |
+
+## `http`
+
+Access: capability `http`.
+
+API level 57, capability `http`: GET a URL whose host the mod declared in `http-hosts` in its manifest. The answer arrives later through `http-events.response`, keyed by the id `get` returns.
+
+### variant `http-error`
+
+Why a fetch failed. `bad-status` carries the HTTP status.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `invalid-url` |  |  |
+| `host-not-listed` |  |  |
+| `blocked-address` |  |  |
+| `bad-status` | `u16` |  |
+| `tls-failed` |  |  |
+| `timeout` |  |  |
+| `too-large` |  |  |
+| `too-many-requests` |  |  |
+| `budget-exhausted` |  |  |
+| `queue-full` |  |  |
+| `offline` |  |  |
+| `cancelled` |  |  |
+
+### record `http-response`
+
+| Field | Type | |
+| --- | --- | --- |
+| `body` | `list<u8>` |  |
+| `from-cache` | `bool` |  |
+
+### variant `http-outcome`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `ok` | `http-response` |  |
+| `failed` | `http-error` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `get` | `func(url: string, max-age-seconds: u32) -> result<u32, http-error>` | Start a GET, or reuse a cached body no older than `max-age-seconds`. Returns the request id; errors are reported before any request is sent. |
+| `cancel` | `func(id: u32) -> bool` | Cancel a pending request. True if it was still pending. |
+
+## `http-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 57: the mod's response callback for `http.get`. The types are repeated here rather than `use`d from `http`: a `use` of an imported interface makes every guest import it, even one that never fetches.
+
+### variant `http-error`
+
+Same as `http.http-error`.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `invalid-url` |  |  |
+| `host-not-listed` |  |  |
+| `blocked-address` |  |  |
+| `bad-status` | `u16` |  |
+| `tls-failed` |  |  |
+| `timeout` |  |  |
+| `too-large` |  |  |
+| `too-many-requests` |  |  |
+| `budget-exhausted` |  |  |
+| `queue-full` |  |  |
+| `offline` |  |  |
+| `cancelled` |  |  |
+
+### record `http-response`
+
+Same as `http.http-response`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `body` | `list<u8>` |  |
+| `from-cache` | `bool` |  |
+
+### variant `http-outcome`
+
+Same as `http.http-outcome`.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `ok` | `http-response` |  |
+| `failed` | `http-error` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `response` | `func(id: u32, outcome: http-outcome)` | The answer to `http.get` call `id`, delivered once: `ok` with the body, or `failed`. |
+
+## `tooltip-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 58: the mod's tooltip callback, called with an item the player is hovering. Lines are appended under the vanilla tooltip. Needs `set-tooltip-hook`.
+
+### record `tooltip-item`
+
+Same fields as `game.item-info`, repeated so this export does not `use` the `game` import (see `http-events`).
+
+| Field | Type | |
+| --- | --- | --- |
+| `item` | `string` |  |
+| `count` | `u32` |  |
+| `display-name` | `string` |  |
+| `lore` | `list<string>` |  |
+| `components` | `string` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `lines` | `func(item: tooltip-item) -> list<string>` | Extra lines for a hovered item. The host keeps the answer for about a second, so a steady hover makes no call. At most 8 lines of 256 characters are kept. |
 
 ## `bossbars`
 

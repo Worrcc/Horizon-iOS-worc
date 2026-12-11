@@ -46,6 +46,10 @@ pub struct ModList {
     /// The keys the player chose for mods' keys, mod id → key name → key
     /// (`key.<id>.<name>:key.keyboard.x` lines).
     pub keys: BTreeMap<String, BTreeMap<String, String>>,
+    /// The `http-hosts` the player approved when turning each mod on
+    /// (`grant.<id>:host,host` lines). A mod whose manifest asks for other
+    /// hosts stays off until the player turns it on again.
+    pub granted: BTreeMap<String, BTreeSet<String>>,
     /// What the Mods page shows, filled by the game from the mods it found.
     pub installed: Vec<Installed>,
 }
@@ -69,6 +73,8 @@ pub struct Installed {
     /// A native mod (`game/native_hooks.rs`): built into the game, on until
     /// the player turns it off, and its settings page.
     pub native: Option<NativePage>,
+    /// The `http-hosts` the manifest asks for; turning the mod on approves them.
+    pub http_hosts: BTreeSet<String>,
 }
 
 /// A native mod's settings page: its keys as Key Binds rows, then its
@@ -108,21 +114,40 @@ impl ModList {
                 entry.insert(name.to_owned(), v.trim().to_owned());
             }
         }
+        let granted = text
+            .lines()
+            .filter_map(|l| l.split_once(':'))
+            .filter_map(|(k, v)| {
+                let id = k.trim().strip_prefix("grant.")?;
+                let hosts: BTreeSet<String> = v
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|h| !h.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                (!hosts.is_empty()).then(|| (id.to_owned(), hosts))
+            })
+            .collect();
         Self {
             enabled,
             disabled,
             keys,
+            granted,
             installed: Vec::new(),
         }
     }
     pub fn serialize(&self) -> String {
         let on = self.enabled.iter().map(|id| format!("mod.{id}:true\n"));
         let off = self.disabled.iter().map(|id| format!("mod.{id}:false\n"));
+        let granted = self.granted.iter().map(|(id, hosts)| {
+            let hosts: Vec<&str> = hosts.iter().map(String::as_str).collect();
+            format!("grant.{id}:{}\n", hosts.join(","))
+        });
         let keys = self.keys.iter().flat_map(|(id, keys)| {
             keys.iter()
                 .map(move |(name, key)| format!("key.{id}.{name}:{key}\n"))
         });
-        on.chain(off).chain(keys).collect()
+        on.chain(off).chain(granted).chain(keys).collect()
     }
     /// Mod `id`'s chosen keys, for `Mods::set_bindings`.
     pub fn keys_of(&self, id: &str) -> Vec<(&str, &str)> {
@@ -135,6 +160,7 @@ impl ModList {
         if self.enabled.is_empty()
             && self.disabled.is_empty()
             && self.keys.is_empty()
+            && self.granted.is_empty()
             && !path.exists()
         {
             return;
@@ -147,9 +173,22 @@ impl ModList {
                 || if m.native.is_some() {
                     !self.disabled.contains(&m.id)
                 } else {
-                    self.enabled.contains(&m.id)
+                    self.enabled.contains(&m.id) && self.consented(&m.id, &m.http_hosts)
                 }
         })
+    }
+    /// Whether the player approved exactly `hosts` for mod `id` (none when the
+    /// manifest asks for no hosts).
+    pub fn consented(&self, id: &str, hosts: &BTreeSet<String>) -> bool {
+        self.granted.get(id).map_or(hosts.is_empty(), |g| g == hosts)
+    }
+    /// Records the hosts the player approves by turning `m` on.
+    fn approve(granted: &mut BTreeMap<String, BTreeSet<String>>, m: &Installed) {
+        if m.http_hosts.is_empty() {
+            granted.remove(&m.id);
+        } else {
+            granted.insert(m.id.clone(), m.http_hosts.clone());
+        }
     }
     /// Turns installed mod `i` on or off (a dev mod stays on). A native mod's
     /// line says `false` when off, so that the launcher's next build leaves
@@ -162,9 +201,11 @@ impl ModList {
         if m.native.is_some() {
             self.disabled.remove(&m.id);
         }
+        Self::approve(&mut self.granted, m);
         self.enabled.insert(m.id.clone());
     }
     pub fn toggle(&mut self, i: usize) {
+        let on = self.is_on(i);
         let Some(m) = self.installed.get(i).filter(|m| !m.dev) else {
             return;
         };
@@ -175,7 +216,10 @@ impl ModList {
                 self.enabled.remove(&m.id);
                 self.disabled.insert(m.id.clone());
             }
-        } else if !self.enabled.remove(&m.id) {
+        } else if on {
+            self.enabled.remove(&m.id);
+        } else {
+            Self::approve(&mut self.granted, m);
             self.enabled.insert(m.id.clone());
         }
     }
@@ -216,6 +260,7 @@ mod tests {
             has_settings: false,
             content: false,
             native: None,
+            http_hosts: Default::default(),
         };
         let mut list = ModList {
             installed: vec![installed("a", false), installed("b", true)],
@@ -241,6 +286,40 @@ mod tests {
         list.toggle(2);
         assert!(list.is_on(2));
         assert_eq!(list.serialize(), "mod.c:true\n");
+    }
+
+    #[test]
+    fn a_changed_host_list_leaves_the_mod_off_until_turned_on_again() {
+        let hosts = |h: &[&str]| h.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+        let mut list = ModList::default();
+        list.installed.push(Installed {
+            id: "net".into(),
+            title: "net".into(),
+            description: String::new(),
+            problem: None,
+            dev: false,
+            has_settings: false,
+            content: false,
+            native: None,
+            http_hosts: hosts(&["a.example", "b.example"]),
+        });
+        list.toggle(0);
+        assert!(list.is_on(0));
+        assert_eq!(list.serialize(), "mod.net:true\ngrant.net:a.example,b.example\n");
+        let mut saved = ModList::parse(&list.serialize());
+        saved.installed = list.installed.clone();
+        assert_eq!(saved, list);
+        // The manifest now asks for another host: off until turned on again.
+        saved.installed[0].http_hosts = hosts(&["a.example", "c.example"]);
+        assert!(!saved.is_on(0));
+        saved.toggle(0);
+        assert!(saved.is_on(0));
+        assert!(saved.consented("net", &hosts(&["a.example", "c.example"])));
+        // A mod with no hosts keeps no grant line.
+        saved.installed[0].http_hosts.clear();
+        saved.toggle(0);
+        saved.toggle(0);
+        assert!(!saved.granted.contains_key("net"));
     }
 }
 

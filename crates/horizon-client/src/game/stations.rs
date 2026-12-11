@@ -2787,8 +2787,15 @@ impl Game<'_> {
         stack: &ItemStack,
         x: f32,
         y: f32,
-        lines: Vec<(Text, u32)>,
+        #[cfg_attr(not(feature = "mods"), allow(unused_mut))] mut lines: Vec<(Text, u32)>,
     ) {
+        // API 58: mod lines go under the vanilla ones, before the box is sized.
+        #[cfg(feature = "mods")]
+        if self.mods.mods.wants_tooltips() {
+            let info = self.mod_item_info(stack);
+            let extra = self.mods.mods.tooltip_lines(&info);
+            lines.extend(extra.into_iter().map(|line| (Text::literal(line), u32::MAX)));
+        }
         // The component's height does not depend on where it is drawn, so a
         // probe at the origin gives the box its extra height.
         let probe = horizon_client::bundle::tooltip_layout(self.items(), stack, 0.0, 0.0, 96.0);

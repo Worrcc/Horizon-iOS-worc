@@ -74,6 +74,11 @@
 //! Level 55 adds client scoreboard/Tab reads, full held/container item details and opt-in
 //! pre-display chat decisions through [`Mod::incoming_chat`].
 //!
+//! Level 56 adds [`game::wall_clock_ms`] (host UTC time, not world time), [`container::title`]
+//! and an optional container click veto through [`Mod::container_click_veto`].
+//! Level 57 adds [`http`] (GET of hosts the manifest lists in `http-hosts`; answers arrive in
+//! [`Mod::http_response`]). Level 58 adds [`game::set_tooltip_hook`] and [`Mod::tooltip_lines`].
+//!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
 //! column, read from the blocks; [`server::surface_block`] is its whole-column shorthand.
 //! The world's seed is `server::world::world_seed` (level 43).
@@ -96,15 +101,36 @@ pub use exports::horizon::mods::channel_events::Guest as __ChannelEventsGuest;
 pub use exports::horizon::mods::chat_events::{
     Decision as IncomingChatDecision, Guest as __ChatEventsGuest, Incoming as IncomingChat,
 };
+pub use exports::horizon::mods::container_clicks::Guest as __ContainerClicksGuest;
 pub use exports::horizon::mods::container_events::{
     Guest as __ContainerEventsGuest, PointerKind as ContainerPointerKind,
 };
 pub use exports::horizon::mods::events::{Guest as __Guest, Registration};
+pub use exports::horizon::mods::http_events::{
+    Guest as __HttpEventsGuest, HttpError as HttpEventError, HttpOutcome as HttpEventOutcome,
+    HttpResponse as HttpEventResponse,
+};
+pub use exports::horizon::mods::tooltip_events::{
+    Guest as __TooltipEventsGuest, TooltipItem as __TooltipItem,
+};
 pub use exports::horizon::mods::ui_events::{Guest as __UiEventsGuest, PointerKind};
 pub use horizon::mods::{
     atmosphere, browser, browser_ext, canvas, channel, chat, client_world, command, container,
-    game, hud, input, log, recipes, render, storage, ui,
+    game, http, hud, input, log, recipes, render, storage, ui,
 };
+
+// The tooltip export repeats `game.item-info` (it must not `use` the `game`
+// import; see horizon.wit), so this converts it for `Mod`.
+#[doc(hidden)]
+pub fn __tooltip_item(item: __TooltipItem) -> game::ItemInfo {
+    game::ItemInfo {
+        item: item.item,
+        count: item.count,
+        display_name: item.display_name,
+        lore: item.lore,
+        components: item.components,
+    }
+}
 
 pub mod config;
 
@@ -339,6 +365,13 @@ pub trait Mod: Sized + 'static {
     fn incoming_chat(&mut self, _message: IncomingChat) -> IncomingChatDecision {
         IncomingChatDecision::Allow
     }
+    /// API 57: the answer to `http::get` (capability `http`).
+    fn http_response(&mut self, _id: u32, _outcome: HttpEventOutcome) {}
+    /// API 58: extra tooltip lines under a hovered item. Called only after
+    /// `game::set_tooltip_hook(true)`.
+    fn tooltip_lines(&mut self, _item: &game::ItemInfo) -> Vec<String> {
+        Vec::new()
+    }
     /// A row of one of the mod's `list` widgets was picked (capability
     /// `ui`): the widget's `id` and the row.
     fn ui_select(&mut self, _id: u32, _row: u32) {}
@@ -364,6 +397,11 @@ pub trait Mod: Sized + 'static {
         false
     }
     fn container_button(&mut self, _id: u32) {}
+    /// API 56: true cancels a slot press before vanilla handles it (press only).
+    /// Called only for slot presses of left or right button; all mods are asked.
+    fn container_click_veto(&mut self, _slot: u32, _button: u32, _shift: bool) -> bool {
+        false
+    }
     fn container_opened(&mut self) {}
     fn container_closed(&mut self) {}
     /// The player left the mod's screen (Esc or Done; capability `ui`).
@@ -467,6 +505,19 @@ macro_rules! export_mod {
                     decision
                 }
             }
+            impl $crate::__HttpEventsGuest for Export {
+                fn response(id: u32, outcome: $crate::HttpEventOutcome) {
+                    with(|m| $crate::Mod::http_response(m, id, outcome))
+                }
+            }
+            impl $crate::__TooltipEventsGuest for Export {
+                fn lines(item: $crate::__TooltipItem) -> Vec<String> {
+                    let item = $crate::__tooltip_item(item);
+                    let mut lines = Vec::new();
+                    with(|m| lines = $crate::Mod::tooltip_lines(m, &item));
+                    lines
+                }
+            }
             impl $crate::__UiEventsGuest for Export {
                 fn pointer(kind: $crate::PointerKind, x: f32, y: f32, button: u32) {
                     with(|m| $crate::Mod::ui_pointer(m, kind, x, y, button))
@@ -513,6 +564,13 @@ macro_rules! export_mod {
                     with(|m| $crate::Mod::container_closed(m))
                 }
             }
+            impl $crate::__ContainerClicksGuest for Export {
+                fn veto(slot: u32, button: u32, shift: bool) -> bool {
+                    let mut vetoed = false;
+                    with(|m| vetoed |= $crate::Mod::container_click_veto(m, slot, button, shift));
+                    vetoed
+                }
+            }
             // Only WebAssembly has the component's exports: a host build (cargo test or
             // clippy on the workspace) checks the mod without them, which macOS
             // couldn't link (its exported-symbols list cuts names at the `#`).
@@ -523,6 +581,7 @@ macro_rules! export_mod {
                 <Export as $crate::__Guest>::init,
                 <Export as $crate::__UiEventsGuest>::select,
                 <Export as $crate::__ChatEventsGuest>::filter,
+                <Export as $crate::__ContainerClicksGuest>::veto,
             );
         };
     };

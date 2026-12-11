@@ -82,6 +82,7 @@ Horizon has none. What carries over is the data and assets inside a jar ([modpac
 | `client-world` | `world-read` | API level 17. What this game has loaded, in single player and on any server (only what the server sent): `columns(chunks, layer, depth)`: up to 16 chunks a call, each column's top block in the layer (the surface, or the floor below a height as the game's minimap maps caves and the Nether) and up to 16 state ids down from it, its water depth, the light above it and its biome's grass, foliage and water colours; `changes(since, radius)`: the chunks changed, loaded or unloaded since a counter, nearest first; `block-table()`: every block state's block, facts (air, water, see-through, ...), the texture its model shows up and south with its tint source, and its map colour, from the loaded packs (its `version` changes on a resource reload; `table-version()` reads it alone, cheap enough every tick); `texture(name)`: a block texture's RGBA from the loaded packs, so a mod averages its own colours; `dimension()`, `light(x, y, z)`, `biome(x, y, z)`. **Experimental:** `experimental = ["world-read"]`  API level 35: `entities-near(radius, max)` returns nearest loaded living entities (local player excluded), with position, yaw, indexed kind and category: hostile/passive/neutral/water/ambient/player/own-tamed/other-tamed/other. Radius finite 0..64, max 0..256, four calls per mod per frame; invalid/excess queries return errors. `entity-kinds()` supplies the sorted kind table. |
 | `container` | `container` | API level 22: live container slots/cursor, real clicks, drag takeover, per-mod Shift latch and up to eight slot-style buttons; synchronous optional `container-events`. Excludes creative inventory. API level 55: `slot-details(slot)` reads a live stack's full tooltip and components. **Experimental:** `experimental = ["container"]` |
 | `atmosphere` | `atmosphere` | API level 33, client mods: `define-profile(profile)`: fog (colour, start, end, absolute or relative to the render distance) and sky (zenith, horizon, cloud colours) keyed by day time, plus optional water fog, up to 64 profiles of up to 32 keys per list; `set-mix(weights, seconds)`: up to 4 weighted profiles the game cross-fades to (0..30 s), empty for vanilla, more than 8 calls a second ignored; `conditions()`: rain, thunder, day time, moon phase, camera position and rotation, what the camera is in, its sky and block light, open sky. Applied after vanilla fog and weather, before the Fog option and native mods' fog hooks; not in lava, powder snow, blindness or darkness; `define-effect(effect)`: a particle effect (emitter rate, shape and caps, lifetime, motion, size/alpha/colour curves of up to 8 keys with waves, camera fades) on a loaded sprite set of the mod's own content or `minecraft:<type>`, up to 256; `start-emitter`, `move-emitter`, `stop-emitter`: up to 48 live emitters, 3072 particles and 512 spawns a tick per mod, simulated by the game; `set-sky-sprites(list)`: up to 256 textured quads on the sky dome (`minecraft:`, the mod's own or `horizon:sky/glow|disc|streak|veil` textures, angular size, tint, translucent or emissive, drift, spin, lifetime and fades animated by the game), at most 20 calls a second. API level 34: `define-post-profile(keys)` and `set-post-keys(profile, keys)`: post keys by day time (exposure, bloom intensity and threshold, shadow strength and softness, saturation) mixed like fog, only scaling within the player's Bloom and Shadows settings ([api-expansion-d.md](api-expansion-d.md)). **Experimental:** `experimental = ["atmosphere"]` |
+| `http` | `http` | API level 57, client mods: `get(url, max-age-seconds)` fetches a page from a host the manifest lists in `http-hosts` (up to 8 public DNS names). The answer arrives later through `http-events.response`. Experimental: `experimental = ["http"]`. A changed `http-hosts` list turns the mod off until the player turns it on again (see below). |
 | `input` | `input` | `claim-items(ids)`: the use button on those items is the mod's (`use-start`, `use-stop` with the ticks held; the game doesn't place, eat or swing); `register-key(name, label, key)`: up to 16 keys (`key.keyboard.r`), heard while playing as `key-down` / `key-up` (the game's own mapping on that key still runs; a screen opening lets held keys up), mouse buttons as `key.mouse.4`. The player rebinds them on the mod's page in Options > Mods, where the game lists them first as Key Binds rows (click, then press a key or mouse button; Esc binds none), even for a mod without `ui`; the choice is kept in `horizon-mods.txt` (`key.<mod>.<name>:key.keyboard.z`) and wins over `register-key`'s default; `claim-wheel(on)`: the wheel's steps become `wheel` events and the hotbar doesn't move (the one input a mod takes from the game; a mod's keys never do); `held()`; `mapping(name)`: a movement or click mapping's key label and whether it is held; `clicks-per-second()`; `poll()` returns the events, at most 256 kept. API level 27: `set-aim-assist(config)` enables controller/touch aim assistance; `look-device()` reports the last look device (below). API level 55: `held-details()` returns the full main-hand stack, tooltip and components. **Experimental:** `experimental = ["input"]` |
 | `recipes` | `recipes` | `items()`: every item in the registry's order, with its name in the player's language and its tags; `all()`: every recipe (crafting, smelting, blasting, smoking, campfire, stonecutting, smithing, brewing), its slots as the stacks that fit each, its results, cooking time and experience, and the recipe book's id for it; `known()`: the book ids the player's recipe book holds; `place(book-id, all)`: the recipe book's click on a recipe, in the open inventory, crafting table, furnace, blast furnace or smoker (refused for a recipe the player's book doesn't hold, as vanilla's server refuses it); `give(stack)`: in creative mode, the stack into the player's inventory, as from the creative inventory. The recipes are the world's in single player and on Horizon's servers, vanilla 26.3's on any other server (a client is sent no others), while `known` follows that server's book. The game makes the tables once, when a mod first reads them. `browser-ext.item-facts` reads furnace burn ticks, compost chance and anvil repair materials; `browser-ext.other-recipes` reads custom recipe files; `browser-ext.recipe-count` and `browser-ext.recipes-page(start, count)` count and page through `recipes.all` (up to 2048 per call) when a full query would exceed frame fuel. These browser extensions are level 19 and need only `recipes`. API level 35 adds `browser-ext.items-page(start, count)`, which pages `recipes.items` in the same registry order and with the same 2048-item cap, including for staged resume/reload. **Experimental:** `experimental = ["recipes"]` |
 
@@ -1846,3 +1847,46 @@ remains an unchanged post-display observation. Replacement JSON is rebuilt for
 the next callback. Mod output is drained on allow, replace, suppress and
 failure paths. The SDK exposes this as `Mod::incoming_chat` and
 `IncomingChatDecision`; older components without `chat-events` still load.
+
+## API level 56: container title, wall clock and slot-click veto
+
+Capability `game-read` adds `game.wall-clock-ms() -> u64`, the host's UTC Unix
+epoch milliseconds, including on the title screen. It is independent of world
+time and may jump when the system clock changes; a clock before the epoch returns 0.
+
+Capability `container` adds `container.title() -> option<string>`, a live
+server-sent menu title clipped to 256 characters. This includes single player
+and LAN menus. Closed/creative screens and menus without a known title return `None`.
+
+The optional `container-clicks.veto(slot: u32, button: u32, shift: bool) -> bool`
+export runs after `container-events.pointer` on a left/right slot press, before
+vanilla handles it. Any `true` cancels the press, its drag and release click,
+including double-click collect. All mods are asked in load order, with Shift
+latches applied. Keyboard swaps/drops and explicit `container.click()` calls
+are unaffected. The SDK exposes `Mod::container_click_veto`, defaulting to `false`;
+older components without the export still load. Traps stop only the failing mod
+and contribute no veto. Mod output is drained whether the press is vetoed or allowed.
+
+## API level 57: http, with host consent
+
+Capability `http` and the manifest key `http-hosts = ["host.example"]` (at most 8
+public lowercase DNS names, no duplicates) let a client mod call `http.get`. Only
+those hosts are reachable; any other host returns `host-not-listed`. The broker
+caps a body at 8 MiB, 16 MiB of wire traffic per hour, 10 requests per minute, 8
+pending requests, 16 cached answers, a 5 s connect timeout and a 20 s total timeout.
+The answer is delivered once through the export `http-events.response(id, outcome)`.
+
+Consent is stored with the mod list in `horizon-mods.txt` as `grant.<id>:host,host`.
+Turning a mod on records its hosts. If the manifest's host list later changes, the
+mod stays off until the player turns it on again. The `http-events` and
+`tooltip-events` exports repeat their types instead of `use`-ing the imported
+interfaces, so the component does not gain an import the manifest must declare.
+
+## API level 58: tooltip lines
+
+Game call `game.set-tooltip-hook(on)` opts a client mod in. The export
+`tooltip-events.lines(item) -> list<string>` then runs for the item the player hovers,
+and its lines are appended under the vanilla tooltip. At most 8 lines of 256
+characters are kept per mod. Answers are cached per item for about one second (20
+ticks), so a steady hover makes no guest call.
+

@@ -117,14 +117,23 @@ impl Game<'_> {
                 None
             }
             ContainerRequest::TakeDrag => {
-                self.inv_clicks.take_drag();
-                if self.inv_clicks.drag_taken() {
-                    self.inv_drag = None;
-                    self.last_inv_click = None;
-                    self.tweak_release();
-                }
+                self.take_container_drag();
                 None
             }
+            // Server-sent titles also cover single player and LAN menus.
+            ContainerRequest::Title => self
+                .remote_menu_title()
+                .map(|title| ContainerResponse::Title(title.plain())),
+        }
+    }
+
+    /// Takes the press in progress from vanilla quick craft and suppresses its release click.
+    fn take_container_drag(&mut self) {
+        self.inv_clicks.take_drag();
+        if self.inv_clicks.drag_taken() {
+            self.inv_drag = None;
+            self.last_inv_click = None;
+            self.tweak_release();
         }
     }
 
@@ -345,6 +354,20 @@ impl Game<'_> {
                     mods.container_pointer(kind, at.0, at.1, number, slot, shift)
                 });
                 self.show_mod_output();
+                // API 56 veto: a press on a slot may be cancelled before vanilla handles it.
+                let vetoed = down
+                    && number <= 1
+                    && self.screen == Screen::Inventory
+                    && slot.is_some_and(|slot| {
+                        self.with_mod_container(|mods| {
+                            mods.container_click_veto(slot, number, shift)
+                        })
+                    });
+                self.show_mod_output();
+                if vetoed {
+                    self.take_container_drag();
+                    return true;
+                }
                 if self.screen != Screen::Inventory {
                     return true;
                 }

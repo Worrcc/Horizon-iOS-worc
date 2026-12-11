@@ -17,7 +17,7 @@
 //! `recipes.give`.
 use horizon_mod_sdk::{
     ContainerPointerKind, IncomingChat, IncomingChatDecision, Mod, Registration, atmosphere,
-    browser, browser_ext, channel, chat, command, container, game,
+    browser, browser_ext, channel, chat, command, container, game, http,
     input::{self, Event},
     recipes,
     render::{self, FillShape, ItemShape, Point, QuadShape, Rect, Shape, SpriteShape, TextShape},
@@ -77,6 +77,7 @@ struct Guest {
     /// screen is open.
     pending: Option<(i32, bool, String)>,
     container_latch: bool,
+    container_veto: bool,
 }
 
 fn widgets() -> Vec<Widget> {
@@ -110,6 +111,10 @@ impl Mod for Guest {
             "container_buttons",
             "api55_reads",
             "api55_container_details",
+            "api56_reads",
+            "container_veto",
+            "http_denied",
+            "tooltip_on",
             "incoming_filter",
             "channel28",
             "ui_screen",
@@ -169,6 +174,7 @@ impl Mod for Guest {
             Guest {
                 pending: None,
                 container_latch: false,
+                container_veto: false,
             },
             hooks,
         ))
@@ -260,6 +266,21 @@ impl Mod for Guest {
                     chat::show("slot none");
                 }
             }
+            "api56_reads" => {
+                let title = container::title().unwrap_or_else(|| "none".into());
+                chat::show(&format!("title-len {}", title.chars().count()));
+                chat::show(&format!("title {title}"));
+                chat::show(&format!("clock {}", game::wall_clock_ms()));
+            }
+            "container_veto" => self.container_veto = args == "on",
+            "http_denied" => {
+                let denied = matches!(
+                    http::get("https://denied.example/x", 0),
+                    Err(http::HttpError::HostNotListed)
+                );
+                chat::show(if denied { "denied" } else { "allowed" });
+            }
+            "tooltip_on" => game::set_tooltip_hook(true),
             "incoming_filter" => chat::set_incoming_filter(args == "on"),
             "container_latch" => {
                 self.container_latch = args == "on";
@@ -1132,6 +1153,13 @@ impl Mod for Guest {
         self.container_latch = !self.container_latch;
         container::set_shift_latch(self.container_latch);
         chat::show(&format!("container button {id}"));
+    }
+    fn container_click_veto(&mut self, slot: u32, button: u32, shift: bool) -> bool {
+        chat::show(&format!("container veto {slot} {button} {shift}"));
+        self.container_veto
+    }
+    fn tooltip_lines(&mut self, item: &game::ItemInfo) -> Vec<String> {
+        vec![format!("tip {} x{}", item.item, item.count)]
     }
     fn container_opened(&mut self) {
         chat::show("container opened");
