@@ -309,8 +309,6 @@ pub(super) enum MenuTouchAction {
     ToggleKeyboard,
     /// A key on Horizon's keyboard (or an absorbed touch).
     Keyboard(Option<osk::Output>),
-    /// The Microsoft account button (`account.rs`).
-    Account,
 }
 
 impl MenuTouch {
@@ -341,12 +339,6 @@ impl MenuTouch {
             return MenuTouchAction::Keyboard(
                 atlas.and_then(|a| self.keyboard.tap(&touch, size, a)),
             );
-        }
-        if touch.phase == TouchPhase::Started
-            && atlas.is_some_and(|atlas| super::account::hit(&layout, atlas, at))
-        {
-            self.keyboard.captured.insert(touch.id);
-            return MenuTouchAction::Account;
         }
         self.cursor = at;
         let mut outputs =
@@ -429,7 +421,7 @@ impl MenuTouch {
         self.events(outputs, scale)
     }
 
-    /// The account button, and the keyboard button once a finger has touched the screen.
+    /// The account head, and the keyboard button once a finger has touched the screen.
     pub(super) fn draw(&self, batch: &mut HudBatch, atlas: &HudAtlas) {
         if !enabled() {
             return;
@@ -439,7 +431,7 @@ impl MenuTouch {
             height: batch.height,
             main_hand_left: false,
         };
-        super::account::draw(batch, atlas, &layout);
+        super::account::draw_head(batch, atlas, &layout);
         if !self.controls.used {
             return;
         }
@@ -756,7 +748,7 @@ impl Game<'_> {
             && !self.dialog_open()
     }
 
-    /// Back (Esc) is shown on screens over a world; the title screens have their own buttons.
+    /// Back (Esc) is shown on screens over a world and on title submenus.
     fn touch_back_shown(&self) -> bool {
         self.title.is_none() || self.screen != Screen::Playing
     }
@@ -850,17 +842,15 @@ impl Game<'_> {
         if self.mod_touch_event(&touch, at, &layout, playing, &items) {
             return;
         }
-        if !playing && touch.phase == TouchPhase::Started {
-            if self.title.is_some() && super::account::hit(&layout, &self.gui.atlas, at) {
-                super::account::tapped();
-                return;
-            }
-            if self.touch_back_shown() && inside(menu_button(&layout, MenuButton::Back), at) {
-                self.touch.menu_fingers.insert(touch.id);
-                self.apply_touch(event_loop, Output::Key(KeyCode::Escape, true), scale);
-                self.apply_touch(event_loop, Output::Key(KeyCode::Escape, false), scale);
-                return;
-            }
+        if !playing
+            && touch.phase == TouchPhase::Started
+            && self.touch_back_shown()
+            && inside(menu_button(&layout, MenuButton::Back), at)
+        {
+            self.touch.menu_fingers.insert(touch.id);
+            self.apply_touch(event_loop, Output::Key(KeyCode::Escape, true), scale);
+            self.apply_touch(event_loop, Output::Key(KeyCode::Escape, false), scale);
+            return;
         }
         #[cfg(feature = "mods")]
         if self.screen == Screen::Mod && self.mods.canvas_screen.is_some() {
@@ -1100,7 +1090,7 @@ impl Game<'_> {
     }
 
     /// The buttons over the HUD, once a finger has touched the screen.
-    pub(super) fn draw_touch_controls(&self, batch: &mut HudBatch) {
+    pub(super) fn draw_touch_controls(&mut self, batch: &mut HudBatch) {
         if !enabled() || self.touch_editor_open() || self.pad.in_use {
             return;
         }
@@ -1109,10 +1099,11 @@ impl Game<'_> {
             height: batch.height,
             main_hand_left: self.settings.main_hand_left,
         };
-        let atlas = &self.gui.atlas;
         if self.title.is_some() {
-            super::account::draw(batch, atlas, &layout);
+            self.update_account_skin();
+            super::account::draw_head(batch, &self.gui.atlas, &layout);
         }
+        let atlas = &self.gui.atlas;
         if !self.touch.controls.used && !forced() {
             return;
         }

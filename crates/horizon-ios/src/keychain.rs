@@ -27,11 +27,3 @@ pub fn set(key: &str, secret: &str) -> Result<(), String> {
         Err("no keychain on this system".into())
     }
 }
-
-/// Forgets the secret under `key`.
-pub fn remove(key: &str) {
-    #[cfg(target_os = "ios")]
-    let _ = security_framework::passwords::delete_generic_password(SERVICE, key);
-    #[cfg(not(target_os = "ios"))]
-    let _ = key;
-}
