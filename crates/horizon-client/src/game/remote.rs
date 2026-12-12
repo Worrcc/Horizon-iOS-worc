@@ -1728,6 +1728,7 @@ impl Game<'_> {
                 }
             }
         }
+        #[cfg(feature = "mods")]
         self.show_mod_output();
         !cancel
     }
