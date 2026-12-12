@@ -12,6 +12,9 @@ mod bindings {
     wasmtime::component::bindgen!({
         path: "../horizon-mod-sdk/wit",
         world: "container-host",
+        with: {
+            "horizon:mods/game": super::super::bindings::horizon::mods::game,
+        },
     });
 }
 pub(super) use bindings::ContainerHost;
@@ -25,11 +28,24 @@ pub use bindings::horizon::mods::container::{
 #[derive(Debug)]
 pub enum ContainerRequest {
     State,
-    Click { slot: u32, button: u32, shift: bool },
+    SlotDetails(u32),
+    /// API 56: the open container's title (read only).
+    Title,
+    Click {
+        slot: u32,
+        button: u32,
+        shift: bool,
+    },
     TakeDrag,
 }
-/// Answer to a live read; mutation calls answer with None.
-pub type ContainerReply = Option<ContainerState>;
+#[derive(Clone, Debug)]
+pub enum ContainerResponse {
+    State(ContainerState),
+    SlotDetails(ItemInfo),
+    Title(String),
+}
+/// Answer to a live read; mutation calls and missing values answer with None.
+pub type ContainerReply = Option<ContainerResponse>;
 type Message = (ContainerRequest, SyncSender<ContainerReply>);
 pub(super) type Bridge = Arc<Mutex<Option<Sender<Message>>>>;
 
@@ -92,10 +108,14 @@ impl ContainerData {
     }
     fn request(&mut self, request: ContainerRequest) -> ContainerReply {
         // Fuel alone cannot bound work done by the game for a guest loop.
-        if self.actions >= 256 && !matches!(request, ContainerRequest::State) {
+        let mutation = !matches!(
+            request,
+            ContainerRequest::State | ContainerRequest::SlotDetails(_) | ContainerRequest::Title
+        );
+        if self.actions >= 256 && mutation {
             return None;
         }
-        if !matches!(request, ContainerRequest::State) {
+        if mutation {
             self.actions += 1;
         }
         let bridge = self.bridge.lock().ok()?.clone()?;
@@ -110,7 +130,22 @@ impl ContainerData {
 
 impl container::Host for State {
     fn state(&mut self) -> Option<ContainerState> {
-        self.container.request(ContainerRequest::State)
+        match self.container.request(ContainerRequest::State) {
+            Some(ContainerResponse::State(state)) => Some(state),
+            _ => None,
+        }
+    }
+    fn slot_details(&mut self, slot: u32) -> Option<ItemInfo> {
+        match self.container.request(ContainerRequest::SlotDetails(slot)) {
+            Some(ContainerResponse::SlotDetails(info)) => Some(info),
+            _ => None,
+        }
+    }
+    fn title(&mut self) -> Option<String> {
+        match self.container.request(ContainerRequest::Title) {
+            Some(ContainerResponse::Title(title)) => Some(clip(title)),
+            _ => None,
+        }
     }
     fn click(&mut self, slot: u32, button: u32, shift: bool) {
         if button <= 1 {
@@ -166,27 +201,32 @@ pub(super) struct ContainerCallbacks {
     button: Option<TypedFunc<(u32,), ()>>,
     opened: Option<TypedFunc<(), ()>>,
     closed: Option<TypedFunc<(), ()>>,
+    /// API 56: `container-clicks` is a separate optional export interface.
+    veto: Option<TypedFunc<(u32, u32, bool), (bool,)>>,
 }
 impl ContainerCallbacks {
     pub fn new(store: &mut Store<State>, instance: &Instance) -> Self {
-        let Some(interface) =
-            instance.get_export_index(&mut *store, None, "horizon:mods/container-events@0.1.0")
-        else {
-            return Self::default();
-        };
+        let events =
+            instance.get_export_index(&mut *store, None, "horizon:mods/container-events@0.1.0");
+        let clicks =
+            instance.get_export_index(&mut *store, None, "horizon:mods/container-clicks@0.1.0");
         macro_rules! callback {
-            ($name:literal) => {
-                instance
-                    .get_export_index(&mut *store, Some(&interface), $name)
+            ($interface:expr, $name:literal) => {
+                $interface
+                    .as_ref()
+                    .and_then(|interface| {
+                        instance.get_export_index(&mut *store, Some(interface), $name)
+                    })
                     .and_then(|index| instance.get_typed_func(&mut *store, index).ok())
             };
         }
         Self {
-            pointer: callback!("pointer"),
-            scroll: callback!("scroll"),
-            button: callback!("button"),
-            opened: callback!("opened"),
-            closed: callback!("closed"),
+            pointer: callback!(events, "pointer"),
+            scroll: callback!(events, "scroll"),
+            button: callback!(events, "button"),
+            opened: callback!(events, "opened"),
+            closed: callback!(events, "closed"),
+            veto: callback!(clicks, "veto"),
         }
     }
 }
@@ -316,5 +356,17 @@ impl Mods {
         for i in 0..self.entries.len() {
             self.container_event(i, |c| c.closed, ());
         }
+    }
+    /// API 56: asks every mod (no short-circuit); any true cancels the press.
+    pub fn container_click_veto(&mut self, slot: u32, button: u32, shift: bool) -> bool {
+        if button > 1 {
+            return false;
+        }
+        let mut vetoed = false;
+        for i in 0..self.entries.len() {
+            let shift = shift || self.container_shift_latched();
+            vetoed |= self.container_event(i, |c| c.veto, (slot, button, shift)) == Some((true,));
+        }
+        vetoed
     }
 }

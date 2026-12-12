@@ -7,13 +7,70 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 45;
+pub const LEVEL: u32 = 58;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 229] = [
+pub const FUNCTIONS: [(&str, u32); 286] = [
+    ("game.set-tooltip-hook", 58),
+    ("http.get", 57),
+    ("http.cancel", 57),
+    ("game.wall-clock-ms", 56),
+    ("container.title", 56),
+    ("game.objectives", 55),
+    ("game.scoreboard", 55),
+    ("game.tab-list", 55),
+    ("container.slot-details", 55),
+    ("input.held-details", 55),
+    ("chat.set-incoming-filter", 55),
+    ("block-entities.set-animation", 54),
+    ("world.transfer-items", 53),
+    ("text.format", 52),
+    ("players.tell-rich", 52),
+    ("block-entities.set-model", 51),
+    ("loot-tables.set-table-edit", 50),
+    ("entity-attributes.value", 50),
+    ("entity-attributes.modifiers", 50),
+    ("entity-attributes.add-modifier", 50),
+    ("entity-attributes.remove-modifier", 50),
+    ("fake-player.use-item-as", 49),
+    ("fake-player.break-with", 49),
+    ("block-entities.bind-menu", 49),
+    ("block-entities.attach", 49),
+    ("block-entities.detach", 49),
+    ("block-entities.get", 49),
+    ("block-entities.set-slots", 49),
+    ("block-entities.set-data", 49),
+    ("server-hooks.set-event-hooks", 48),
+    ("advancements.award-criterion", 47),
+    ("advancements.revoke-criterion", 47),
+    ("advancements.has-advancement", 47),
+    ("advancements.list-progress", 47),
+    ("registries-read.list-ids", 47),
+    ("registries-read.tag-contains", 47),
+    ("registries-read.tag-members", 47),
+    ("bossbars.create", 46),
+    ("bossbars.set-progress", 46),
+    ("bossbars.set-title", 46),
+    ("bossbars.set-colour", 46),
+    ("bossbars.add-player", 46),
+    ("bossbars.remove-player", 46),
+    ("bossbars.remove", 46),
+    ("scoreboard.create-objective", 46),
+    ("scoreboard.remove-objective", 46),
+    ("scoreboard.set-display-slot", 46),
+    ("scoreboard.set-score", 46),
+    ("scoreboard.add-score", 46),
+    ("scoreboard.reset-score", 46),
+    ("teams.create", 46),
+    ("teams.remove", 46),
+    ("teams.add-member", 46),
+    ("teams.remove-member", 46),
+    ("teams.set-colour", 46),
+    ("teams.set-friendly-fire", 46),
+    ("teams.set-name-tag-visibility", 46),
     ("client-world.entities-near", 45),
     ("client-world.entity-kinds", 45),
     ("game.food-stats", 45),
@@ -245,6 +302,25 @@ pub const FUNCTIONS: [(&str, u32); 229] = [
     ("entities.interactions", 10),
 ];
 
+/// Optional guest exports and decision types added at level 48 and later.
+pub const EVENT_EXPORTS: [(&str, u32); 9] = [
+    ("tooltip-events.lines", 58),
+    ("http-events.response", 57),
+    ("container-clicks.veto", 56),
+    ("chat-events.filter", 55),
+    ("server-events.block-entity-ticked", 49),
+    ("server-events.player-damage", 48),
+    ("server-events.command-executing", 48),
+    ("server-events.item-dropped", 48),
+    ("server-events.entity-died", 48),
+];
+pub const EVENT_TYPES: [(&str, u32); 4] = [
+    ("chat-events.decision", 55),
+    ("server-hooks.event-config", 48),
+    ("server-events.damage-decision", 48),
+    ("server-events.command-decision", 48),
+];
+
 /// What the game's program carries so the launcher can read its level
 /// without running it: `horizon-mod-api-level:0001;` (four digits). A
 /// program from before the mark serves level 0.
@@ -273,6 +349,8 @@ pub fn read_mark(program: &[u8]) -> Option<u32> {
 pub fn level_of(function: &str) -> Option<u32> {
     FUNCTIONS
         .iter()
+        .chain(EVENT_EXPORTS.iter())
+        .chain(EVENT_TYPES.iter())
         .find(|(name, _)| *name == function)
         .map(|&(_, level)| level)
 }

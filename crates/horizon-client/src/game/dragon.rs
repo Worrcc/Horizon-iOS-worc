@@ -2575,6 +2575,8 @@ impl Game<'_> {
     /// catalyst blooms (`CatalystListener`). It takes no experience: the
     /// dragon's `xpReward` is 0, its orbs come from `tickDeath`.
     fn dragon_died_event(&mut self, id: u32, at: Vec3, targetable: bool) {
+        #[cfg(feature = "mods")]
+        self.mod_entity_died(None, id as i32, "minecraft:ender_dragon");
         let at = [at.x, at.y, at.z];
         let ctx = horizon_client::sculk::Context {
             source: Some(Who::Mob(id)),
@@ -2855,6 +2857,9 @@ impl Game<'_> {
         if hurts {
             self.note_dragon_attacker("minecraft:mob_attack");
         }
+
+        #[cfg(feature = "mods")]
+        let damage_scope = self.begin_player_damage();
         let (health, rules) = (&self.health_resources, self.world.health_rules);
         let id = health.damage.id("minecraft:mob_attack");
         let mut canceled = false;
@@ -2867,6 +2872,9 @@ impl Game<'_> {
                 }
             });
         }
+
+        #[cfg(feature = "mods")]
+        self.end_player_damage(damage_scope);
         self.combat.forget_noted(canceled);
     }
     /// Damage from the dragon, which is its causing entity

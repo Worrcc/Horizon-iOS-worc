@@ -197,12 +197,18 @@ impl Game<'_> {
         } else {
             amount
         };
+
+        #[cfg(feature = "mods")]
+        let damage_scope = self.begin_player_damage();
         let hurt = match (self.player.as_mut(), self.health_resources.damage.id(kind)) {
             (Some(p), Some(id)) => p
                 .hurt(&self.health_resources, self.world.health_rules, id, amount)
                 .unwrap_or(false),
             _ => false,
         };
+
+        #[cfg(feature = "mods")]
+        self.end_player_damage(damage_scope);
         if hurt {
             // LivingEntity.hurtServer: ENTITY_HURT_PLAYER, the falling block
             // (`DamageSources.fallingBlock(this)` and the like) being both the

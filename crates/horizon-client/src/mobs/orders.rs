@@ -94,6 +94,55 @@ pub fn read_nbt(m: &mut Mob, tag: &Tag) {
     }
 }
 
+/// API 50: one server mod's modifiers on one mob, at most (`entity-attributes`).
+pub const MOD_MODIFIERS: usize = 16;
+/// API 50: a checked server mod's modifier `<mod id>:<id>` added (`Some`) or removed.
+pub fn mod_modifier(
+    m: &mut Mob,
+    name: &str,
+    id: String,
+    change: Option<(f64, super::finalize::Op)>,
+) {
+    use super::finalize::{self, Attr};
+    let Some(a) = Attr::from_name(name) else {
+        return;
+    };
+    match change {
+        Some((amount, op)) => {
+            // The host's per-mob cap sees one hook; this one holds across a tick's hooks.
+            let prefix = id.split_once(':').map_or("", |p| p.0).to_owned() + ":";
+            let mods = m
+                .extra
+                .attributes
+                .as_ref()
+                .map_or(&[][..], |s| &s.modifiers);
+            let own = mods.iter().filter(|x| x.id.starts_with(&prefix)).count();
+            if !finalize::has_modifier(m, a, &id) && own >= MOD_MODIFIERS {
+                return;
+            }
+            finalize::add_modifier(m, a, id, amount, op)
+        }
+        None => finalize::remove_modifier(m, a, &id),
+    }
+    m.health = m.health.min(finalize::max_health(m));
+}
+
+/// API 50: a stopped server mod's modifiers (ids in its namespace) leave the mob.
+pub fn strip_mod_modifiers(m: &mut Mob, mod_id: &str) {
+    let prefix = format!("{mod_id}:");
+    let gone: Vec<_> = (m.extra.attributes.iter())
+        .flat_map(|s| &s.modifiers)
+        .filter(|x| x.id.starts_with(&prefix))
+        .map(|x| (x.attr, x.id.to_string()))
+        .collect();
+    for (a, id) in &gone {
+        super::finalize::remove_modifier(m, *a, id);
+    }
+    if !gone.is_empty() {
+        m.health = m.health.min(super::finalize::max_health(m));
+    }
+}
+
 /// A checked server-mod attribute order, through the mob's normal attribute instances.
 pub fn attribute(m: &mut Mob, name: &str, value: f64) {
     use super::finalize::{self, Attr};

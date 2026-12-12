@@ -920,7 +920,12 @@ impl Game<'_> {
         };
         let creative = self.creative;
         let rules = self.world.health_rules;
+
+        #[cfg(feature = "mods")]
+        let damage_scope = self.begin_player_damage();
         let Some(p) = self.player.as_mut() else {
+            #[cfg(feature = "mods")]
+            self.end_player_damage(damage_scope);
             self.combat.forget_noted(false);
             return;
         };
@@ -960,6 +965,8 @@ impl Game<'_> {
                     .clamp(0.0, food.food as f32);
             }
         }
+        #[cfg(feature = "mods")]
+        self.end_player_damage(damage_scope);
     }
     /// The local player's effects (`tick_mob_effects`), then the potions
     /// in flight, which a server without a local player still has. A frozen

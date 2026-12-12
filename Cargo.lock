@@ -1971,6 +1971,8 @@ dependencies = [
 name = "horizon-mods"
 version = "0.1.0"
 dependencies = [
+ "flate2",
+ "horizon-client-core",
  "horizon-shader-api",
  "libc",
  "log",
@@ -1980,6 +1982,8 @@ dependencies = [
  "serde_json",
  "sha2",
  "toml",
+ "ureq",
+ "url",
  "wasmparser",
  "wasmtime",
  "wit-component",

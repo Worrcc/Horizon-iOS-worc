@@ -155,6 +155,13 @@ impl Game<'_> {
             return false;
         };
         let command = line.trim_start_matches('/');
+        #[cfg(feature = "mods")]
+        if matches!(
+            self.mod_command_executing(None, Some(uuid), command),
+            horizon_mods::CommandDecision::Veto(_)
+        ) {
+            return false;
+        }
         if !self.signable_arguments(permission, command).is_empty() {
             return false;
         }

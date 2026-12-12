@@ -336,9 +336,15 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
             Output::MakeBlockFall { pos, .. } => format!("queued falling block at {pos:?}"),
             Output::Menu(operation) => format!("queued menu: {operation:?}"),
             Output::BlockDataWrite(plan) => format!("queued block data for {}", plan.mod_id),
+            Output::BlockEntityWrite(plan) => {
+                format!("queued block entity {:?} at {:?}", plan.op, plan.pos)
+            }
             Output::BreakProgress { pos, stage, .. } => {
                 format!("queued break progress {pos:?}: {stage}")
             }
+            Output::AttributeModifier {
+                mob, id, change, ..
+            } => format!("queued attribute modifier {id} on mob {mob}: {change:?}"),
             Output::StorageMove(plan) => format!("reserved {} items for transfer", plan.count),
             Output::StorageDataWrite(plan) => format!("queued stack data for {}", plan.mod_id),
             Output::GiveItemWithData { item, count, .. } => {
@@ -352,6 +358,10 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
             }
             Output::MachineStackWrite(plan) => {
                 format!("queued {} machine slot write(s)", plan.changes.len())
+            }
+            Output::TellRich { player, .. } => format!("queued a rich message for {player}"),
+            Output::ItemTransfer(plan) => {
+                format!("queued a transfer of up to {} item(s)", plan.amount)
             }
             Output::EnergyChange(plan) => {
                 format!("queued {:?} of {} energy", plan.kind, plan.amount)

@@ -377,8 +377,10 @@ mod tests {
         .unwrap()
         .sample(0.0, 1.0);
         let blend = AtmosphereBlend::new(vec![(1.0, sky_profile)]);
-        let mut sky = Sky::default();
-        sky.cloud_color = [1.0, 1.0, 1.0, 0.8];
+        let mut sky = Sky {
+            cloud_color: [1.0, 1.0, 1.0, 0.8],
+            ..Sky::default()
+        };
         blend.apply_sky(&mut sky);
         near(sky.sky_color, [0.0, 0.0, 1.0]);
         near(sky.fog_color, [0.0, 1.0, 0.0]);

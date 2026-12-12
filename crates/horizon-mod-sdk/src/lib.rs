@@ -33,6 +33,9 @@
 //! [`ui::set_settings`]; what the player does with them comes back as
 //! [`Mod::ui_select`], [`Mod::ui_closed`] and [`Mod::ui_settings_opened`].
 //!
+//! Typed config (capability `storage`, and `ui` for the page): [`config::load`]
+//! keeps entries in one storage file per scope and builds the settings page from them.
+//!
 //! Pixels (capability `render`, API level 17): [`canvas::create_image`] and
 //! [`canvas::update_image`] fill images that [`canvas::set_corner`] shows in
 //! a corner box; [`canvas::request_frame_budget`] and [`canvas::work_left`]
@@ -68,6 +71,13 @@
 //! Level 35 adds [`client_world::entities_near`] (64 blocks, 256 entries, four calls per frame)
 //! and [`client_world::entity_kinds`], [`game::food_stats`], [`game::food_value`] and
 //! [`render::hud_bars`]. These generated wrappers return `Result`; exhaustion is optional.
+//! Level 55 adds client scoreboard/Tab reads, full held/container item details and opt-in
+//! pre-display chat decisions through [`Mod::incoming_chat`].
+//!
+//! Level 56 adds [`game::wall_clock_ms`] (host UTC time, not world time), [`container::title`]
+//! and an optional container click veto through [`Mod::container_click_veto`].
+//! Level 57 adds [`http`] (GET of hosts the manifest lists in `http-hosts`; answers arrive in
+//! [`Mod::http_response`]). Level 58 adds [`game::set_tooltip_hook`] and [`Mod::tooltip_lines`].
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
 //! column, read from the blocks; [`server::surface_block`] is its whole-column shorthand.
@@ -88,15 +98,41 @@ wit_bindgen::generate!({
 });
 
 pub use exports::horizon::mods::channel_events::Guest as __ChannelEventsGuest;
+pub use exports::horizon::mods::chat_events::{
+    Decision as IncomingChatDecision, Guest as __ChatEventsGuest, Incoming as IncomingChat,
+};
+pub use exports::horizon::mods::container_clicks::Guest as __ContainerClicksGuest;
 pub use exports::horizon::mods::container_events::{
     Guest as __ContainerEventsGuest, PointerKind as ContainerPointerKind,
 };
 pub use exports::horizon::mods::events::{Guest as __Guest, Registration};
+pub use exports::horizon::mods::http_events::{
+    Guest as __HttpEventsGuest, HttpError as HttpEventError, HttpOutcome as HttpEventOutcome,
+    HttpResponse as HttpEventResponse,
+};
+pub use exports::horizon::mods::tooltip_events::{
+    Guest as __TooltipEventsGuest, TooltipItem as __TooltipItem,
+};
 pub use exports::horizon::mods::ui_events::{Guest as __UiEventsGuest, PointerKind};
 pub use horizon::mods::{
     atmosphere, browser, browser_ext, canvas, channel, chat, client_world, command, container,
-    game, hud, input, log, recipes, render, storage, ui,
+    game, http, hud, input, log, recipes, render, storage, ui,
 };
+
+// The tooltip export repeats `game.item-info` (it must not `use` the `game`
+// import; see horizon.wit), so this converts it for `Mod`.
+#[doc(hidden)]
+pub fn __tooltip_item(item: __TooltipItem) -> game::ItemInfo {
+    game::ItemInfo {
+        item: item.item,
+        count: item.count,
+        display_name: item.display_name,
+        lore: item.lore,
+        components: item.components,
+    }
+}
+
+pub mod config;
 
 /// Shorthands for [`atmosphere::set_mix`] (capability `atmosphere`, API level 33).
 pub mod atmosphere_mix {
@@ -324,6 +360,18 @@ pub trait Mod: Sized + 'static {
     }
     /// A chat line the player received, when [`Registration::chat`] is set.
     fn chat(&mut self, _text: &str) {}
+    /// API 55: decide an incoming server message before vanilla displays it.
+    /// Called only after `chat::set_incoming_filter(true)`, in mod load order.
+    fn incoming_chat(&mut self, _message: IncomingChat) -> IncomingChatDecision {
+        IncomingChatDecision::Allow
+    }
+    /// API 57: the answer to `http::get` (capability `http`).
+    fn http_response(&mut self, _id: u32, _outcome: HttpEventOutcome) {}
+    /// API 58: extra tooltip lines under a hovered item. Called only after
+    /// `game::set_tooltip_hook(true)`.
+    fn tooltip_lines(&mut self, _item: &game::ItemInfo) -> Vec<String> {
+        Vec::new()
+    }
     /// A row of one of the mod's `list` widgets was picked (capability
     /// `ui`): the widget's `id` and the row.
     fn ui_select(&mut self, _id: u32, _row: u32) {}
@@ -349,6 +397,11 @@ pub trait Mod: Sized + 'static {
         false
     }
     fn container_button(&mut self, _id: u32) {}
+    /// API 56: true cancels a slot press before vanilla handles it (press only).
+    /// Called only for slot presses of left or right button; all mods are asked.
+    fn container_click_veto(&mut self, _slot: u32, _button: u32, _shift: bool) -> bool {
+        false
+    }
     fn container_opened(&mut self) {}
     fn container_closed(&mut self) {}
     /// The player left the mod's screen (Esc or Done; capability `ui`).
@@ -445,6 +498,26 @@ macro_rules! export_mod {
                     with(|m| $crate::Mod::channel_message(m, &name, &data))
                 }
             }
+            impl $crate::__ChatEventsGuest for Export {
+                fn filter(message: $crate::IncomingChat) -> $crate::IncomingChatDecision {
+                    let mut decision = $crate::IncomingChatDecision::Allow;
+                    with(|m| decision = $crate::Mod::incoming_chat(m, message));
+                    decision
+                }
+            }
+            impl $crate::__HttpEventsGuest for Export {
+                fn response(id: u32, outcome: $crate::HttpEventOutcome) {
+                    with(|m| $crate::Mod::http_response(m, id, outcome))
+                }
+            }
+            impl $crate::__TooltipEventsGuest for Export {
+                fn lines(item: $crate::__TooltipItem) -> Vec<String> {
+                    let item = $crate::__tooltip_item(item);
+                    let mut lines = Vec::new();
+                    with(|m| lines = $crate::Mod::tooltip_lines(m, &item));
+                    lines
+                }
+            }
             impl $crate::__UiEventsGuest for Export {
                 fn pointer(kind: $crate::PointerKind, x: f32, y: f32, button: u32) {
                     with(|m| $crate::Mod::ui_pointer(m, kind, x, y, button))
@@ -491,6 +564,13 @@ macro_rules! export_mod {
                     with(|m| $crate::Mod::container_closed(m))
                 }
             }
+            impl $crate::__ContainerClicksGuest for Export {
+                fn veto(slot: u32, button: u32, shift: bool) -> bool {
+                    let mut vetoed = false;
+                    with(|m| vetoed |= $crate::Mod::container_click_veto(m, slot, button, shift));
+                    vetoed
+                }
+            }
             // Only WebAssembly has the component's exports: a host build (cargo test or
             // clippy on the workspace) checks the mod without them, which macOS
             // couldn't link (its exported-symbols list cuts names at the `#`).
@@ -500,6 +580,8 @@ macro_rules! export_mod {
             let _ = (
                 <Export as $crate::__Guest>::init,
                 <Export as $crate::__UiEventsGuest>::select,
+                <Export as $crate::__ChatEventsGuest>::filter,
+                <Export as $crate::__ContainerClicksGuest>::veto,
             );
         };
     };
@@ -526,8 +608,9 @@ pub mod server {
     pub use energy::EnergyPos;
     pub use exports::horizon::mods::net_events::Guest as __NetGuest;
     pub use exports::horizon::mods::server_events::{
-        Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, DeathPoint, DeathStack,
-        Decision, Guest as __Guest, Hand as BehaviourHand, Registration, ServerCommand,
+        Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, CommandDecision,
+        DamageDecision, DeathPoint, DeathStack, Decision, Guest as __Guest, Hand as BehaviourHand,
+        Registration, ServerCommand,
     };
     pub use horizon::mods::entities::{
         self, Area, AttributeChange, Death, EffectChange, Entity, HurtEvent, Mount, Order,
@@ -544,11 +627,13 @@ pub mod server {
         WorldTime,
     };
     pub use horizon::mods::{
-        attachments, channel, energy, lookup, menus, net, server_hooks, worldgen,
+        advancements, attachments, block_entities, bossbars, channel, energy, entity_attributes,
+        fake_player, lookup, loot_tables, menus, net, registries_read, scoreboard, server_hooks,
+        teams, text, worldgen,
     };
     pub use lookup::TargetKind;
     pub use menus::MenuItem;
-    pub use server_hooks::{BehaviourConfig, LifecycleConfig};
+    pub use server_hooks::{BehaviourConfig, EventConfig, LifecycleConfig};
     // The generated WIT type cannot carry a per-type derive here.
     #[allow(clippy::derivable_impls)]
     impl Default for BehaviourConfig {
@@ -566,6 +651,18 @@ pub mod server {
                 item_use_finished: false,
                 item_picked_up: false,
                 chat_sent_filter: false,
+            }
+        }
+    }
+
+    #[allow(clippy::derivable_impls)]
+    impl Default for EventConfig {
+        fn default() -> Self {
+            Self {
+                player_damage: false,
+                command_executing: false,
+                item_dropped: false,
+                entity_died: false,
             }
         }
     }
@@ -645,6 +742,22 @@ pub mod server {
         fn chat_sent_filter(&mut self, _player: &Player, _text: &str) -> ChatDecision {
             ChatDecision::Allow
         }
+        fn player_damage(
+            &mut self,
+            _player: &Player,
+            _attacker: Option<i32>,
+            _amount: f32,
+            _damage_type: &str,
+        ) -> DamageDecision {
+            DamageDecision::Allow
+        }
+        fn command_executing(&mut self, _player: Option<&Player>, _text: &str) -> CommandDecision {
+            CommandDecision::Allow
+        }
+        fn item_dropped(&mut self, _player: &Player, _stack: &DeathStack) -> Decision {
+            Decision::Allow
+        }
+        fn entity_died(&mut self, _dimension: &str, _entity_id: i32, _entity_kind: &str) {}
         /// API 28: opt in with server_hooks::set_block_uses during init.
         fn block_used(
             &mut self,
@@ -700,6 +813,8 @@ pub mod server {
         fn net_message(&mut self, _from: &str, _name: &str, _data: &[u8]) {}
         /// API 41: a watched content block with a container was ticked.
         fn machine_ticked(&mut self, _dimension: &str, _pos: BlockPos, _state: &str) {}
+        /// API 49: one of this mod's ticking block entities; see `block_entities`.
+        fn block_entity_ticked(&mut self, _dimension: &str, _pos: BlockPos, _state: &str) {}
         /// API 40: the server tick is about to run its levels.
         fn server_tick_start(&mut self, _tick: u64) {}
         /// API 40: the server tick's levels and mod work are done.
@@ -973,6 +1088,35 @@ macro_rules! export_server_mod {
                     with(|m| answer = m.item_picked_up(&player, &item));
                     answer
                 }
+                fn player_damage(
+                    player: Player,
+                    attacker: Option<i32>,
+                    amount: f32,
+                    damage_type: String,
+                ) -> $crate::server::DamageDecision {
+                    let mut answer = $crate::server::DamageDecision::Allow;
+                    with(|m| answer = m.player_damage(&player, attacker, amount, &damage_type));
+                    answer
+                }
+                fn command_executing(
+                    player: Option<Player>,
+                    text: String,
+                ) -> $crate::server::CommandDecision {
+                    let mut answer = $crate::server::CommandDecision::Allow;
+                    with(|m| answer = m.command_executing(player.as_ref(), &text));
+                    answer
+                }
+                fn item_dropped(
+                    player: Player,
+                    stack: $crate::server::DeathStack,
+                ) -> $crate::server::Decision {
+                    let mut answer = $crate::server::Decision::Allow;
+                    with(|m| answer = m.item_dropped(&player, &stack));
+                    answer
+                }
+                fn entity_died(dimension: String, entity_id: i32, entity_kind: String) {
+                    with(|m| m.entity_died(&dimension, entity_id, &entity_kind));
+                }
                 fn chat_sent_filter(player: Player, text: String) -> $crate::server::ChatDecision {
                     let mut answer = $crate::server::ChatDecision::Allow;
                     with(|m| answer = m.chat_sent_filter(&player, &text));
@@ -1039,6 +1183,9 @@ macro_rules! export_server_mod {
                 }
                 fn machine_ticked(dimension: String, pos: BlockPos, state: String) {
                     with(|m| m.machine_ticked(&dimension, pos, &state))
+                }
+                fn block_entity_ticked(dimension: String, pos: BlockPos, state: String) {
+                    with(|m| m.block_entity_ticked(&dimension, pos, &state))
                 }
                 fn server_tick_start(tick: u64) {
                     with(|m| m.server_tick_start(tick))

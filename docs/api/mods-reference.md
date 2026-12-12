@@ -29,6 +29,30 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `attachments` | [`attachments`](#attachments) | save its own data on blocks, chunks, worlds and creatures |
 | `net` | [`net`](#net) | exchange messages with other server mods |
 | `worldgen` | [`worldgen`](#worldgen) | place registered structures in newly generated chunks |
+| `bossbars` | [`bossbars`](#bossbars) | show its own boss bars to players |
+| `scoreboard` | [`scoreboard`](#scoreboard) | create and display its own objectives and scores |
+| `teams` | [`teams`](#teams) | manage its own teams and their player rules |
+| `advancements` | [`advancements`](#advancements) | read, award and revoke players’ advancement criteria |
+| `registries-read` | [`registries-read`](#registries-read) | read loaded block, item and entity registries and tags |
+| `block-entities` | [`block-entities`](#block-entities) | save its own data and ticks on content mods’ blocks |
+| `fake-player` | [`fake-player`](#fake-player) | let its machines break blocks and use their items as a player would |
+| `loot-tables` | [`loot-tables`](#loot-tables) | add, remove and replace items in loot tables' rolls |
+| `entity-attributes` | [`entity-attributes`](#entity-attributes) | read creatures' attributes and change them with its own modifiers |
+| `http` | [`http`](#http) | fetch web pages from the hosts it lists |
+
+## World `http-host`
+
+The game's http imports and the mod's response export.
+
+- Imports (what the game offers): `http`
+- Exports (what the mod provides): `http-events`
+
+## World `tooltip-host`
+
+The game's tooltip imports and the mod's tooltip export.
+
+- Imports (what the game offers): `game`
+- Exports (what the mod provides): `tooltip-events`
 
 ## World `channel-host`
 
@@ -48,15 +72,15 @@ A client mod: runs in the player's game.
 
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
 
-- Imports (what the game offers): `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
 - Exports (what the mod provides): `server-events`, `net-events`
 
 ## World `horizon-ui-mod`
 
 A mod with widgets (capability `ui`): the SDK builds every mod against this world. Mods built for `horizon-mod` alone (no `ui-events` export) still load and simply hear nothing of their widgets.
 
-- Imports (what the game offers): `ui`, `render`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `log`, `game`, `chat`, `hud`, `storage`, `command`
-- Exports (what the mod provides): `ui-events`, `container-events`, `channel-events`, `events`
+- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Exports (what the mod provides): `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `events`
 
 ## World `ui-host`
 
@@ -69,7 +93,7 @@ The game's side of `horizon-ui-mod` beyond `horizon-mod`.
 
 The game's side of capability `render` (imports only).
 
-- Imports (what the game offers): `render`, `input`, `canvas`
+- Imports (what the game offers): `render`, `game`, `input`, `canvas`
 - Exports (what the mod provides): 
 
 ## World `world-read-host`
@@ -90,8 +114,15 @@ The game's side of capability `recipes` (imports only).
 
 The game's additive container imports and optional exports.
 
-- Imports (what the game offers): `container`
-- Exports (what the mod provides): `container-events`
+- Imports (what the game offers): `game`, `container`
+- Exports (what the mod provides): `container-events`, `container-clicks`
+
+## World `chat-host`
+
+The game's incoming-chat import and optional pre-display export.
+
+- Imports (what the game offers): `chat`
+- Exports (what the mod provides): `chat-events`
 
 ## World `atmosphere-host`
 
@@ -194,26 +225,128 @@ A living entity under the crosshair, including players and content mobs.
 | `y` | `f64` |  |
 | `z` | `f64` |  |
 
+### record `objective-info`
+
+API level 55: one objective known to this client.
+
+| Field | Type | |
+| --- | --- | --- |
+| `name` | `string` |  |
+| `display-name` | `string` | Plain display text, in the client's language. |
+| `criteria` | `string` |  |
+
+### record `score-line`
+
+API level 55: one visible sidebar row, highest score first as the HUD orders it.
+
+| Field | Type | |
+| --- | --- | --- |
+| `owner` | `string` | The score holder, before team or per-score display formatting. |
+| `display-name` | `string` | The plain left-hand text, including team and per-score formatting. |
+| `score` | `s32` |  |
+| `formatted-score` | `string` | The plain right-hand text after the score's number format (possibly empty). |
+
+### record `scoreboard-view`
+
+API level 55: the sidebar selected for the local player, with at most 15 visible rows.
+
+| Field | Type | |
+| --- | --- | --- |
+| `title` | `string` | The selected objective's plain display title. |
+| `lines` | `list<score-line>` |  |
+
+### record `tab-entry`
+
+API level 55: one listed player in the same order as the HUD's Tab list.
+
+| Field | Type | |
+| --- | --- | --- |
+| `name` | `string` | Profile name, used for team and list-objective score lookup. |
+| `display-name` | `string` | Plain custom display name, or the team-formatted profile name. |
+| `game-mode` | `s32` | Vanilla game-type id: 0 survival, 1 creative, 2 adventure, 3 spectator. |
+| `latency` | `s32` | Milliseconds; negative when unknown. |
+| `list-order` | `s32` |  |
+| `score` | `option<s32>` | The holder's score in the objective selected for the `list` slot, if any. |
+
+### record `tab-view`
+
+API level 55: the client-known Tab list, whether or not the player currently holds Tab.
+
+| Field | Type | |
+| --- | --- | --- |
+| `header` | `string` | Plain text; empty when no custom header/footer is set. |
+| `footer` | `string` |  |
+| `entries` | `list<tab-entry>` | At most 80 listed entries, in the HUD's order. |
+
+### record `item-info`
+
+API level 55: a full client-known item stack and its displayed details.
+
+| Field | Type | |
+| --- | --- | --- |
+| `item` | `string` | Namespaced item id. |
+| `count` | `u32` |  |
+| `display-name` | `string` | Plain item hover name, without display brackets. |
+| `lore` | `list<string>` | Plain tooltip lines after the name, using the game's normal tooltip formatting. |
+| `components` | `string` | Explicit components in vanilla item syntax, bounded to 65536 characters. Whole leading entries are kept when the bound is reached; "" means no explicit components. |
+
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `food-stats` | `func() -> result<option<food-state>, string>` | API level 45: none outside a world; read-only, client mods only. |
 | `food-value` | `func(item: string) -> result<option<food-info>, string>` | API level 45: default food component from loaded item data. Invalid namespaced ids are errors; unknown and non-food items return none. |
 | `get-player` | `func() -> option<player>` | None on the title screen. |
 | `get-clock` | `func() -> option<clock>` | None on the title screen. |
+| `wall-clock-ms` | `func() -> u64` | API level 56: the host's wall clock as milliseconds since the Unix epoch (UTC). This is real time on the host, not the game's world time; use `get-clock` for that. |
 | `raycast` | `func(distance: f32) -> option<hit>` | The first block along the player's view (fluids pass), up to `distance` blocks (at most 1024; past the loaded chunks, across the distant terrain when LOD Distance is on), as of this tick. None when nothing is hit, and on the title screen. |
 | `raycast-entity` | `func(distance: f32) -> option<entity-hit>` | API level 16: nearest loaded living entity along the view, before any block, within distance (at most 1024). None outside a world. Health is the real value known to this client as of this tick. |
 | `world-id` | `func() -> option<string>` | API level 17: which world the player is in, for a mod that keeps something per world (waypoints): `sp:<save folder>` in single player, `mp:<address>` on a server (`mp:lan` for a LAN game found on the network). None on the title screen. |
+| `objectives` | `func() -> list<objective-info>` | API level 55: every objective known to this client; empty on the title screen. |
+| `scoreboard` | `func() -> option<scoreboard-view>` | API level 55: the sidebar the HUD would draw; none on the title screen or with none selected. |
+| `tab-list` | `func() -> option<tab-view>` | API level 55: the client-known Tab list; none on the title screen. |
+| `set-tooltip-hook` | `func(on: bool)` | API level 58: enable or disable this mod's `tooltip-events.lines` callback. Off by default. |
 
 ## `chat`
 
 Access: capability `chat`.
 
-Capability `chat`: messages only the local player sees.
+Capability `chat`: messages only the local player sees, and opt-in incoming chat filtering.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `show` | `func(text: string)` | Shown in chat after the mod's name, like a system message. |
 | `open` | `func(text: string)` | API level 21: opens the chat box with `text` typed in (at most 256 characters, cursor at the end), as if the player had opened chat and typed it: they edit it and send it, or close it. Nothing is sent by the mod. Closes the mod's own open screen first. Ignored when there is no world, or when chat is hidden in the player's settings (as the chat key is). |
+| `set-incoming-filter` | `func(on: bool)` | API level 55: enable or disable this mod's `chat-events.filter` callback. Off by default. |
+
+## `chat-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 55: optional pre-display chat decisions for capability `chat`.
+
+### record `incoming`
+
+A server chat message after vanilla decoration but before it is displayed.
+
+| Field | Type | |
+| --- | --- | --- |
+| `text` | `string` | Current plain text, including earlier mods' replacements. |
+| `component` | `string` | Current vanilla JSON text component, including earlier mods' replacements. |
+| `system` | `bool` | System rather than player/disguised chat. |
+| `overlay` | `bool` | Displayed as an action-bar overlay rather than a chat-box line. |
+| `sender` | `string` | Canonical sender UUID, or the nil UUID for system/disguised messages. |
+| `chat-type` | `option<string>` | Registry name of the bound chat type; none for system or inline chat types. |
+
+### variant `decision`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  | Keep the current message and continue to the next filtering mod. |
+| `suppress` |  | Stop processing and suppress vanilla display. Later mods are not called. |
+| `replace` | `string` | Replace with plain literal text; later mods receive that replacement. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `filter` | `func(message: incoming) -> decision` | Called only while this mod's incoming filter is enabled. Mods run in load order. |
 
 ## `hud`
 
@@ -367,6 +500,10 @@ Access: capability `container`.
 
 API level 22. Capability `container` (experimental: also list it in `experimental`): inspect and click the open survival/container screen. Creative inventory is excluded. Calls are synchronous: state after click includes client prediction, and the normal container-click packet is sent.
 
+### type `item-info`
+
+`type item-info = item-info`
+
 ### enum `part`
 
 | Case | |
@@ -416,6 +553,8 @@ API level 22. Capability `container` (experimental: also list it in `experimenta
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `state` | `func() -> option<container-state>` | None without an open container screen, including creative inventory. Reads the live menu, including clicks earlier in the same callback. |
+| `slot-details` | `func(slot: u32) -> option<item-info>` | API level 55: full details of a live slot stack; none for an empty/invalid slot or without an open non-creative container screen. Uses the same live menu as state(). |
+| `title` | `func() -> option<string>` | API level 56: the open container's title, clipped to 256 characters. None without an open container screen or when no server-sent title is known (e.g. player inventory). |
 | `click` | `func(slot: u32, button: u32, shift: bool)` | A real slot click: button 0 left or 1 right; shift selects QUICK_MOVE, otherwise PICKUP. Invalid slots/buttons and closed screens are ignored. At most 256 mutations per hook. Shift latches do not apply: `shift` alone decides. Uses the player's prediction and network path in single player, LAN and multiplayer alike. |
 | `take-drag` | `func()` | Take over the press in progress (either button). Stop vanilla quick craft without sending it, and suppress that button's coming release click. Works in pointer(down), before vanilla starts the drag. No button down: no-op. Screen close clears the takeover and pending release suppression. |
 | `set-shift-latch` | `func(on: bool)` | Treat the player's container clicks and the pointer events' shift as Shift-held while on (not `click`, whose `shift` is used as given). Per mod, ORed together; survives screen changes, cleared on unload/stop. |
@@ -443,6 +582,16 @@ Optional API level 22 exports for capability `container`. Each missing function 
 | `button` | `func(id: u32)` | The player clicked/tapped one of this mod's screen buttons. |
 | `opened` | `func()` | A survival or container screen opened (never creative inventory). |
 | `closed` | `func()` | The container screen closed; state() is now None. |
+
+## `container-clicks`
+
+Access: exported by the mod: the game calls it.
+
+API level 56: optional container click veto for capability `container`. A missing export is ignored, so older mods keep loading unchanged.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `veto` | `func(slot: u32, button: u32, shift: bool) -> bool` | Asked when the player presses a mouse button on a slot, before vanilla handles the press. True cancels that press (vanilla does not start the click or drag). Left/right presses only: releases, number-key swaps and Q-drop are not asked. A veto also prevents double-click collect on that press. Any true cancels; all mods are asked. |
 
 ## `render`
 
@@ -621,6 +770,10 @@ Capability `input` (experimental: the manifest needs `experimental = ["input"]`)
 
 `type corner = corner`
 
+### type `item-info`
+
+`type item-info = item-info`
+
 ### record `aim-assist`
 
 API level 27: assistance for controller and touch look.
@@ -713,6 +866,7 @@ A mapping as the player has bound it.
 | `claim-items` | `func(ids: list<string>)` | The items whose use the mod handles instead of the game, by id (at most 64). Replaces the previous list. |
 | `register-key` | `func(name: string, label: string, key: string) -> result<_, string>` | A key of the mod's: `name` comes back in `key-down` and `key-up`, `label` says what it does, `key` is the key as options.txt writes it (`key.keyboard.r`), the default: the player can bind another one on the mod's page in Options > Mods, and that one wins. At most 16; an unknown key is an error. While touch controls are shown, keys without set-touch-button get automatic 20px slot buttons, in registration order down the right side. The player can move or hide them in Edit Touch Layout. Controller Settings > Bindings lists every registered key, unbound by default. A player-chosen button or two-button combination sends the same key-down/key-up events while playing, independently of the keyboard and touch bindings. |
 | `held` | `func() -> option<held-item>` | The main hand's stack, as of this tick; none when it is empty. |
+| `held-details` | `func() -> option<item-info>` | API level 55: full details of the main-hand stack, as of this tick; none when empty or on the title screen. |
 | `poll` | `func() -> list<event>` | The events since the last call, oldest first. |
 | `claim-wheel` | `func(on: bool)` | Takes the mouse wheel while playing (true) or gives it back: while taken, its steps are the mod's `wheel` events and the hotbar doesn't move. The game gives it back when the mod stops. |
 | `mapping` | `func(name: string) -> option<mapping-state>` | A movement or click mapping as the player has bound it: `key.forward`, `key.left`, `key.back`, `key.right`, `key.jump`, `key.sneak`, `key.sprint`, `key.attack` or `key.use`. None for another name. |
@@ -1464,6 +1618,7 @@ API 31: which stacks clear-items removes.
 | `attacks` | `func() -> list<attack>` | Melee hits players landed during the last tick, oldest first, at most 256. |
 | `add-effect` | `func(player: string, id: string, seconds: u32, amplifier: u8) -> result<_, string>` | Apply a registered status effect; zero seconds removes it. Unknown effects or offline players are errors. Players' clients receive the change. |
 | `tell` | `func(player: string, text: string) -> bool` | A system message to one player, after the mod's name; false when no player with that id is online. Up to 8 messages per call. |
+| `tell-rich` | `func(player: string, component: string) -> result<bool, string>` | API 52: a rich system message to one player, after the mod's name, as a JSON text component: `text`, `color` (a chat colour name or `#RRGGBB`), `bold`, `italic`, `underlined`, `click_event` ({action: run_command \| suggest_command, command} or {action: open_url, url}, http or https), `hover_event` ({action: show_text, value: component}), `extra` (a list of components). A bare string is a component. Depth at most 8, 256 components in all, 4096 characters of text and click values, 64 KiB of JSON; anything else is an error. False when no player with that id is online, or the mod's messages this call are used up (as `tell`). |
 | `broadcast` | `func(text: string)` | A system message to every player and the server's log, after the mod's name. Counts toward the same 8 per call. |
 | `take-item` | `func(player: string, item: string, count: u32) -> result<u32, string>` | Remove up to count by registry id, main hand first, then the rest of the inventory (including armor and off hand). Creative consumes none but reports count. The return value and subsequent calls see the real inventory now; unknown items or offline players are errors. |
 | `give-item` | `func(player: string, item: string, count: u32) -> result<_, string>` | Add plain items to a player's inventory; drop overflow at their feet before that dimension's next tick. At most 100 stacks per call, as /give. Unknown items or offline players are errors. |
@@ -1640,6 +1795,7 @@ A plain item stack; components are not carried by this API.
 | `recipes-for-item` | `func(item: string, start: u32, count: u32) -> result<list<machine-recipe>, string>` | API 36: at most `count` (<= 128) crafting recipes whose result is `item`, from index `start` in a stable order; fewer at the end, none past it. Capability `world`, server mods only. An unknown item id is an error. |
 | `machine-stacks` | `func(dimension: string, pos: block-change-pos) -> option<list<option<stack>>>` | API 37: read a loaded block's real slots, including their full saved component patches (lossless network NBT bytes, as API 30's collected drops). None when the block has no container or is unloaded; at most 256 slots. |
 | `set-machine-stacks` | `func(dimension: string, pos: block-change-pos, changes: list<machine-slot-change>) -> result<_, string>` | API 37: queue a preimage-checked slot write to a loaded machine, applied after this hook batch. Unrelated slots and their components are left untouched. At most 64 calls and 256 changed slots per mod per tick; `ok` means queued, not applied. Capability `world`, server mods only. |
+| `transfer-items` | `func(dimension: string, source: block-change-pos, source-face: s32, target: block-change-pos, target-face: s32, item: option<string>, amount: u32) -> result<u32, string>` | API 53: queue a hopper-style move of up to `amount` (1..64) items from the container at `source`, through its side `source-face`, into the one at `target`, through its side `target-face` (vanilla 0..5: down, up, north, south, west, east). `item` (a registry id) moves only that item. One item at a time as a hopper does: an item the destination refuses stays in its slot, so nothing is lost or duplicated. Applied after this hook batch and rechecked then; the amount returned is the most that can move, and less moves when either container changed. Both containers must be loaded, in this dimension, and differ. At most 64 calls and 256 moved items per mod per tick. Capability `world`, server mods only. |
 | `spawn-particles` | `func(dimension: string, particles: particle-burst) -> result<_, string>` | API 31: 64 calls and 4096 particles/mod/tick, sent to players near `at`. Deferred. |
 | `explode` | `func(dimension: string, center: point, radius: f32, fire: bool, blast: blast-kind) -> result<_, string>` | API 31: Level.explode with no source, 0 < radius <= 8, 4/mod/tick; mob_griefing off keeps blocks and fire. Deferred. |
 | `make-block-fall` | `func(dimension: string, pos: block-change-pos, expected-state: string, velocity: point, hurts: bool) -> result<_, string>` | API 31: turn an existing block into a falling block. expected-state must equal get-block now and when applied; velocity each axis \|v\| <= 3.9; 16/mod/tick. Deferred. |
@@ -2167,10 +2323,30 @@ API 29: before a player changes a watched block. Cancel keeps block and item.
 | `cancel` |  |  |
 | `replace` | `string` |  |
 
+### variant `damage-decision`
+
+API 48: replacements must be finite and nonnegative; invalid values allow.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `cancel` |  |  |
+| `replace` | `f32` |  |
+
+### variant `command-decision`
+
+API 48: an optional plain-text reply to the command sender (at most 256 characters).
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `veto` | `option<string>` |  |
+
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `player-died` | `func(player: player, dimension: string, at: death-point, drops: list<death-stack>) -> bool` | API 38: a player died. `drops` are the stacks vanilla would drop, after vanishing-curse removal and native loot hooks, in slot order. Only the first mod to opt in through `server-hooks.set-death-drops` is called. Returning true keeps all drops out of the world; the mod can then read them once with `players.claimed-deaths`. Returning false (or failing) leaves vanilla drops untouched, so no items are lost. |
 | `machine-ticked` | `func(dimension: string, pos: block-pos, state: string)` | API 40: the server tick is about to run its levels. Opt in with `server-hooks.set-lifecycle-hooks`. At most one call per tick. API 41: a watched content block with a container was ticked. At most 32 calls per mod per tick; opt in with `server-hooks.watch-machines`. |
+| `block-entity-ticked` | `func(dimension: string, pos: block-pos, state: string)` | API 49: a loaded block entity this mod attached with `ticking` set. At most 32 calls per mod per tick, rotating fairly over its entities. A trap or fuel overrun stops the mod, as for every hook; the world goes on. |
 | `server-tick-start` | `func(tick: u64)` | API 40: the server tick is about to run its levels. Opt in with `server-hooks.set-lifecycle-hooks`. At most one call per tick. |
 | `server-tick-end` | `func(tick: u64)` | API 40: the server tick's levels and mod work are done. |
 | `player-respawned` | `func(player: player, dimension: string, at: death-point)` | API 40: a player was placed by a respawn, in their respawn level. |
@@ -2187,6 +2363,10 @@ API 29: before a player changes a watched block. Cancel keeps block and item.
 | `block-broken` | `func(player: player, pos: block-pos, state: string)` | A player broke the block at `pos` in their dimension: `state` is what was there, as `minecraft:oak_log[axis=y]`. |
 | `block-used` | `func(player: player, pos: block-pos, state: string, sneaking: bool) -> bool` | API level 28: main-hand block use before vanilla/placement. True consumes it. Opt in through server-hooks.set-block-uses; at most 32 calls/mod/tick. |
 | `channel-message` | `func(player: player, name: string, data: list<u8>)` | API level 28: channel capability, only this mod id's messages (32/tick). |
+| `player-damage` | `func(player: player, attacker: option<s32>, amount: f32, damage-type: string) -> damage-decision` | API 48: before player damage. Attacker is a server entity id, if known. Opt in via event-config; 32 calls/mod/tick, bounded fuel, failures allow. |
+| `command-executing` | `func(player: option<player>, text: string) -> command-decision` | API 48: before command dispatch, without the slash. None means a non-player source. |
+| `item-dropped` | `func(player: player, stack: death-stack) -> decision` | API 48: before a player's stack enters the world; cancel preserves the stack. |
+| `entity-died` | `func(dimension: string, entity-id: s32, entity-kind: string)` | API 48: a living entity died, after death cancellation checks; observation only. |
 | `item-picked-up` | `func(player: player, item: string) -> decision` | API 29: general hooks use flags without watched ids. |
 | `chat-sent-filter` | `func(player: player, text: string) -> chat-decision` | Replacements contain at most 256 chat characters; invalid replacements allow. |
 | `item-used-on-block` | `func(player: player, item: string, pos: block-pos, state: string, face: s32) -> decision` | Before watched ItemStack.useOn, after the block lets the use pass. Cancel leaves the hand unchanged. |
@@ -2246,12 +2426,24 @@ API 29: all flags default false. Each family has 32 calls/mod/server tick.
 | `item-picked-up` | `bool` |  |
 | `chat-sent-filter` | `bool` |  |
 
+### record `event-config`
+
+API 48: independent general-event flags; all false by default.
+
+| Field | Type | |
+| --- | --- | --- |
+| `player-damage` | `bool` |  |
+| `command-executing` | `bool` |  |
+| `item-dropped` | `bool` |  |
+| `entity-died` | `bool` |  |
+
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `watch-machines` | `func(ids: list<string>) -> result<_, string>` | API 41: receive `machine-ticked` for content blocks whose id matches, at most 64 exact ids or `namespace:*`. Same rules as watch-blocks. |
 | `set-lifecycle-hooks` | `func(config: lifecycle-config)` | API 40: replace the lifecycle opt-in flags. |
 | `set-death-drops` | `func(enabled: bool)` | API 38: opt in to receiving the dying player's actual drops. The first running mod to opt in claims them; the rest are not called. Disabled by default, so vanilla drops are unchanged. May be set during init. |
 | `set-block-uses` | `func(enabled: bool, including-sneaking-item: bool)` | Disabled initially. Sneaking with a nonempty main hand bypasses the hook unless including-sneaking-item is true. May be set during init. |
+| `set-event-hooks` | `func(config: event-config)` | Replace general-event flags; each family has 32 calls/mod/tick and bounded fuel. |
 | `set-behaviour-hooks` | `func(config: behaviour-config)` | API 29: replace the opt-in flags; disabled flags cost no guest calls. |
 | `watch-blocks` | `func(ids: list<string>) -> result<_, string>` | Exact resource ids or namespace:*, at most 64. No global wildcard. Replaces the list atomically; invalid input leaves the previous list intact. |
 | `watch-items` | `func(ids: list<string>) -> result<_, string>` | Replace item id filters atomically, with the same bounds as watch-blocks. |
@@ -2597,3 +2789,356 @@ API level 28: optional client export, gated by capability `channel`.
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `message` | `func(name: string, data: list<u8>)` | A complete message from the same mod id on the server, at most 32/tick. |
+
+## `text`
+
+Access: not granted by any capability.
+
+API 52: text helpers that need no capability.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `format` | `func(template: string, vars: list<tuple<string, string>>) -> result<string, string>` | Replaces `%name%` and `${name}` in `template` with the value of `name` from `vars` (at most 64 pairs; a repeated name takes its last value). A placeholder whose name is not in `vars` stays as written, and a value is not expanded again. Names are ASCII letters, digits, `_`, `.` and `-`. The result is at most 4096 characters, else an error. The template is at most 4096 characters too. At most 64 calls per mod per tick, with `tell-rich`. |
+
+## `http`
+
+Access: capability `http`.
+
+API level 57, capability `http`: GET a URL whose host the mod declared in `http-hosts` in its manifest. The answer arrives later through `http-events.response`, keyed by the id `get` returns.
+
+### variant `http-error`
+
+Why a fetch failed. `bad-status` carries the HTTP status.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `invalid-url` |  |  |
+| `host-not-listed` |  |  |
+| `blocked-address` |  |  |
+| `bad-status` | `u16` |  |
+| `tls-failed` |  |  |
+| `timeout` |  |  |
+| `too-large` |  |  |
+| `too-many-requests` |  |  |
+| `budget-exhausted` |  |  |
+| `queue-full` |  |  |
+| `offline` |  |  |
+| `cancelled` |  |  |
+
+### record `http-response`
+
+| Field | Type | |
+| --- | --- | --- |
+| `body` | `list<u8>` |  |
+| `from-cache` | `bool` |  |
+
+### variant `http-outcome`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `ok` | `http-response` |  |
+| `failed` | `http-error` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `get` | `func(url: string, max-age-seconds: u32) -> result<u32, http-error>` | Start a GET, or reuse a cached body no older than `max-age-seconds`. Returns the request id; errors are reported before any request is sent. |
+| `cancel` | `func(id: u32) -> bool` | Cancel a pending request. True if it was still pending. |
+
+## `http-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 57: the mod's response callback for `http.get`. The types are repeated here rather than `use`d from `http`: a `use` of an imported interface makes every guest import it, even one that never fetches.
+
+### variant `http-error`
+
+Same as `http.http-error`.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `invalid-url` |  |  |
+| `host-not-listed` |  |  |
+| `blocked-address` |  |  |
+| `bad-status` | `u16` |  |
+| `tls-failed` |  |  |
+| `timeout` |  |  |
+| `too-large` |  |  |
+| `too-many-requests` |  |  |
+| `budget-exhausted` |  |  |
+| `queue-full` |  |  |
+| `offline` |  |  |
+| `cancelled` |  |  |
+
+### record `http-response`
+
+Same as `http.http-response`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `body` | `list<u8>` |  |
+| `from-cache` | `bool` |  |
+
+### variant `http-outcome`
+
+Same as `http.http-outcome`.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `ok` | `http-response` |  |
+| `failed` | `http-error` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `response` | `func(id: u32, outcome: http-outcome)` | The answer to `http.get` call `id`, delivered once: `ok` with the body, or `failed`. |
+
+## `tooltip-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 58: the mod's tooltip callback, called with an item the player is hovering. Lines are appended under the vanilla tooltip. Needs `set-tooltip-hook`.
+
+### record `tooltip-item`
+
+Same fields as `game.item-info`, repeated so this export does not `use` the `game` import (see `http-events`).
+
+| Field | Type | |
+| --- | --- | --- |
+| `item` | `string` |  |
+| `count` | `u32` |  |
+| `display-name` | `string` |  |
+| `lore` | `list<string>` |  |
+| `components` | `string` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `lines` | `func(item: tooltip-item) -> list<string>` | Extra lines for a hovered item. The host keeps the answer for about a second, so a steady hover makes no call. At most 8 lines of 256 characters are kept. |
+
+## `bossbars`
+
+Access: capability `bossbars`.
+
+API 46, experimental: mod-owned boss bars. Requires capability and experimental opt-in `bossbars`. Local ids are [a-z0-9_.-]{1,32}; stored as horizon_mod:<mod-id>/<local-id> in data/minecraft/custom_boss_events.dat. Limits per mod: 16 bars, 64 player UUIDs per bar, titles 256 Unicode characters. Titles are literal text without control characters. Colours: pink, blue, red, green, yellow, purple, white. Styles: progress, notched_6, notched_10, notched_12, notched_20. Existing ids are errors; remove before recreating. Objects survive world saves/restarts; unloading or stopping their mod removes them. Calls require a loaded server world; dedicated-server init runs before world open.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `create` | `func(id: string, title: string, colour: string, style: string) -> result<_, string>` | Create an owned bar with the given literal title, colour and style. |
+| `set-progress` | `func(id: string, progress: f32) -> result<_, string>` | Finite fraction in [0,1], saved at millionth precision. |
+| `set-title` | `func(id: string, title: string) -> result<_, string>` | Replace the literal title of an owned bar. |
+| `set-colour` | `func(id: string, colour: string) -> result<_, string>` | Set the colour of an owned bar. |
+| `add-player` | `func(id: string, player: string) -> result<_, string>` | Player is a canonical hyphenated UUID, including offline players. |
+| `remove-player` | `func(id: string, player: string) -> result<_, string>` | Remove a UUID from an owned bar; absent viewers are a no-op. |
+| `remove` | `func(id: string) -> result<_, string>` | Remove an owned bar and stop displaying it. |
+
+## `scoreboard`
+
+Access: capability `scoreboard`.
+
+API 46, experimental: mod-owned dummy objectives and scores. Requires capability and experimental opt-in `scoreboard`. Local names [a-z0-9_.-]{1,32} are stored as horizon_mod:<mod-id>/<name> in data/minecraft/scoreboard.dat. Limits per mod: 32 objectives, 1024 scores total; holders 1..40 Unicode characters without whitespace or controls; titles at most 256 characters. Existing names are errors. Unloading/stopping the mod removes its objects. Calls require a loaded server world; dedicated-server init runs before world open.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `create-objective` | `func(name: string, title: string) -> result<_, string>` | Create an owned writable dummy objective with a literal title. |
+| `remove-objective` | `func(name: string) -> result<_, string>` | Remove an owned objective, its scores and its display slots. |
+| `set-display-slot` | `func(slot: string, objective: option<string>) -> result<_, string>` | list, sidebar, below_name or sidebar.team.<vanilla-colour>. None clears a slot. A slot displaying another owner's objective cannot be changed. |
+| `set-score` | `func(objective: string, holder: string, value: s32) -> result<_, string>` | Set a holder score in an owned objective. |
+| `add-score` | `func(objective: string, holder: string, amount: s32) -> result<_, string>` | Fails on signed 32-bit overflow, without changing the score. |
+| `reset-score` | `func(objective: string, holder: string) -> result<_, string>` | Reset one holder score in an owned objective; missing scores are a no-op. |
+
+## `teams`
+
+Access: capability `teams`.
+
+API 46, experimental: mod-owned teams in data/minecraft/scoreboard.dat. Requires capability and experimental opt-in `teams`. Local names [a-z0-9_.-]{1,32} are stored as horizon_mod:<mod-id>/<name>. Limits per mod: 32 teams, 256 members per team. Members follow scoreboard holder validation. A member of another owner's team cannot be moved or removed. Existing names are errors. Unloading/stopping the mod removes its teams. Calls require a loaded server world; dedicated-server init runs before world open.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `create` | `func(name: string) -> result<_, string>` | Create an owned team with vanilla default rules. |
+| `remove` | `func(name: string) -> result<_, string>` | Remove an owned team and release its members. |
+| `add-member` | `func(name: string, member: string) -> result<_, string>` | Join an owned team; may move a member from another team of this mod. |
+| `remove-member` | `func(name: string, member: string) -> result<_, string>` | Leave this owned team; absent members are a no-op. |
+| `set-colour` | `func(name: string, colour: option<string>) -> result<_, string>` | Any vanilla team colour; none resets to the default. |
+| `set-friendly-fire` | `func(name: string, enabled: bool) -> result<_, string>` | Maps directly to the engine team's allow_friendly_fire. |
+| `set-name-tag-visibility` | `func(name: string, visibility: string) -> result<_, string>` | always, never, hideForOtherTeams, hideForOwnTeam; maps to nametag_visibility. |
+
+## `advancements`
+
+Access: capability `advancements`.
+
+API 47, experimental. Requires capability and experimental opt-in `advancements`. Online players use canonical hyphenated UUIDs. Loaded advancement ids include data packs and mod namespaces; unknown ids or criteria are errors. Awards run vanilla rewards and progress notifications. Available in ordinary server event/tick dispatch and commands. Init, lifecycle, save and respawn hooks return errors. While a player's context is active, only that player can be targeted. At most 64 calls per mod per tick, including invalid calls. Pages contain at most 128 entries, in advancement tree order.
+
+### record `progress-entry`
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `string` |  |
+| `done` | `bool` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `award-criterion` | `func(player: string, advancement-id: string, criterion: string) -> result<bool, string>` | True if the criterion changed; repeated awards are false. |
+| `revoke-criterion` | `func(player: string, advancement-id: string, criterion: string) -> result<bool, string>` | True if the criterion changed; repeated revocations are false. |
+| `has-advancement` | `func(player: string, advancement-id: string) -> result<bool, string>` | Whether all requirement groups of this loaded advancement are complete. |
+| `list-progress` | `func(player: string, offset: u32, limit: u32) -> result<list<progress-entry>, string>` | All loaded advancements, including those without progress. Limit is 1..128. |
+
+## `registries-read`
+
+Access: capability `registries-read`.
+
+API 47, experimental. Requires capability and experimental opt-in `registries-read`. Read-only loaded registry ids and resolved data-pack tags, including mod content. At most 64 calls per mod per tick, including invalid calls. Pages are sorted by id; limit must be 1..128. Unknown tags or ids are errors. No leading # on tag ids. No capability `world` needed.
+
+### enum `registry-kind`
+
+| Case | |
+| --- | --- |
+| `block` |  |
+| `item` |  |
+| `entity` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `list-ids` | `func(kind: registry-kind, offset: u32, limit: u32) -> result<list<string>, string>` | List unique ids in this registry, in lexicographic order. |
+| `tag-contains` | `func(kind: registry-kind, tag: string, id: string) -> result<bool, string>` | Test membership of a known id in a known resolved tag. |
+| `tag-members` | `func(kind: registry-kind, tag: string, offset: u32, limit: u32) -> result<list<string>, string>` | List members of a known tag, in lexicographic order. |
+
+## `loot-tables`
+
+Access: capability `loot-tables`.
+
+API 50, experimental. Requires capability and experimental opt-in `loot-tables`. A mod changes every roll of a loot table, by id: chests, mob deaths, block drops, fishing, gameplay tables and `/loot`, but not a table another table nests, nor an inline table. The game applies the edit itself on each roll; the mod is not called. Edits last while the mod runs and go when it stops. At most 64 calls per mod per tick, including invalid calls.
+
+### record `loot-addition`
+
+| Field | Type | |
+| --- | --- | --- |
+| `item` | `string` | A registered item id. |
+| `count` | `u32` | 1 to the item's maximum stack size. |
+| `chance` | `f32` | 0 to 1: the share of rolls it joins, drawn from the roll's random. |
+
+### record `loot-edit`
+
+| Field | Type | |
+| --- | --- | --- |
+| `remove` | `list<string>` | Item ids whose stacks leave each roll, at most 16. |
+| `add` | `list<loot-addition>` | Stacks that join each roll after the removals, at most 8. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `set-table-edit` | `func(table: string, edit: option<loot-edit>) -> result<_, string>` | Set this mod's edit of a loaded loot table (`minecraft:chests/simple_dungeon`), replacing its earlier one; none removes it. At most 64 tables per mod. Errors: an unknown table or item, a count or chance out of range. |
+
+## `entity-attributes`
+
+Access: capability `entity-attributes`.
+
+API 50, experimental. Requires capability and experimental opt-in `entity-attributes`. Attributes of loaded mobs (not players): max_health, movement_speed, follow_range, attack_damage, knockback_resistance, spawn_reinforcements, jump_strength, burning_time, scale, flying_speed, attack_knockback, armor_toughness or step_height. A mod's modifiers have ids `<mod id>:<id>`, so mods never touch each other's or vanilla's. They are applied before the mob's dimension's next tick, removed from loaded mobs when the mod stops, and not kept when the mob is saved and loaded again. At most 64 calls per mod per tick, including invalid calls, and 16 modifiers per mod per mob.
+
+### enum `operation`
+
+| Case | |
+| --- | --- |
+| `add-value` |  |
+| `add-multiplied-base` |  |
+| `add-multiplied-total` |  |
+
+### record `attribute-modifier`
+
+| Field | Type | |
+| --- | --- | --- |
+| `attribute` | `string` |  |
+| `id` | `string` | This mod's id for it, without the `<mod id>:` prefix: 1 to 64 of a-z 0-9 _ - . / |
+| `amount` | `f64` | Finite, -1024 to 1024. |
+| `operation` | `operation` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `value` | `func(mob: u32, attribute: string) -> result<f64, string>` | The mob's current value (base, modifiers and effects), as at the start of the tick. |
+| `modifiers` | `func(mob: u32) -> result<list<attribute-modifier>, string>` | This mod's modifiers on the mob, as at the start of the tick. |
+| `add-modifier` | `func(mob: u32, modifier: attribute-modifier) -> result<_, string>` | Add the modifier, replacing this mod's one with the same attribute and id. |
+| `remove-modifier` | `func(mob: u32, attribute: string, id: string) -> result<_, string>` | Remove this mod's modifier; removing one it does not have is not an error. |
+
+## `block-entities`
+
+Access: capability `block-entities`.
+
+API 49, experimental. Requires capability and experimental opt-in `block-entities` (it needs no capability `world`). A mod attaches a block entity to a loaded block of a content mod (not `minecraft:`), creating one when the block has none. One mod owns each attachment; other mods' calls on it are errors. It holds up to 8 i32 slots (say a machine's progress and fuel) and a data blob of at most 4096 bytes, saved with the block in a versioned compound; a newer version is kept as saved and every call on it errors. Items stay in the block's container: use `world.machine-stacks` and `world.set-machine-stacks`. Writes are queued and applied after the hook returns, before that dimension's next tick; `get` reads the state as of the hook's start, so a write shows from the next tick on. Breaking the block drops its container's items as before and removes the attachment. At most 64 calls per mod per tick, including invalid calls.
+
+### record `block-entity-pos`
+
+| Field | Type | |
+| --- | --- | --- |
+| `x` | `s32` |  |
+| `y` | `s32` |  |
+| `z` | `s32` |  |
+
+### record `block-entity-state`
+
+| Field | Type | |
+| --- | --- | --- |
+| `slots` | `list<s32>` | 0..8 values. |
+| `data` | `list<u8>` | 0..4096 bytes. |
+| `ticking` | `bool` |  |
+
+### record `block-entity-model`
+
+API 51: a model the game draws at the block, as data.
+
+| Field | Type | |
+| --- | --- | --- |
+| `model` | `string` | `<namespace>:<path>` for a loaded content mod's `assets/<namespace>/geo/<path>.geo.json`: Bedrock geometry, as an entity's own model reads it (bones, pivots, rotations, cubes), at most 128 bones and 1024 cubes, else nothing is drawn. |
+| `texture` | `string` | `<namespace>:<path>` for `assets/<namespace>/textures/<path>.png` (`ruby:entity/forge`, `ruby:block/forge`) in the game's atlas. |
+
+### enum `animation-loop`
+
+API 54: how a block entity's animation repeats.
+
+| Case | |
+| --- | --- |
+| `once` | Plays once, then the model stands in its rest pose. |
+| `repeat` | Starts again at its end. |
+| `hold` | Stays on its last frame. |
+
+### record `block-entity-animation`
+
+API 54: a keyframe animation of the block entity's model, as data.
+
+| Field | Type | |
+| --- | --- | --- |
+| `name` | `string` | The animation's name (`animation.forge.spin`) in the bound model's `assets/<namespace>/animations/<path>.animation.json`: Bedrock keyframes as Blockbench exports for GeckoLib (bones' rotation, position and scale; linear or catmullrom; numbers, [x, y, z] and constant arithmetic, other Molang counts as 0, logged). 1..=256 characters. |
+| `speed` | `f32` | How fast it plays: 1 real time, 0..=16 (0 holds its first frame). |
+| `loop-mode` | `option<animation-loop>` | None: as the file's `loop` says (true repeats, `hold_on_last_frame` holds, false or none plays once). |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `attach` | `func(dimension: string, pos: block-entity-pos, ticking: bool) -> result<_, string>` | Attach (or, when already attached by this mod, change only `ticking`). |
+| `detach` | `func(dimension: string, pos: block-entity-pos) -> result<_, string>` | Remove this mod's attachment; a block entity made only for it goes too. The container's items are never touched. |
+| `get` | `func(dimension: string, pos: block-entity-pos) -> result<option<block-entity-state>, string>` | This mod's attachment, or none when the block has none. |
+| `set-slots` | `func(dimension: string, pos: block-entity-pos, slots: list<s32>) -> result<_, string>` | Replace all slots, at most 8. |
+| `set-data` | `func(dimension: string, pos: block-entity-pos, data: list<u8>) -> result<_, string>` | Replace the data blob, at most 4096 bytes. |
+| `bind-menu` | `func(dimension: string, pos: block-entity-pos, data-slots: u32) -> result<_, string>` | Show the first `data-slots` slots (0..8; 0 unbinds) as the block's container menu data, as a furnace's flame and arrow: a player who opens the block sees them, and changes are sent while the menu is open. Values outside -32768..32767 are clamped. The block's container menu must have that many data slots (a furnace menu has 4: lit time left, lit total, progress, progress total), else the write fails. Saved with the attachment; replaces the block's own menu data while bound. |
+| `set-model` | `func(dimension: string, pos: block-entity-pos, model: option<block-entity-model>) -> result<_, string>` | API 51: draw `model` at the block (none stops), unturned, its Bedrock origin at the middle of the block's floor, lit by the block's light, within 64 blocks. Saved with the attachment. A model that is not in a loaded content mod is refused when the write is applied (logged). At most 64 distinct models per mod. Drawn by the game that runs the server mod (single player, a LAN host); not sent to other players yet. |
+| `set-animation` | `func(dimension: string, pos: block-entity-pos, animation: option<block-entity-animation>) -> result<_, string>` | API 54: play `animation` on the block's bound model (`set-model`) from the game time the write is applied (none stops; setting it again starts it over). Drawn by the game each frame from its own clock, with no call to the mod. Saved with the attachment; binding another model or none stops it. Refused when the write is applied (logged) if the attachment has no model then. A file that does not load (over 1 MiB, more than 64 animations, 128 bones per animation or 256 keyframes per channel, or malformed) draws the model unanimated (logged once), as a name not in it does. At most 64 distinct names per mod. Drawn where `set-model` is: not sent to other players yet. |
+
+## `fake-player`
+
+Access: capability `fake-player`.
+
+API 49, experimental. Requires capabilities and experimental opt-ins `fake-player` and `block-entities`. A machine (a block entity this mod attached, with a container) acts on a loaded block within 4 blocks on each axis, as a survival player with no connection would. Both run at once on the server's thread and are errors, never traps, when refused: inside a player's own hook (use them from `block-entity-ticked`), unloaded or unbreakable blocks, a slot out of range. Each call also counts as a `block-entities` call.
+
+### type `block-entity-pos`
+
+`type block-entity-pos = block-entity-pos`
+
+### enum `block-face`
+
+| Case | |
+| --- | --- |
+| `down` |  |
+| `up` |  |
+| `north` |  |
+| `south` |  |
+| `west` |  |
+| `east` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `use-item-as` | `func(dimension: string, machine: block-entity-pos, slot: u32, pos: block-entity-pos, face: block-face) -> result<bool, string>` | Use the stack in slot `slot` of `machine` on the block at `pos`, clicked on its side `face` (a lever flips, a block is placed against that side, bone meal spreads). The stack leaves the slot for the use; what the hand holds afterwards goes back into it, and anything else the fake player ends up with goes into the machine through its side facing `pos` where its container takes it, else drops at the machine. No item is made or lost. True when the use did something. At most 16 calls per mod per tick. |
+| `break-with` | `func(dimension: string, machine: block-entity-pos, tool-slot: option<u32>, pos: block-entity-pos) -> result<_, string>` | Break the block at `pos` as `world.destroy-block` does, with the stack in `tool-slot` of `machine` (or an empty hand) picking the loot: its enchantments count, and it is neither used up nor damaged. The drops go into the machine where its container takes them, the rest drop at `pos`. Shares `world.destroy-block`'s 64 requests per mod per tick. |

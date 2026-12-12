@@ -632,6 +632,27 @@ pub fn compare_ignore_case(a: &str, b: &str) -> Ordering {
     x.len().cmp(&y.len())
 }
 
+/// The visible sidebar entries in the HUD's order, capped at its 15 rows.
+/// Kept beside the renderer so read-only mod views cannot drift from it.
+pub fn sidebar_scores(
+    board: &crate::scoreboard::Scoreboard,
+    objective: &crate::scoreboard::Objective,
+) -> Vec<crate::scoreboard::ScoreEntry> {
+    let mut entries: Vec<_> = board
+        .list_scores(&objective.name)
+        .into_iter()
+        .filter(|e| !e.is_hidden())
+        .collect();
+    // SCORE_DISPLAY_ORDER: highest value first, then owners case-insensitively.
+    java_sort(&mut entries, |a, b| {
+        b.value
+            .cmp(&a.value)
+            .then_with(|| compare_ignore_case(&a.owner, &b.owner))
+    });
+    entries.truncate(15);
+    entries
+}
+
 /// `Hud.displayScoreboardSidebar` for `objective`; `background` and
 /// `header` are `Options.getBackgroundColor(0.3F)` and `(0.4F)`.
 pub fn sidebar(
@@ -645,18 +666,7 @@ pub fn sidebar(
 ) -> Vec<GuiDraw> {
     use crate::scoreboard::NumberFormat;
     let format = objective.format_or_default(NumberFormat::sidebar_default());
-    let mut entries: Vec<_> = board
-        .list_scores(&objective.name)
-        .into_iter()
-        .filter(|e| !e.is_hidden())
-        .collect();
-    // SCORE_DISPLAY_ORDER: highest value first, then owners case-insensitively.
-    java_sort(&mut entries, |a, b| {
-        b.value
-            .cmp(&a.value)
-            .then_with(|| compare_ignore_case(&a.owner, &b.owner))
-    });
-    entries.truncate(15);
+    let entries = sidebar_scores(board, objective);
     // Font draws each literal through StringDecomposer.iterateFormatted:
     // legacy `§` codes style what follows and are not drawn.
     let rows: Vec<(Text, Text, i32)> = entries

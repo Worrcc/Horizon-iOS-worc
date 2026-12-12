@@ -1151,6 +1151,10 @@ impl Items {
     pub fn has_loot_table(&self, id: &str) -> bool {
         self.loot.contains_key(id)
     }
+    /// Every loot table id, in no order.
+    pub fn loot_table_ids(&self) -> impl Iterator<Item = &str> {
+        self.loot.ids()
+    }
     /// `LootTable.getRandomItems` of an inline table.
     pub fn inline_loot_table<R: RandomSource>(
         &self,
@@ -1306,8 +1310,10 @@ impl Items {
         let Some(block) = registry.state(state) else {
             return vec![];
         };
-        let table = self.block_loot_table(registry, state);
-        let Some(table) = table.and_then(|id| self.loot.get(&id)) else {
+        let Some(id) = self.block_loot_table(registry, state) else {
+            return vec![];
+        };
+        let Some(table) = self.loot.get(&id) else {
             return vec![];
         };
         // LootTable.getRandomItems draws from the table's random sequence.
@@ -1325,7 +1331,7 @@ impl Items {
                 explosion_radius,
                 this_entity: breaker,
             };
-            return ctx.evaluate(table, random);
+            return mod_loot(&id, ctx.evaluate(table, random), random);
         }
         let ctx = LootContext {
             items: self,
@@ -1336,7 +1342,7 @@ impl Items {
             explosion_radius,
             this_entity: breaker,
         };
-        ctx.evaluate(table, random)
+        mod_loot(&id, ctx.evaluate(table, random), random)
     }
     /// Evaluate an entity's loot table (`minecraft:entities/<name>`).
     /// Evaluate any loot table by id (e.g. `minecraft:gameplay/chicken_lay`).
@@ -1364,7 +1370,7 @@ impl Items {
         NESTED_ROLLS.with(|v| v.borrow_mut().push(id.to_owned()));
         let out = ctx.evaluate(table, random);
         NESTED_ROLLS.with(|v| v.borrow_mut().pop());
-        out
+        mod_loot(id, out, random)
     }
     /// The server random sequence a loot table draws from (`random_sequence`):
     /// vanilla's `LootContext.Builder.create` uses it instead of the level random.
@@ -1398,8 +1404,11 @@ impl Items {
             this_entity: false,
         };
         match table.get("random_sequence").and_then(Value::as_str) {
-            Some(sequence) => ctx.evaluate(table, sequences.get(sequence, seed)),
-            None => ctx.evaluate(table, random),
+            Some(sequence) => {
+                let random = sequences.get(sequence, seed);
+                mod_loot(id, ctx.evaluate(table, random), random)
+            }
+            None => mod_loot(id, ctx.evaluate(table, random), random),
         }
     }
     /// `loot_table` drawing from any random (a random sequence).
@@ -1423,7 +1432,7 @@ impl Items {
             explosion_radius: None,
             this_entity: false,
         };
-        ctx.evaluate(table, random)
+        mod_loot(id, ctx.evaluate(table, random), random)
     }
     pub fn entity_drops<R: RandomSource>(
         &self,
@@ -1433,7 +1442,8 @@ impl Items {
         random: &mut R,
     ) -> Vec<ItemStack> {
         let (namespace, path) = entity.split_once(':').unwrap_or(("minecraft", entity));
-        let Some(table) = self.loot.get(&format!("{namespace}:entities/{path}")) else {
+        let id = format!("{namespace}:entities/{path}");
+        let Some(table) = self.loot.get(&id) else {
             return vec![];
         };
         let empty = horizon_world::chunk::BlockProperties::new();
@@ -1446,8 +1456,19 @@ impl Items {
             explosion_radius: None,
             this_entity: false,
         };
-        ctx.evaluate(table, random)
+        mod_loot(&id, ctx.evaluate(table, random), random)
     }
+}
+/// API 50: server mods' loot edits on a top-level roll of table `id`.
+fn mod_loot(id: &str, mut out: Vec<ItemStack>, random: &mut impl RandomSource) -> Vec<ItemStack> {
+    horizon_world::loot::apply_mod_loot(
+        id,
+        &mut out,
+        random,
+        |s| &s.item,
+        |item, count| ItemStack::new(item, count as u32),
+    );
+    out
 }
 /// `DataComponents.BLOCK_STATE`.
 const BLOCK_STATE: &str = "minecraft:block_state";

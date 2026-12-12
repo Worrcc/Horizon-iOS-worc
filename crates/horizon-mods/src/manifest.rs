@@ -67,6 +67,10 @@ pub struct Manifest {
     /// reject this field.
     #[serde(default)]
     pub datapacks: Vec<String>,
+    /// API 58: the hosts capability `http` may fetch from (HTTPS only).
+    /// Changing this list turns the mod off until the player turns it on again.
+    #[serde(default, rename = "http-hosts")]
+    pub http_hosts: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -141,9 +145,27 @@ pub enum Capability {
     /// Deterministic feature sites for worldgen mods (capability `worldgen`,
     /// API level 43, experimental).
     Worldgen,
+    /// API 46: mod-owned server displays; experimental and opt-in.
+    Bossbars,
+    Scoreboard,
+    Teams,
+    /// API 47: server advancement changes and read-only registry queries.
+    Advancements,
+    RegistriesRead,
+    /// API 49: server mods' own block entity data and ticks.
+    BlockEntities,
+    /// API 49: a mod's machines break blocks and use items as a player would.
+    FakePlayer,
+    /// API 50: edits to every roll of loot tables.
+    LootTables,
+    /// API 50: mob attribute values and the mod's own modifiers.
+    EntityAttributes,
+    /// API 58: HTTPS requests to the hosts listed in `http-hosts` (client
+    /// mods; interface `http`, experimental).
+    Http,
 }
 impl Capability {
-    pub const ALL: [Capability; 22] = [
+    pub const ALL: [Capability; 32] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -166,6 +188,16 @@ impl Capability {
         Capability::Attachments,
         Capability::Net,
         Capability::Worldgen,
+        Capability::Bossbars,
+        Capability::Scoreboard,
+        Capability::Teams,
+        Capability::Advancements,
+        Capability::RegistriesRead,
+        Capability::BlockEntities,
+        Capability::FakePlayer,
+        Capability::LootTables,
+        Capability::EntityAttributes,
+        Capability::Http,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -181,6 +213,15 @@ impl Capability {
                 | Capability::Attachments
                 | Capability::Net
                 | Capability::Worldgen
+                | Capability::Bossbars
+                | Capability::Scoreboard
+                | Capability::Teams
+                | Capability::Advancements
+                | Capability::RegistriesRead
+                | Capability::BlockEntities
+                | Capability::FakePlayer
+                | Capability::LootTables
+                | Capability::EntityAttributes
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -208,6 +249,16 @@ impl Capability {
             Capability::Attachments => "attachments",
             Capability::Net => "net",
             Capability::Worldgen => "worldgen",
+            Capability::Bossbars => "bossbars",
+            Capability::Scoreboard => "scoreboard",
+            Capability::Teams => "teams",
+            Capability::Advancements => "advancements",
+            Capability::RegistriesRead => "registries-read",
+            Capability::BlockEntities => "block-entities",
+            Capability::FakePlayer => "fake-player",
+            Capability::LootTables => "loot-tables",
+            Capability::EntityAttributes => "entity-attributes",
+            Capability::Http => "http",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -229,6 +280,16 @@ impl Capability {
                 | Capability::Attachments
                 | Capability::Net
                 | Capability::Worldgen
+                | Capability::Bossbars
+                | Capability::Scoreboard
+                | Capability::Teams
+                | Capability::Advancements
+                | Capability::RegistriesRead
+                | Capability::BlockEntities
+                | Capability::FakePlayer
+                | Capability::LootTables
+                | Capability::EntityAttributes
+                | Capability::Http
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -264,6 +325,20 @@ impl Capability {
                 "see the blocks, biomes and light your game has loaded around you"
             }
             Capability::Energy => "read and transfer energy in machines that store it",
+            Capability::Bossbars => "show its own boss bars to players",
+            Capability::Scoreboard => "create and display its own objectives and scores",
+            Capability::Teams => "manage its own teams and their player rules",
+            Capability::Advancements => "read, award and revoke players’ advancement criteria",
+            Capability::RegistriesRead => "read loaded block, item and entity registries and tags",
+            Capability::BlockEntities => "save its own data and ticks on content mods’ blocks",
+            Capability::FakePlayer => {
+                "let its machines break blocks and use their items as a player would"
+            }
+            Capability::LootTables => "add, remove and replace items in loot tables' rolls",
+            Capability::EntityAttributes => {
+                "read creatures' attributes and change them with its own modifiers"
+            }
+            Capability::Http => "fetch web pages from the hosts it lists",
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::Net => "exchange messages with other server mods",
@@ -278,6 +353,14 @@ impl Capability {
             self.describe().to_owned()
         }
     }
+    /// What the player reads, naming the hosts `http` reaches.
+    pub fn describe_with_hosts(self, hosts: &[String]) -> String {
+        if self == Self::Http && !hosts.is_empty() {
+            format!("fetch web pages from {}", hosts.join(", "))
+        } else {
+            self.describe().to_owned()
+        }
+    }
     /// The capability a component import needs, `Ok(None)` for one every
     /// mod has; `Err` for an import Horizon does not offer.
     pub fn of_import(name: &str) -> Result<Option<Capability>, String> {
@@ -287,7 +370,8 @@ impl Capability {
         if !version.starts_with("0.1.") {
             return Err(format!("needs API {version}; this Horizon runs {API}"));
         }
-        if interface == "log" {
+        // Capability-free: `text` only formats and validates.
+        if matches!(interface, "log" | "text") {
             return Ok(None);
         }
         // A recipe viewer's panel is part of capability `ui`, a mod's own
@@ -334,6 +418,16 @@ impl fmt::Display for Capability {
             Capability::Attachments => "attachments",
             Capability::Net => "net",
             Capability::Worldgen => "worldgen",
+            Capability::Bossbars => "bossbars",
+            Capability::Scoreboard => "scoreboard",
+            Capability::Teams => "teams",
+            Capability::Advancements => "advancements",
+            Capability::RegistriesRead => "registries-read",
+            Capability::BlockEntities => "block-entities",
+            Capability::FakePlayer => "fake-player",
+            Capability::LootTables => "loot-tables",
+            Capability::EntityAttributes => "entity-attributes",
+            Capability::Http => "http",
         };
         f.write_str(name)
     }
@@ -351,6 +445,7 @@ impl Manifest {
         if m.storage_mb.is_some_and(|mb| !(1..=1024).contains(&mb)) {
             return Err(format!("{MANIFEST}: storage-mb must be 1..=1024 MB"));
         }
+        m.check_http_hosts()?;
         let id_ok = (1..=64).contains(&m.id.len())
             && m.id
                 .bytes()
@@ -443,6 +538,47 @@ impl Manifest {
             }
         }
         Ok(m)
+    }
+    /// `http-hosts` and capability `http` come as a pair: 1..=8 public DNS
+    /// names (lowercase, two or more labels, no IP literal, no `.local` or
+    /// `.internal`), each listed once.
+    fn check_http_hosts(&self) -> Result<(), String> {
+        if self.capabilities.contains(&Capability::Http) == self.http_hosts.is_empty() {
+            return Err(format!(
+                "{MANIFEST}: capability http and http-hosts come together"
+            ));
+        }
+        if self.http_hosts.len() > 8 {
+            return Err(format!("{MANIFEST}: at most 8 http-hosts"));
+        }
+        for (i, host) in self.http_hosts.iter().enumerate() {
+            let labels: Vec<&str> = host.split('.').collect();
+            let label_ok = |l: &str| {
+                (1..=63).contains(&l.len())
+                    && !l.starts_with('-')
+                    && !l.ends_with('-')
+                    && l.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            };
+            let ip_like = labels.iter().all(|l| l.bytes().all(|b| b.is_ascii_digit()));
+            let reserved = labels
+                .last()
+                .is_some_and(|l| matches!(*l, "local" | "internal"));
+            let ok = host.len() <= 253
+                && labels.len() >= 2
+                && labels.iter().all(|l| label_ok(l))
+                && !ip_like
+                && !reserved;
+            if !ok {
+                return Err(format!(
+                    "{MANIFEST}: http-hosts entry {host:?} is not a public lowercase DNS name"
+                ));
+            }
+            if self.http_hosts[..i].contains(host) {
+                return Err(format!("{MANIFEST}: http-hosts lists {host} twice"));
+            }
+        }
+        Ok(())
     }
     /// The namespaces the mod's content owns: its id, then `namespaces`.
     pub fn owned_namespaces(&self) -> impl Iterator<Item = &str> {

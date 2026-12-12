@@ -279,7 +279,7 @@ impl Game<'_> {
         let (selected, server, mods, dev_mods) = (
             self.settings.resource_packs.clone(),
             self.server_packs.active.clone(),
-            self.settings.mods.enabled.clone(),
+            super::mods::consented_ids(&self.settings.mods),
             self.options.dev_mods.clone(),
         );
         let (assets, res, context) = (

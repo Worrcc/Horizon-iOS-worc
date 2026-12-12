@@ -121,6 +121,53 @@ pub struct ModBlockEntityFields {
     pub items: Vec<Option<ItemStack>>,
     pub data: Vec<i32>,
 }
+/// API 49: where a WASM server mod's block entity attachment is saved.
+pub const ATTACHMENT_KEY: &str = "horizon:block_entity";
+pub const ATTACHMENT_SLOTS: usize = 8;
+pub const ATTACHMENT_DATA: usize = 4096;
+/// API 49: one WASM server mod's data on a mod block entity. `made` says the
+/// host created the block entity for it, so detaching may remove it again.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ModAttachment {
+    pub owner: String,
+    pub slots: Vec<i32>,
+    pub data: Vec<u8>,
+    pub ticking: bool,
+    pub made: bool,
+    /// How many of `slots` the block's menu shows as its data (0..=8),
+    /// saved as `menu` only when set.
+    pub menu: u32,
+    /// API 51: the geometry and texture ids the client draws at the block,
+    /// saved as `model` and `texture` only when set.
+    pub model: Option<(String, String)>,
+    /// API 54: the animation the client plays on `model`, saved as
+    /// `animation` only when set.
+    pub animation: Option<AttachedAnimation>,
+}
+/// API 54: an animation of the bound model's animation file, by name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AttachedAnimation {
+    pub name: String,
+    /// The game time it started at.
+    pub start: i64,
+    /// 0..=16, 1 real time.
+    pub speed: f32,
+    /// 0 as the file says, 1 once, 2 repeat, 3 hold.
+    pub mode: u8,
+}
+impl ModAttachment {
+    /// The menu data its bound slots show: zero-padded, clamped to what a
+    /// `ClientboundContainerSetData` carries (a short).
+    pub fn menu_data(&self) -> Vec<i32> {
+        (0..self.menu as usize)
+            .map(|i| {
+                self.slots
+                    .get(i)
+                    .map_or(0, |&v| v.clamp(i16::MIN.into(), i16::MAX.into()))
+            })
+            .collect()
+    }
+}
 /// Which contents a `ModBlockEntity` has had: one per entity made (a clone
 /// is another), counted on by each change. Equal revisions, equal contents.
 /// Neither saved nor compared.
@@ -217,6 +264,160 @@ impl ModBlockEntity {
             ]),
         );
         Ok(())
+    }
+
+    /// API 49: the WASM server mod attachment saved under
+    /// `horizon:block_entity`, version 1. None when there is none. An unknown
+    /// version or a malformed compound is an error, and stays as saved.
+    pub fn attachment(&self) -> Result<Option<ModAttachment>, String> {
+        use horizon_world::nbt::JavaString;
+        let Some(tag) = self.nbt.get(&JavaString::from(ATTACHMENT_KEY)) else {
+            return Ok(None);
+        };
+        let Tag::Compound(c) = tag else {
+            return Err("block entity attachment is not a compound".into());
+        };
+        let get = |k: &str| c.get(&JavaString::from(k));
+        match get("version") {
+            Some(Tag::Int(1)) => {}
+            Some(Tag::Int(v)) => return Err(format!("unsupported block entity version {v}")),
+            _ => return Err("block entity attachment has no version".into()),
+        }
+        let (
+            Some(Tag::String(owner)),
+            Some(Tag::IntArray(slots)),
+            Some(Tag::ByteArray(data)),
+            Some(Tag::Byte(ticking)),
+            Some(Tag::Byte(made)),
+        ) = (
+            get("owner"),
+            get("slots"),
+            get("data"),
+            get("ticking"),
+            get("made"),
+        )
+        else {
+            return Err("malformed block entity attachment".into());
+        };
+        let owner = owner.to_string().map_err(|_| "owner is not UTF-8")?;
+        let menu = match get("menu") {
+            None => 0,
+            Some(Tag::Int(n)) if (0..=ATTACHMENT_SLOTS as i32).contains(n) => *n as u32,
+            Some(_) => return Err("malformed block entity attachment".into()),
+        };
+        let model = match (get("model"), get("texture")) {
+            (None, None) => None,
+            (Some(Tag::String(m)), Some(Tag::String(t))) => Some((
+                m.to_string().map_err(|_| "model is not UTF-8")?,
+                t.to_string().map_err(|_| "texture is not UTF-8")?,
+            )),
+            _ => return Err("malformed block entity attachment".into()),
+        };
+        let animation = match get("animation") {
+            None => None,
+            Some(Tag::Compound(a)) => {
+                let get = |k: &str| a.get(&JavaString::from(k));
+                let (
+                    Some(Tag::String(name)),
+                    Some(Tag::Long(start)),
+                    Some(Tag::Float(speed)),
+                    Some(Tag::Byte(mode @ 0..=3)),
+                ) = (get("name"), get("start"), get("speed"), get("mode"))
+                else {
+                    return Err("malformed block entity attachment".into());
+                };
+                let speed = f32::from_bits(*speed);
+                if !(0.0..=16.0).contains(&speed) {
+                    return Err("malformed block entity attachment".into());
+                }
+                Some(AttachedAnimation {
+                    name: name.to_string().map_err(|_| "animation is not UTF-8")?,
+                    start: *start,
+                    speed,
+                    mode: *mode as u8,
+                })
+            }
+            Some(_) => return Err("malformed block entity attachment".into()),
+        };
+        if owner.is_empty() || slots.len() > ATTACHMENT_SLOTS || data.len() > ATTACHMENT_DATA {
+            return Err("malformed block entity attachment".into());
+        }
+        Ok(Some(ModAttachment {
+            owner,
+            slots: slots.clone(),
+            data: data.clone(),
+            ticking: *ticking != 0,
+            made: *made != 0,
+            menu,
+            model,
+            animation,
+        }))
+    }
+    /// API 49: replace (or with None remove) the attachment. Refuses to
+    /// overwrite one it cannot read, so a newer save's data is never lost.
+    /// A bound menu's data (`ModAttachment::menu`) follows the slots: set
+    /// here, cleared when the binding or attachment goes.
+    pub fn set_attachment(&mut self, value: Option<&ModAttachment>) -> Result<(), String> {
+        use horizon_world::nbt::JavaString;
+        let was_bound = self.attachment()?.is_some_and(|a| a.menu > 0);
+        let key = JavaString::from(ATTACHMENT_KEY);
+        let Some(a) = value else {
+            self.nbt.remove(&key);
+            if was_bound {
+                self.data.clear();
+            }
+            return Ok(());
+        };
+        if a.owner.is_empty()
+            || a.slots.len() > ATTACHMENT_SLOTS
+            || a.data.len() > ATTACHMENT_DATA
+            || a.menu as usize > ATTACHMENT_SLOTS
+            || a.animation
+                .as_ref()
+                .is_some_and(|x| !(0.0..=16.0).contains(&x.speed) || x.mode > 3)
+        {
+            return Err("block entity attachment out of bounds".into());
+        }
+        let mut tag = Tag::compound([
+            ("version", Tag::Int(1)),
+            ("owner", Tag::String(a.owner.as_str().into())),
+            ("slots", Tag::IntArray(a.slots.clone())),
+            ("data", Tag::ByteArray(a.data.clone())),
+            ("ticking", Tag::Byte(a.ticking.into())),
+            ("made", Tag::Byte(a.made.into())),
+        ]);
+        if let Tag::Compound(c) = &mut tag {
+            if a.menu > 0 {
+                c.insert("menu".into(), Tag::Int(a.menu as i32));
+            }
+            if let Some((model, texture)) = &a.model {
+                c.insert("model".into(), Tag::String(model.as_str().into()));
+                c.insert("texture".into(), Tag::String(texture.as_str().into()));
+            }
+            if let Some(a) = &a.animation {
+                let anim = Tag::compound([
+                    ("name", Tag::String(a.name.as_str().into())),
+                    ("start", Tag::Long(a.start)),
+                    ("speed", Tag::Float(a.speed.to_bits())),
+                    ("mode", Tag::Byte(a.mode as i8)),
+                ]);
+                c.insert("animation".into(), anim);
+            }
+        }
+        self.nbt.insert(key, tag);
+        if was_bound || a.menu > 0 {
+            self.data = a.menu_data();
+        }
+        Ok(())
+    }
+    /// API 49: after a load, a bound attachment's menu data again (`data` is
+    /// never saved).
+    pub fn refresh_menu_data(&mut self) {
+        if let Ok(Some(a)) = self.attachment()
+            && a.menu > 0
+        {
+            self.data = a.menu_data();
+        }
     }
 
     pub fn new(fields: ModBlockEntityFields) -> Self {
@@ -796,6 +997,117 @@ pub struct CommandBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn api49_attachment_roundtrips_and_newer_versions_stay_as_saved() {
+        let mut m = ModBlockEntity::default();
+        assert_eq!(m.attachment(), Ok(None));
+        let a = ModAttachment {
+            owner: "machine".into(),
+            slots: vec![1, -2, i32::MAX],
+            data: vec![0, 255, 7],
+            ticking: true,
+            made: false,
+            menu: 0,
+            model: None,
+            animation: None,
+        };
+        m.set_attachment(Some(&a)).unwrap();
+        assert_eq!(m.attachment(), Ok(Some(a.clone())));
+        let mut modelled = a.clone();
+        modelled.model = Some(("ruby:forge".into(), "ruby:entity/forge".into()));
+        m.set_attachment(Some(&modelled)).unwrap();
+        assert_eq!(m.attachment(), Ok(Some(modelled.clone())));
+        // API 54: its animation, saved; out of bounds it is never written.
+        let mut animated = modelled.clone();
+        animated.animation = Some(AttachedAnimation {
+            name: "animation.forge.spin".into(),
+            start: -5,
+            speed: 0.25,
+            mode: 2,
+        });
+        m.set_attachment(Some(&animated)).unwrap();
+        assert_eq!(m.attachment(), Ok(Some(animated.clone())));
+        for (speed, mode) in [(f32::NAN, 0), (17.0, 0), (1.0, 4)] {
+            let mut bad = animated.clone();
+            bad.animation.as_mut().unwrap().speed = speed;
+            bad.animation.as_mut().unwrap().mode = mode;
+            assert!(m.set_attachment(Some(&bad)).is_err());
+        }
+        assert_eq!(m.attachment(), Ok(Some(animated)));
+        let mut big = a.clone();
+        big.slots = vec![0; 9];
+        assert!(m.set_attachment(Some(&big)).is_err());
+        big.slots.clear();
+        big.data = vec![0; 4097];
+        assert!(m.set_attachment(Some(&big)).is_err());
+        m.set_attachment(None).unwrap();
+        assert_eq!(m.attachment(), Ok(None));
+        // A newer save: kept byte for byte, never read or overwritten.
+        let newer = Tag::compound([("version", Tag::Int(2)), ("x", Tag::Long(5))]);
+        m.nbt.insert(ATTACHMENT_KEY.into(), newer.clone());
+        assert!(m.attachment().unwrap_err().contains("version 2"));
+        assert!(m.set_attachment(Some(&a)).is_err());
+        assert!(m.set_attachment(None).is_err());
+        assert_eq!(m.nbt.get(&ATTACHMENT_KEY.into()), Some(&newer));
+        m.nbt.insert(
+            ATTACHMENT_KEY.into(),
+            Tag::compound([("version", Tag::Int(1))]),
+        );
+        assert!(m.attachment().is_err());
+    }
+
+    #[test]
+    fn api49_a_bound_menu_shows_clamped_slots_and_unbinding_clears_them() {
+        let mut m = ModBlockEntity::default();
+        let mut a = ModAttachment {
+            owner: "machine".into(),
+            slots: vec![200, 40_000, -40_000],
+            ..Default::default()
+        };
+        m.set_attachment(Some(&a)).unwrap();
+        // Unbound: the block's own menu data stays the block's.
+        m.data = vec![5];
+        m.set_attachment(Some(&a)).unwrap();
+        assert_eq!(m.data, [5]);
+        a.menu = 4;
+        m.set_attachment(Some(&a)).unwrap();
+        assert_eq!(m.data, [200, 32767, -32768, 0]);
+        assert_eq!(m.attachment().unwrap().unwrap().menu, 4);
+        // Slots move, the menu data follows.
+        a.slots = vec![1, 2, 3, 4, 5];
+        m.set_attachment(Some(&a)).unwrap();
+        assert_eq!(m.data, [1, 2, 3, 4]);
+        // `data` is not saved: a load rebuilds it from the saved binding.
+        m.data.clear();
+        m.refresh_menu_data();
+        assert_eq!(m.data, [1, 2, 3, 4]);
+        a.menu = 9;
+        assert!(m.set_attachment(Some(&a)).is_err());
+        m.nbt.insert(
+            ATTACHMENT_KEY.into(),
+            Tag::compound([
+                ("version", Tag::Int(1)),
+                ("owner", Tag::String("machine".into())),
+                ("slots", Tag::IntArray(vec![])),
+                ("data", Tag::ByteArray(vec![])),
+                ("ticking", Tag::Byte(0)),
+                ("made", Tag::Byte(0)),
+                ("menu", Tag::Int(9)),
+            ]),
+        );
+        assert!(m.attachment().is_err());
+        a.menu = 4;
+        m.nbt.remove(&ATTACHMENT_KEY.into());
+        m.set_attachment(Some(&a)).unwrap();
+        a.menu = 0;
+        m.set_attachment(Some(&a)).unwrap();
+        assert!(m.data.is_empty());
+        a.menu = 2;
+        m.set_attachment(Some(&a)).unwrap();
+        m.set_attachment(None).unwrap();
+        assert!(m.data.is_empty());
+    }
 
     #[test]
     fn a_mod_block_entitys_revision_moves_with_each_change_and_only_then() {

@@ -28,8 +28,8 @@ use {
         ui,
     },
     horizon_mods::{
-        Clock, ModKey, Mods, Output, Player, Runs, ServerPlayer, Snapshot, Status, UiScreen,
-        UiWidget,
+        Clock, IncomingChat, IncomingChatDecision, ModKey, Mods, Output, Player, Runs,
+        ServerPlayer, Snapshot, Status, UiScreen, UiWidget,
     },
     std::time::Instant,
     winit::{event::MouseButton, keyboard::KeyCode},
@@ -127,6 +127,10 @@ pub(super) struct ModsState {
     /// Server mods' `world.set-loot-table`: dimension, container, table, after the block writes.
     #[cfg(feature = "mods")]
     pub(super) loot_writes: Vec<(String, (i32, i32, i32), String)>,
+    /// API 50: running mods with `entity-attributes` last tick; a mod gone
+    /// from it has its modifiers removed from loaded mobs.
+    #[cfg(feature = "mods")]
+    pub(super) attribute_owners: Vec<String>,
     /// A running server mod has capability `entities`: its calls get the
     /// loaded mobs to read.
     #[cfg(feature = "mods")]
@@ -393,6 +397,7 @@ pub(super) fn installed_on_disk(dev: &[std::path::PathBuf]) -> Vec<mod_list::Ins
                         .capabilities
                         .contains(&horizon_mods::Capability::Registries),
                     native: None,
+                    http_hosts: m.http_hosts.iter().cloned().collect(),
                 }
             }
             Err(e) => mod_list::Installed {
@@ -408,6 +413,7 @@ pub(super) fn installed_on_disk(dev: &[std::path::PathBuf]) -> Vec<mod_list::Ins
                 has_settings: false,
                 content: false,
                 native: None,
+                http_hosts: Default::default(),
             },
         })
         .collect()
@@ -452,6 +458,33 @@ fn native_declared() -> &'static (
         (blocks, items)
     })
 }
+/// The ids in `list.enabled` whose current `http-hosts` the player approved
+/// (`grant.<id>`); startup content and data packs read this, not the raw set.
+pub(super) fn consented_ids(list: &mod_list::ModList) -> std::collections::BTreeSet<String> {
+    let here = std::env::current_dir().unwrap_or_default();
+    let asked: Vec<(String, std::collections::BTreeSet<String>)> =
+        horizon_mods::find(&here.join(mod_list::DIR))
+            .iter()
+            .filter_map(|p| horizon_mods::Package::read(p).ok())
+            .map(|p| (p.manifest.id, p.manifest.http_hosts.into_iter().collect()))
+            .collect();
+    consented_from(list, &asked)
+}
+
+fn consented_from(
+    list: &mod_list::ModList,
+    asked: &[(String, std::collections::BTreeSet<String>)],
+) -> std::collections::BTreeSet<String> {
+    list.enabled
+        .iter()
+        .filter(|id| {
+            let hosts = asked.iter().find(|(a, _)| a == *id).map(|(_, h)| h.clone());
+            list.consented(id, &hosts.unwrap_or_default())
+        })
+        .cloned()
+        .collect()
+}
+
 /// The native mods' standalone models (`native_standalone_models`), set once
 /// before the resources first load.
 pub(super) fn register_standalone_models() {
@@ -819,6 +852,7 @@ fn not_built(dir: &std::path::Path, built: &str, rows: &[Installed]) -> Vec<Inst
                 has_settings: false,
                 content: false,
                 native: None,
+                http_hosts: Default::default(),
             });
         }
     }
@@ -908,12 +942,26 @@ impl Game<'_> {
         // A native implementation built into this game takes over its own id.
         let mut native = Vec::new();
         self.native_mods(&mut native);
-        let enabled = self.settings.mods.enabled.clone();
+        // A mod whose manifest asks for `http-hosts` other than the ones the player
+        // approved stays off until it is turned on again.
+        let asked: Vec<(String, std::collections::BTreeSet<String>)> = paths
+            .iter()
+            .filter_map(|p| horizon_mods::Package::read(p).ok())
+            .map(|p| (p.manifest.id, p.manifest.http_hosts.into_iter().collect()))
+            .collect();
+        let mods_list = self.settings.mods.clone();
         let on = |id: &str| {
-            (enabled.contains(id) || dev_ids.iter().any(|d| d == id))
+            let hosts = asked
+                .iter()
+                .find(|(a, _)| a == id)
+                .map(|(_, h)| h.clone())
+                .unwrap_or_default();
+            ((mods_list.enabled.contains(id) && mods_list.consented(id, &hosts))
+                || dev_ids.iter().any(|d| d == id))
                 && !native.iter().any(|m| m.id == id)
         };
         self.return_client_world();
+        self.clear_mod_displays();
         self.mods.mods = Mods::default();
         // `init` may define particle effects, checked against the loaded sprite sets.
         let particle_sets = self.mod_particle_sets();
@@ -924,7 +972,10 @@ impl Game<'_> {
         // The mods' `init` may read the world (capability `world-read`).
         self.lend_client_world(true);
         let runs = self.mod_runs();
+        self.lend_initial_mod_displays();
+        self.refresh_mod_registries();
         self.mods.mods.load_into(runs, &paths, on, vanilla_command);
+        self.return_mod_displays();
         self.return_client_world();
         self.forget_client_world();
         self.ensure_mod_canvas_page();
@@ -980,6 +1031,7 @@ impl Game<'_> {
                         has_settings: false,
                         content: false,
                         native: None,
+                        http_hosts: Default::default(),
                     };
                 };
                 // What it may do first: the row cuts long descriptions.
@@ -1004,6 +1056,7 @@ impl Game<'_> {
                         .capabilities
                         .contains(&horizon_mods::Capability::Registries),
                     native: None,
+                    http_hosts: m.http_hosts.iter().cloned().collect(),
                 }
             })
             .collect();
@@ -1148,6 +1201,10 @@ impl Game<'_> {
             clock,
             gui_size: self.gui_size(),
             held: self.wasm_held(),
+            held_details: self.wasm_held_details(),
+            objectives: self.mod_objectives(),
+            scoreboard: self.mod_scoreboard(),
+            tab: self.mod_tab_list(),
             frame: self.frame_reading(),
             mappings,
             cps,
@@ -1221,6 +1278,7 @@ impl Game<'_> {
             placing: self.mod_recipe_screen(),
             creative: self.creative,
             world_id: self.mod_world_id(),
+            mob_attributes: Default::default(),
         }
     }
     /// The first block along the player's view within
@@ -1382,7 +1440,9 @@ impl Game<'_> {
         }
         self.mods.checked = Some(Instant::now());
         self.lend_client_world(true);
+        self.lend_mod_displays();
         let reloaded = self.with_mod_container(|mods| mods.reload_changed(vanilla_command));
+        self.return_mod_displays();
         self.return_client_world();
         self.forget_client_world();
         if reloaded {
@@ -1444,6 +1504,14 @@ impl Game<'_> {
         self.with_mod_container(|mods| mods.chat(line));
         self.return_client_world();
         self.show_mod_output();
+    }
+    /// API 55: pre-display filtering; the caller drains output on its way out,
+    /// including suppression and a stopped guest.
+    pub(super) fn mods_incoming_chat(&mut self, message: IncomingChat) -> IncomingChatDecision {
+        self.lend_client_world(false);
+        let decision = self.with_mod_container(|mods| mods.incoming_chat(message));
+        self.return_client_world();
+        decision
     }
     /// What mods showed: client mods' lines into the chat, server mods'
     /// to their players.
@@ -1509,6 +1577,7 @@ impl Game<'_> {
                     Text::literal(line).with_color(text::RED)
                 }
                 server @ (Output::Tell { .. }
+                | Output::TellRich { .. }
                 | Output::Broadcast { .. }
                 | Output::Reply { .. }
                 | Output::SetBlocks { .. }
@@ -1518,9 +1587,12 @@ impl Game<'_> {
                 | Output::GiveItemWithComponents { .. }
                 | Output::Menu(_)
                 | Output::MachineStackWrite(_)
+                | Output::ItemTransfer(_)
                 | Output::EnergyChange(_)
                 | Output::NetMessage(_)
                 | Output::BlockDataWrite(_)
+                | Output::BlockEntityWrite(_)
+                | Output::AttributeModifier { .. }
                 | Output::BreakProgress { .. }
                 | Output::StorageDataWrite(_)
                 | Output::SpawnItemWithData { .. }
@@ -2963,5 +3035,29 @@ mod frame_gate_tests {
             handed += gate.step(ms(frame), rate).unwrap_or_default();
         }
         assert_eq!(handed, elapsed);
+    }
+}
+
+#[cfg(test)]
+mod consent_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// Startup content and data packs read `consented_from`: an enabled http mod
+    /// with no approval, or an approval of other hosts, is left out.
+    #[test]
+    fn unconsented_http_mod_is_not_enabled() {
+        let hosts = |h: &[&str]| h.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+        let mut list = mod_list::ModList::default();
+        list.enabled.extend(["net".to_owned(), "plain".to_owned()]);
+        let asked = [
+            ("net".to_owned(), hosts(&["a.example"])),
+            ("plain".to_owned(), hosts(&[])),
+        ];
+        assert_eq!(consented_from(&list, &asked), hosts(&["plain"]));
+        list.granted.insert("net".into(), hosts(&["b.example"]));
+        assert_eq!(consented_from(&list, &asked), hosts(&["plain"]));
+        list.granted.insert("net".into(), hosts(&["a.example"]));
+        assert_eq!(consented_from(&list, &asked), hosts(&["net", "plain"]));
     }
 }

@@ -184,6 +184,44 @@ pub(super) mod run {
     }
 
     /// A mob as capability `entities` reads it.
+    /// API 50: what `entity-attributes` reads of a mob; vanilla's own modifiers are left out.
+    fn mob_attributes(m: &Mob) -> horizon_mods::MobAttributes {
+        use horizon_client::mobs::finalize::{self, Attr, Op};
+        use horizon_mods::AttributeOperation as O;
+        let values = (horizon_mods::MOB_ATTRIBUTES.iter())
+            .filter_map(|n| Some((n.to_string(), finalize::value(m, Attr::from_name(n)?))))
+            .collect();
+        let modifiers = (m.extra.attributes.iter())
+            .flat_map(|s| &s.modifiers)
+            .filter(|x| !x.id.starts_with("minecraft:"))
+            .map(|x| horizon_mods::AttributeModifier {
+                attribute: x.attr.name().into(),
+                id: x.id.to_string(),
+                amount: x.amount,
+                operation: match x.op {
+                    Op::AddValue => O::AddValue,
+                    Op::AddMultipliedBase => O::AddMultipliedBase,
+                    Op::AddMultipliedTotal => O::AddMultipliedTotal,
+                },
+            })
+            .collect();
+        horizon_mods::MobAttributes {
+            mob: m.id,
+            values,
+            modifiers,
+        }
+    }
+    /// A host-checked `loot-tables` edit as the loot engines take it.
+    pub(in crate::game) fn loot_edit(
+        edit: horizon_mods::LootEdit,
+    ) -> horizon_world::loot::ModLootEdit {
+        horizon_world::loot::ModLootEdit {
+            remove: edit.remove,
+            add: (edit.add.into_iter())
+                .map(|a| (a.item, a.count.min(i32::MAX as u32) as i32, a.chance))
+                .collect(),
+        }
+    }
     fn mod_entity(m: &Mob, dimension: &str, rider: Option<&String>) -> ModEntity {
         ModEntity {
             id: m.id,
@@ -244,6 +282,7 @@ pub(super) mod run {
             (String, (i32, i32, i32), String),
             Result<horizon_mods::BlockDataImage, String>,
         >,
+        block_entities: super::super::server_mod_block_entities::BlockEntitySnapshot,
         items: std::sync::Arc<std::collections::HashMap<String, u32>>,
         resources: std::path::PathBuf,
         world_root: std::path::PathBuf,
@@ -261,6 +300,16 @@ pub(super) mod run {
                 .get(&(dimension.into(), (pos.x, pos.y, pos.z), mod_id.into()))
                 .cloned()
                 .unwrap_or_else(|| Err("no content block inventory at loaded position".into()))
+        }
+        fn block_entity(
+            &self,
+            dimension: &str,
+            pos: horizon_mods::BlockChangePos,
+        ) -> Result<Option<horizon_mods::BlockEntityImage>, String> {
+            self.block_entities
+                .get(&(dimension.into(), (pos.x, pos.y, pos.z)))
+                .cloned()
+                .transpose()
         }
         fn storage(&mut self) -> Option<&mut horizon_mods::StorageView> {
             Some(&mut self.storage)
@@ -758,6 +807,154 @@ pub(super) mod run {
             (used, rich)
         }
 
+        pub(in crate::game) fn begin_player_damage(
+            &mut self,
+        ) -> Option<super::super::server_mod_events::damage::Scope> {
+            use super::super::server_mod_events::damage;
+            if !damage::available()
+                || !self.hears_players()
+                || !self
+                    .mods
+                    .mods
+                    .wants_behaviour(horizon_mods::BehaviourFamily::PlayerDamage, "")
+            {
+                return None;
+            }
+            let p = self.player.as_ref()?;
+            let entity = p.entity_id;
+            let player = ServerPlayer {
+                id: self
+                    .lan_acting_uuid
+                    .map(uuid_string)
+                    .unwrap_or_else(|| self.player_uuid_string()),
+                name: self.acting_player_name().to_owned(),
+                dimension: self.dim.id().to_owned(),
+                x: p.position.x,
+                y: p.position.y,
+                z: p.position.z,
+                game_mode: mode(self.mode_id()),
+                health: p.health.health(),
+            };
+            let mut players = self.server_players(None);
+            players.retain(|p| p.id != player.id);
+            players.push(player.clone());
+            let snapshot = self.server_snapshot(players, None);
+            self.mods.mods.set_snapshot(snapshot);
+            Some(damage::enter(
+                std::mem::take(&mut self.mods.mods),
+                entity,
+                player,
+            ))
+        }
+        pub(in crate::game) fn end_player_damage(
+            &mut self,
+            scope: Option<super::super::server_mod_events::damage::Scope>,
+        ) {
+            if let Some(scope) = scope {
+                self.mods.mods = scope.finish();
+            }
+        }
+
+        pub(in crate::game) fn mod_item_dropped(
+            &mut self,
+            stack: &horizon_client::items::ItemStack,
+        ) -> bool {
+            self.mod_behaviour(
+                horizon_mods::BehaviourFamily::ItemDropped,
+                "",
+                |mods, player| {
+                    let Some(stack) = super::super::server_mod_world::encode_machine_stack(stack)
+                    else {
+                        return false;
+                    };
+                    mods.item_dropped(
+                        player,
+                        &horizon_mods::DeathStack {
+                            item: stack.item,
+                            count: stack.count,
+                            components: stack.components,
+                        },
+                    )
+                },
+            )
+        }
+
+        pub(in crate::game) fn mod_command_executing(
+            &mut self,
+            mut host: Option<&mut LanHost>,
+            sender: Option<u128>,
+            line: &str,
+        ) -> horizon_mods::CommandDecision {
+            use horizon_mods::{BehaviourFamily, CommandDecision};
+            if !self.hears_players()
+                || !self
+                    .mods
+                    .mods
+                    .wants_behaviour(BehaviourFamily::CommandExecuting, "")
+            {
+                return CommandDecision::Allow;
+            }
+            let players = self.server_players(host.as_deref());
+            let player = sender
+                .and_then(|id| players.iter().find(|p| p.id == uuid_string(id)))
+                .cloned();
+            let snapshot = self.server_snapshot(players, host.as_deref());
+            self.mods.mods.set_snapshot(snapshot);
+            self.lend_world(host.as_deref());
+            let result = self.with_machine_mods(host.as_deref_mut(), |mods| {
+                mods.command_executing(player.as_ref(), line.trim_start_matches('/'))
+            });
+            self.return_world();
+            self.route_mod_output(host);
+            result
+        }
+
+        /// API 49: server mods' ticking block entities, with the world lent
+        /// so the callback can read and write them.
+        pub(in crate::game) fn mod_block_entity_ticks(&mut self) {
+            if !self.mods.mods.wants_block_entity_ticks() {
+                return;
+            }
+            let ticks = self.mod_block_entity_tick_snapshot();
+            if ticks.is_empty() {
+                return;
+            }
+            let players = self.server_players(self.lan.as_ref());
+            let snapshot = self.server_snapshot(players, None);
+            self.mods.mods.set_snapshot(snapshot);
+            self.lend_world(None);
+            self.with_machine_mods(None, |mods| mods.block_entity_ticks(ticks));
+            self.return_world();
+            self.show_mod_output();
+        }
+
+        pub(in crate::game) fn mod_entity_died(
+            &mut self,
+            mut host: Option<&mut LanHost>,
+            id: i32,
+            kind: &str,
+        ) {
+            use horizon_mods::BehaviourFamily;
+            if !self.hears_players()
+                || !self
+                    .mods
+                    .mods
+                    .wants_behaviour(BehaviourFamily::EntityDied, "")
+            {
+                return;
+            }
+            let players = self.server_players(host.as_deref());
+            let snapshot = self.server_snapshot(players, host.as_deref());
+            self.mods.mods.set_snapshot(snapshot);
+            let dimension = self.dim.id().to_owned();
+            self.lend_world(host.as_deref());
+            self.with_machine_mods(host.as_deref_mut(), |mods| {
+                mods.entity_died(&dimension, id, kind)
+            });
+            self.return_world();
+            self.route_mod_output(host);
+        }
+
         pub(in crate::game) fn guest_mod_chat_filter(
             &mut self,
             host: &mut LanHost,
@@ -982,6 +1179,7 @@ pub(super) mod run {
         /// Lends the levels' chunks to capability `world` for the calls up to
         /// [`Game::return_world`], when a running server mod has it.
         fn lend_world(&mut self, host: Option<&LanHost>) {
+            self.lend_mod_displays();
             if !self.mods.world {
                 return;
             }
@@ -1016,6 +1214,11 @@ pub(super) mod run {
                 })
                 .clone();
             let block_data = self.mod_block_data_snapshot(&self.mods.mods.block_data_mods());
+            let block_entities = if self.mods.mods.wants_block_entities() {
+                self.mod_block_entity_snapshot()
+            } else {
+                Default::default()
+            };
             let mut dims = vec![(self.dim.id(), std::mem::take(&mut self.world.chunks))];
             for (dim, chunks) in self.levels.parked_chunks() {
                 dims.push((dim.id(), std::mem::take(chunks)));
@@ -1032,6 +1235,7 @@ pub(super) mod run {
                     .clone(),
                 biomes,
                 block_data,
+                block_entities,
                 dims,
                 containers,
                 machine_stacks,
@@ -1050,12 +1254,33 @@ pub(super) mod run {
             mut host: Option<&mut LanHost>,
             run: impl FnOnce(&mut horizon_mods::Mods) -> R + Send,
         ) -> R {
-            if !self.mods.mods.wants_machines() {
+            if !self.mods.mods.wants_machines() && !self.mods.mods.wants_advancements() {
                 return run(&mut self.mods.mods);
             }
+            let displays = self.mods.mods.server_display_loan();
             let mut mods = std::mem::take(&mut self.mods.mods);
-            let result = mods.with_machines(
+            let result = mods.with_server_requests(
                 |request, world| {
+                    use horizon_mods::{ServerReply, ServerRequest};
+                    let Some(world) = world else {
+                        let data = displays.take();
+                        let had_displays = data.is_some();
+                        if let Some(data) = data {
+                            self.restore_mod_displays(data);
+                        }
+                        let result = match request {
+                            ServerRequest::Advancement(request) => self
+                                .wasm_advancement(request, host.as_deref_mut())
+                                .map(ServerReply::Advancement),
+                            ServerRequest::Destroy(_) | ServerRequest::FakePlayer(_) => {
+                                Err("world unavailable".into())
+                            }
+                        };
+                        if had_displays {
+                            displays.lend(self.take_mod_displays());
+                        }
+                        return result;
+                    };
                     let world: &mut dyn std::any::Any = world;
                     let lent = world
                         .downcast_mut::<LentWorld>()
@@ -1064,7 +1289,26 @@ pub(super) mod run {
                     // loan, run the existing engine helper on its owning thread, then
                     // refresh the loan. No Game reference enters a Wasmtime Store.
                     self.swap_lent_chunks(lent);
-                    let result = self.wasm_destroy(request, host.as_deref_mut());
+                    let had_displays = if let Some(data) = displays.take() {
+                        self.restore_mod_displays(data);
+                        true
+                    } else {
+                        false
+                    };
+                    let result = match request {
+                        ServerRequest::Destroy(request) => self
+                            .wasm_destroy(request, host.as_deref_mut())
+                            .map(ServerReply::Destroyed),
+                        ServerRequest::Advancement(request) => self
+                            .wasm_advancement(request, host.as_deref_mut())
+                            .map(ServerReply::Advancement),
+                        ServerRequest::FakePlayer(request) => self
+                            .wasm_fake_player(request, host.as_deref_mut())
+                            .map(ServerReply::FakePlayer),
+                    };
+                    if had_displays {
+                        displays.lend(self.take_mod_displays());
+                    }
                     let ids: Vec<String> = lent
                         .block_data
                         .keys()
@@ -1103,6 +1347,7 @@ pub(super) mod run {
 
         /// Puts back the chunks [`Game::lend_world`] lent.
         fn return_world(&mut self) {
+            self.return_mod_displays();
             let Some(view) = self.mods.mods.take_world() else {
                 return;
             };
@@ -1281,6 +1526,14 @@ pub(super) mod run {
                 let kinds = kinds.filter(|k| !k.starts_with("minecraft:")).cloned();
                 snapshot.mob_kinds = kinds.collect::<Vec<_>>().into();
             }
+            if self.mods.mods.wants_attributes() {
+                let parked = self.levels.all_parked_mobs().flat_map(|(_, ms)| ms.iter());
+                snapshot.mob_attributes = (self.mobs.iter().chain(parked))
+                    .filter(|m| m.alive() && !m.removed)
+                    .map(mob_attributes)
+                    .collect::<Vec<_>>()
+                    .into();
+            }
             if self.mods.entities || self.mods.world || self.mods.mods.wants_players() {
                 let root = &self.options.resources;
                 if self
@@ -1336,6 +1589,34 @@ pub(super) mod run {
 
         /// Carries out server mods' orders to the mobs of the level in place, in order;
         /// those to mobs of another level wait for it, and those to mobs gone are dropped.
+        /// API 50, once per server tick: hand the running mods' loot edits to
+        /// the loot engines when they changed, and remove the modifiers of
+        /// mods that stopped (or lost `entity-attributes`) from loaded mobs.
+        pub(in crate::game) fn sync_mod_loot_and_attributes(&mut self) {
+            if let Some(edits) = self.mods.mods.take_loot_edits() {
+                let mut by_table: std::collections::HashMap<_, Vec<_>> = Default::default();
+                for (table, edit) in edits {
+                    by_table.entry(table).or_default().push(loot_edit(edit));
+                }
+                horizon_world::loot::set_mod_loot_edits(by_table);
+            }
+            let owners = self.mods.mods.attribute_owners();
+            let gone: Vec<String> = (self.mods.attribute_owners.iter())
+                .filter(|o| !owners.contains(o))
+                .cloned()
+                .collect();
+            self.mods.attribute_owners = owners;
+            if gone.is_empty() {
+                return;
+            }
+            let parked = self.levels.all_parked_mobs_mut();
+            for m in self.mobs.iter_mut().chain(parked) {
+                for id in &gone {
+                    horizon_client::mobs::orders::strip_mod_modifiers(m, id);
+                }
+            }
+        }
+
         pub(in crate::game) fn apply_mod_orders(&mut self) {
             self.apply_mod_item_drops();
             self.apply_mod_spawns();
@@ -1366,7 +1647,8 @@ pub(super) mod run {
                     Output::Strike { mob, .. }
                     | Output::Tame { mob, .. }
                     | Output::MobEffect { mob, .. }
-                    | Output::MobPush { mob, .. } => *mob,
+                    | Output::MobPush { mob, .. }
+                    | Output::AttributeModifier { mob, .. } => *mob,
                     _ => continue,
                 };
                 if self
@@ -1384,6 +1666,28 @@ pub(super) mod run {
                         Output::MobPush { mob, velocity } => {
                             if let Some(i) = self.mobs.iter().position(|m| m.id == mob) {
                                 self.apply_mod_order(i, EntityOrder::Push(velocity));
+                            }
+                        }
+                        Output::AttributeModifier {
+                            mob,
+                            attribute,
+                            id,
+                            change,
+                        } => {
+                            use horizon_client::mobs::finalize::Op;
+                            use horizon_mods::AttributeOperation as O;
+                            let change = change.map(|(amount, op)| {
+                                let op = match op {
+                                    O::AddValue => Op::AddValue,
+                                    O::AddMultipliedBase => Op::AddMultipliedBase,
+                                    O::AddMultipliedTotal => Op::AddMultipliedTotal,
+                                };
+                                (amount, op)
+                            });
+                            if let Some(m) = self.mobs.iter_mut().find(|m| m.id == mob) {
+                                horizon_client::mobs::orders::mod_modifier(
+                                    m, &attribute, id, change,
+                                );
                             }
                         }
                         Output::Tame { mob, owner } => {
@@ -1912,7 +2216,9 @@ pub(super) mod run {
                         })
                     }
                     Output::BlockDataWrite(plan) => plan.dimension == dim,
+                    Output::BlockEntityWrite(plan) => plan.dimension == dim,
                     Output::MachineStackWrite(plan) => plan.dimension == dim,
+                    Output::ItemTransfer(plan) => plan.dimension == dim,
                     Output::EnergyChange(plan) => plan.dimension == dim,
                     Output::BreakProgress { dimension, .. }
                     | Output::SetContainer { dimension, .. }
@@ -2002,6 +2308,10 @@ pub(super) mod run {
                         self.apply_mod_storage_move(plan, host.as_deref_mut())
                     }
                     Output::BlockDataWrite(plan) => self.apply_mod_block_data(plan),
+                    Output::BlockEntityWrite(plan) => self.apply_mod_block_entity(plan),
+                    Output::ItemTransfer(plan) => {
+                        self.apply_mod_item_transfer(plan, host.as_deref_mut())
+                    }
                     Output::MachineStackWrite(plan) => {
                         self.apply_mod_machine_stacks(plan, host.as_deref_mut())
                     }
@@ -2261,8 +2571,15 @@ pub(super) mod run {
             };
             let id = uuid_string(g.uuid);
             if quiet {
+                let (uuid, name) = (g.uuid, g.name.clone());
+                if matches!(
+                    self.mod_command_executing(Some(host), Some(uuid), line),
+                    horizon_mods::CommandDecision::Veto(_)
+                ) {
+                    return false;
+                }
                 let mut canceled = false;
-                self.native_player_command(g.uuid, &g.name, line, &mut canceled, &mut Vec::new());
+                self.native_player_command(uuid, &name, line, &mut canceled, &mut Vec::new());
                 if canceled {
                     return false;
                 }
@@ -2348,6 +2665,11 @@ pub(super) mod run {
             match output {
                 Output::Tell { name, player, text } => {
                     self.tell_server_player(host, &player, named(&name, text));
+                }
+                Output::TellRich { name, player, text } => {
+                    let mut line = Text::literal(format!("[{name}] ")).with_color(text::GRAY);
+                    line.push(text);
+                    self.tell_server_player(host, &player, line);
                 }
                 Output::Reply {
                     player,
@@ -2470,7 +2792,8 @@ pub(super) mod run {
                 op @ (Output::Strike { .. }
                 | Output::Tame { .. }
                 | Output::MobEffect { .. }
-                | Output::MobPush { .. }) => {
+                | Output::MobPush { .. }
+                | Output::AttributeModifier { .. }) => {
                     if self.mods.entity_operations.len() < MAX_QUEUED_ORDERS {
                         self.mods.entity_operations.push(op);
                     }
@@ -2511,7 +2834,9 @@ pub(super) mod run {
                     self.mods.mods.receive_net(message);
                 }
                 operation @ (Output::BlockDataWrite(_)
+                | Output::BlockEntityWrite(_)
                 | Output::MachineStackWrite(_)
+                | Output::ItemTransfer(_)
                 | Output::EnergyChange(_)
                 | Output::BreakProgress { .. }
                 | Output::GiveItemWithData { .. }
@@ -2832,4 +3157,33 @@ impl super::GameLevel<'_> {
         _state: horizon_world::registry::BlockStateId,
     ) {
     }
+}
+
+/// API 48: the server mods' player-damage hook for `native_hooks::hurt_server`.
+/// Lives here (a helper file, not a hook file) so the calling site in
+/// `native_hooks.rs` stays free of `cfg` and macros, which horizon-mixins
+/// forbids (`tests::hook_points_stay_hookable`).
+#[cfg(feature = "mods")]
+pub(super) fn hurt_player(
+    player: bool,
+    entity: i32,
+    causing: i32,
+    source: &str,
+    amount: &mut f32,
+    canceled: &mut bool,
+) {
+    if !*canceled && player {
+        *canceled = super::server_mod_events::damage::hurt(entity, causing, source, amount);
+    }
+}
+
+#[cfg(not(feature = "mods"))]
+pub(super) fn hurt_player(
+    _player: bool,
+    _entity: i32,
+    _causing: i32,
+    _source: &str,
+    _amount: &mut f32,
+    _canceled: &mut bool,
+) {
 }

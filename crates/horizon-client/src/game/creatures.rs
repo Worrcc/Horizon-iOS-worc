@@ -1379,6 +1379,8 @@ impl Game<'_> {
         if self.mob_death_canceled(m) {
             return;
         }
+        #[cfg(feature = "mods")]
+        self.mod_entity_died(None, m.id as i32, &m.kind.id);
         // LivingEntity.die: a sleeper gets up, and its bed is free again.
         if let Some(bed) = horizon_client::mobs::villager::sleeping_pos(m) {
             self.wake_villager(m.id);
@@ -3762,6 +3764,9 @@ impl Game<'_> {
         // The hit's own push, held back until after the shield's (`hurtServer`
         // runs `applyItemBlocking` before `dealDefaultKnockback`).
         let mut default_push: Option<([f64; 2], HurtSource<'_>)> = None;
+
+        #[cfg(feature = "mods")]
+        let damage_scope = self.begin_player_damage();
         if let Some(player) = self.player.as_mut()
             && let Some(id) = self.health_resources.damage.id(damage_type)
             && let Ok(o) = player.hurt_caused_by(
@@ -3806,6 +3811,9 @@ impl Game<'_> {
                 self.thorns(a);
             }
         }
+
+        #[cfg(feature = "mods")]
+        self.end_player_damage(damage_scope);
         // LivingEntity.hurtServer: ENTITY_HURT_PLAYER, unless it returned
         // early (invulnerable, or inside the hurt cooldown).
         // A hit a native mod canceled records no damage (hurtServer never ran).
@@ -3909,6 +3917,9 @@ impl Game<'_> {
         self.give_player_effect("minecraft:wither", 40, 0);
     }
     pub(super) fn hurt_player_by(&mut self, damage_type: &str, amount: f32) {
+        #[cfg(feature = "mods")]
+        let damage_scope = self.begin_player_damage();
+
         let mut canceled = false;
         if !self.creative
             && let Some(player) = self.player.as_mut()
@@ -3923,6 +3934,9 @@ impl Game<'_> {
         {
             canceled = o.canceled;
         }
+
+        #[cfg(feature = "mods")]
+        self.end_player_damage(damage_scope);
         self.combat.forget_noted(canceled);
     }
     /// `Player.aiStep` touching arrows in its box grown by (1, 0.5, 1):

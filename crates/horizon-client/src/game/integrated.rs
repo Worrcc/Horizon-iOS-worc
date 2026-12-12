@@ -1023,6 +1023,8 @@ impl Game<'_> {
             Some(s) => s.tasks.try_iter().collect(),
             None => return,
         };
+        #[cfg(feature = "mods")]
+        let _damage_tick = super::server_mod_events::damage::tick_scope(true);
         for task in tasks {
             task(self);
             self.apply_publish();

@@ -8136,7 +8136,7 @@ pub(super) fn knockback(pushed: Hurting<'_>, knock: &mut Knock) -> bool {
     } else {
         false
     };
-    let (entity, kind, source) = hurt_server_args(pushed);
+    let (entity, kind, _player, source) = hurt_server_args(pushed);
     let HurtSource {
         damage_type,
         causing,
@@ -8208,7 +8208,7 @@ pub(super) fn block_contact(
 /// `native_living_incoming_damage` for the damage code (`health::HURT_SERVER`): whether
 /// it canceled the hit. Its one caller.
 pub(super) fn hurt_server(hurting: Hurting<'_>, amount: &mut f32) -> bool {
-    let (entity, kind, source) = hurt_server_args(hurting);
+    let (entity, kind, player, source) = hurt_server_args(hurting);
     let HurtSource {
         damage_type,
         causing,
@@ -8224,15 +8224,23 @@ pub(super) fn hurt_server(hurting: Hurting<'_>, amount: &mut f32) -> bool {
         amount,
         &mut canceled,
     );
+    super::server_mods::hurt_player(player, entity, causing, damage_type, amount, &mut canceled);
     canceled
 }
-/// `native_living_incoming_damage`'s entity, entity type and source for a hit.
-fn hurt_server_args(hurting: Hurting<'_>) -> (i32, &str, HurtSource<'_>) {
+/// `native_living_incoming_damage`'s entity, entity type and source for a hit,
+/// and whether the hurt was to a player (the WASM damage hook only fires for
+/// them).
+fn hurt_server_args(hurting: Hurting<'_>) -> (i32, &str, bool, HurtSource<'_>) {
     match hurting {
-        Hurting::Player(entity, source) => (entity, "minecraft:player", source),
-        Hurting::Mob(mob, damage) => (mob.id as i32, mob.kind.id.as_str(), mob_source(damage)),
-        Hurting::Dragon(entity, source) => (entity, "minecraft:ender_dragon", source),
-        Hurting::ArmorStand(entity, source) => (entity, "minecraft:armor_stand", source),
+        Hurting::Player(entity, source) => (entity, "minecraft:player", true, source),
+        Hurting::Mob(mob, damage) => (
+            mob.id as i32,
+            mob.kind.id.as_str(),
+            false,
+            mob_source(damage),
+        ),
+        Hurting::Dragon(entity, source) => (entity, "minecraft:ender_dragon", false, source),
+        Hurting::ArmorStand(entity, source) => (entity, "minecraft:armor_stand", false, source),
     }
 }
 /// A mob's damage as its `DamageSource`: the causing entity is known when it
@@ -10225,6 +10233,7 @@ impl Game<'_> {
                 has_settings: false,
                 content: false,
                 native: Some(page),
+                http_hosts: Default::default(),
             });
         }
     }
@@ -11227,9 +11236,9 @@ mod tests {
             causing: 4,
             direct: 0,
         };
-        let player = (2, "minecraft:player", arrow);
+        let player = (2, "minecraft:player", true, arrow);
         assert_eq!(hurt_server_args(Hurting::Player(2, arrow)), player);
-        let dragon = (5, "minecraft:ender_dragon", arrow);
+        let dragon = (5, "minecraft:ender_dragon", false, arrow);
         assert_eq!(hurt_server_args(Hurting::Dragon(5, arrow)), dragon);
     }
 

@@ -1041,6 +1041,7 @@ mod native_pack_tests {
             has_settings: false,
             content: false,
             native: Some(NativePage::default()),
+            http_hosts: Default::default(),
         });
         let owned = "native-horizon_better_visuals";
         assert_eq!(active_pack(owned, &mods), owned);

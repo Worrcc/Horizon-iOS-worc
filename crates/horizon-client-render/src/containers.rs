@@ -2,10 +2,10 @@
 //! kinds, ticking as `AbstractFurnaceBlockEntity.serverTick` with fuel times
 //! from the data-driven `context_int_provider`/`context_float_provider` files.
 pub use crate::chunk::block_entity::{
-    Banner, Beacon, BlockEntity, Brushable, Campfire, ChiseledBookshelf, Crafter, CreakingHeart,
-    EndGateway, Furnace, FurnaceKind, Jukebox, Lectern, MOD_MENUS, ModBlockEntity,
-    ModBlockEntityFields, ModContainer, ModEnergyBuffer, ModFluidTanks, ModRevision, PotentSulfur,
-    Shelf, Skull, SkullSkin,
+    AttachedAnimation, Banner, Beacon, BlockEntity, Brushable, Campfire, ChiseledBookshelf,
+    Crafter, CreakingHeart, EndGateway, Furnace, FurnaceKind, Jukebox, Lectern, MOD_MENUS,
+    ModAttachment, ModBlockEntity, ModBlockEntityFields, ModContainer, ModEnergyBuffer,
+    ModFluidTanks, ModRevision, PotentSulfur, Shelf, Skull, SkullSkin,
 };
 use crate::items::ItemStack;
 use std::collections::HashMap;

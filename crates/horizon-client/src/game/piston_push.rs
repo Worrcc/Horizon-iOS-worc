@@ -142,6 +142,8 @@ impl Game<'_> {
     /// off the ground leaves it airborne, and the next tick's gravity lands it
     /// on the lid instead of a stale ground flag holding it in place.
     fn shulker_push_player(&mut self, movement: Vec3) {
+        #[cfg(feature = "mods")]
+        let damage_scope = self.begin_player_damage();
         let entities = self.player_entity_collisions();
         if let Some(player) = self.player.as_mut() {
             let _ = MotionWorld {
@@ -155,6 +157,8 @@ impl Game<'_> {
             }
             .shulker_box_push(movement);
         }
+        #[cfg(feature = "mods")]
+        self.end_player_damage(damage_scope);
     }
 
     fn push_for_piston(

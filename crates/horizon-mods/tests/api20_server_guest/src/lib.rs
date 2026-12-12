@@ -3,15 +3,33 @@ use horizon_mod_sdk::server::{
     Args, BlockChangePos, BlockPos, BreakOptions, Player, PlayerPoint, Registration, ServerMod,
     TeleportTarget, channel, players, server_hooks, world,
 };
+mod advancements47;
+#[cfg(feature = "anim54")]
+mod anim54;
+#[cfg(feature = "api50")]
+mod api50;
+#[cfg(feature = "blockentities49")]
+mod blockentities49;
+#[cfg(feature = "config")]
+mod config;
 mod death38;
+mod displays46;
+#[cfg(feature = "events48")]
+mod events48;
 mod interop39;
 mod interop41;
 mod lifecycle40;
 mod machine37;
 mod machines30;
+#[cfg(feature = "models51")]
+mod models51;
 mod net42;
 mod player_world31;
 mod recipes36;
+#[cfg(feature = "text52")]
+mod text52;
+#[cfg(feature = "transfer53")]
+mod transfer53;
 mod world36;
 mod worldgen43;
 struct Guest;
@@ -34,6 +52,16 @@ impl ServerMod for Guest {
                 .command("interop41")
                 .command("net42")
                 .command("worldgen43")
+                .command("displays46")
+                .command("advancements47")
+                .command("events48")
+                .command("blockentities49")
+                .command("api50")
+                .command("models51")
+                .command("text52")
+                .command("transfer53")
+                .command("anim54")
+                .command("config")
                 .command("pw31")
                 .command("w36")
                 .command("behaviour29")
@@ -96,6 +124,36 @@ impl ServerMod for Guest {
     fn item_picked_up(&mut self, p: &Player, item: &str) -> horizon_mod_sdk::server::Decision {
         players::tell(&p.id, &format!("pickup {item}"));
         horizon_mod_sdk::server::Decision::Cancel
+    }
+    #[cfg(feature = "events48")]
+    fn player_damage(
+        &mut self,
+        player: &Player,
+        attacker: Option<i32>,
+        amount: f32,
+        damage_type: &str,
+    ) -> horizon_mod_sdk::server::DamageDecision {
+        events48::damage(player, attacker, amount, damage_type)
+    }
+    #[cfg(feature = "events48")]
+    fn command_executing(
+        &mut self,
+        player: Option<&Player>,
+        text: &str,
+    ) -> horizon_mod_sdk::server::CommandDecision {
+        events48::command(player, text)
+    }
+    #[cfg(feature = "events48")]
+    fn item_dropped(
+        &mut self,
+        player: &Player,
+        stack: &horizon_mod_sdk::server::DeathStack,
+    ) -> horizon_mod_sdk::server::Decision {
+        events48::drop(player, stack)
+    }
+    #[cfg(feature = "events48")]
+    fn entity_died(&mut self, dimension: &str, id: i32, kind: &str) {
+        events48::death(dimension, id, kind)
     }
     fn chat_sent_filter(
         &mut self,
@@ -183,6 +241,40 @@ impl ServerMod for Guest {
         }
         if name == "net42" {
             return net42::run(player, args);
+        }
+        if name == "advancements47" {
+            return advancements47::run(player, args);
+        }
+        #[cfg(feature = "api50")]
+        if name == "api50" {
+            return api50::run(args);
+        }
+        #[cfg(feature = "models51")]
+        if name == "models51" {
+            return models51::run(args);
+        }
+        #[cfg(feature = "text52")]
+        if name == "text52" {
+            return text52::run(args);
+        }
+        #[cfg(feature = "transfer53")]
+        if name == "transfer53" {
+            return transfer53::run(args);
+        }
+        #[cfg(feature = "anim54")]
+        if name == "anim54" {
+            return anim54::run(args);
+        }
+        #[cfg(feature = "config")]
+        if name == "config" {
+            return config::run(args);
+        }
+        #[cfg(feature = "blockentities49")]
+        if name == "blockentities49" {
+            return blockentities49::run(args);
+        }
+        if name == "displays46" {
+            return displays46::run(args);
         }
         if name == "worldgen43" {
             return worldgen43::run(player, args);
@@ -434,6 +526,11 @@ impl ServerMod for Guest {
             }
             return Ok(None);
         }
+        #[cfg(feature = "events48")]
+        if name == "events48" {
+            events48::enable(args.text());
+            return Ok(None);
+        }
         if name == "behaviour29" {
             server_hooks::watch_blocks(&["test:*".into()])?;
             server_hooks::watch_items(&["test:*".into(), "minecraft:ender_pearl".into()])?;
@@ -598,6 +695,10 @@ impl ServerMod for Guest {
     }
     fn machine_ticked(&mut self, dimension: &str, pos: BlockPos, state: &str) {
         players::broadcast(&format!("machine {dimension} {} {state}", pos.y));
+    }
+    #[cfg(feature = "blockentities49")]
+    fn block_entity_ticked(&mut self, dimension: &str, pos: BlockPos, state: &str) {
+        blockentities49::ticked(dimension, pos, state);
     }
     fn server_tick_start(&mut self, tick: u64) {
         lifecycle40::tick_start(tick);

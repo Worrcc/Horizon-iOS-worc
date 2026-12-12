@@ -53,6 +53,25 @@ impl BossState {
         }
     }
 
+    #[cfg(feature = "mods")]
+    pub(super) fn sync_mod_listing(&mut self) {
+        // Preserve the HashMap's resize history when guests return the store.
+        let removed: Vec<_> = self
+            .listing
+            .entries()
+            .filter(|(id, _)| self.bars.get(&id.to_string()).is_none())
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in removed {
+            self.listing.remove(&id);
+        }
+        for (index, bar) in self.bars.bars.iter().enumerate() {
+            if let Ok(id) = Identifier::parse(&bar.id) {
+                self.listing.put(id, index);
+            }
+        }
+    }
+
     fn rebuild_listing(&mut self) {
         self.listing = JavaHashMap::default();
         for (index, bar) in self.bars.bars.iter().enumerate() {
@@ -774,6 +793,11 @@ mod listing_tests {
         // After the 13th put, HashMap keeps its 32-slot table. These keys
         // occupy buckets 11 and 24, rather than buckets 11 and 8 at size 16.
         assert_eq!(ids(&state), ["audit:test", "audit:second"]);
+        #[cfg(feature = "mods")]
+        {
+            state.sync_mod_listing();
+            assert_eq!(ids(&state), ["audit:test", "audit:second"]);
+        }
         state.remove_bar("audit:test");
         state.remove_bar("audit:second");
         assert!(ids(&state).is_empty());

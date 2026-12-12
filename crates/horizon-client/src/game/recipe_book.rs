@@ -1627,6 +1627,25 @@ impl Game<'_> {
     }
 }
 
+/// An ARGB colour as a HUD vertex colour.
+fn argb(c: i32) -> u32 {
+    let c = c as u32;
+    rgba((c >> 16) as u8, (c >> 8) as u8, c as u8, (c >> 24) as u8)
+}
+
+/// A sub-rectangle of a sprite given in texels.
+fn sub_rect(r: Rect, [x, y, w, h]: [f32; 4]) -> Rect {
+    let (du, dv) = ((r.u1 - r.u0) / r.w as f32, (r.v1 - r.v0) / r.h as f32);
+    Rect {
+        u0: r.u0 + x * du,
+        v0: r.v0 + y * dv,
+        u1: r.u0 + (x + w) * du,
+        v1: r.v0 + (y + h) * dv,
+        w: w as u32,
+        h: h as u32,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{BlockEntity, BookType, container_book};
@@ -1647,24 +1666,5 @@ mod tests {
         assert_eq!(container_book(true, Some(&chest)), None);
         // A missing container must not fall back to the inventory's grid.
         assert_eq!(container_book(true, None), None);
-    }
-}
-
-/// An ARGB colour as a HUD vertex colour.
-fn argb(c: i32) -> u32 {
-    let c = c as u32;
-    rgba((c >> 16) as u8, (c >> 8) as u8, c as u8, (c >> 24) as u8)
-}
-
-/// A sub-rectangle of a sprite given in texels.
-fn sub_rect(r: Rect, [x, y, w, h]: [f32; 4]) -> Rect {
-    let (du, dv) = ((r.u1 - r.u0) / r.w as f32, (r.v1 - r.v0) / r.h as f32);
-    Rect {
-        u0: r.u0 + x * du,
-        v0: r.v0 + y * dv,
-        u1: r.u0 + (x + w) * du,
-        v1: r.v0 + (y + h) * dv,
-        w: w as u32,
-        h: h as u32,
     }
 }

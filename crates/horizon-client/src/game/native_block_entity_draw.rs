@@ -335,6 +335,15 @@ pub(super) struct KeptGeometry {
     entries: FxHashMap<[i32; 3], KeptEntry>,
     /// Game time of the last sweep of what is out of view.
     swept: i64,
+    /// API 51: server mods' block entity models, baked by id (None: it did not load).
+    #[cfg(feature = "mods")]
+    pub(super) models: FxHashMap<String, Option<std::sync::Arc<horizon_client::mobs::Part>>>,
+    /// API 54: their animation files, by model id (None: it did not load).
+    #[cfg(feature = "mods")]
+    pub(super) animations: FxHashMap<
+        String,
+        Option<std::sync::Arc<super::server_mod_block_entities::ModelAnimations>>,
+    >,
 }
 
 impl KeptGeometry {
@@ -396,6 +405,10 @@ impl KeptGeometry {
     /// Forgets everything: the atlas's sprites moved.
     pub(super) fn clear(&mut self) {
         self.entries.clear();
+        #[cfg(feature = "mods")]
+        self.models.clear();
+        #[cfg(feature = "mods")]
+        self.animations.clear();
     }
 }
 
@@ -499,6 +512,23 @@ impl Game<'_> {
             draw.kept = false;
             draw.spins.clear();
             self.native_block_entity_submit(pos, block, id, entity, &mut draw);
+            #[cfg(feature = "mods")]
+            {
+                let native = draw.vertices.len();
+                let k = &mut *kept;
+                let animated =
+                    self.draw_attached_model(&mut k.models, &mut k.animations, entity, &mut draw);
+                if animated {
+                    draw.kept = false;
+                }
+                // A server mod's model alone stands still unless animated: kept until its
+                // block entity changes.
+                // shortcut: drawn within DEFAULT_BOUNDS' culling, so a model wider than 3
+                // blocks pops at the screen's edge; give it bounds when one needs them.
+                if native == start && !animated && draw.vertices.len() > start {
+                    draw.kept = true;
+                }
+            }
             // The turning parts, from the start of this block's vertices.
             let spins: Vec<(usize, Option<Spin>)> = draw
                 .spins

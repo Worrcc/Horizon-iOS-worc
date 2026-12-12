@@ -344,12 +344,22 @@ mod sculk_fixture;
 mod server_links;
 #[cfg(feature = "mods")]
 mod server_mod_actions;
+#[cfg(any(feature = "mods", test))]
+mod server_mod_advancements;
+#[cfg(feature = "mods")]
+mod server_mod_block_entities;
+#[cfg(feature = "mods")]
+mod server_mod_displays;
 #[cfg(feature = "mods")]
 mod server_mod_effects;
 #[cfg(feature = "mods")]
 mod server_mod_energy;
+#[cfg(any(feature = "mods", test))]
+mod server_mod_events;
 #[cfg(feature = "mods")]
 mod server_mod_machines;
+#[cfg(any(feature = "mods", test))]
+mod server_mod_registries;
 #[cfg(feature = "mods")]
 mod server_mod_storage;
 #[cfg(feature = "mods")]
@@ -4312,6 +4322,24 @@ impl Game<'_> {
             return;
         }
         let spectator = self.spectator();
+        #[cfg(feature = "mods")]
+        if self
+            .mods
+            .mods
+            .wants_behaviour(horizon_mods::BehaviourFamily::ItemDropped, "")
+        {
+            let candidate = horizon_client::items::take_held_drop(
+                &mut self.inventory[self.selected].clone(),
+                all,
+                spectator,
+            );
+            if candidate
+                .as_ref()
+                .is_some_and(|stack| self.mod_item_dropped(stack))
+            {
+                return;
+            }
+        }
         let Some(thrown) = horizon_client::items::take_held_drop(
             &mut self.inventory[self.selected],
             all,
@@ -7564,6 +7592,10 @@ impl Game<'_> {
         let Some(removed) = contents.remove_one(items) else {
             return;
         };
+        #[cfg(feature = "mods")]
+        if self.mod_item_dropped(&removed) {
+            return;
+        }
         contents.store(&mut bundle);
         let item = Arc::clone(&bundle.item);
         *self.stack_in_mut(slot) = Some(bundle);
@@ -10066,7 +10098,13 @@ impl Game<'_> {
             // handleCreativeModeItemDrop: on a server the stack goes to it (SetCreativeModeSlot
             // to slot -1), which drops it; a local drop here would never reach the server.
             DisplayClick::Drop(stack) if self.remote.is_some() => self.remote_creative_throw(stack),
-            DisplayClick::Drop(stack) => self.player_drop(stack),
+            DisplayClick::Drop(stack) => {
+                #[cfg(feature = "mods")]
+                if self.mod_item_dropped(&stack) {
+                    return;
+                }
+                self.player_drop(stack);
+            }
             _ => {}
         }
         // handleCreativeModeItemAdd / broadcastChanges: a swapped-in hotbar slot goes out now.
@@ -10519,6 +10557,15 @@ impl Game<'_> {
             None => return false,
             Some(false) => return true,
             Some(true) => {}
+        }
+        #[cfg(feature = "mods")]
+        if self.remote.is_none()
+            && menu
+                .dropped
+                .iter()
+                .any(|stack| self.mod_item_dropped(stack))
+        {
+            return true;
         }
         // On a server the clicks only predict: the server drops, crafts and
         // makes maps itself.
@@ -11020,6 +11067,15 @@ impl Game<'_> {
         let before = self.carried.clone();
         if !self.menu_click(None, button, input) && input == Input::Pickup {
             // A screen the menu engine doesn't model: the same doClick.
+            #[cfg(feature = "mods")]
+            if let Some(mut candidate) = self.carried.clone() {
+                if right {
+                    candidate.count = 1;
+                }
+                if self.mod_item_dropped(&candidate) {
+                    return;
+                }
+            }
             if let Some(c) = self.carried.as_mut() {
                 let thrown = if right {
                     let one = ItemStack {
@@ -12868,6 +12924,8 @@ impl Game<'_> {
         self.fns = Default::default();
         (self.world_tables, self.health_resources) =
             self.build_world_tables(false, &level.enabled_features)?;
+        #[cfg(feature = "mods")]
+        self.refresh_mod_registries();
         self.damage_tag_generation = self.damage_tag_generation.wrapping_add(1);
         // Native tag reads use the lock to tell that the tag tables are ready.
         self.session_lock = Some(session_lock);
@@ -16075,7 +16133,7 @@ impl Game<'_> {
             dedicated::events::record_server("saving", serde_json::json!({}));
         }
         #[cfg(feature = "mods")]
-        self.mods.mods.server_save(true, false);
+        self.with_mod_displays(|mods| mods.server_save(true, false));
         let result = (|| {
             self.save_level(wait)?;
             self.save_parked_levels(wait)?;
@@ -16085,7 +16143,7 @@ impl Game<'_> {
             Ok(())
         })();
         #[cfg(feature = "mods")]
-        self.mods.mods.server_save(false, result.is_ok());
+        self.with_mod_displays(|mods| mods.server_save(false, result.is_ok()));
         #[cfg(feature = "mods")]
         self.mods.mods.save_attachments();
         if result.is_ok() && dedicated {
@@ -20691,6 +20749,8 @@ impl Game<'_> {
             Ok((tables, health)) => {
                 self.world_tables = tables;
                 self.health_resources = health;
+                #[cfg(feature = "mods")]
+                self.refresh_mod_registries();
             }
             Err(e) => {
                 log::warn!("Horizon: the world's data packs are not applied: {e}");
@@ -22804,10 +22864,10 @@ pub fn run_with() -> Result<()> {
         });
     options.resources = mods::content_root(
         &options.resources,
-        &early_settings.mods.enabled,
+        &mods::consented_ids(&early_settings.mods),
         &options.dev_mods,
     );
-    mods::register_mod_datapacks(&early_settings.mods.enabled, &options.dev_mods);
+    mods::register_mod_datapacks(&mods::consented_ids(&early_settings.mods), &options.dev_mods);
     let loaded = load_resources(
         options.resources.clone(),
         launch_world(&options),

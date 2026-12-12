@@ -16,8 +16,8 @@
 //! with `recipes.place`; `/recipe_give ITEM [COUNT]` gives with
 //! `recipes.give`.
 use horizon_mod_sdk::{
-    ContainerPointerKind, Mod, Registration, atmosphere, browser, browser_ext, channel, chat,
-    command, container, game,
+    ContainerPointerKind, IncomingChat, IncomingChatDecision, Mod, Registration, atmosphere,
+    browser, browser_ext, channel, chat, command, container, game, http,
     input::{self, Event},
     recipes,
     render::{self, FillShape, ItemShape, Point, QuadShape, Rect, Shape, SpriteShape, TextShape},
@@ -77,6 +77,7 @@ struct Guest {
     /// screen is open.
     pending: Option<(i32, bool, String)>,
     container_latch: bool,
+    container_veto: bool,
 }
 
 fn widgets() -> Vec<Widget> {
@@ -108,6 +109,13 @@ impl Mod for Guest {
             "container_take",
             "container_latch",
             "container_buttons",
+            "api55_reads",
+            "api55_container_details",
+            "api56_reads",
+            "container_veto",
+            "http_denied",
+            "tooltip_on",
+            "incoming_filter",
             "channel28",
             "ui_screen",
             "chat_open",
@@ -161,10 +169,12 @@ impl Mod for Guest {
         .fold(Registration::new(), Registration::command)
         .on_tick();
         container::set_screen_button(0, -24.0, 0.0, "minecraft:diamond", false, "Shift");
+        chat::set_incoming_filter(true);
         Ok((
             Guest {
                 pending: None,
                 container_latch: false,
+                container_veto: false,
             },
             hooks,
         ))
@@ -201,6 +211,77 @@ impl Mod for Guest {
                 }
             }
             "container_take" => container::take_drag(),
+            "api55_reads" => {
+                let objectives = game::objectives();
+                chat::show(&format!(
+                    "objectives {} {}",
+                    objectives.len(),
+                    objectives.first().map_or("-", |o| o.name.as_str())
+                ));
+                if let Some(view) = game::scoreboard() {
+                    chat::show(&format!(
+                        "scoreboard {} {} {}",
+                        view.title,
+                        view.lines.len(),
+                        view.lines.first().map_or("-", |l| l.display_name.as_str())
+                    ));
+                } else {
+                    chat::show("scoreboard none");
+                }
+                if let Some(view) = game::tab_list() {
+                    chat::show(&format!(
+                        "tab {} {} {}",
+                        view.header,
+                        view.entries.len(),
+                        view.entries
+                            .first()
+                            .map_or("-", |e| e.display_name.as_str())
+                    ));
+                } else {
+                    chat::show("tab none");
+                }
+                if let Some(info) = input::held_details() {
+                    chat::show(&format!(
+                        "held {} {} {} {}",
+                        info.item,
+                        info.display_name,
+                        info.lore.join("|"),
+                        info.components
+                    ));
+                } else {
+                    chat::show("held none");
+                }
+            }
+            "api55_container_details" => {
+                let slot = args.parse().unwrap_or(0);
+                if let Some(info) = container::slot_details(slot) {
+                    chat::show(&format!(
+                        "slot {} {} {} {}",
+                        info.item,
+                        info.display_name,
+                        info.lore.join("|"),
+                        info.components
+                    ));
+                } else {
+                    chat::show("slot none");
+                }
+            }
+            "api56_reads" => {
+                let title = container::title().unwrap_or_else(|| "none".into());
+                chat::show(&format!("title-len {}", title.chars().count()));
+                chat::show(&format!("title {title}"));
+                chat::show(&format!("clock {}", game::wall_clock_ms()));
+            }
+            "container_veto" => self.container_veto = args == "on",
+            "http_denied" => {
+                let denied = matches!(
+                    http::get("https://denied.example/x", 0),
+                    Err(http::HttpError::HostNotListed)
+                );
+                chat::show(if denied { "denied" } else { "allowed" });
+            }
+            "tooltip_on" => game::set_tooltip_hook(true),
+            "incoming_filter" => chat::set_incoming_filter(args == "on"),
             "container_latch" => {
                 self.container_latch = args == "on";
                 container::set_shift_latch(self.container_latch);
@@ -1073,11 +1154,35 @@ impl Mod for Guest {
         container::set_shift_latch(self.container_latch);
         chat::show(&format!("container button {id}"));
     }
+    fn container_click_veto(&mut self, slot: u32, button: u32, shift: bool) -> bool {
+        chat::show(&format!("container veto {slot} {button} {shift}"));
+        self.container_veto
+    }
+    fn tooltip_lines(&mut self, item: &game::ItemInfo) -> Vec<String> {
+        vec![format!("tip {} x{}", item.item, item.count)]
+    }
     fn container_opened(&mut self) {
         chat::show("container opened");
     }
     fn container_closed(&mut self) {
         chat::show("container closed");
+    }
+    fn incoming_chat(&mut self, message: IncomingChat) -> IncomingChatDecision {
+        chat::show(&format!(
+            "incoming {} {} {} {} {} {}",
+            message.text,
+            message.component,
+            message.system,
+            message.overlay,
+            message.sender,
+            message.chat_type.as_deref().unwrap_or("-")
+        ));
+        match message.text.as_str() {
+            "chain" => IncomingChatDecision::Replace("first".into()),
+            "first" => IncomingChatDecision::Replace("second".into()),
+            "suppress" => IncomingChatDecision::Suppress,
+            _ => IncomingChatDecision::Allow,
+        }
     }
     fn ui_select(&mut self, id: u32, row: u32) {
         chat::show(&format!("selected {id}:{row}"));

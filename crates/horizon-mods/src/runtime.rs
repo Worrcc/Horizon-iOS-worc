@@ -16,12 +16,16 @@ use wasmtime::{
 };
 
 mod budget;
+mod chat_host;
 mod container_host;
+mod http_host;
+mod tooltip_host;
+pub use http_host::{set_http_fetcher, Fetcher, RawResponse};
 mod engine;
 pub use budget::LimitMode;
 pub use container_host::{
     ContainerButton, ContainerPart, ContainerPointerKind, ContainerReply, ContainerRequest,
-    ContainerShift, ContainerSlot, ContainerStack, ContainerState,
+    ContainerResponse, ContainerShift, ContainerSlot, ContainerStack, ContainerState,
 };
 use container_host::{ContainerCallbacks, ContainerData, ContainerHost};
 
@@ -53,7 +57,10 @@ mod ui_bindings {
     });
 }
 pub use bindings::horizon::mods::{
-    game::{Clock, EntityHit, FoodInfo, FoodState, Hit, Player},
+    game::{
+        Clock, EntityHit, FoodInfo, FoodState, Hit, ItemInfo, ObjectiveInfo, Player, ScoreLine,
+        ScoreboardView, TabEntry, TabView,
+    },
     hud::{Corner, Line},
 };
 use bindings::{
@@ -61,10 +68,11 @@ use bindings::{
     exports::horizon::mods::events::Registration,
     horizon::mods::{chat, command, game, hud, log as mod_log, storage},
 };
+pub use chat_host::{IncomingChat, IncomingChatDecision};
 pub use server_bindings::{
     exports::horizon::mods::server_events::{
-        Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, DeathPoint, DeathStack,
-        Decision, Hand as BehaviourHand, ServerCommand,
+        Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, CommandDecision,
+        DamageDecision, DeathPoint, DeathStack, Decision, Hand as BehaviourHand, ServerCommand,
     },
     horizon::mods::entities::{
         Area as EntityArea, AttributeChange as EntityAttributeChange, Death, EffectChange,
@@ -96,16 +104,48 @@ mod machines;
 pub use machines::*;
 mod attachments_host;
 use attachments_host::AttachmentStore;
+mod advancements_host;
+pub use advancements_host::{
+    API47_CALLS, API47_PAGE_SIZE, AdvancementOperation, AdvancementProgress, AdvancementReply,
+    AdvancementRequest,
+};
+mod block_entities_host;
+mod loot_attributes_host;
+pub use loot_attributes_host::{
+    API50_CALLS, ATTRIBUTE_MODIFIERS, AttributeModifier, AttributeOperation, LOOT_ADDS,
+    LOOT_REMOVES, LOOT_TABLES, LootAddition, LootEdit, MOB_ATTRIBUTES, MobAttributes,
+};
+mod fake_player_host;
+pub use block_entities_host::{
+    API49_CALLS, API49_TICKS, AnimationLoop, BLOCK_ENTITY_ANIMATIONS, BLOCK_ENTITY_DATA,
+    BLOCK_ENTITY_MODELS, BLOCK_ENTITY_SLOTS, BlockEntityAnimation, BlockEntityImage, BlockEntityOp,
+    BlockEntityState, BlockEntityTick, BlockEntityWrite, validate_block_entity,
+};
+pub use fake_player_host::{
+    API49_FAKE_USES, FAKE_PLAYER_REACH, FakeFace, FakePlayerAction, FakePlayerRequest,
+    validate_fake_player,
+};
+mod registries_host;
+pub use registries_host::{RegistryKind, RegistryReadData, ServerRegistries};
+mod displays_host;
+pub use displays_host::{
+    BOSS_BAR_PLAYERS, DISPLAY_NAME_BYTES, DISPLAY_TITLE_CHARS, MOD_BOSS_BARS, MOD_OBJECTIVES,
+    MOD_SCORES, MOD_TEAMS, SCORE_HOLDER_CHARS, ServerDisplayLoan, ServerDisplays, TEAM_MEMBERS,
+};
 mod energy_host;
 mod lookup_host;
 use lookup_host::LookupDirectory;
 mod behaviour;
+mod events;
 mod net_host;
 mod player_world;
 mod worldgen_host;
 pub use behaviour::*;
-pub use server_bindings::horizon::mods::server_hooks::{BehaviourConfig, LifecycleConfig};
+pub use server_bindings::horizon::mods::server_hooks::{
+    BehaviourConfig, EventConfig, LifecycleConfig,
+};
 mod channel_host;
+mod text_host;
 pub use channel_host::{CHANNEL_DATA, CHANNEL_MESSAGES, ChannelPeers};
 mod atmosphere_host;
 pub use atmosphere_host::{AtmosphereEmitter, AtmosphereMix, AtmosphereScene, EyeMedium};
@@ -159,6 +199,9 @@ mod render_bindings {
         path: "../horizon-mod-sdk/wit",
         world: "render-host",
         additional_derives: [PartialEq],
+        with: {
+            "horizon:mods/game": super::bindings::horizon::mods::game,
+        },
     });
 }
 use render_bindings::horizon::mods::input;
@@ -369,6 +412,13 @@ pub struct Snapshot {
     pub gui_size: (f32, f32),
     /// The main hand's stack (capability `input`'s `held`).
     pub held: Option<HeldItem>,
+    /// API 55: full main-hand stack details; none when empty or on the title screen.
+    pub held_details: Option<ItemInfo>,
+    /// API 55: objectives and the selected sidebar known to this client.
+    pub objectives: Vec<ObjectiveInfo>,
+    pub scoreboard: Option<ScoreboardView>,
+    /// API 55: the client-known Tab list; none on the title screen.
+    pub tab: Option<TabView>,
     /// The game's frame counter: fps, min, 1% low (`render.frame-stats`).
     pub frame: (u32, u32, u32),
     /// The movement and click mappings `input.mapping` answers for:
@@ -449,6 +499,9 @@ pub struct Snapshot {
     /// Which world the player is in (`game.world-id`): `sp:<save folder>`
     /// or `mp:<address>`; none on the title screen.
     pub world_id: Option<String>,
+    /// API 50: loaded mobs' attribute values and modifiers, filled only
+    /// while a mod has capability `entity-attributes` ([`Mods::wants_attributes`]).
+    pub mob_attributes: Arc<[MobAttributes]>,
 }
 
 /// Capability `recipes`'s tables: `items` in the registry's order, which
@@ -532,6 +585,12 @@ pub enum Output {
         player: String,
         text: String,
     },
+    /// API 52: `players.tell-rich`: a validated rich text after the mod's name.
+    TellRich {
+        name: String,
+        player: String,
+        text: horizon_client_core::text::Text,
+    },
     /// `players.broadcast`: a line after the mod's name, to every player.
     Broadcast {
         name: String,
@@ -576,11 +635,22 @@ pub enum Output {
     Menu(MenuOperation),
     /// API 37: a preimage-checked machine slot write, applied after hooks.
     MachineStackWrite(MachineStackWrite),
+    /// API 53: a hopper-style item move between two containers, applied after hooks.
+    ItemTransfer(ItemTransfer),
     /// API 42: a queued cross-mod message.
     NetMessage(NetMessage),
     /// API 39: a preimage-checked energy change, applied after hooks.
     EnergyChange(EnergyChange),
     BlockDataWrite(BlockDataWrite),
+    /// API 49: a block entity attachment change, applied after hooks.
+    BlockEntityWrite(BlockEntityWrite),
+    /// API 50: add (`Some`) or remove a mod's modifier `<mod id>:<id>` on a mob.
+    AttributeModifier {
+        mob: u32,
+        attribute: String,
+        id: String,
+        change: Option<(f64, AttributeOperation)>,
+    },
     BreakProgress {
         mod_id: String,
         dimension: String,
@@ -785,6 +855,14 @@ pub trait WorldView: std::any::Any + Send {
     ) -> Result<BlockDataImage, String> {
         Err("no content block inventory at loaded position".into())
     }
+    /// API 49: the attachment on a loaded mod block entity, if any.
+    fn block_entity(
+        &self,
+        _dimension: &str,
+        _pos: BlockChangePos,
+    ) -> Result<Option<BlockEntityImage>, String> {
+        Ok(None)
+    }
 
     fn block_has_tag(&self, _block: &str, _tag: &str) -> bool {
         false
@@ -961,6 +1039,11 @@ struct Running {
     /// Optional UI callbacks; empty for a mod built before ui or a server mod.
     ui: UiCallbacks,
     container: ContainerCallbacks,
+    chat: chat_host::ChatCallbacks,
+    /// API 57: the mod's `http-events.response` export.
+    http: http_host::HttpCallbacks,
+    /// API 58: the mod's `tooltip-events.lines` export.
+    tooltip: tooltip_host::TooltipCallbacks,
     hooks: Hooks,
     /// It imports `game.raycast`.
     raycasts: bool,
@@ -1159,6 +1242,12 @@ struct State {
     panel: Option<Panel>,
     ui: UiState,
     container: ContainerData,
+    /// API 55: this client mod opted into pre-display incoming chat decisions.
+    incoming_filter: bool,
+    /// API 58: this client mod opted into `tooltip-events.lines` (step C calls it).
+    tooltip_hook: bool,
+    /// API 57: the mod's http allowlist, requests in flight, cache and budgets.
+    http: http_host::HttpState,
     /// Capability `render`'s HUD shapes, drawn until replaced.
     shapes: Vec<Shape>,
     world_lines: ModWorldLines,
@@ -1217,6 +1306,25 @@ struct State {
     energy_budget: (Option<u64>, usize),
     /// API 39: the shared provider directory.
     lookup: LookupDirectory,
+    displays: displays_host::DisplaySlot,
+    registries: registries_host::RegistrySlot,
+    advancement_budget: (Option<u64>, usize),
+    registry_budget: (Option<u64>, usize),
+    /// API 49: block entity calls this tick (64) and the tick rotation.
+    block_entity_budget: (Option<u64>, usize),
+    /// API 52: `text` and `tell-rich` calls this tick (64).
+    text_budget: (Option<u64>, usize),
+    block_entity_cursor: usize,
+    /// API 51: the distinct models this mod has bound (`set-model`).
+    block_entity_models: std::collections::HashSet<String>,
+    /// API 54: the distinct animation names this mod has played (`set-animation`).
+    block_entity_animations: std::collections::HashSet<String>,
+    /// API 50: this mod's loot edits by table, their change count and the
+    /// per-tick budgets of `loot-tables` and `entity-attributes`.
+    loot_edits: std::collections::BTreeMap<String, LootEdit>,
+    loot_generation: u64,
+    loot_budget: (Option<u64>, usize),
+    attribute_budget: (Option<u64>, usize),
     storage_move_budget: (Option<u64>, usize),
     machines: machines::MachineState,
     limits: StoreLimits,
@@ -1238,6 +1346,8 @@ pub struct Mods {
     menu_leases: machines::MenuLeases,
     /// API 39: the provider directory shared by every running mod.
     lookup: LookupDirectory,
+    displays: displays_host::DisplaySlot,
+    registries: registries_host::RegistrySlot,
     /// API 44: shared energy reservations for this tick.
     energy_ledger: EnergyLedger,
     /// API 42: messages to deliver on the next server tick.
@@ -1259,6 +1369,12 @@ pub struct Mods {
     /// Moves on whenever a mod starts or stops: the game resends the server
     /// mods' commands to players when it changes.
     generation: u64,
+    /// API 50: the loot edits last handed out ([`Mods::take_loot_edits`]).
+    loot_seen: Option<(u64, u64)>,
+    /// API 58: tooltip answers by item, with the tick each was asked on.
+    tooltip_cache: HashMap<tooltip_host::TooltipKey, (u64, Vec<String>)>,
+    /// The last tick passed to [`Mods::tick`].
+    tooltip_now: u64,
 }
 
 impl Mods {
@@ -1360,9 +1476,10 @@ impl Mods {
     pub fn wants_world(&self) -> bool {
         self.entries.iter().any(|e| {
             e.status == Status::Running
-                && e.manifest
-                    .as_ref()
-                    .is_some_and(|m| m.capabilities.contains(&crate::Capability::World))
+                && e.manifest.as_ref().is_some_and(|m| {
+                    m.capabilities.contains(&crate::Capability::World)
+                        || m.capabilities.contains(&crate::Capability::BlockEntities)
+                })
         })
     }
     /// Whether lending inventories for capability `players` is useful.
@@ -1786,6 +1903,9 @@ impl Mods {
             panel: None,
             ui: UiState::default(),
             container: ContainerData::new(container_bridge, &container_shift),
+            incoming_filter: false,
+            tooltip_hook: false,
+            http: http_host::HttpState::new(m.http_hosts.clone()),
             shapes: Vec::new(),
             world_lines: ModWorldLines::default(),
             corner: None,
@@ -1820,6 +1940,19 @@ impl Mods {
             features: HashMap::new(),
             energy_budget: (None, 0),
             lookup: self.lookup.clone(),
+            displays: self.displays.clone(),
+            registries: self.registries.clone(),
+            advancement_budget: (None, 0),
+            registry_budget: (None, 0),
+            block_entity_budget: (None, 0),
+            text_budget: (None, 0),
+            block_entity_cursor: 0,
+            block_entity_models: Default::default(),
+            block_entity_animations: Default::default(),
+            loot_edits: Default::default(),
+            loot_generation: 0,
+            loot_budget: (None, 0),
+            attribute_budget: (None, 0),
             energy_ledger: self.energy_ledger.clone(),
             storage_move_budget: (None, 0),
             machines: machines::MachineState::new(
@@ -1853,6 +1986,21 @@ impl Mods {
             ContainerCallbacks::new(&mut store, &instance)
         } else {
             ContainerCallbacks::default()
+        };
+        let chat = if !server && m.capabilities.contains(&crate::Capability::Chat) {
+            chat_host::ChatCallbacks::new(&mut store, &instance)
+        } else {
+            chat_host::ChatCallbacks::default()
+        };
+        let http = if !server && m.capabilities.contains(&crate::Capability::Http) {
+            http_host::HttpCallbacks::new(&mut store, &instance)
+        } else {
+            http_host::HttpCallbacks::default()
+        };
+        let tooltip = if !server {
+            tooltip_host::TooltipCallbacks::new(&mut store, &instance)
+        } else {
+            tooltip_host::TooltipCallbacks::default()
         };
         let channel_callback = channel_host::callback(&mut store, &instance);
         store.data_mut().channel_callback = channel_callback;
@@ -1903,6 +2051,9 @@ impl Mods {
             store,
             ui,
             container,
+            chat,
+            http,
+            tooltip,
             hooks,
             raycasts: functions
                 .iter()
@@ -1919,9 +2070,12 @@ impl Mods {
                             | "browser-ext.recipes-page"
                     )
             }),
-            machine_stack_api: functions
-                .iter()
-                .any(|f| f == "world.machine-stacks" || f == "world.set-machine-stacks"),
+            machine_stack_api: functions.iter().any(|f| {
+                matches!(
+                    f.as_str(),
+                    "world.machine-stacks" | "world.set-machine-stacks" | "world.transfer-items"
+                )
+            }),
             energy_api: functions.iter().any(|f| f.starts_with("energy.")),
             canvas: functions.iter().any(|f| f.starts_with("canvas.")),
             reads_client_world: functions
@@ -1936,7 +2090,9 @@ impl Mods {
             block_data_api: functions
                 .iter()
                 .any(|f| matches!(f.as_str(), "world.block-data" | "world.set-block-data")),
-            machine_api: functions.iter().any(|f| f == "world.destroy-block"),
+            machine_api: functions
+                .iter()
+                .any(|f| f == "world.destroy-block" || f.starts_with("fake-player.")),
             stack_data_api: functions.iter().any(|f| {
                 f.starts_with("world.")
                     && !matches!(f.as_str(), "world.block-data" | "world.set-block-data")
@@ -2118,6 +2274,8 @@ impl Mods {
 
     /// A game tick.
     pub fn tick(&mut self, tick: u64) {
+        self.tooltip_now = tick;
+        self.deliver_http();
         self.each_client(FUEL_TICK, |h| h.tick, |m, s| m.call_tick(s, tick));
     }
     /// A rendered frame, `seconds` after the last.
@@ -2841,9 +2999,59 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     )
     .map_err(|e| e.to_string())?;
     channel_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::fake_player::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::loot_tables::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::entity_attributes::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::block_entities::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::advancements::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::registries_read::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::bossbars::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::scoreboard::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::teams::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
     atmosphere_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     players::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::text::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
     mod_world::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     entities::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
@@ -2893,6 +3101,10 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
         })
         .map_err(|e| e.to_string())?;
     linker.allow_shadowing(false);
+    http_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    // Container and render both refer to game.item-info, so their generated
+    // linkers repeat the same game::Host implementation as the base world.
+    linker.allow_shadowing(true);
     ContainerHost::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     UiHost::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
@@ -2913,11 +3125,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
             },
         )
         .map_err(|e| e.to_string())?;
-    linker.allow_shadowing(false);
     WorldReadHost::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     RecipesHost::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
+    linker.allow_shadowing(false);
     Ok(linker)
 }
 
@@ -3045,6 +3257,10 @@ fn mod_log_line(id: &str, level: mod_log::Level, message: &str) {
     );
 }
 impl game::Host for State {
+    /// API 58: the host asks mods for extra tooltip lines only when this is on.
+    fn set_tooltip_hook(&mut self, on: bool) {
+        self.tooltip_hook = on;
+    }
     fn food_stats(&mut self) -> Result<Option<FoodState>, String> {
         if self.server {
             return Err("food-stats is client-only".into());
@@ -3075,6 +3291,14 @@ impl game::Host for State {
     fn get_clock(&mut self) -> Option<Clock> {
         self.snapshot.clock
     }
+    /// API 56: host UTC wall time, not the world's clock; 0 if the host clock is before 1970.
+    fn wall_clock_ms(&mut self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|d| u64::try_from(d.as_millis()).ok())
+            .unwrap_or(0)
+    }
     fn raycast(&mut self, distance: f32) -> Option<Hit> {
         let (at, hit) = self.snapshot.view_hit.as_ref()?;
         // NaN compares false: no hit.
@@ -3093,6 +3317,15 @@ impl game::Host for State {
                 .as_ref()
                 .is_none_or(|(block, _)| at < block))
         .then(|| hit.clone())
+    }
+    fn objectives(&mut self) -> Vec<ObjectiveInfo> {
+        self.snapshot.objectives.clone()
+    }
+    fn scoreboard(&mut self) -> Option<ScoreboardView> {
+        self.snapshot.scoreboard.clone()
+    }
+    fn tab_list(&mut self) -> Option<TabView> {
+        self.snapshot.tab.clone()
     }
 }
 impl browser::Host for State {
@@ -3343,7 +3576,10 @@ impl State {
             .filter(|o| {
                 matches!(
                     o,
-                    Output::Chat { .. } | Output::Tell { .. } | Output::Broadcast { .. }
+                    Output::Chat { .. }
+                        | Output::Tell { .. }
+                        | Output::TellRich { .. }
+                        | Output::Broadcast { .. }
                 )
             })
             .count();
@@ -3363,6 +3599,9 @@ impl chat::Host for State {
     }
     fn open(&mut self, text: String) {
         self.ui.chat = Some(clip_to(text, 256));
+    }
+    fn set_incoming_filter(&mut self, on: bool) {
+        self.incoming_filter = on;
     }
 }
 impl mod_world::Host for State {
@@ -3502,6 +3741,18 @@ impl mod_world::Host for State {
             changes: out,
         }));
         Ok(())
+    }
+    fn transfer_items(
+        &mut self,
+        dimension: String,
+        from: BlockChangePos,
+        from_face: i32,
+        to: BlockChangePos,
+        to_face: i32,
+        item: Option<String>,
+        amount: u32,
+    ) -> Result<u32, String> {
+        self.item_transfer(dimension, from, from_face, to, to_face, item, amount)
     }
     fn block_data(
         &mut self,
@@ -4993,6 +5244,12 @@ impl players::Host for State {
                 text: clip(text),
             })
     }
+    fn tell_rich(&mut self, player: String, component: String) -> Result<bool, String> {
+        self.text_call()?;
+        let text = text_host::parse_rich(&component)?;
+        Ok(self.snapshot.players.iter().any(|p| p.id == player)
+            && self.say(|name| Output::TellRich { name, player, text }))
+    }
     fn broadcast(&mut self, text: String) {
         self.say(|name| Output::Broadcast {
             name,
@@ -5302,6 +5559,9 @@ impl input::Host for State {
     }
     fn held(&mut self) -> Option<HeldItem> {
         self.snapshot.held.clone()
+    }
+    fn held_details(&mut self) -> Option<ItemInfo> {
+        self.snapshot.held_details.clone()
     }
     fn poll(&mut self) -> Vec<InputEvent> {
         self.input.events.drain(..).collect()
@@ -5758,6 +6018,9 @@ mod entity_tests {
             panel: None,
             ui: UiState::default(),
             container: ContainerData::default(),
+            incoming_filter: false,
+            tooltip_hook: false,
+            http: http_host::HttpState::new(Vec::new()),
             shapes: Vec::new(),
             world_lines: ModWorldLines::default(),
             corner: None,
@@ -5792,6 +6055,19 @@ mod entity_tests {
             features: HashMap::new(),
             energy_budget: (None, 0),
             lookup: Default::default(),
+            displays: Default::default(),
+            registries: Default::default(),
+            advancement_budget: (None, 0),
+            registry_budget: (None, 0),
+            block_entity_budget: (None, 0),
+            text_budget: (None, 0),
+            block_entity_cursor: 0,
+            block_entity_models: Default::default(),
+            block_entity_animations: Default::default(),
+            loot_edits: Default::default(),
+            loot_generation: 0,
+            loot_budget: (None, 0),
+            attribute_budget: (None, 0),
             energy_ledger: Default::default(),
             storage_move_budget: (None, 0),
             machines: Default::default(),
@@ -5905,6 +6181,26 @@ mod entity_tests {
     }
 
     #[test]
+    fn api50_pre_level_50_components_still_link() {
+        older_components_still_link(50);
+    }
+
+    #[test]
+    fn api49_pre_level_49_components_still_link() {
+        older_components_still_link(49);
+    }
+
+    #[test]
+    fn api47_pre_level_47_components_still_link() {
+        older_components_still_link(47);
+    }
+
+    #[test]
+    fn api46_pre_level_46_components_still_link() {
+        older_components_still_link(46);
+    }
+
+    #[test]
     fn pre_level_20_components_still_link() {
         older_components_still_link(20);
     }
@@ -5917,7 +6213,9 @@ mod entity_tests {
     fn older_components_still_link(level: u32) {
         use wit_parser::{ManglingAndAbi, Resolve};
         for (world_name, wanted) in [
-            ("render-host", &["input", "render", "canvas"][..]),
+            // API 55: `input` uses `game`'s item details, so the world imports
+            // `game` too.
+            ("render-host", &["input", "render", "canvas", "game"][..]),
             ("world-read-host", &["client-world"][..]),
             ("horizon-mod", &["command"][..]),
             ("horizon-server-mod", &["world"][..]),
@@ -6398,7 +6696,15 @@ mod entity_tests {
                 interface.functions.retain(|name, _| {
                     !matches!(
                         name.as_str(),
-                        "raycast-entity" | "world-id" | "food-stats" | "food-value"
+                        "raycast-entity"
+                            | "world-id"
+                            | "food-stats"
+                            | "food-value"
+                            | "objectives"
+                            | "scoreboard"
+                            | "tab-list"
+                            | "wall-clock-ms"
+                            | "set-tooltip-hook"
                     )
                 });
             }
