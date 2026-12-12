@@ -118,6 +118,12 @@ inherits = "release"
 lto = "fat"
 codegen-units = 1
 
+# CI pull-request IPAs: release speed minus fat LTO and one-thread codegen (ios/build.sh --quick).
+[profile.ios-quick]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+
 # Optimized but quick-to-link builds for iteration: cargo build --profile fast
 [profile.fast]
 inherits = "release"
