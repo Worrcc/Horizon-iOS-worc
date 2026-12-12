@@ -692,8 +692,11 @@ impl Options {
             .parent()
             .ok_or("missing executable directory")?
             .join("resources");
+        let crow = crow_resources(&horizon_client::logging::game_home());
         let mut o = Self {
-            resources: if sibling.join("horizon-resources.json").exists() {
+            resources: if let Some(crow) = crow {
+                crow
+            } else if sibling.join("horizon-resources.json").exists() {
                 sibling
             } else if cfg!(target_os = "ios") {
                 // Copied in with the Files app or Finder: no launcher prepares them on iOS
@@ -22936,6 +22939,14 @@ fn tick_sleep_timer(timer: u32, sleeping: bool) -> u32 {
     }
 }
 
+/// The game files Crow shares with every instance of the active profile: Crow links
+/// `<game home>/.crow-resources` to the profile's store before launch, and each game keeps its
+/// files in a folder named for it. `None` when Crow has none saved for Horizon.
+fn crow_resources(home: &std::path::Path) -> Option<std::path::PathBuf> {
+    let dir = home.join(".crow-resources").join("horizon");
+    dir.join("horizon-resources.json").is_file().then_some(dir)
+}
+
 /// `KeyboardHandler.keyPress` for a key bound to a mouse mapping (key.attack,
 /// key.use, key.pickItem): in game, a press and every repeat of the held key
 /// reach `KeyMapping.set(key, true)` and `KeyMapping.click` alike, so a held
@@ -23227,6 +23238,17 @@ fn is_game_master_block(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn crow_resources_needs_the_marker_file() {
+        let home = std::env::temp_dir().join(format!("crow-res-{}", std::process::id()));
+        let dir = home.join(".crow-resources/horizon");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(super::crow_resources(&home), None);
+        std::fs::write(dir.join("horizon-resources.json"), b"{}").unwrap();
+        assert_eq!(super::crow_resources(&home), Some(dir));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
     #[test]
     fn weather_follows_the_dimension_type_not_the_id() {
         use super::level_can_have_weather as w;

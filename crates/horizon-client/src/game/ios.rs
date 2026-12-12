@@ -292,7 +292,8 @@ pub(super) fn missing_resources(resources: &Path) -> Option<String> {
             "Horizon needs the game files prepared from your own copy of Minecraft, and they \
              aren't on this device yet.\n\nMake them on a computer, from Minecraft: Java Edition \
              26.3, with the Horizon launcher (playhorizon.dev). Then copy its \"resources\" folder \
-             to {place}, so the file horizon-resources.json is directly in it.\n\nThe \
+             to {place}, so the file horizon-resources.json is directly in it. Or, in Crow, save the folder \
+             to this profile's game files once and every instance will use it.\n\nThe \
              Horizon-iOS repository's ios/README.md has the steps."
         )
     })
