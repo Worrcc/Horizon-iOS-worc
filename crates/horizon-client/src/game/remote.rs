@@ -476,6 +476,44 @@ enum OwnProfile {
     Done(Option<horizon_client::skins::Textures>),
 }
 
+/// A title button's `after_join` command, waiting for the join's login (`Game::after_join`).
+pub(super) struct AfterJoin {
+    command: String,
+    ticks_left: u32,
+    /// The address's host part (no port) the command is for.
+    host: String,
+}
+
+impl AfterJoin {
+    pub(super) fn new(address: &str, command: &str, ticks: u32) -> Self {
+        Self {
+            command: command.trim_start_matches('/').to_owned(),
+            ticks_left: ticks,
+            host: host_of(address).to_owned(),
+        }
+    }
+}
+
+/// The host part of `host`, `host:port` or `[v6]:port`.
+fn host_of(address: &str) -> &str {
+    if let Some(rest) = address.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or(rest);
+    }
+    match address.split_once(':') {
+        Some((host, _)) if !address[host.len() + 1..].contains(':') => host,
+        _ => address,
+    }
+}
+
+/// Counts one logged-in tick down; true on the tick it reaches zero (at once for zero).
+fn after_join_due(ticks_left: &mut u32) -> bool {
+    if *ticks_left == 0 {
+        return true;
+    }
+    *ticks_left -= 1;
+    *ticks_left == 0
+}
+
 pub(super) struct Remote {
     pub session: Session,
     pub brand: String,
@@ -858,6 +896,11 @@ impl Game<'_> {
         cookies: Option<horizon_client::net::Cookies>,
         lan: bool,
     ) -> Result<()> {
+        // A new connection drops a pending title command unless it is the same host
+        // (a deferred join resuming): it never leaks to another server.
+        if self.after_join.as_ref().is_some_and(|a| a.host != host_of(address)) {
+            self.after_join = None;
+        }
         super::world_loading::preload_server_loot(&self.options.resources);
         if self.defer_world_entry(super::PendingWorldEntry::Server {
             address: address.to_owned(),
@@ -1197,6 +1240,7 @@ impl Game<'_> {
         if reason.is_none() && self.integrated.as_ref().is_some_and(|s| !s.stopped()) {
             return self.begin_closing_save(false);
         }
+        self.after_join = None;
         self.finish_perf();
         if reason.is_none() {
             // Leaving on purpose: nothing for auto-reconnect to retry.
@@ -6038,6 +6082,7 @@ impl Game<'_> {
 
     /// One client tick while connected (Minecraft.tick with a ClientLevel).
     pub(super) fn tick_remote(&mut self) -> Result<()> {
+        self.tick_after_join();
         self.tick_remote_level()?;
         // The rockets boosting this player tick after it, also while it waits
         // for chunks.
@@ -6057,6 +6102,28 @@ impl Game<'_> {
             self.send(S::ClientTickEnd(Empty));
         }
         Ok(())
+    }
+
+    /// Sends a title button's command once, `ticks` logged-in ticks after the join, and only
+    /// while still on the server it was for.
+    fn tick_after_join(&mut self) {
+        if self.remote.is_none() && self.pending_entry.is_none() {
+            self.after_join = None;
+            return;
+        }
+        let logged_in = self.remote.as_ref().is_some_and(|r| r.logged_in);
+        let Some(after) = self.after_join.as_mut() else {
+            return;
+        };
+        if !logged_in || !after_join_due(&mut after.ticks_left) {
+            return;
+        }
+        let Some(after) = self.after_join.take() else {
+            return;
+        };
+        if self.server_address().is_some_and(|a| host_of(a) == after.host) {
+            self.send_chat(&format!("/{}", after.command));
+        }
     }
 
     fn tick_remote_level(&mut self) -> Result<()> {
@@ -11982,5 +12049,28 @@ mod tests {
         assert_eq!(respawn.event, 11);
         assert_eq!(crafting.event, 12);
         assert!(crafting.param == 1.0);
+    }
+}
+
+#[cfg(test)]
+mod after_join_tests {
+    use super::{after_join_due, host_of};
+
+    #[test]
+    fn after_join_counts_down_then_fires() {
+        let mut ticks = 2;
+        assert!(!after_join_due(&mut ticks));
+        assert!(after_join_due(&mut ticks));
+        assert_eq!(ticks, 0);
+        let mut now = 0;
+        assert!(after_join_due(&mut now));
+    }
+
+    #[test]
+    fn after_join_host_drops_port() {
+        assert_eq!(host_of("mc.hypixel.net:25565"), "mc.hypixel.net");
+        assert_eq!(host_of("mc.hypixel.net"), "mc.hypixel.net");
+        assert_eq!(host_of("[::1]:25565"), "::1");
+        assert_eq!(host_of("::1"), "::1");
     }
 }

@@ -146,6 +146,7 @@ pub mod text_display;
 pub mod tick_chunk_membership;
 pub mod ticket_levels;
 pub mod title;
+pub mod title_theme;
 pub mod toasts;
 pub mod touch_controls;
 pub mod touch_layout;

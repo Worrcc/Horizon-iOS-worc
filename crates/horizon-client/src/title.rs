@@ -8,6 +8,7 @@ use crate::{
     save::Level,
     text::{Text, format_translation},
 };
+use crate::title_theme::TitleTheme;
 use horizon_world::datafix::world_upgrader::{self, WorldUpgrader};
 use std::path::{Path, PathBuf};
 use std::{
@@ -392,6 +393,13 @@ pub enum Action {
         address: String,
         lan: bool,
     },
+    /// A mod's title button: connect, then send `command` as the player after
+    /// `ticks` game ticks in the world (only on the connected server).
+    ConnectThen {
+        address: String,
+        command: String,
+        ticks: u32,
+    },
     /// Create World's Data Packs screen on the new world's pack folder.
     DataPacks {
         dir: PathBuf,
@@ -467,7 +475,275 @@ pub struct Title {
     preparing: bool,
     /// The confirm screen's Back: the Data Packs screen reopens.
     reopen_data_packs: bool,
+    /// A content mod's `assets/<ns>/title.json`: when set, Mode::Main is drawn in its style.
+    theme: Option<std::sync::Arc<TitleTheme>>,
+    /// Touch input: themed tiles are 28px tall. The game sets this from its touch state.
+    pub touch_input: bool,
+    /// A themed button's connect, held until the SafetyScreen's Proceed or Cancel.
+    pending_connect: Option<Action>,
 }
+/// Themed title layout: a boxless text column down the left, logo above it.
+/// Row height: 15px, or 28px on touch input so every row stays a thumb's target.
+const THEME_ROW_H: f32 = 15.0;
+/// Every other title button's height.
+const THEME_TILE_H: f32 = 20.0;
+const THEME_TILE_TOUCH_H: f32 = 28.0;
+/// Extra space above and below a primary row, to set it apart.
+const THEME_PRIMARY_GAP: f32 = 5.0;
+/// Space between the logo and the first row, and above the icon row.
+const THEME_GAP: f32 = 10.0;
+/// The logo box's height as a share of the column's width (the logo is drawn to fit it).
+const THEME_LOGO_ASPECT: f32 = 0.34;
+/// The theme's buttons that get a row: ids 20..=119.
+const THEME_MAX_BUTTONS: usize = 100;
+/// The least space kept above the column, and the footer's height below it.
+const THEME_MARGIN: f32 = 4.0;
+const THEME_FOOTER_H: f32 = 14.0;
+/// Seconds the themed column takes to fade in.
+const THEME_FADE_IN: f32 = 0.6;
+/// A hovered label's size.
+const THEME_HOVER_SCALE: f32 = 1.2;
+
+/// An ARGB colour as the HUD packs it (ABGR), its alpha scaled by `alpha`.
+fn hud_color(argb: u32, alpha: f32) -> u32 {
+    let a = (((argb >> 24) & 0xFF) as f32 * alpha).round() as u32;
+    let (r, g, b) = ((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
+    (a << 24) | (b << 16) | (g << 8) | r
+}
+
+fn themed_button(x: f32, y: f32, w: f32, label: &str, enabled: bool, id: u8) -> Button {
+    Button {
+        x,
+        y,
+        w,
+        label: label.into(),
+        enabled,
+        id,
+        icon: None,
+        trailing: None,
+        action: None,
+    }
+}
+
+/// A themed row's height (every row, primary or not, hit-tests and draws at this height).
+fn theme_tile_h(touch: bool) -> f32 {
+    if touch { THEME_TILE_TOUCH_H } else { THEME_ROW_H }
+}
+
+/// Height of the themed column: Singleplayer, the theme's rows, Multiplayer, Realms,
+/// Options and Quit, then the icon row.
+fn theme_stack(theme: &TitleTheme, touch: bool) -> f32 {
+    let row = theme_tile_h(touch);
+    let extra: f32 = theme
+        .buttons
+        .iter()
+        .take(THEME_MAX_BUTTONS)
+        .map(|b| row + if b.primary { 2.0 * THEME_PRIMARY_GAP } else { 0.0 })
+        .sum();
+    extra + 6.0 * row + THEME_GAP
+}
+
+/// The themed column: its left edge, width, top edge, and the logo box's height
+/// (0 when the logo does not fit above the rows).
+#[derive(Clone, Copy, Debug)]
+struct ThemeLayout {
+    x: f32,
+    col_w: f32,
+    top: f32,
+    logo_h: f32,
+}
+
+/// The themed column for a `w` x `h` window: the logo near the top, the rows under it.
+/// On a short window the logo goes first; the rows always keep their height.
+fn theme_layout(theme: &TitleTheme, (w, h): (f32, f32), touch: bool) -> ThemeLayout {
+    let x = (w * 0.033).floor().max(THEME_MARGIN);
+    let col_w = (w * 0.25).max(130.0).min(w - 2.0 * x).max(0.0);
+    let stack = theme_stack(theme, touch);
+    let room = h - THEME_FOOTER_H;
+    let top = (h * 0.04).floor().max(THEME_MARGIN);
+    let logo_h = (col_w * THEME_LOGO_ASPECT).floor();
+    if top + logo_h + THEME_GAP + stack <= room {
+        ThemeLayout { x, col_w, top, logo_h }
+    } else {
+        let top = ((room - stack) / 2.0).floor().max(THEME_MARGIN);
+        ThemeLayout { x, col_w, top, logo_h: 0.0 }
+    }
+}
+
+/// Whether button `id` is one of the theme's primary (accent) buttons.
+fn theme_primary(theme: Option<&TitleTheme>, id: u8) -> bool {
+    id >= 20
+        && theme.is_some_and(|t| {
+            t.buttons
+                .get(usize::from(id - 20))
+                .is_some_and(|b| b.primary)
+        })
+}
+
+/// `s` in the theme's menu font (its bold font when `bold`), else the default font.
+fn theme_text(theme: &TitleTheme, s: &str, bold: bool) -> Text {
+    let font = if bold { theme.font_bold.as_ref().or(theme.font.as_ref()) } else { theme.font.as_ref() };
+    match font {
+        Some(font) => Text::styled(s, crate::text::Style { font: Some(font.clone()), ..Default::default() }),
+        None => Text::literal(s),
+    }
+}
+
+/// The themed Main column, one row each: Singleplayer, the mod's buttons (ids 20..,
+/// a primary one set apart), Multiplayer, Realms, Options, Quit, then the icon row.
+/// Vanilla buttons keep their vanilla ids, so focus, narration and actions still apply.
+fn themed_main_buttons(theme: &TitleTheme, layout: ThemeLayout, touch: bool, multiplayer: bool) -> Vec<Button> {
+    let ThemeLayout { x, col_w, top, logo_h } = layout;
+    let row = theme_tile_h(touch);
+    let mut y = top + if logo_h > 0.0 { logo_h + THEME_GAP } else { 0.0 };
+    let mut buttons = vec![themed_button(x, y, col_w, &lang::get_or("menu.singleplayer", "Singleplayer"), true, 1)];
+    y += row;
+    // The theme's buttons follow allows_multiplayer, as the vanilla Multiplayer button does.
+    for (i, extra) in theme.buttons.iter().take(THEME_MAX_BUTTONS).enumerate() {
+        let gap = if extra.primary { THEME_PRIMARY_GAP } else { 0.0 };
+        buttons.push(themed_button(x, y + gap, col_w, &extra.label, multiplayer, 20 + i as u8));
+        y += row + 2.0 * gap;
+    }
+    buttons.push(themed_button(x, y, col_w, &lang::get_or("menu.multiplayer", "Multiplayer"), multiplayer, 4));
+    y += row;
+    // TitleScreen.createNormalMenuOptions: Realms is off when multiplayer is.
+    buttons.push(themed_button(x, y, col_w, &lang::get_or("menu.online", "Minecraft Realms"), multiplayer, 8));
+    y += row;
+    buttons.push(
+        themed_button(x, y, col_w, &lang::get_or("menu.options", "Options..."), true, 3)
+            .does(crate::widgets::Action::Options),
+    );
+    y += row;
+    buttons.push(
+        themed_button(x, y, col_w, &lang::get_or("menu.quit", "Quit Game"), true, 2).does(crate::widgets::Action::Exit),
+    );
+    y += row + THEME_GAP;
+    for (i, (key, plain, id, icon)) in [
+        ("gui.friends.open", "Friends", 5, "friends/friends"),
+        ("options.language", "Language...", 6, "icon/language"),
+        ("options.accessibility", "Accessibility Settings...", 7, "icon/accessibility"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut button = themed_button(x + i as f32 * (row + 4.0), y, row, &lang::get_or(key, plain), true, id);
+        button.icon = Some((icon, row.min(16.0) - 2.0));
+        buttons.push(button);
+    }
+    buttons
+}
+
+/// A horizontal run of `color` from `x` to `x + w`, its alpha falling to clear over the
+/// last `fade_from` .. 1 of its width. Strips share snapped edges so none overlap.
+fn fade_right(batch: &mut HudBatch, atlas: &HudAtlas, x: f32, y: f32, w: f32, h: f32, color: u32, alpha: f32, fade_from: f32) {
+    const STRIPS: u32 = 24;
+    for i in 0..STRIPS {
+        let x0 = (x + w * i as f32 / STRIPS as f32).round();
+        let x1 = (x + w * (i + 1) as f32 / STRIPS as f32).round();
+        let t = (i as f32 + 0.5) / STRIPS as f32;
+        let strength = if t < fade_from { 1.0 } else { 1.0 - (t - fade_from) / (1.0 - fade_from) };
+        batch.fill(atlas, x0, y, x1 - x0, h, hud_color(color, alpha * strength));
+    }
+}
+
+/// The themed header: the left scrim, the logo (or the name, a gold rule and the
+/// tagline when the theme has no logo sprite) and, with several slides, slide dots.
+fn draw_theme_header(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    theme: &TitleTheme,
+    layout: ThemeLayout,
+    (w, h): (f32, f32),
+    fade: f32,
+    elapsed: f32,
+) {
+    // Black over the left 30%, clear by 75% of the width.
+    fade_right(batch, atlas, 0.0, 0.0, w * 0.75, h, 0xB000_0000, fade, 0.4);
+    let ThemeLayout { x, col_w, top, logo_h } = layout;
+    if logo_h > 0.0 {
+        let logo = theme.logo.as_deref().and_then(|id| atlas.sprites.get(id).map(|r| (id, r.w as f32, r.h as f32)));
+        if let Some((id, lw, lh)) = logo {
+            let s = (col_w / lw).min(logo_h / lh);
+            batch.sprite_scaled(atlas, id, x, top, (lw * s).floor(), (lh * s).floor(), hud_color(0xFFFF_FFFF, fade));
+        } else {
+            let name = theme_text(theme, &theme.name, true);
+            let tw = atlas.font.width_text(&name);
+            let scale = if tw > 0.0 { (col_w / tw).floor().clamp(1.0, 3.0) } else { 3.0 };
+            crate::ui::text_scaled(batch, atlas, &name, x, top, scale, hud_color(theme.accent, fade));
+            fade_right(batch, atlas, x, top + 9.0 * scale + 3.0, col_w, 1.0, theme.accent, fade, 0.5);
+            batch.text_styled(atlas, &theme_text(theme, &theme.tagline, false), x, top + 9.0 * scale + 7.0, hud_color(theme.text, fade), true);
+        }
+    }
+    let n = theme.slides.images.len();
+    if n > 1 {
+        let sl = &theme.slides;
+        let current = horizon_client_render::gfx::slideshow::state(elapsed, sl.dwell, sl.fade, sl.zoom, n).0;
+        let dots_x = w - 24.0 - n as f32 * 12.0;
+        for i in 0..n {
+            let color = if i == current { theme.accent } else { 0x66FF_FFFF };
+            batch.fill(atlas, dots_x + i as f32 * 12.0, h - 30.0, 6.0, 6.0, hud_color(color, fade));
+        }
+    }
+}
+
+/// A themed row: a hairline fading right under the label; hovered, a band fading
+/// right behind it, the bullet, and the label larger in the bold font. A primary
+/// row's label is in the accent; an icon row is the icon alone.
+fn draw_theme_button(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    theme: &TitleTheme,
+    b: &Button,
+    hover: bool,
+    primary: bool,
+    fade: f32,
+    h: f32,
+) {
+    let y = b.y;
+    if let Some((icon, size)) = b.icon {
+        if hover {
+            batch.fill(atlas, b.x, y, b.w, h, hud_color(theme.band, fade));
+        }
+        batch.sprite_scaled(
+            atlas,
+            &format!("gui/sprites/{icon}"),
+            b.x + ((b.w - size) / 2.0).floor(),
+            y + ((h - size) / 2.0).floor(),
+            size,
+            size,
+            hud_color(if hover { 0xFFFF_FFFF } else { 0xB0FF_FFFF }, fade),
+        );
+        return;
+    }
+    if hover {
+        fade_right(batch, atlas, b.x - 3.0, y, b.w * 1.15, h - 1.0, theme.band, fade, 0.35);
+    }
+    fade_right(batch, atlas, b.x, y + h - 1.0, b.w, 1.0, theme.accent, fade * 0.45, 0.3);
+    let color = if !b.enabled {
+        (theme.text & 0x00FF_FFFF) | 0x6000_0000
+    } else if primary {
+        theme.accent
+    } else if hover {
+        0xFFFF_FFFF
+    } else {
+        theme.text
+    };
+    let scale = if hover { THEME_HOVER_SCALE } else { 1.0 };
+    let mut label_x = b.x + 2.0;
+    if hover {
+        let bs = (h * 0.5).floor();
+        let by = y + ((h - bs) / 2.0).floor();
+        match theme.bullet.as_deref().filter(|id| atlas.sprites.contains_key(*id)) {
+            Some(id) => batch.sprite_scaled(atlas, id, label_x, by, bs, bs, hud_color(0xFFFF_FFFF, fade)),
+            None => batch.fill(atlas, label_x + bs / 4.0, by + bs / 4.0, bs / 2.0, bs / 2.0, hud_color(theme.accent, fade)),
+        }
+        label_x += bs + 3.0;
+    }
+    let text = theme_text(theme, &b.label, hover || primary);
+    let ty = y + ((h - 1.0 - 8.0 * scale) / 2.0).round();
+    crate::ui::text_scaled(batch, atlas, &text, label_x, ty, scale, hud_color(color, fade));
+}
+
 pub(crate) struct Button {
     x: f32,
     y: f32,
@@ -810,7 +1086,22 @@ impl Title {
             confirm_experiments: RefCell::new(None),
             preparing: false,
             reopen_data_packs: false,
+            theme: TitleTheme::load(resources),
+            touch_input: false,
+            pending_connect: None,
         }
+    }
+    /// The title theme's slideshow, for the renderer's background; `None` on the vanilla title.
+    /// Seconds since the title opened: the slideshow's clock.
+    pub fn open_secs(&self) -> f32 {
+        self.started.elapsed().as_secs_f32()
+    }
+    pub fn slides(&self) -> Option<&horizon_client_render::gfx::slideshow::Slides> {
+        self.theme.as_ref().map(|t| &t.slides)
+    }
+    /// The themed title's fade-in, 0 to 1 over [`THEME_FADE_IN`] seconds.
+    fn theme_fade(&self) -> f32 {
+        (self.started.elapsed().as_secs_f32() / THEME_FADE_IN).min(1.0)
     }
     /// Vanilla bypasses the selector when there are no saves.
     pub fn enter_singleplayer(&mut self) {
@@ -1748,6 +2039,17 @@ impl Title {
         }
         folder
     }
+    /// A button's drawn and hit-tested height. Themed Main rows are 15px, or 28px on touch
+    /// input; every other button is 20px.
+    fn button_height(&self, b: &Button) -> f32 {
+        match self.theme.as_deref() {
+            Some(theme) if matches!(self.mode, Mode::Main) => {
+                theme_tile_h(self.touch_input)
+            }
+            _ => THEME_TILE_H,
+        }
+    }
+
     fn buttons(&self, w: f32, h: f32) -> Vec<Button> {
         // The game rules draw and press their own.
         if self.rules.borrow().is_some() {
@@ -1767,6 +2069,10 @@ impl Title {
         };
         match &self.mode {
             Mode::Main => {
+                if let Some(theme) = &self.theme {
+                    let layout = theme_layout(theme, (w, h), self.touch_input);
+                    return themed_main_buttons(theme, layout, self.touch_input, self.allows_multiplayer);
+                }
                 let cx = (w / 2.0).floor();
                 let y = (h / 4.0).floor() + 48.0;
                 let mut buttons = vec![
@@ -2452,7 +2758,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     /// buttons' own message and tooltip, in the order the screen adds them.
     fn button_narration(&self, b: &Button) -> crate::widgets::Narratable {
         use crate::widgets::Narratable;
-        let rect = [b.x, b.y, b.w, 20.0];
+        let rect = [b.x, b.y, b.w, self.button_height(b)];
         match &self.mode {
             Mode::Main => {}
             Mode::Create {
@@ -2543,8 +2849,13 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         }
         match &self.mode {
             Mode::Main => {
-                draw_logo(atlas, batch, w);
-                if !hide_splash && let Some(splash) = self.splash.as_deref() {
+                if let Some(theme) = &self.theme {
+                    let layout = theme_layout(theme, (w, h), self.touch_input);
+                    draw_theme_header(batch, atlas, theme, layout, (w, h), self.theme_fade(), self.started.elapsed().as_secs_f32());
+                } else {
+                    draw_logo(atlas, batch, w);
+                }
+                if !hide_splash && self.theme.is_none() && let Some(splash) = self.splash.as_deref() {
                     let tw = HudBatch::text_width(atlas, splash);
                     let start = batch.vertices.len();
                     batch.text(
@@ -2572,7 +2883,13 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     }
                 }
                 let version = format!("Horizon {} (Rust)", horizon_core::VANILLA_VERSION);
-                batch.text(atlas, &version, 2.0, h - 10.0, u32::MAX, true);
+                // The themed footer is in the menu font and label colour.
+                let footer = |s: &str| match self.theme.as_deref() {
+                    Some(theme) => (theme_text(theme, s, false), hud_color(theme.text, self.theme_fade())),
+                    None => (Text::literal(s), u32::MAX),
+                };
+                let (version, color) = footer(&version);
+                batch.text_styled(atlas, &version, 2.0, h - 10.0, color, true);
                 // A nightly names its build in the top-left corner, the one spot no button reaches at any GUI
                 // scale, so screenshots and reports say which build they come from.
                 if let Some(nightly) = horizon_core::release::nightly_label() {
@@ -2585,7 +2902,8 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 // TitleScreen.init's `PlainTextButton`: the text's width wide, 10
                 // high at `height - 10`; `extractContents` underlines it while
                 // hovered or focused, and its press opens the credits.
-                let tw = HudBatch::text_width(atlas, notice).ceil();
+                let (mut text, color) = footer(notice);
+                let tw = atlas.font.width_text(&text).ceil();
                 let rect = [w - tw - 2.0, h - 10.0, tw, 10.0];
                 self.credits_button.set(rect);
                 crate::widgets::record(notice, rect, true);
@@ -2594,11 +2912,10 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     && cursor.1 >= rect[1]
                     && cursor.1 < rect[1] + rect[3];
                 crate::widgets::widget_cursor(inside, true);
-                let mut text = Text::literal(notice);
                 if inside {
                     text = text.underlined();
                 }
-                batch.text_styled(atlas, &text, rect[0], rect[1], u32::MAX, true);
+                batch.text_styled(atlas, &text, rect[0], rect[1], color, true);
             }
             Mode::Select { worlds, selected } => {
                 crate::ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
@@ -3217,17 +3534,25 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 h,
             ),
         }
+        let themed = self.theme.is_some() && matches!(self.mode, Mode::Main);
+        let fade = if themed { self.theme_fade() } else { 1.0 };
         for b in self.buttons(w, h) {
-            crate::widgets::record(&b.label, [b.x, b.y, b.w, 20.0], b.enabled);
+            let bh = self.button_height(&b);
+            crate::widgets::record(&b.label, [b.x, b.y, b.w, bh], b.enabled);
             if let Some(action) = b.action.filter(|_| !self.preparing) {
-                crate::widgets::declare_action(action, [b.x, b.y, b.w, 20.0], b.enabled);
+                crate::widgets::declare_action(action, [b.x, b.y, b.w, bh], b.enabled);
             }
             let inside =
-                cursor.0 >= b.x && cursor.0 < b.x + b.w && cursor.1 >= b.y && cursor.1 < b.y + 20.0;
+                cursor.0 >= b.x && cursor.0 < b.x + b.w && cursor.1 >= b.y && cursor.1 < b.y + bh;
             crate::widgets::narratable(|| self.button_narration(&b).hovered(inside));
             crate::widgets::widget_cursor(inside, b.enabled);
             let is_focused = self.focused_button == Some(b.id);
             let hover = b.enabled && (inside || is_focused);
+            if themed {
+                let primary = theme_primary(self.theme.as_deref(), b.id);
+                draw_theme_button(batch, atlas, self.theme.as_deref().unwrap(), &b, hover, primary, fade, bh);
+                continue;
+            }
             let sprite = if !b.enabled {
                 "gui/sprites/widget/button_disabled"
             } else if hover {
@@ -3357,7 +3682,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         let hovered = self
             .buttons(size.0, size.1)
             .into_iter()
-            .find(|b| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + 20.0);
+            .find(|b| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + self.button_height(b));
         let key = match hovered.map(|b| b.id) {
             Some(10) => "selectWorld.requiresFileFixingTooltip.play",
             Some(13) => "selectWorld.requiresFileFixingTooltip.edit",
@@ -3473,7 +3798,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         let hit = self
             .buttons(w, h)
             .into_iter()
-            .find(|b| b.enabled && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + 20.0)
+            .find(|b| b.enabled && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + self.button_height(b))
             .map(|b| b.id);
         if hit.is_some() {
             self.focused_button = hit;
@@ -3510,8 +3835,42 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             self.focused_button = None;
         }
     }
+    /// A themed button's connect: through the SafetyScreen first, as vanilla Multiplayer does,
+    /// unless it was turned off. Proceed then returns the connect.
+    fn gated_connect(&mut self, connect: Action) -> Action {
+        if self.skip_multiplayer_warning {
+            return connect;
+        }
+        self.pending_connect = Some(connect);
+        self.mode = Mode::MultiplayerWarning { check: false };
+        Action::None
+    }
+
     fn click_action(&mut self, x: f32, y: f32, (w, h): (f32, f32), hit: Option<u8>) -> Action {
         match (&mut self.mode, hit) {
+            (Mode::Main, Some(id @ 20..=119)) => {
+                // A mod's title button: connect, then run its command once in the world.
+                let Some(extra) = self
+                    .theme
+                    .as_ref()
+                    .and_then(|t| t.buttons.get(usize::from(id - 20)))
+                    .cloned()
+                else {
+                    return Action::None;
+                };
+                let connect = match extra.after_join {
+                    Some(command) => Action::ConnectThen {
+                        address: extra.address,
+                        command,
+                        ticks: extra.after_join_ticks,
+                    },
+                    None => Action::Connect {
+                        address: extra.address,
+                        lan: false,
+                    },
+                };
+                self.gated_connect(connect)
+            }
             (Mode::Main, Some(1)) => {
                 // The title button is no longer part of the world-select screen.
                 // Clear it so Enter can activate the selected world after a
@@ -3533,6 +3892,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             }
             (Mode::Main, Some(4)) => {
                 // TitleScreen.init: SafetyScreen first, unless it was turned off.
+                self.pending_connect = None;
                 self.mode = if self.skip_multiplayer_warning {
                     Mode::Multiplayer(crate::multiplayer::Screen::list(&self.saves))
                 } else {
@@ -3544,6 +3904,10 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 // SafetyScreen Proceed: the box saves the choice.
                 if *check {
                     self.skip_multiplayer_warning = true;
+                }
+                if let Some(connect) = self.pending_connect.take() {
+                    self.mode = Mode::Main;
+                    return connect;
                 }
                 self.mode = Mode::Multiplayer(crate::multiplayer::Screen::list(&self.saves));
                 Action::None
@@ -3565,6 +3929,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 crate::realms::Outcome::None => Action::None,
             },
             (Mode::MultiplayerWarning { .. }, Some(71)) => {
+                self.pending_connect = None;
                 self.mode = Mode::Main;
                 Action::None
             }
@@ -4331,13 +4696,13 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             self.focused_button = Some(enabled[0].id);
             return;
         };
-        let (cx, cy) = (cur_b.x + cur_b.w / 2.0, cur_b.y + 10.0);
+        let (cx, cy) = (cur_b.x + cur_b.w / 2.0, cur_b.y + self.button_height(cur_b) / 2.0);
         let mut best: Option<(u8, f32)> = None;
         for b in &enabled {
             if b.id == cur_id {
                 continue;
             }
-            let (bx, by) = (b.x + b.w / 2.0, b.y + 10.0);
+            let (bx, by) = (b.x + b.w / 2.0, b.y + self.button_height(b) / 2.0);
             let (dx, dy) = (bx - cx, by - cy);
             let valid = match key {
                 KeyCode::ArrowUp => dy < -4.0,

@@ -199,6 +199,7 @@ pub mod pack_uniforms;
 mod pack_weather;
 mod page_runs;
 pub mod panorama;
+pub mod slideshow;
 mod readback;
 mod resident;
 mod reuse;
@@ -901,6 +902,8 @@ pub struct Frame<'a> {
     pub cave_culling: bool,
     /// Title screen: only the dedicated panorama cube map and the HUD.
     pub title: bool,
+    /// Seconds the title screen has been open, for a mod's slideshow (`set_title_slides`).
+    pub title_time: f32,
     /// Lava, powder snow, blindness or darkness blocks the sky pass.
     pub sky_blocked: bool,
     /// Dimensions without a skybox (the Nether) clear to the fog colour.
@@ -1219,6 +1222,8 @@ pub struct Renderer {
     /// The glowing entities' outline (`LevelRenderer.entityOutlineTarget`).
     entity_outline: entity_outline::EntityOutline,
     panorama: panorama::Panorama,
+    /// A content mod's title slideshow, drawn instead of the panorama while set.
+    slideshow: slideshow::Slideshow,
     /// `RenderPipelines.WORLD_BORDER` and its buffers.
     border_pipeline: wgpu::RenderPipeline,
     border_group: wgpu::BindGroup,
@@ -4560,6 +4565,7 @@ impl Renderer {
             frame_format,
         );
         let panorama = panorama::Panorama::new(&device, frame_format, panorama_faces);
+        let slideshow = slideshow::Slideshow::new(&device, frame_format);
         drop(pipelines_step);
         reuse.finish(generation);
         if previous.is_some() {
@@ -4680,6 +4686,7 @@ impl Renderer {
             sky_sprites,
             entity_outline,
             panorama,
+            slideshow,
             border_pipeline,
             border_group,
             border_uniform,
@@ -6455,6 +6462,14 @@ impl Renderer {
     pub fn frame_generation_share(&self) -> Option<f32> {
         self.frame_gen.made_share
     }
+    /// A content mod's title background: its slides, or `None` for the panorama.
+    /// Whether a mod's title slideshow is uploaded (a rebuilt renderer has none).
+    pub fn has_title_slides(&self) -> bool {
+        self.slideshow.is_active()
+    }
+    pub fn set_title_slides(&mut self, slides: Option<slideshow::Slides>) {
+        self.slideshow.set(&self.device, &self.queue, slides);
+    }
     /// Frame generation on or off (FSR 3.1's frame interpolation).
     pub fn set_frame_generation(&mut self, on: bool) {
         if !on {
@@ -7588,7 +7603,15 @@ impl Renderer {
             frame.camera,
         );
         let jittered = jitter * view_proj;
-        if frame.title {
+        if frame.title && self.slideshow.is_active() {
+            self.slideshow.prepare(
+                &self.queue,
+                self.config.width,
+                self.config.height,
+                frame.title_time,
+            );
+            self.panorama.release();
+        } else if frame.title {
             self.panorama.prepare(
                 &self.device,
                 &self.queue,
@@ -9830,7 +9853,11 @@ impl Renderer {
                     }
                 }
                 if frame.title {
-                    self.panorama.draw(&mut pass);
+                    if self.slideshow.is_active() {
+                        self.slideshow.draw(&mut pass);
+                    } else {
+                        self.panorama.draw(&mut pass);
+                    }
                     pass.set_bind_group(0, &self.group, &[]);
                 } else if celestial_vertices > 0 || frame.end_sky {
                     pass.set_pipeline(&self.celestial_pipeline);

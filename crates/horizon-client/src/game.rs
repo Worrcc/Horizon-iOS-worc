@@ -3158,6 +3158,8 @@ struct Game<'a> {
     entity_attachments: HashMap<[i32; 4], horizon_world::attachments::Attachments>,
     /// Connected to a server: the world comes from the network (game/remote.rs).
     remote: Option<remote::Remote>,
+    /// A mod's title button's command, sent once after join on that server (game/remote.rs).
+    after_join: Option<remote::AfterJoin>,
     /// This world is open to the network (game/lan.rs).
     lan: Option<lan::LanHost>,
     /// Single player's server thread, which `remote` is connected to.
@@ -12789,6 +12791,17 @@ impl Game<'_> {
             Action::Connect { address, lan } => {
                 self.connect_server_with_options(&address, &self.options.player_name(), None, lan)?
             }
+            Action::ConnectThen {
+                address,
+                command,
+                ticks,
+            } => {
+                self.connect_server_with_options(&address, &self.options.player_name(), None, false)?;
+                // Only when the join went on (connected, or waiting for world resources).
+                if self.remote.is_some() || self.pending_entry.is_some() {
+                    self.after_join = Some(remote::AfterJoin::new(&address, &command, ticks));
+                }
+            }
             Action::DataPacks { dir, selected } => {
                 self.keys.clear();
                 self.screen = Screen::Options;
@@ -16631,6 +16644,17 @@ impl Game<'_> {
             Vec::new()
         };
         let title = self.shows_panorama();
+        // A mod's title.json slideshow replaces the panorama; upload it once per title.
+        if let Some(t) = self.title.as_mut() {
+            t.touch_input = cfg!(target_os = "ios");
+        }
+        let want_slides = self.title.as_ref().is_some_and(|t| t.slides().is_some());
+        if want_slides != self.renderer.as_ref().is_some_and(|r| r.has_title_slides()) {
+            let slides = self.title.as_ref().and_then(|t| t.slides().cloned());
+            if let Some(r) = self.renderer.as_mut() {
+                r.set_title_slides(slides);
+            }
+        }
         let (yaw, pitch) = if title {
             // PanoramaRenderer: the title cube spins at 0.1 degrees per tick, pitched 10 degrees.
             (
@@ -16850,6 +16874,7 @@ impl Game<'_> {
                 self.water_plane(camera)
             },
             title,
+            title_time: self.title.as_ref().map_or(0.0, Title::open_secs),
             sky_blocked: self.potions.effects.get("blindness").is_some()
                 || self.potions.effects.get("darkness").is_some()
                 || matches!(
@@ -20182,6 +20207,7 @@ impl<'a> Game<'a> {
             pending_uploads: Vec::new(),
             frame_graph: Default::default(),
             extras: Default::default(),
+            after_join: None,
             pvp: Default::default(),
             mods: Default::default(),
             recipe_tables: Default::default(),
@@ -21810,6 +21836,7 @@ fn loading_frame(hud: &HudBatch) -> Frame<'_> {
         water_plane: None,
         cave_culling: false,
         title: true,
+        title_time: 0.0,
         sky_blocked: false,
         skybox: false,
         end_sky: false,

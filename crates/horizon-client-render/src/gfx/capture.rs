@@ -506,6 +506,7 @@ impl Scene {
             water_plane: f.water_plane,
             cave_culling: f.cave_culling,
             title: false,
+            title_time: 0.0,
             sky_blocked: f.sky_blocked,
             skybox: f.skybox,
             end_sky: f.end_sky,
