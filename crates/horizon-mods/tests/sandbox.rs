@@ -44,10 +44,10 @@ fn mods_dir() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let target = std::env::var_os("CARGO_TARGET_DIR")
+        let cargo_target = std::env::var_os("CARGO_TARGET_DIR")
             .map(PathBuf::from)
-            .unwrap_or_else(|| root.join("target"))
-            .join("mods-test");
+            .unwrap_or_else(|| root.join("target"));
+        let target = cargo_target.join("mods-test");
         let status = Command::new(env!("CARGO"))
             .current_dir(&root)
             .args([
@@ -89,14 +89,14 @@ fn mods_dir() -> &'static Path {
                 "-p",
                 "canvas-test",
             ])
-            .env("CARGO_TARGET_DIR", root.join("target"))
+            .env("CARGO_TARGET_DIR", &cargo_target)
             .status()
             .expect("cargo runs");
         assert!(
             status.success(),
             "building the test mods needs `rustup target add wasm32-unknown-unknown`"
         );
-        let built = root.join("target/wasm32-unknown-unknown/release");
+        let built = cargo_target.join("wasm32-unknown-unknown/release");
         let dir = target.join("mods");
         std::fs::create_dir_all(&dir).unwrap();
         let example = |name: &str| {
@@ -376,7 +376,7 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         let status = Command::new(env!("CARGO"))
             .current_dir(&root)
             .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "events48"])
-            .env("CARGO_TARGET_DIR", root.join("target"))
+            .env("CARGO_TARGET_DIR", &cargo_target)
             .status().unwrap();
         assert!(status.success());
         let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
@@ -385,7 +385,7 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         let status = Command::new(env!("CARGO"))
             .current_dir(&root)
             .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "blockentities49"])
-            .env("CARGO_TARGET_DIR", root.join("target"))
+            .env("CARGO_TARGET_DIR", &cargo_target)
             .status().unwrap();
         assert!(status.success());
         let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
@@ -397,7 +397,7 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         let status = Command::new(env!("CARGO"))
             .current_dir(&root)
             .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "api50"])
-            .env("CARGO_TARGET_DIR", root.join("target"))
+            .env("CARGO_TARGET_DIR", &cargo_target)
             .status().unwrap();
         assert!(status.success());
         let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
@@ -408,7 +408,7 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         let status = Command::new(env!("CARGO"))
             .current_dir(&root)
             .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "models51"])
-            .env("CARGO_TARGET_DIR", root.join("target"))
+            .env("CARGO_TARGET_DIR", &cargo_target)
             .status().unwrap();
         assert!(status.success());
         let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
@@ -419,7 +419,7 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         let status = Command::new(env!("CARGO"))
             .current_dir(&root)
             .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "text52"])
-            .env("CARGO_TARGET_DIR", root.join("target"))
+            .env("CARGO_TARGET_DIR", &cargo_target)
             .status().unwrap();
         assert!(status.success());
         let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
@@ -428,7 +428,7 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         let status = Command::new(env!("CARGO"))
             .current_dir(&root)
             .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "transfer53"])
-            .env("CARGO_TARGET_DIR", root.join("target"))
+            .env("CARGO_TARGET_DIR", &cargo_target)
             .status().unwrap();
         assert!(status.success());
         let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
@@ -437,7 +437,7 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         let status = Command::new(env!("CARGO"))
             .current_dir(&root)
             .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "anim54"])
-            .env("CARGO_TARGET_DIR", root.join("target"))
+            .env("CARGO_TARGET_DIR", &cargo_target)
             .status().unwrap();
         assert!(status.success());
         let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
@@ -449,7 +449,7 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         let status = Command::new(env!("CARGO"))
             .current_dir(&root)
             .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "config"])
-            .env("CARGO_TARGET_DIR", root.join("target"))
+            .env("CARGO_TARGET_DIR", &cargo_target)
             .status().unwrap();
         assert!(status.success());
         let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();

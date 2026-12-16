@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 58,
+ "reviewed_api_level": 59,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -13,7 +13,10 @@
    "symbols": [
     "events.init",
     "events.tick",
-    "events.frame"
+    "events.frame",
+    "client-events.start-tick",
+    "client-events.end-tick",
+    "client-events.shutdown"
    ],
    "side": "client",
    "phase": "observe",
@@ -23,18 +26,20 @@
    "gates": [
     "game-read"
    ],
-   "api_floor": 0,
-   "status": "partial",
-   "limitations": "Own mod lifecycle and ticks only; no distinct start/end tick or shutdown hook.",
-   "residual": "Host prerequisite: client start/end-tick and shutdown notifications.",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "api_floor": 59,
+   "status": "supported",
+   "limitations": "Client clock steps include title/paused steps; end only after successful steps; orderly shutdown only. Optional exports, load order, per-listener budgets and trap isolation.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-59-lifecycle-and-reload-observations",
+   "fixture": "fixtures/ports/gap-lifecycle",
    "test": {
     "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::coords_hud_draws_and_answers",
      "crates/horizon-mods/tests/sandbox.rs::predator_missile_runs_commands",
-     "crates/horizon-mods/tests/sandbox.rs::canvas_screen_events_and_scenarios"
+     "crates/horizon-mods/tests/sandbox.rs::canvas_screen_events_and_scenarios",
+     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_client_callbacks_fire_once_in_load_order_and_legacy_exports_are_silent",
+     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_every_client_callback_isolates_traps_and_fuel_overruns"
     ]
    }
   },
@@ -48,28 +53,33 @@
    ],
    "symbols": [
     "game.world-id",
-    "client-world.dimension"
+    "client-world.dimension",
+    "client-events.connect",
+    "client-events.disconnect",
+    "client-events.world-unload"
    ],
    "side": "client",
-   "phase": "read",
+   "phase": "observe",
    "powers": [
     "observe"
    ],
    "gates": [
-    "game",
-    "client-world"
+    "game-read",
+    "world-read (dimension read)"
    ],
-   "api_floor": 17,
-   "status": "partial",
-   "limitations": "Polling can detect some transitions; not a connection or unload callback.",
-   "residual": "Host prerequisite: connect/disconnect/world-unload callbacks.",
-   "contract": "docs/api/mods-reference.md",
+   "api_floor": 59,
+   "status": "supported",
+   "limitations": "Connect after the first player world is ready; old game.world-id on unload/disconnect; dimension travel unloads without reconnecting. No pre-login checks or raw packets.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-59-lifecycle-and-reload-observations",
    "fixture": "fixtures/ports/gap-lifecycle",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::client_world_reads_are_checked",
-     "crates/horizon-mods/tests/gap_lifecycle.rs::client_dimension_reports_the_lent_view_and_none_without_one"
+     "crates/horizon-mods/tests/gap_lifecycle.rs::client_dimension_reports_the_lent_view_and_none_without_one",
+     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_client_callbacks_fire_once_in_load_order_and_legacy_exports_are_silent",
+     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_every_client_callback_isolates_traps_and_fuel_overruns"
     ]
    }
   },
@@ -841,24 +851,32 @@
     "Fabric resource loaders",
     "NeoForge reload listeners"
    ],
-   "symbols": [],
+   "symbols": [
+    "reload-events.reloaded",
+    "server-reload-events.reloaded"
+   ],
    "side": "both",
    "phase": "reload",
    "powers": [
     "observe"
    ],
    "gates": [
-    "none (no guest contract)"
+    "game-read (client)",
+    "world (server)"
    ],
-   "api_floor": 0,
-   "status": "missing",
-   "limitations": "No generic guest reload callback; content import is one-time.",
-   "residual": "Host prerequisite: versioned resource/datapack reload callback.",
-   "contract": "docs/api/hook-catalog.md",
-   "fixture": null,
+   "api_floor": 59,
+   "status": "supported",
+   "limitations": "After successful client resource-pack or server datapack application; monotonic version per runtime, retained across guest hot reload. Initial/failed loads do not notify; side versions are independent.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-59-lifecycle-and-reload-observations",
+   "fixture": "fixtures/ports/gap-lifecycle",
    "test": {
-    "state": "none",
-    "refs": []
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_reload_versions_reach_both_sides_in_load_order_and_traps_are_isolated",
+     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_every_client_callback_isolates_traps_and_fuel_overruns",
+     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_server_reload_fuel_overrun_does_not_break_other_listeners"
+    ]
    }
   },
   {

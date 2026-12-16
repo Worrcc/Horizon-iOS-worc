@@ -1223,9 +1223,15 @@ impl Game<'_> {
         self.world_icon = None;
         // Minecraft.disconnect: the client level goes.
         if let Some(old) = self.remote.as_mut().and_then(|r| r.heard_level.take()) {
+            #[cfg(feature = "mods")]
+            self.observe_mods(horizon_mods::Mods::client_world_unload);
             self.native_client_level_unload(&old);
         }
         if self.remote.is_some() {
+            #[cfg(feature = "mods")]
+            {
+                self.observe_mods(horizon_mods::Mods::client_disconnected);
+            }
             self.native_client_disconnecting();
         }
         if let Some(mut r) = self.remote.take() {
@@ -2040,6 +2046,8 @@ impl Game<'_> {
                     // unload comes before the configuration screen, not
                     // after the next login's load.
                     if let Some(old) = self.remote.as_mut().and_then(|r| r.heard_level.take()) {
+                        #[cfg(feature = "mods")]
+                        self.observe_mods(horizon_mods::Mods::client_world_unload);
                         self.native_client_level_unload(&old);
                     }
                     let ticks = self.ticks;
@@ -2367,6 +2375,8 @@ impl Game<'_> {
             });
             self.native_client_level_load(&spawn.dimension);
             if let Some(old) = old {
+                #[cfg(feature = "mods")]
+                self.observe_mods(horizon_mods::Mods::client_world_unload);
                 self.native_client_level_unload(&old);
             }
         }
@@ -6034,6 +6044,10 @@ impl Game<'_> {
             "narrator.ready_to_play",
             &[],
         ));
+        #[cfg(feature = "mods")]
+        if let Some(id) = self.mod_world_id() {
+            self.observe_mods(|mods| mods.client_connected(id));
+        }
         self.capture_loaded_world();
     }
 

@@ -188,7 +188,10 @@ fn every_family_fails_open_on_trap_and_fuel_exhaustion() {
 #[test]
 fn head_behaviour_guest_without_event_exports_still_loads() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let source = root.join("target/mods-test/head48");
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("target"));
+    let source = target.join("mods-test/head48");
     std::fs::create_dir_all(&source).unwrap();
     let head = |path: &str| {
         let output = Command::new("git")
@@ -234,6 +237,10 @@ fn head_behaviour_guest_without_event_exports_still_loads() {
     .unwrap();
     let guest = String::from_utf8(head("mods/official/behaviour-demo/Cargo.toml"))
         .unwrap()
+        .replace(
+            "name = \"behaviour-demo\"",
+            "name = \"head48-behaviour-demo\"",
+        )
         .replace("../../../crates/horizon-mod-sdk", "../sdk");
     std::fs::write(source.join("guest/Cargo.toml"), guest).unwrap();
     std::fs::write(source.join("Cargo.toml"), "[workspace]\nmembers = [\"sdk\", \"guest\"]\nresolver = \"3\"\n[workspace.package]\nedition = \"2024\"\nlicense = \"MIT\"\n[workspace.lints]\n").unwrap();
@@ -247,14 +254,14 @@ fn head_behaviour_guest_without_event_exports_still_loads() {
             "--target",
             "wasm32-unknown-unknown",
             "-p",
-            "behaviour-demo",
+            "head48-behaviour-demo",
         ])
-        .env("CARGO_TARGET_DIR", source.join("build"))
+        .env("CARGO_TARGET_DIR", &target)
         .status()
         .unwrap();
     assert!(built.success());
     let wasm =
-        std::fs::read(source.join("build/wasm32-unknown-unknown/release/behaviour_demo.wasm"))
+        std::fs::read(target.join("wasm32-unknown-unknown/release/head48_behaviour_demo.wasm"))
             .unwrap();
     let (_, metadata) = wit_component::metadata::decode(&wasm).unwrap();
     let events = metadata

@@ -489,6 +489,10 @@ impl Game<'_> {
             self.mods.hud_bars = None;
         }
         self.native_client_resources_reloaded();
+        #[cfg(feature = "mods")]
+        {
+            self.observe_mods(horizon_mods::Mods::resources_reloaded);
+        }
         Ok(())
     }
 }

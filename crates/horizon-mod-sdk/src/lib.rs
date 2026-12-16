@@ -78,6 +78,8 @@
 //! and an optional container click veto through [`Mod::container_click_veto`].
 //! Level 57 adds [`http`] (GET of hosts the manifest lists in `http-hosts`; answers arrive in
 //! [`Mod::http_response`]). Level 58 adds [`game::set_tooltip_hook`] and [`Mod::tooltip_lines`].
+//! Level 59 adds optional client lifecycle observations and completed reload versions
+//! through [`Mod::reloaded`] and [`server::ServerMod::reloaded`].
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
 //! column, read from the blocks; [`server::surface_block`] is its whole-column shorthand.
@@ -101,6 +103,7 @@ pub use exports::horizon::mods::channel_events::Guest as __ChannelEventsGuest;
 pub use exports::horizon::mods::chat_events::{
     Decision as IncomingChatDecision, Guest as __ChatEventsGuest, Incoming as IncomingChat,
 };
+pub use exports::horizon::mods::client_events::Guest as __ClientEventsGuest;
 pub use exports::horizon::mods::container_clicks::Guest as __ContainerClicksGuest;
 pub use exports::horizon::mods::container_events::{
     Guest as __ContainerEventsGuest, PointerKind as ContainerPointerKind,
@@ -110,6 +113,7 @@ pub use exports::horizon::mods::http_events::{
     Guest as __HttpEventsGuest, HttpError as HttpEventError, HttpOutcome as HttpEventOutcome,
     HttpResponse as HttpEventResponse,
 };
+pub use exports::horizon::mods::reload_events::Guest as __ReloadEventsGuest;
 pub use exports::horizon::mods::tooltip_events::{
     Guest as __TooltipEventsGuest, TooltipItem as __TooltipItem,
 };
@@ -349,6 +353,16 @@ pub trait Mod: Sized + 'static {
     fn init() -> Result<(Self, Registration), String>;
     /// Every game tick, when [`Registration::tick`] is set.
     fn tick(&mut self, _tick: u64) {}
+    /// API 59: after a completed resource-pack reload; capability game-read.
+    fn reloaded(&mut self, _version: u64) {}
+    /// API 59: client tick boundaries and orderly exit (capability game-read).
+    fn start_tick(&mut self, _tick: u64) {}
+    fn end_tick(&mut self, _tick: u64) {}
+    fn shutdown(&mut self) {}
+    /// API 59: connection/world observations; IDs use game.world-id's namespace.
+    fn connect(&mut self, _world_id: &str) {}
+    fn disconnect(&mut self, _world_id: &str) {}
+    fn world_unload(&mut self, _world_id: &str) {}
     /// API 28: a message from this mod id on the server.
     fn channel_message(&mut self, _name: &str, _data: &[u8]) {}
     /// Every rendered frame, when [`Registration::frame`] is set.
@@ -505,6 +519,31 @@ macro_rules! export_mod {
                     decision
                 }
             }
+            impl $crate::__ClientEventsGuest for Export {
+                fn start_tick(tick: u64) {
+                    with(|m| $crate::Mod::start_tick(m, tick))
+                }
+                fn end_tick(tick: u64) {
+                    with(|m| $crate::Mod::end_tick(m, tick))
+                }
+                fn shutdown() {
+                    with(|m| $crate::Mod::shutdown(m))
+                }
+                fn connect(id: String) {
+                    with(|m| $crate::Mod::connect(m, &id))
+                }
+                fn disconnect(id: String) {
+                    with(|m| $crate::Mod::disconnect(m, &id))
+                }
+                fn world_unload(id: String) {
+                    with(|m| $crate::Mod::world_unload(m, &id))
+                }
+            }
+            impl $crate::__ReloadEventsGuest for Export {
+                fn reloaded(version: u64) {
+                    with(|m| $crate::Mod::reloaded(m, version))
+                }
+            }
             impl $crate::__HttpEventsGuest for Export {
                 fn response(id: u32, outcome: $crate::HttpEventOutcome) {
                     with(|m| $crate::Mod::http_response(m, id, outcome))
@@ -612,6 +651,7 @@ pub mod server {
         DamageDecision, DeathPoint, DeathStack, Decision, Guest as __Guest, Hand as BehaviourHand,
         Registration, ServerCommand,
     };
+    pub use exports::horizon::mods::server_reload_events::Guest as __ReloadEventsGuest;
     pub use horizon::mods::entities::{
         self, Area, AttributeChange, Death, EffectChange, Entity, HurtEvent, Mount, Order,
         Particles, Point, Rider, Sound, StrikeHit, Target, Walk,
@@ -682,6 +722,8 @@ pub mod server {
         fn init() -> Result<(Self, Registration), String>;
         /// Every server tick, when [`Registration::tick`] is set.
         fn tick(&mut self, _tick: u64) {}
+        /// API 59: after a completed datapack reload; capability world.
+        fn reloaded(&mut self, _version: u64) {}
         /// When [`Registration::joins`] is set.
         fn player_joined(&mut self, _player: &Player) {}
         fn player_left(&mut self, _player: &Player) {}
@@ -1000,6 +1042,11 @@ macro_rules! export_server_mod {
                 })
             }
             struct Export;
+            impl $crate::server::__ReloadEventsGuest for Export {
+                fn reloaded(version: u64) {
+                    with(|m| m.reloaded(version))
+                }
+            }
             impl $crate::server::__NetGuest for Export {
                 fn net_message(from: String, name: String, data: Vec<u8>) {
                     with(|m| m.net_message(&from, &name, &data));

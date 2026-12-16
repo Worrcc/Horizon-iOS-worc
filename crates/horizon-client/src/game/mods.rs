@@ -1400,6 +1400,19 @@ impl Game<'_> {
             lines.len()
         );
     }
+    /// Refresh the read view for observations outside the ordinary mod tick.
+    pub(super) fn observe_mods(&mut self, callback: impl FnOnce(&mut horizon_mods::Mods)) {
+        if !self.mods.mods.is_running() {
+            callback(&mut self.mods.mods);
+            return;
+        }
+        let snapshot = self.mod_snapshot();
+        self.mods.mods.set_snapshot(snapshot);
+        self.lend_client_world(false);
+        callback(&mut self.mods.mods);
+        self.return_client_world();
+        self.show_mod_output();
+    }
     /// A game tick.
     pub(super) fn tick_mods(&mut self) {
         self.announce_wasm_channels();

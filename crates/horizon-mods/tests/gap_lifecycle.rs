@@ -243,3 +243,6 @@ fn player_left_follows_player_joined_and_sees_membership() {
     mods.player_left(&player("u3", "Carol"));
     assert_eq!(broadcasts(&mut mods), ["left Carol online 2"]);
 }
+
+#[path = "lifecycle59/mod.rs"]
+mod lifecycle59;

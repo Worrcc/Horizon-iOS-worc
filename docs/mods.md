@@ -1891,6 +1891,40 @@ characters are kept per mod. Answers are cached per item for about one second (2
 ticks), so a steady hover makes no guest call.
 
 
+## API level 59: lifecycle and reload observations
+
+Client mods with `game-read` may implement `Mod::start_tick(tick)`, `end_tick(tick)`,
+`shutdown()`, `connect(world_id)`, `world_unload(world_id)` and `disconnect(world_id)`.
+The guest namespace is `horizon:mods/client-events@0.1.0`. Start/end bracket each
+client clock step, including title screens and paused steps; `events.tick` runs
+inside them when playing. Start sees the tick counter before the step, end sees
+it afterwards. A failed client tick has no end notification. Shutdown fires once
+on orderly exit, after any remaining world-unload and disconnect notifications.
+
+Connect fires once when the first player world becomes ready. The ID is exactly
+`game.world-id`: `sp:<save folder>`, `mp:<address>` or `mp:lan`. World-unload fires
+once when dropping a loaded world, including dimension travel and reconfiguration;
+these keep the connection ID and do not reconnect. On travel the replacement level
+may already exist; no old-world read view is promised. Disconnect follows the last
+world-unload, before the connection is discarded. Unloads before the first ready
+player world have no notification. These are observations and cannot cancel travel.
+
+`Mod::reloaded(version)` uses `horizon:mods/reload-events@0.1.0`, capability
+`game-read`. `server::ServerMod::reloaded(version)` uses
+`horizon:mods/server-reload-events@0.1.0`, capability `world` (with its existing
+experimental opt-in). The client fires after successfully applying a resource pack;
+the server fires after replacing datapack tables, recipes and advancements.
+Initial loads and failed reloads do not fire. Each runtime's version starts at 1,
+increases on each completed reload, survives guest hot reload, and resets when the
+runtime is replaced. At `u64::MAX`, further reloads do not notify. Client resource
+versions and server datapack versions are independent; this is not a network event.
+
+All observations run synchronously in mod load order with an independent existing
+event fuel/time budget per listener. A trap or budget overrun disables only that
+mod; later listeners still run. Missing or wrongly typed exports are silent,
+including pre-59 packages. SDK defaults are no-ops. These callbacks grant no new
+filesystem/network access, packet access, engine pointers or cross-mod namespace rights.
+
 ## Porting a Java mod: the reproducible path
 
 The hook mapping is [docs/api/hook-catalog.md](api/hook-catalog.md) (generated from `docs/api/hook-catalog.json`; a test checks every symbol against the WIT contract and the API registry). A row is *supported* only with a behavioural test; engine rows record the host work still needed, and nothing here claims parity with a Java loader.

@@ -19,8 +19,9 @@ mod budget;
 mod chat_host;
 mod container_host;
 mod http_host;
+mod lifecycle_host;
 mod tooltip_host;
-pub use http_host::{set_http_fetcher, Fetcher, RawResponse};
+pub use http_host::{Fetcher, RawResponse, set_http_fetcher};
 mod engine;
 pub use budget::LimitMode;
 pub use container_host::{
@@ -1044,6 +1045,7 @@ struct Running {
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
     tooltip: tooltip_host::TooltipCallbacks,
+    lifecycle: lifecycle_host::Callbacks,
     hooks: Hooks,
     /// It imports `game.raycast`.
     raycasts: bool,
@@ -1375,6 +1377,10 @@ pub struct Mods {
     tooltip_cache: HashMap<tooltip_host::TooltipKey, (u64, Vec<String>)>,
     /// The last tick passed to [`Mods::tick`].
     tooltip_now: u64,
+    connected_world: Option<String>,
+    client_world_loaded: bool,
+    client_stopped: bool,
+    reload_version: u64,
 }
 
 impl Mods {
@@ -2002,6 +2008,7 @@ impl Mods {
         } else {
             tooltip_host::TooltipCallbacks::default()
         };
+        let lifecycle = lifecycle_host::Callbacks::new(&mut store, &instance, m, server);
         let channel_callback = channel_host::callback(&mut store, &instance);
         store.data_mut().channel_callback = channel_callback;
         let (mut hooks, ui) = if server {
@@ -2054,6 +2061,7 @@ impl Mods {
             chat,
             http,
             tooltip,
+            lifecycle,
             hooks,
             raycasts: functions
                 .iter()

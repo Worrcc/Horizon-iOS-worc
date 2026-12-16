@@ -7,7 +7,7 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 58;
+pub const LEVEL: u32 = 59;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
@@ -303,7 +303,15 @@ pub const FUNCTIONS: [(&str, u32); 286] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 9] = [
+pub const EVENT_EXPORTS: [(&str, u32); 17] = [
+    ("client-events.start-tick", 59),
+    ("client-events.end-tick", 59),
+    ("client-events.shutdown", 59),
+    ("client-events.connect", 59),
+    ("client-events.disconnect", 59),
+    ("client-events.world-unload", 59),
+    ("reload-events.reloaded", 59),
+    ("server-reload-events.reloaded", 59),
     ("tooltip-events.lines", 58),
     ("http-events.response", 57),
     ("container-clicks.veto", 56),
@@ -430,7 +438,31 @@ mod tests {
                 "{name} twice"
             );
         }
-        assert!(FUNCTIONS.iter().any(|&(_, level)| level == LEVEL));
+        assert!(
+            FUNCTIONS
+                .iter()
+                .chain(EVENT_EXPORTS.iter())
+                .any(|&(_, level)| level == LEVEL)
+        );
+    }
+
+    #[test]
+    fn api59_observations_have_an_additive_level() {
+        for name in [
+            "client-events.start-tick",
+            "client-events.end-tick",
+            "client-events.shutdown",
+            "client-events.connect",
+            "client-events.disconnect",
+            "client-events.world-unload",
+            "reload-events.reloaded",
+            "server-reload-events.reloaded",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (59, Some(name)));
+        }
+        assert_eq!(needed(["game.world-id"]), (17, Some("game.world-id")));
+        assert_eq!(too_new(59, None), None);
+        assert!(too_new(60, None).is_some());
     }
 
     #[test]

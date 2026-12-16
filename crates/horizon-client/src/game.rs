@@ -13228,6 +13228,10 @@ impl Game<'_> {
     }
 
     pub(super) fn save_for_exit(&mut self) -> Result<()> {
+        #[cfg(feature = "mods")]
+        if self.serving.is_none() {
+            self.observe_mods(horizon_mods::Mods::client_shutdown);
+        }
         if self.native_window() && !self.native_client_stopped {
             self.native_client_stopped = true;
             self.native_client_stopping();
@@ -19362,6 +19366,11 @@ impl Game<'_> {
                     self.update_discord_presence();
                     let steps = self.clock.advance(elapsed);
                     for _ in 0..steps {
+                        #[cfg(feature = "mods")]
+                        {
+                            let tick = self.ticks;
+                            self.observe_mods(|mods| mods.client_start_tick(tick));
+                        }
                         let started = Instant::now();
                         if self.title.is_none() && !self.pause {
                             horizon_client::spans::time("tick", || self.tick())?;
@@ -19382,6 +19391,11 @@ impl Game<'_> {
                         self.tick_chat_queue();
                         self.tick_music();
                         self.tick_sound_engine();
+                        #[cfg(feature = "mods")]
+                        {
+                            let tick = self.ticks;
+                            self.observe_mods(|mods| mods.client_end_tick(tick));
+                        }
                         self.clock.record(started.elapsed());
                         if let Some(report) = self.clock.take_sprint_report() {
                             self.sprint_report(&report);
@@ -20799,6 +20813,10 @@ impl Game<'_> {
         self.adv.reset_tree();
         self.native_reload_listeners();
         self.native_server_data_loaded(true);
+        #[cfg(feature = "mods")]
+        {
+            self.observe_mods(horizon_mods::Mods::resources_reloaded);
+        }
     }
 
     fn join_world_rest(&mut self) -> Result<()> {
@@ -22870,7 +22888,10 @@ pub fn run_with() -> Result<()> {
         &mods::consented_ids(&early_settings.mods),
         &options.dev_mods,
     );
-    mods::register_mod_datapacks(&mods::consented_ids(&early_settings.mods), &options.dev_mods);
+    mods::register_mod_datapacks(
+        &mods::consented_ids(&early_settings.mods),
+        &options.dev_mods,
+    );
     let loaded = load_resources(
         options.resources.clone(),
         launch_world(&options),

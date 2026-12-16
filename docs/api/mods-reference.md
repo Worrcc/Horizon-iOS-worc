@@ -73,14 +73,19 @@ A client mod: runs in the player's game.
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
 
 - Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
-- Exports (what the mod provides): `server-events`, `net-events`
+- Exports (what the mod provides): `server-events`, `net-events`, `server-reload-events`
 
 ## World `horizon-ui-mod`
 
 A mod with widgets (capability `ui`): the SDK builds every mod against this world. Mods built for `horizon-mod` alone (no `ui-events` export) still load and simply hear nothing of their widgets.
 
 - Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
-- Exports (what the mod provides): `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `events`
+- Exports (what the mod provides): `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
+
+## World `lifecycle-host`
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `client-events`, `reload-events`, `server-reload-events`
 
 ## World `ui-host`
 
@@ -94,21 +99,21 @@ The game's side of `horizon-ui-mod` beyond `horizon-mod`.
 The game's side of capability `render` (imports only).
 
 - Imports (what the game offers): `render`, `game`, `input`, `canvas`
-- Exports (what the mod provides): 
+- Exports (what the mod provides): none
 
 ## World `world-read-host`
 
 The game's side of capability `world-read` (imports only).
 
 - Imports (what the game offers): `client-world`
-- Exports (what the mod provides): 
+- Exports (what the mod provides): none
 
 ## World `recipes-host`
 
 The game's side of capability `recipes` (imports only).
 
 - Imports (what the game offers): `recipes`, `browser`, `browser-ext`
-- Exports (what the mod provides): 
+- Exports (what the mod provides): none
 
 ## World `container-host`
 
@@ -129,7 +134,7 @@ The game's incoming-chat import and optional pre-display export.
 The game's side of capability `atmosphere` (imports only).
 
 - Imports (what the game offers): `atmosphere`
-- Exports (what the mod provides): 
+- Exports (what the mod provides): none
 
 ## `log`
 
@@ -3142,3 +3147,38 @@ API 49, experimental. Requires capabilities and experimental opt-ins `fake-playe
 | --- | --- | --- |
 | `use-item-as` | `func(dimension: string, machine: block-entity-pos, slot: u32, pos: block-entity-pos, face: block-face) -> result<bool, string>` | Use the stack in slot `slot` of `machine` on the block at `pos`, clicked on its side `face` (a lever flips, a block is placed against that side, bone meal spreads). The stack leaves the slot for the use; what the hand holds afterwards goes back into it, and anything else the fake player ends up with goes into the machine through its side facing `pos` where its container takes it, else drops at the machine. No item is made or lost. True when the use did something. At most 16 calls per mod per tick. |
 | `break-with` | `func(dimension: string, machine: block-entity-pos, tool-slot: option<u32>, pos: block-entity-pos) -> result<_, string>` | Break the block at `pos` as `world.destroy-block` does, with the stack in `tool-slot` of `machine` (or an empty hand) picking the loot: its enchantments count, and it is neither used up nor damaged. The drops go into the machine where its container takes them, the rest drop at `pos`. Shares `world.destroy-block`'s 64 requests per mod per tick. |
+
+## `client-events`
+
+Access: exported by the mod: the game calls it.
+
+API 59: optional client observations, capability `game-read`. Namespace `horizon:mods/client-events@0.1.0`. Listeners run in mod load order with an independent event budget. A trap disables only that mod; missing or wrongly typed exports are silent. No cancellation or engine handles.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `start-tick` | `func(tick: u64)` | Before a client tick, including title-screen ticks. Before events.tick. |
+| `end-tick` | `func(tick: u64)` | After a successful client tick and events.tick; not after a failed tick. |
+| `shutdown` | `func()` | Once on orderly shutdown, after world-unload and disconnect if connected. |
+| `connect` | `func(world-id: string)` | Once when the first player world becomes ready. ID equals game.world-id: sp:<save folder>, mp:<address>, or mp:lan. Not repeated on dimension travel. |
+| `disconnect` | `func(world-id: string)` | After world-unload, before discarding the connection. Carries the old ID. |
+| `world-unload` | `func(world-id: string)` | Once when dropping each loaded client world, including dimension travel, reconfiguration and disconnect. Carries the connection's game.world-id. |
+
+## `reload-events`
+
+Access: exported by the mod: the game calls it.
+
+API 59: optional completed-reload observation for clients. Namespace `horizon:mods/reload-events@0.1.0`; capability `game-read`. Independent event budgets, mod load order; a trap disables only that mod. Missing or wrongly typed exports are silent. Initial load is not a reload.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `reloaded` | `func(version: u64)` | After successful client resource-pack application. Version starts at 1, increases per runtime, survives guest hot reload, and resets with the runtime. Client and server versions are independent. Failed reloads do not notify. No notification after u64 exhaustion. |
+
+## `server-reload-events`
+
+Access: exported by the mod: the game calls it.
+
+API 59: server counterpart of reload-events, capability `world`. Namespace `horizon:mods/server-reload-events@0.1.0`; identical version, ordering, failure and optional-export rules. Fires after datapack reload completes.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `reloaded` | `func(version: u64)` | After a successful datapack reload; version is monotonic within this runtime. |

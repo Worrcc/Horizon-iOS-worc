@@ -7,13 +7,22 @@ use horizon_mod_sdk::server::{
 
 const ID: &str = "gap_lifecycle";
 
-struct Port;
+struct Port {
+    trap_reload: bool,
+    spin_reload: bool,
+}
 
 impl ServerMod for Port {
     fn init() -> Result<(Self, Registration), String> {
         // Joins are on from the registration record; the lifecycle hooks stay
         // off until a command calls `set-lifecycle-hooks`.
-        Ok((Self, Registration::new().on_joins().command(ID)))
+        Ok((
+            Self {
+                trap_reload: false,
+                spin_reload: false,
+            },
+            Registration::new().on_joins().command(ID),
+        ))
     }
 
     fn command(&mut self, _: &Player, _: &str, args: &Args) -> Result<Option<String>, String> {
@@ -23,6 +32,8 @@ impl ServerMod for Port {
                 player_respawned: false,
                 save: true,
             }),
+            "trap-reload" => self.trap_reload = true,
+            "spin-reload" => self.spin_reload = true,
             "off" => server_hooks::set_lifecycle_hooks(LifecycleConfig {
                 server_tick: false,
                 player_respawned: false,
@@ -31,6 +42,16 @@ impl ServerMod for Port {
             _ => return Err("unknown fixture command".into()),
         }
         Ok(Some(format!("{ID} ok")))
+    }
+
+    fn reloaded(&mut self, version: u64) {
+        assert!(!self.trap_reload, "fixture reload trap");
+        if self.spin_reload {
+            loop {
+                std::hint::black_box(0);
+            }
+        }
+        players::broadcast(&format!("reload {version}"));
     }
 
     fn server_tick_start(&mut self, tick: u64) {

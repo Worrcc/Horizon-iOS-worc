@@ -3321,6 +3321,7 @@ world horizon-server-mod {
     import text;
     export server-events;
     export net-events;
+    export server-reload-events;
 }
 
 /// A mod with widgets (capability `ui`): the SDK builds every mod against
@@ -3349,6 +3350,55 @@ world horizon-ui-mod {
     export http-events;
     /// API 58: tooltip lines for hovered items.
     export tooltip-events;
+    export client-events;
+    export reload-events;
+}
+
+/// API 59: optional client observations, capability `game-read`.
+/// Namespace `horizon:mods/client-events@0.1.0`. Listeners run in mod load
+/// order with an independent event budget. A trap disables only that mod;
+/// missing or wrongly typed exports are silent. No cancellation or engine handles.
+interface client-events {
+    /// Before a client tick, including title-screen ticks. Before events.tick.
+    start-tick: func(tick: u64);
+    /// After a successful client tick and events.tick; not after a failed tick.
+    end-tick: func(tick: u64);
+    /// Once on orderly shutdown, after world-unload and disconnect if connected.
+    shutdown: func();
+    /// Once when the first player world becomes ready. ID equals game.world-id:
+    /// sp:<save folder>, mp:<address>, or mp:lan. Not repeated on dimension travel.
+    connect: func(world-id: string);
+    /// After world-unload, before discarding the connection. Carries the old ID.
+    disconnect: func(world-id: string);
+    /// Once when dropping each loaded client world, including dimension travel,
+    /// reconfiguration and disconnect. Carries the connection's game.world-id.
+    world-unload: func(world-id: string);
+}
+
+/// API 59: optional completed-reload observation for clients. Namespace
+/// `horizon:mods/reload-events@0.1.0`; capability `game-read`. Independent event
+/// budgets, mod load order; a trap disables only that mod. Missing or wrongly
+/// typed exports are silent. Initial load is not a reload.
+interface reload-events {
+    /// After successful client resource-pack application. Version starts at 1,
+    /// increases per runtime, survives guest hot reload, and resets with the runtime.
+    /// Client and server versions are independent. Failed reloads do not notify.
+    /// No notification after u64 exhaustion.
+    reloaded: func(version: u64);
+}
+
+/// API 59: server counterpart of reload-events, capability `world`.
+/// Namespace `horizon:mods/server-reload-events@0.1.0`; identical version,
+/// ordering, failure and optional-export rules. Fires after datapack reload completes.
+interface server-reload-events {
+    /// After a successful datapack reload; version is monotonic within this runtime.
+    reloaded: func(version: u64);
+}
+
+world lifecycle-host {
+    export client-events;
+    export reload-events;
+    export server-reload-events;
 }
 
 /// The game's side of `horizon-ui-mod` beyond `horizon-mod`.
