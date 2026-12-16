@@ -1934,3 +1934,59 @@ The hook mapping is [docs/api/hook-catalog.md](api/hook-catalog.md) (generated f
 3. Build and test: `cargo horizon-mod build`, `cargo horizon-mod test`.
 4. Artifact authority: `cargo horizon-mod check <file.hmod> --json`.
 5. Report: `cargo horizon-mod port-report <file.hmod> --intake intake.json --out report.json` (host revision, SDK pin, toolchain, capabilities, package SHA-256, minimum API, unmapped mixins).
+
+## API level 60: server world events
+
+API 60 adds optional `server-events` exports, enabled independently through
+`server-hooks.set-world-hooks(WorldEventConfig)` (capability `world`, server only).
+Existing records, exports and packages stay compatible; missing exports are silent.
+All flags default to false. SDK `ServerMod` methods default to allow/no-op.
+
+- `player-logging-in(name, address)` runs on the server thread before authentication,
+  configuration or player creation. The name is unverified; address is the connection
+  peer before proxy forwarding. First `deny` wins. Reasons are plain text, nonempty,
+  at most 256 characters without controls; invalid reasons use vanilla's generic
+  refusal translation. Connection threads wait at most 30 seconds, then disconnect.
+- `player-changed-dimension(player, from, to, at)` observes completed arrival,
+  including portal travel and cross-dimension teleports, not same-dimension respawns.
+- `chunk-loaded(dimension, chunk, generated)` observes actual server admission before
+  saved entities join; `chunk-unloaded` observes eviction and idle-level closure and
+  discards pending scheduled block callbacks. These are not client chunk sends.
+  Final server shutdown remains a lifecycle event rather than synthetic evictions.
+- `entity-spawned(dimension, id, kind, loaded-from-disk)` follows accepted native
+  admission to level tracking, including disk loads and portal arrivals.
+  `entity-untracked` observes tracking removal, death or chunk eviction. These are
+  level events, not individual players' pairing events. The existing host entity
+  lists define coverage; unsimulated displays/markers/interactions are excluded.
+- `living-damage(dimension, id, kind, attacker, amount, damage-type)` runs after
+  native before-damage and API 48 player-damage, before reduction. It covers the
+  shared player/mob/dragon hurt adapters; armor-stand destruction interactions are
+  outside this numeric damage contract. `allow` retains the amount; finite,
+  nonnegative `replace` values compose. First `cancel` skips later listeners and
+  applies no damage. Invalid replacements allow. `living-damaged` observes positive
+  applied health/absorption loss after reduction, before death protection. Refused,
+  canceled or zero-loss hits have no after event. Unknown attackers are `none`.
+- `entity-loot` composes the lists passed through native loot hooks (player death
+  inventories and mob loot/equipment), after native edits and before API 38's
+  first opted-in death-drop claimant. Late special drops outside that path are not
+  rewritten. Each listener receives prior edits. `allow` preserves them; `cancel`
+  empties the list and skips later listeners. `edit` removes indices from that
+  listener's input, then appends in order. Duplicate/out-of-range indices are ignored.
+  Each input/output list, removal list and append list is limited to 256 entries;
+  inputs above the bound bypass unchanged. Appends require valid item IDs, count
+  1..99 within the host item's maximum, and valid component patches <=512 bytes.
+  Invalid edits are ignored atomically, retaining earlier listeners' changes.
+
+Every family runs in mod load order, at most 32 calls per mod per server tick,
+with the existing event fuel limit. Budgets are independent; exhaustion allows
+or drops observations, with one warning per mod/family. A trap or timeout stops
+only that mod; later listeners continue with the last accepted amount/list.
+Damage callbacks run with a snapshot and no live mutable world loan; their writes
+are queued for the ordinary server-mod flush. Lifecycle observations likewise do
+not load chunks or recursively tick entities.
+
+The behavioral fixture is `fixtures/ports/world-events60`; tests call all nine
+symbols with two independent mods, a pre-60 export surface, opt-ins, budgets,
+invalid replies, cancellation, composition and trap/fuel isolation. The entity
+catalog row stays partial because custom entity classes/arbitrary AI goals need
+separate engine support.

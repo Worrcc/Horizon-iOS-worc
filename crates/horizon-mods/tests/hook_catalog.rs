@@ -214,7 +214,7 @@ fn the_hook_catalog_is_well_formed() {
     }
     // The registry's own bookkeeping the catalog depends on.
     assert!(c.reviewed_api_level <= LEVEL);
-    assert!(EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n)) && EVENT_TYPES.len() == 4 && FUNCTIONS.len() > 100);
+    assert!(EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n)) && EVENT_TYPES.len() == 9 && FUNCTIONS.len() > 100);
 }
 
 /// A new API level means the rows were not read against it yet: bump `reviewed_api_level` after re-reading.

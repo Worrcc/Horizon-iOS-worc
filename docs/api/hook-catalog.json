@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 59,
+ "reviewed_api_level": 60,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -471,28 +471,35 @@
     "server-events.player-joined",
     "server-events.player-left",
     "server-hooks.set-lifecycle-hooks",
-    "server-events.player-respawned"
+    "server-events.player-respawned",
+    "server-hooks.set-world-hooks",
+    "server-events.player-logging-in",
+    "server-events.player-changed-dimension"
    ],
    "side": "server",
-   "phase": "after observe",
+   "phase": "before login / after arrival",
    "powers": [
-    "observe"
+    "observe",
+    "cancel"
    ],
    "gates": [
     "world"
    ],
-   "api_floor": 40,
-   "status": "partial",
-   "limitations": "Not pre-login permission checks or dimension travel events.",
-   "residual": "Host prerequisite: pre-login and dimension-change events.",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/gap-lifecycle",
+   "api_floor": 60,
+   "status": "supported",
+   "limitations": "Pre-login name is unauthenticated and address is the connection peer, before proxy forwarding; denial does not bypass vanilla authentication. Dimension arrival excludes same-dimension respawns.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-60-server-world-events",
+   "fixture": "fixtures/ports/world-events60",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does",
      "crates/horizon-mods/tests/afterlight36/mod.rs::api40_lifecycle_hooks_are_opt_in_and_routed",
-     "crates/horizon-mods/tests/gap_lifecycle.rs::player_left_follows_player_joined_and_sees_membership"
+     "crates/horizon-mods/tests/gap_lifecycle.rs::player_left_follows_player_joined_and_sees_membership",
+     "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
+     "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
+     "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion"
     ]
    }
   },
@@ -507,27 +514,33 @@
    "symbols": [
     "world.generated-chunks",
     "world.get-biome",
-    "world.heightmap"
+    "world.heightmap",
+    "server-hooks.set-world-hooks",
+    "server-events.chunk-loaded",
+    "server-events.chunk-unloaded"
    ],
    "side": "server",
-   "phase": "read",
+   "phase": "admission / eviction",
    "powers": [
     "observe"
    ],
    "gates": [
     "world"
    ],
-   "api_floor": 32,
-   "status": "partial",
-   "limitations": "New generation is not a load/unload event.",
-   "residual": "Host prerequisite: chunk load/unload callbacks.",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/gap-world",
+   "api_floor": 60,
+   "status": "supported",
+   "limitations": "Actual server chunk admission and eviction, including idle-level closure; final server shutdown uses lifecycle events. 32 calls per mod/family/tick; excess observations are dropped.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-60-server-world-events",
+   "fixture": "fixtures/ports/world-events60",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_sites_are_seeded_and_only_for_new_chunks",
-     "crates/horizon-mods/tests/gap_world.rs::get_biome_and_heightmap_read_the_lent_world_view"
+     "crates/horizon-mods/tests/gap_world.rs::get_biome_and_heightmap_read_the_lent_world_view",
+     "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
+     "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
+     "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion"
     ]
    }
   },
@@ -701,10 +714,13 @@
     "server-hooks.set-event-hooks",
     "server-events.player-damage",
     "server-events.entity-died",
-    "entity-attributes.add-modifier"
+    "entity-attributes.add-modifier",
+    "server-hooks.set-world-hooks",
+    "server-events.living-damage",
+    "server-events.living-damaged"
    ],
    "side": "server",
-   "phase": "before player damage / after death",
+   "phase": "before reduction / after applied loss",
    "powers": [
     "modify",
     "cancel",
@@ -714,19 +730,23 @@
     "world",
     "entity-attributes"
    ],
-   "api_floor": 50,
-   "status": "partial",
-   "limitations": "Player damage changeable/rejectable; living-entity death is observe-only.",
-   "residual": "Host prerequisite: general living-entity damage hook.",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "api_floor": 60,
+   "status": "supported",
+   "limitations": "Shared player, mob and dragon hurt adapters; explicit destruction interactions (armor stands) are not numeric living damage. Native hooks and API 48 player-damage precede API 60; positive health/absorption loss is observed before death protection.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-60-server-world-events",
+   "fixture": "fixtures/ports/world-events60",
    "test": {
     "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/events48/mod.rs::event_and_behaviour_opt_ins_are_independent",
      "crates/horizon-mods/tests/events48/mod.rs::damage_allow_cancel_replace_and_invalid_replacements",
      "crates/horizon-mods/tests/events48/mod.rs::entity_death_observes_vanilla_and_content_entities",
-     "crates/horizon-mods/tests/api50/mod.rs::api50_attribute_reads_and_prefixed_modifier_writes"
+     "crates/horizon-mods/tests/api50/mod.rs::api50_attribute_reads_and_prefixed_modifier_writes",
+     "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
+     "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
+     "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion",
+     "crates/horizon-mods/tests/world_events60.rs::cancel_modify_and_loot_composition_feed_the_api38_claimant"
     ]
    }
   },
@@ -742,11 +762,14 @@
     "server-hooks.set-death-drops",
     "players.claimed-deaths",
     "server-events.item-dropped",
-    "server-events.item-picked-up"
+    "server-events.item-picked-up",
+    "server-hooks.set-world-hooks",
+    "server-events.entity-loot"
    ],
    "side": "server",
-   "phase": "claim or cancel",
+   "phase": "ordered edits / first claimant",
    "powers": [
+    "modify",
     "cancel",
     "observe"
    ],
@@ -754,18 +777,23 @@
     "world",
     "players"
    ],
-   "api_floor": 48,
-   "status": "partial",
-   "limitations": "Player death-drop claim is first opted-in mod only; no composable all-entity loot pipeline.",
-   "residual": "Host prerequisite: composable loot pipeline.",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "api_floor": 60,
+   "status": "supported",
+   "limitations": "Player inventories and mob loot/equipment routed through native_loot_drops; late special drops outside that path are not rewritten. Each mod sees prior edits; API 38 claimant receives the final list. Inputs above 256 stacks bypass unchanged.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-60-server-world-events",
+   "fixture": "fixtures/ports/world-events60",
    "test": {
     "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api38_claimant_keeps_death_drops_and_only_it_can_read_them",
      "crates/horizon-mods/tests/events48/mod.rs::item_drop_allow_cancel_and_full_stack",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_chat_and_pickup_flags_need_no_ids_and_fail_open_on_budget_or_bad_output"
+     "crates/horizon-mods/tests/behaviour/mod.rs::api29_chat_and_pickup_flags_need_no_ids_and_fail_open_on_budget_or_bad_output",
+     "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
+     "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
+     "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion",
+     "crates/horizon-mods/tests/world_events60.rs::cancel_modify_and_loot_composition_feed_the_api38_claimant",
+     "crates/horizon-mods/tests/world_events60.rs::invalid_edits_are_atomic_and_large_vanilla_lists_bypass_unchanged"
     ]
    }
   },
@@ -781,28 +809,36 @@
     "entities.spawn",
     "entities.give-orders",
     "entities.near",
-    "entity-attributes.value"
+    "entity-attributes.value",
+    "server-hooks.set-world-hooks",
+    "server-events.entity-spawned",
+    "server-events.entity-untracked"
    ],
    "side": "server",
-   "phase": "actions / read",
+   "phase": "after admission / tracking removal",
    "powers": [
+    "observe",
     "modify"
    ],
    "gates": [
     "entities",
-    "entity-attributes"
+    "entity-attributes",
+    "world"
    ],
-   "api_floor": 50,
+   "api_floor": 60,
    "status": "partial",
-   "limitations": "Spawn and built-in orders; no custom entity classes, arbitrary AI goals or spawn/tracking bus.",
-   "residual": "Host prerequisite: entity spawn/tracking events, custom AI goals.",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "limitations": "Optional level-tracking join/leave bus, including disk loads and portal arrivals, not per-player pairing. Covers the host entity lists; unsimulated display/marker/interaction entities remain outside that bus.",
+   "residual": "Engine prerequisite: custom entity classes and arbitrary AI goals.",
+   "contract": "docs/mods.md#api-level-60-server-world-events",
+   "fixture": "fixtures/ports/world-events60",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::mob_orders_consumes_food_once_labels_sneak_clicks_and_targets_a_uuid",
-     "crates/horizon-mods/tests/api50/mod.rs::api50_attribute_reads_and_prefixed_modifier_writes"
+     "crates/horizon-mods/tests/api50/mod.rs::api50_attribute_reads_and_prefixed_modifier_writes",
+     "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
+     "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
+     "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion"
     ]
    }
   },

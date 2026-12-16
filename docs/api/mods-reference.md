@@ -2223,6 +2223,24 @@ Access: exported by the mod: the game calls it.
 
 `type player = player`
 
+### variant `login-decision`
+
+API 60: first deny wins before authentication/configuration and before a player exists.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `deny` | `string` |  |
+
+### record `chunk-coord`
+
+API 60: chunk coordinates in the named dimension.
+
+| Field | Type | |
+| --- | --- | --- |
+| `x` | `s32` |  |
+| `z` | `s32` |  |
+
 ### record `death-point`
 
 API 38: a position in blocks, with finite components.
@@ -2242,6 +2260,25 @@ API 38: a real stack with its full component patch, as collected drops.
 | `item` | `string` |  |
 | `count` | `u32` |  |
 | `components` | `option<list<u8>>` |  |
+
+### record `loot-edit`
+
+API 60: indices refer to this listener's input; removals precede appends.
+
+| Field | Type | |
+| --- | --- | --- |
+| `removed` | `list<u32>` |  |
+| `appended` | `list<death-stack>` |  |
+
+### variant `loot-decision`
+
+API 60: cancel empties the list and skips later listeners.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `cancel` |  |  |
+| `edit` | `loot-edit` |  |
 
 ### record `block-pos`
 
@@ -2349,6 +2386,15 @@ API 48: an optional plain-text reply to the command sender (at most 256 characte
 
 | Function | Signature | What it does |
 | --- | --- | --- |
+| `player-logging-in` | `func(name: string, address: string) -> login-decision` | API 60: optional, world capability and set-world-hooks opt-in. Load order; first deny wins. Reasons must be nonempty, <=256 chars, without controls. Missing exports, exhausted budgets and traps allow; a trap stops only its mod. |
+| `player-changed-dimension` | `func(player: player, from: string, to: string, at: death-point)` | API 60: after arrival, not respawn within the same dimension. |
+| `chunk-loaded` | `func(dimension: string, chunk: chunk-coord, generated: bool)` | API 60: actual server chunk admission, before saved entities; not a client send. |
+| `chunk-unloaded` | `func(dimension: string, chunk: chunk-coord)` | API 60: server eviction/idle closure, before unloaded block entities are persisted and dropped. Pending block ticks are discarded. |
+| `entity-spawned` | `func(dimension: string, entity-id: s32, entity-kind: string, loaded-from-disk: bool)` | API 60: entity joins level tracking, including disk loads and portal arrivals. After native admission accepts it. No fabricated spawn-cause classification. |
+| `entity-untracked` | `func(dimension: string, entity-id: s32, entity-kind: string)` | API 60: leaves level tracking, including removal, death and chunk eviction. |
+| `living-damage` | `func(dimension: string, entity-id: s32, entity-kind: string, attacker: option<s32>, amount: f32, damage-type: string) -> damage-decision` | API 60: after native before-damage and legacy player-damage, before reduction. Replacements compose in load order; finite nonnegative values only. First cancel skips later listeners and the matching after event. Invalid replacements allow. |
+| `living-damaged` | `func(dimension: string, entity-id: s32, entity-kind: string, attacker: option<s32>, amount: f32, damage-type: string)` | API 60: positive health/absorption loss after reduction, before death-protection recovery. |
+| `entity-loot` | `func(dimension: string, entity-id: s32, entity-kind: string, drops: list<death-stack>) -> loot-decision` | API 60: after native loot changes, before API 38 first-claimant handling. Each listener sees prior edits. Cancel clears and stops; allow/trap keeps input. At most 256 input/output stacks, 256 removal indices/appends, 512 component bytes/appended stack, count 1..99. Invalid edits are ignored atomically; duplicate/out-of-range indices are ignored. Oversized inputs bypass unchanged. |
 | `player-died` | `func(player: player, dimension: string, at: death-point, drops: list<death-stack>) -> bool` | API 38: a player died. `drops` are the stacks vanilla would drop, after vanishing-curse removal and native loot hooks, in slot order. Only the first mod to opt in through `server-hooks.set-death-drops` is called. Returning true keeps all drops out of the world; the mod can then read them once with `players.claimed-deaths`. Returning false (or failing) leaves vanilla drops untouched, so no items are lost. |
 | `machine-ticked` | `func(dimension: string, pos: block-pos, state: string)` | API 40: the server tick is about to run its levels. Opt in with `server-hooks.set-lifecycle-hooks`. At most one call per tick. API 41: a watched content block with a container was ticked. At most 32 calls per mod per tick; opt in with `server-hooks.watch-machines`. |
 | `block-entity-ticked` | `func(dimension: string, pos: block-pos, state: string)` | API 49: a loaded block entity this mod attached with `ticking` set. At most 32 calls per mod per tick, rotating fairly over its entities. A trap or fuel overrun stops the mod, as for every hook; the world goes on. |
@@ -2431,6 +2477,22 @@ API 29: all flags default false. Each family has 32 calls/mod/server tick.
 | `item-picked-up` | `bool` |  |
 | `chat-sent-filter` | `bool` |  |
 
+### record `world-event-config`
+
+API 60: independent flags, false by default; existing config records are frozen.
+
+| Field | Type | |
+| --- | --- | --- |
+| `player-logging-in` | `bool` |  |
+| `player-changed-dimension` | `bool` |  |
+| `chunk-loaded` | `bool` |  |
+| `chunk-unloaded` | `bool` |  |
+| `entity-spawned` | `bool` |  |
+| `entity-untracked` | `bool` |  |
+| `living-damage` | `bool` |  |
+| `living-damaged` | `bool` |  |
+| `entity-loot` | `bool` |  |
+
 ### record `event-config`
 
 API 48: independent general-event flags; all false by default.
@@ -2448,6 +2510,7 @@ API 48: independent general-event flags; all false by default.
 | `set-lifecycle-hooks` | `func(config: lifecycle-config)` | API 40: replace the lifecycle opt-in flags. |
 | `set-death-drops` | `func(enabled: bool)` | API 38: opt in to receiving the dying player's actual drops. The first running mod to opt in claims them; the rest are not called. Disabled by default, so vanilla drops are unchanged. May be set during init. |
 | `set-block-uses` | `func(enabled: bool, including-sneaking-item: bool)` | Disabled initially. Sneaking with a nonempty main hand bypasses the hook unless including-sneaking-item is true. May be set during init. |
+| `set-world-hooks` | `func(config: world-event-config)` | API 60: world capability, server only. Replace flags; 32 calls/mod/family/tick, bounded event fuel, load order, missing exports silent, failure isolated per mod. |
 | `set-event-hooks` | `func(config: event-config)` | Replace general-event flags; each family has 32 calls/mod/tick and bounded fuel. |
 | `set-behaviour-hooks` | `func(config: behaviour-config)` | API 29: replace the opt-in flags; disabled flags cost no guest calls. |
 | `watch-blocks` | `func(ids: list<string>) -> result<_, string>` | Exact resource ids or namespace:*, at most 64. No global wildcard. Replaces the list atomically; invalid input leaves the previous list intact. |
