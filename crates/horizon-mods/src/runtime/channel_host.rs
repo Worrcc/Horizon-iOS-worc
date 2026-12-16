@@ -56,6 +56,11 @@ impl server_hooks::Host for State {
             self.death_drops = enabled;
         }
     }
+    fn set_world_hooks(&mut self, config: WorldEventConfig) {
+        if self.server {
+            self.behaviour.world = config;
+        }
+    }
     fn set_event_hooks(&mut self, config: EventConfig) {
         if self.server {
             self.behaviour.events = config;

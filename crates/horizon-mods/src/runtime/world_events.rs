@@ -1,0 +1,291 @@
+//! API 60: optional server events, sharing behaviour opt-ins, fuel and family budgets.
+use super::*;
+
+#[allow(clippy::derivable_impls)]
+impl Default for WorldEventConfig {
+    fn default() -> Self {
+        Self {
+            player_logging_in: false,
+            player_changed_dimension: false,
+            chunk_loaded: false,
+            chunk_unloaded: false,
+            entity_spawned: false,
+            entity_untracked: false,
+            living_damage: false,
+            living_damaged: false,
+            entity_loot: false,
+        }
+    }
+}
+
+impl Mods {
+    /// Refresh the event clock before a borrowed living entity is damaged.
+    pub fn set_event_tick(&mut self, tick: u64) {
+        if self.snapshot.tick != tick {
+            Arc::make_mut(&mut self.snapshot).tick = tick;
+        }
+    }
+    /// First explicit deny wins. Invalid reasons retain the veto with a translation key.
+    pub fn player_logging_in(&mut self, name: &str, address: &str) -> Option<String> {
+        let mut denied = None;
+        self.behaviour_decision(BehaviourFamily::LoggingIn, "", |r| {
+            if let Hooks::Server(m, _) = &r.hooks
+                && let Some(f) = m.player_logging_in
+            {
+                let (answer,) = f.call(&mut r.store, (name.into(), address.into()))?;
+                if let LoginDecision::Deny(reason) = answer {
+                    denied = Some(
+                        if reason.is_empty()
+                            || reason.chars().take(257).count() > 256
+                            || reason.chars().any(char::is_control)
+                        {
+                            String::new()
+                        } else {
+                            reason
+                        },
+                    );
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        });
+        denied
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn player_changed_dimension(
+        &mut self,
+        player: &ServerPlayer,
+        from: &str,
+        to: &str,
+        at: DeathPoint,
+    ) {
+        self.behaviour_decision(BehaviourFamily::DimensionChanged, "", |r| {
+            if let Hooks::Server(m, _) = &r.hooks
+                && let Some(f) = m.player_changed_dimension
+            {
+                f.call(&mut r.store, (player.clone(), from.into(), to.into(), at))?;
+            }
+            Ok(false)
+        });
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn chunk_loaded(&mut self, dimension: &str, chunk: [i32; 2], generated: bool) {
+        self.behaviour_decision(BehaviourFamily::ChunkLoaded, "", |r| {
+            if let Hooks::Server(m, _) = &r.hooks
+                && let Some(f) = m.chunk_loaded
+            {
+                f.call(
+                    &mut r.store,
+                    (
+                        dimension.into(),
+                        ChunkCoord {
+                            x: chunk[0],
+                            z: chunk[1],
+                        },
+                        generated,
+                    ),
+                )?;
+            }
+            Ok(false)
+        });
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn chunk_unloaded(&mut self, dimension: &str, chunk: [i32; 2]) {
+        self.behaviour_chunk_unloaded(dimension, chunk);
+        self.behaviour_decision(BehaviourFamily::ChunkUnloaded, "", |r| {
+            if let Hooks::Server(m, _) = &r.hooks
+                && let Some(f) = m.chunk_unloaded
+            {
+                f.call(
+                    &mut r.store,
+                    (
+                        dimension.into(),
+                        ChunkCoord {
+                            x: chunk[0],
+                            z: chunk[1],
+                        },
+                    ),
+                )?;
+            }
+            Ok(false)
+        });
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn entity_spawned(&mut self, dimension: &str, id: i32, kind: &str, loaded_from_disk: bool) {
+        self.behaviour_decision(BehaviourFamily::EntitySpawned, "", |r| {
+            if let Hooks::Server(m, _) = &r.hooks
+                && let Some(f) = m.entity_spawned
+            {
+                f.call(
+                    &mut r.store,
+                    (dimension.into(), id, kind.into(), loaded_from_disk),
+                )?;
+            }
+            Ok(false)
+        });
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn entity_untracked(&mut self, dimension: &str, id: i32, kind: &str) {
+        self.behaviour_decision(BehaviourFamily::EntityUntracked, "", |r| {
+            if let Hooks::Server(m, _) = &r.hooks
+                && let Some(f) = m.entity_untracked
+            {
+                f.call(&mut r.store, (dimension.into(), id, kind.into()))?;
+            }
+            Ok(false)
+        });
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn living_damaged(
+        &mut self,
+        dimension: &str,
+        id: i32,
+        kind: &str,
+        attacker: Option<i32>,
+        amount: f32,
+        damage_type: &str,
+    ) {
+        if !amount.is_finite() || amount <= 0.0 {
+            return;
+        }
+        self.behaviour_decision(BehaviourFamily::LivingDamaged, "", |r| {
+            if let Hooks::Server(m, _) = &r.hooks
+                && let Some(f) = m.living_damaged
+            {
+                f.call(
+                    &mut r.store,
+                    (
+                        dimension.into(),
+                        id,
+                        kind.into(),
+                        attacker,
+                        amount,
+                        damage_type.into(),
+                    ),
+                )?;
+            }
+            Ok(false)
+        });
+    }
+    /// Replacements chain in listener order. Cancel skips later mods.
+    #[allow(clippy::too_many_arguments)]
+    pub fn living_damage(
+        &mut self,
+        dimension: &str,
+        id: i32,
+        kind: &str,
+        attacker: Option<i32>,
+        amount: f32,
+        damage_type: &str,
+    ) -> Option<f32> {
+        let mut amount = amount;
+        let canceled = self.behaviour_decision(BehaviourFamily::LivingDamage, "", |r| {
+            if let Hooks::Server(m, _) = &r.hooks
+                && let Some(f) = m.living_damage
+            {
+                let (decision,) = f.call(
+                    &mut r.store,
+                    (
+                        dimension.into(),
+                        id,
+                        kind.into(),
+                        attacker,
+                        amount,
+                        damage_type.into(),
+                    ),
+                )?;
+                match decision {
+                    DamageDecision::Cancel => return Ok(true),
+                    DamageDecision::Replace(v) if v.is_finite() && v >= 0.0 => amount = v,
+                    _ => {}
+                }
+            }
+            Ok(false)
+        });
+        (!canceled).then_some(amount)
+    }
+    /// Edit the list in place; large vanilla inventories bypass the bounded guest ABI.
+    pub fn entity_loot(
+        &mut self,
+        dimension: &str,
+        id: i32,
+        kind: &str,
+        drops: &mut Vec<DeathStack>,
+    ) {
+        self.entity_loot_checked(dimension, id, kind, drops, |_| true);
+    }
+    /// The owning host validates registry membership and decodes component patches per edit.
+    pub fn entity_loot_checked(
+        &mut self,
+        dimension: &str,
+        id: i32,
+        kind: &str,
+        drops: &mut Vec<DeathStack>,
+        valid_stack: impl Fn(&DeathStack) -> bool,
+    ) {
+        if drops.len() > 256 {
+            return;
+        }
+        self.behaviour_decision(BehaviourFamily::EntityLoot, "", |r| {
+            if let Hooks::Server(m, _) = &r.hooks
+                && let Some(f) = m.entity_loot
+            {
+                let (decision,) = f.call(
+                    &mut r.store,
+                    (dimension.into(), id, kind.into(), drops.clone()),
+                )?;
+                match decision {
+                    LootDecision::Cancel => {
+                        drops.clear();
+                        return Ok(true);
+                    }
+                    LootDecision::Edit(edit) => {
+                        apply_loot_edit(drops, edit, &valid_stack);
+                    }
+                    LootDecision::Allow => {}
+                }
+            }
+            Ok(false)
+        });
+    }
+}
+
+fn apply_loot_edit(
+    drops: &mut Vec<DeathStack>,
+    edit: EntityLootEdit,
+    valid_stack: &impl Fn(&DeathStack) -> bool,
+) -> bool {
+    if edit.removed.len() > 256
+        || edit.appended.len() > 256
+        || edit.appended.iter().any(|s| {
+            !resource_id(&s.item)
+                || !(1..=99).contains(&s.count)
+                || s.components.as_ref().is_some_and(|c| c.len() > 512)
+                || !valid_stack(s)
+        })
+    {
+        return false;
+    }
+    let mut removed = [false; 256];
+    for i in edit.removed {
+        if let Some(slot) = removed.get_mut(i as usize) {
+            *slot = true;
+        }
+    }
+    let retained = drops
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !removed[*i])
+        .count();
+    if retained + edit.appended.len() > 256 {
+        return false;
+    }
+    let mut i = 0;
+    drops.retain(|_| {
+        let keep = !removed[i];
+        i += 1;
+        keep
+    });
+    drops.extend(edit.appended);
+    true
+}

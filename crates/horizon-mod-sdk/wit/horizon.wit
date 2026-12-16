@@ -2303,6 +2303,41 @@ interface menus {
 }
 
 interface server-events {
+    /// API 60: first deny wins before authentication/configuration and before a player exists.
+    variant login-decision { allow, deny(string) }
+    /// API 60: chunk coordinates in the named dimension.
+    record chunk-coord { x: s32, z: s32 }
+    /// API 60: indices refer to this listener's input; removals precede appends.
+    record loot-edit { removed: list<u32>, appended: list<death-stack> }
+    /// API 60: cancel empties the list and skips later listeners.
+    variant loot-decision { allow, cancel, edit(loot-edit) }
+    /// API 60: optional, world capability and set-world-hooks opt-in. Load order;
+    /// first deny wins. Reasons must be nonempty, <=256 chars, without controls.
+    /// Missing exports, exhausted budgets and traps allow; a trap stops only its mod.
+    player-logging-in: func(name: string, address: string) -> login-decision;
+    /// API 60: after arrival, not respawn within the same dimension.
+    player-changed-dimension: func(player: player, %from: string, to: string, at: death-point);
+    /// API 60: actual server chunk admission, before saved entities; not a client send.
+    chunk-loaded: func(dimension: string, chunk: chunk-coord, generated: bool);
+    /// API 60: server eviction/idle closure, before unloaded block entities are persisted and dropped. Pending block ticks are discarded.
+    chunk-unloaded: func(dimension: string, chunk: chunk-coord);
+    /// API 60: entity joins level tracking, including disk loads and portal arrivals.
+    /// After native admission accepts it. No fabricated spawn-cause classification.
+    entity-spawned: func(dimension: string, entity-id: s32, entity-kind: string, loaded-from-disk: bool);
+    /// API 60: leaves level tracking, including removal, death and chunk eviction.
+    entity-untracked: func(dimension: string, entity-id: s32, entity-kind: string);
+    /// API 60: after native before-damage and legacy player-damage, before reduction.
+    /// Replacements compose in load order; finite nonnegative values only. First cancel
+    /// skips later listeners and the matching after event. Invalid replacements allow.
+    living-damage: func(dimension: string, entity-id: s32, entity-kind: string, attacker: option<s32>, amount: f32, damage-type: string) -> damage-decision;
+    /// API 60: positive health/absorption loss after reduction, before death-protection recovery.
+    living-damaged: func(dimension: string, entity-id: s32, entity-kind: string, attacker: option<s32>, amount: f32, damage-type: string);
+    /// API 60: after native loot changes, before API 38 first-claimant handling.
+    /// Each listener sees prior edits. Cancel clears and stops; allow/trap keeps input.
+    /// At most 256 input/output stacks, 256 removal indices/appends, 512 component
+    /// bytes/appended stack, count 1..99. Invalid edits are ignored atomically;
+    /// duplicate/out-of-range indices are ignored. Oversized inputs bypass unchanged.
+    entity-loot: func(dimension: string, entity-id: s32, entity-kind: string, drops: list<death-stack>) -> loot-decision;
     /// API 38: a position in blocks, with finite components.
     record death-point { x: f64, y: f64, z: f64 }
     /// API 38: a real stack with its full component patch, as collected drops.
@@ -2519,6 +2554,21 @@ interface server-hooks {
         item-picked-up: bool,
         chat-sent-filter: bool,
     }
+    /// API 60: independent flags, false by default; existing config records are frozen.
+    record world-event-config {
+        player-logging-in: bool,
+        player-changed-dimension: bool,
+        chunk-loaded: bool,
+        chunk-unloaded: bool,
+        entity-spawned: bool,
+        entity-untracked: bool,
+        living-damage: bool,
+        living-damaged: bool,
+        entity-loot: bool,
+    }
+    /// API 60: world capability, server only. Replace flags; 32 calls/mod/family/tick,
+    /// bounded event fuel, load order, missing exports silent, failure isolated per mod.
+    set-world-hooks: func(config: world-event-config);
     /// API 48: independent general-event flags; all false by default.
     record event-config {
         player-damage: bool,

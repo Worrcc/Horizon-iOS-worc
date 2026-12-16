@@ -16,7 +16,19 @@ type InteractionParams = (
 type CommandResult = Result<Option<String>, String>;
 type CommandParams = (ServerPlayer, String, String, Vec<(String, ArgumentValue)>);
 
+type LivingDamageParams = (String, i32, String, Option<i32>, f32, String);
+
 pub(super) struct ServerCallbacks {
+    pub player_logging_in: Option<TypedFunc<(String, String), (LoginDecision,)>>,
+    pub player_changed_dimension: Option<TypedFunc<(ServerPlayer, String, String, DeathPoint), ()>>,
+    pub chunk_loaded: Option<TypedFunc<(String, ChunkCoord, bool), ()>>,
+    pub chunk_unloaded: Option<TypedFunc<(String, ChunkCoord), ()>>,
+    pub entity_spawned: Option<TypedFunc<(String, i32, String, bool), ()>>,
+    pub entity_untracked: Option<TypedFunc<(String, i32, String), ()>>,
+    pub living_damage: Option<TypedFunc<LivingDamageParams, (DamageDecision,)>>,
+    pub living_damaged: Option<TypedFunc<LivingDamageParams, ()>>,
+    pub entity_loot: Option<TypedFunc<(String, i32, String, Vec<DeathStack>), (LootDecision,)>>,
+
     init: TypedFunc<(), (Result<ServerRegistration, String>,)>,
     tick: TypedFunc<(u64,), ()>,
     joined: TypedFunc<(ServerPlayer,), ()>,
@@ -83,6 +95,15 @@ impl ServerCallbacks {
             .and_then(|net| instance.get_export_index(&mut *store, Some(&net), "net-message"))
             .and_then(|i| instance.get_typed_func(&mut *store, i).ok());
         Ok(Self {
+            player_logging_in: get!("player-logging-in"),
+            player_changed_dimension: get!("player-changed-dimension"),
+            chunk_loaded: get!("chunk-loaded"),
+            chunk_unloaded: get!("chunk-unloaded"),
+            entity_spawned: get!("entity-spawned"),
+            entity_untracked: get!("entity-untracked"),
+            living_damage: get!("living-damage"),
+            living_damaged: get!("living-damaged"),
+            entity_loot: get!("entity-loot"),
             init: required!("init"),
             tick: required!("tick"),
             joined: required!("player-joined"),

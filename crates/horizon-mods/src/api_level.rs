@@ -7,13 +7,14 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 59;
+pub const LEVEL: u32 = 60;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 286] = [
+pub const FUNCTIONS: [(&str, u32); 287] = [
+    ("server-hooks.set-world-hooks", 60),
     ("game.set-tooltip-hook", 58),
     ("http.get", 57),
     ("http.cancel", 57),
@@ -303,7 +304,16 @@ pub const FUNCTIONS: [(&str, u32); 286] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 17] = [
+pub const EVENT_EXPORTS: [(&str, u32); 26] = [
+    ("server-events.player-logging-in", 60),
+    ("server-events.player-changed-dimension", 60),
+    ("server-events.chunk-loaded", 60),
+    ("server-events.chunk-unloaded", 60),
+    ("server-events.entity-spawned", 60),
+    ("server-events.entity-untracked", 60),
+    ("server-events.living-damage", 60),
+    ("server-events.living-damaged", 60),
+    ("server-events.entity-loot", 60),
     ("client-events.start-tick", 59),
     ("client-events.end-tick", 59),
     ("client-events.shutdown", 59),
@@ -322,7 +332,12 @@ pub const EVENT_EXPORTS: [(&str, u32); 17] = [
     ("server-events.item-dropped", 48),
     ("server-events.entity-died", 48),
 ];
-pub const EVENT_TYPES: [(&str, u32); 4] = [
+pub const EVENT_TYPES: [(&str, u32); 9] = [
+    ("server-hooks.world-event-config", 60),
+    ("server-events.login-decision", 60),
+    ("server-events.chunk-coord", 60),
+    ("server-events.loot-edit", 60),
+    ("server-events.loot-decision", 60),
     ("chat-events.decision", 55),
     ("server-hooks.event-config", 48),
     ("server-events.damage-decision", 48),
@@ -447,6 +462,21 @@ mod tests {
     }
 
     #[test]
+    fn api60_world_events_have_an_additive_level() {
+        for &(name, level) in FUNCTIONS
+            .iter()
+            .chain(EVENT_EXPORTS.iter())
+            .chain(EVENT_TYPES.iter())
+        {
+            if level == 60 {
+                assert_eq!(needed(["world.get-block", name]), (60, Some(name)));
+            }
+        }
+        assert_eq!(level_of("server-events.player-damage"), Some(48));
+        assert_eq!(level_of("server-reload-events.reloaded"), Some(59));
+    }
+
+    #[test]
     fn api59_observations_have_an_additive_level() {
         for name in [
             "client-events.start-tick",
@@ -462,7 +492,7 @@ mod tests {
         }
         assert_eq!(needed(["game.world-id"]), (17, Some("game.world-id")));
         assert_eq!(too_new(59, None), None);
-        assert!(too_new(60, None).is_some());
+        assert!(too_new(LEVEL + 1, None).is_some());
     }
 
     #[test]

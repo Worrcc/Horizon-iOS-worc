@@ -80,6 +80,8 @@
 //! [`Mod::http_response`]). Level 58 adds [`game::set_tooltip_hook`] and [`Mod::tooltip_lines`].
 //! Level 59 adds optional client lifecycle observations and completed reload versions
 //! through [`Mod::reloaded`] and [`server::ServerMod::reloaded`].
+//! Level 60 adds opt-in server login/dimension, chunk/entity lifecycle, living damage
+//! and composable loot events through [`server::WorldEventConfig`].
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
 //! column, read from the blocks; [`server::surface_block`] is its whole-column shorthand.
@@ -647,9 +649,9 @@ pub mod server {
     pub use energy::EnergyPos;
     pub use exports::horizon::mods::net_events::Guest as __NetGuest;
     pub use exports::horizon::mods::server_events::{
-        Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, CommandDecision,
+        Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, ChunkCoord, CommandDecision,
         DamageDecision, DeathPoint, DeathStack, Decision, Guest as __Guest, Hand as BehaviourHand,
-        Registration, ServerCommand,
+        LoginDecision, LootDecision, LootEdit, Registration, ServerCommand,
     };
     pub use exports::horizon::mods::server_reload_events::Guest as __ReloadEventsGuest;
     pub use horizon::mods::entities::{
@@ -673,7 +675,7 @@ pub mod server {
     };
     pub use lookup::TargetKind;
     pub use menus::MenuItem;
-    pub use server_hooks::{BehaviourConfig, EventConfig, LifecycleConfig};
+    pub use server_hooks::{BehaviourConfig, EventConfig, LifecycleConfig, WorldEventConfig};
     // The generated WIT type cannot carry a per-type derive here.
     #[allow(clippy::derivable_impls)]
     impl Default for BehaviourConfig {
@@ -707,6 +709,23 @@ pub mod server {
         }
     }
 
+    #[allow(clippy::derivable_impls)]
+    impl Default for WorldEventConfig {
+        fn default() -> Self {
+            Self {
+                player_logging_in: false,
+                player_changed_dimension: false,
+                chunk_loaded: false,
+                chunk_unloaded: false,
+                entity_spawned: false,
+                entity_untracked: false,
+                living_damage: false,
+                living_damaged: false,
+                entity_loot: false,
+            }
+        }
+    }
+
     /// API level 36: the Y of the highest non-air block in a loaded column
     /// (fluids, plants and leaves count): [`world::top_block`] from the top of
     /// the world. None for an unloaded chunk or an empty column.
@@ -722,6 +741,76 @@ pub mod server {
         fn init() -> Result<(Self, Registration), String>;
         /// Every server tick, when [`Registration::tick`] is set.
         fn tick(&mut self, _tick: u64) {}
+        /// API 60: world capability and set-world-hooks opt-in.
+        #[allow(clippy::too_many_arguments)]
+        fn player_logging_in(&mut self, _name: &str, _address: &str) -> LoginDecision {
+            LoginDecision::Allow
+        }
+        /// API 60: world capability and set-world-hooks opt-in.
+        #[allow(clippy::too_many_arguments)]
+        fn player_changed_dimension(
+            &mut self,
+            _player: &Player,
+            _from: &str,
+            _to: &str,
+            _at: DeathPoint,
+        ) {
+        }
+        /// API 60: world capability and set-world-hooks opt-in.
+        #[allow(clippy::too_many_arguments)]
+        fn chunk_loaded(&mut self, _dimension: &str, _chunk: ChunkCoord, _generated: bool) {}
+        /// API 60: world capability and set-world-hooks opt-in.
+        #[allow(clippy::too_many_arguments)]
+        fn chunk_unloaded(&mut self, _dimension: &str, _chunk: ChunkCoord) {}
+        /// API 60: world capability and set-world-hooks opt-in.
+        #[allow(clippy::too_many_arguments)]
+        fn entity_spawned(
+            &mut self,
+            _dimension: &str,
+            _entity_id: i32,
+            _entity_kind: &str,
+            _loaded_from_disk: bool,
+        ) {
+        }
+        /// API 60: world capability and set-world-hooks opt-in.
+        #[allow(clippy::too_many_arguments)]
+        fn entity_untracked(&mut self, _dimension: &str, _entity_id: i32, _entity_kind: &str) {}
+        /// API 60: world capability and set-world-hooks opt-in.
+        #[allow(clippy::too_many_arguments)]
+        fn living_damage(
+            &mut self,
+            _dimension: &str,
+            _entity_id: i32,
+            _entity_kind: &str,
+            _attacker: Option<i32>,
+            _amount: f32,
+            _damage_type: &str,
+        ) -> DamageDecision {
+            DamageDecision::Allow
+        }
+        /// API 60: world capability and set-world-hooks opt-in.
+        #[allow(clippy::too_many_arguments)]
+        fn living_damaged(
+            &mut self,
+            _dimension: &str,
+            _entity_id: i32,
+            _entity_kind: &str,
+            _attacker: Option<i32>,
+            _amount: f32,
+            _damage_type: &str,
+        ) {
+        }
+        /// API 60: world capability and set-world-hooks opt-in.
+        #[allow(clippy::too_many_arguments)]
+        fn entity_loot(
+            &mut self,
+            _dimension: &str,
+            _entity_id: i32,
+            _entity_kind: &str,
+            _drops: &[DeathStack],
+        ) -> LootDecision {
+            LootDecision::Allow
+        }
         /// API 59: after a completed datapack reload; capability world.
         fn reloaded(&mut self, _version: u64) {}
         /// When [`Registration::joins`] is set.
@@ -1239,6 +1328,95 @@ macro_rules! export_server_mod {
                 }
                 fn server_tick_end(tick: u64) {
                     with(|m| m.server_tick_end(tick))
+                }
+                fn player_logging_in(
+                    name: String,
+                    address: String,
+                ) -> $crate::server::LoginDecision {
+                    let mut answer = $crate::server::LoginDecision::Allow;
+                    with(|m| answer = m.player_logging_in(&name, &address));
+                    answer
+                }
+                fn player_changed_dimension(
+                    player: Player,
+                    from: String,
+                    to: String,
+                    at: $crate::server::DeathPoint,
+                ) {
+                    with(|m| m.player_changed_dimension(&player, &from, &to, at))
+                }
+                fn chunk_loaded(
+                    dimension: String,
+                    chunk: $crate::server::ChunkCoord,
+                    generated: bool,
+                ) {
+                    with(|m| m.chunk_loaded(&dimension, chunk, generated))
+                }
+                fn chunk_unloaded(dimension: String, chunk: $crate::server::ChunkCoord) {
+                    with(|m| m.chunk_unloaded(&dimension, chunk))
+                }
+                fn entity_spawned(
+                    dimension: String,
+                    entity_id: i32,
+                    entity_kind: String,
+                    loaded_from_disk: bool,
+                ) {
+                    with(|m| {
+                        m.entity_spawned(&dimension, entity_id, &entity_kind, loaded_from_disk)
+                    })
+                }
+                fn entity_untracked(dimension: String, entity_id: i32, entity_kind: String) {
+                    with(|m| m.entity_untracked(&dimension, entity_id, &entity_kind))
+                }
+                fn living_damage(
+                    dimension: String,
+                    entity_id: i32,
+                    entity_kind: String,
+                    attacker: Option<i32>,
+                    amount: f32,
+                    damage_type: String,
+                ) -> $crate::server::DamageDecision {
+                    let mut answer = $crate::server::DamageDecision::Allow;
+                    with(|m| {
+                        answer = m.living_damage(
+                            &dimension,
+                            entity_id,
+                            &entity_kind,
+                            attacker,
+                            amount,
+                            &damage_type,
+                        )
+                    });
+                    answer
+                }
+                fn living_damaged(
+                    dimension: String,
+                    entity_id: i32,
+                    entity_kind: String,
+                    attacker: Option<i32>,
+                    amount: f32,
+                    damage_type: String,
+                ) {
+                    with(|m| {
+                        m.living_damaged(
+                            &dimension,
+                            entity_id,
+                            &entity_kind,
+                            attacker,
+                            amount,
+                            &damage_type,
+                        )
+                    })
+                }
+                fn entity_loot(
+                    dimension: String,
+                    entity_id: i32,
+                    entity_kind: String,
+                    drops: Vec<$crate::server::DeathStack>,
+                ) -> $crate::server::LootDecision {
+                    let mut answer = $crate::server::LootDecision::Allow;
+                    with(|m| answer = m.entity_loot(&dimension, entity_id, &entity_kind, &drops));
+                    answer
                 }
                 fn player_respawned(
                     player: Player,

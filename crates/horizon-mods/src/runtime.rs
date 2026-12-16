@@ -72,8 +72,9 @@ use bindings::{
 pub use chat_host::{IncomingChat, IncomingChatDecision};
 pub use server_bindings::{
     exports::horizon::mods::server_events::{
-        Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, CommandDecision,
-        DamageDecision, DeathPoint, DeathStack, Decision, Hand as BehaviourHand, ServerCommand,
+        Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, ChunkCoord, CommandDecision,
+        DamageDecision, DeathPoint, DeathStack, Decision, Hand as BehaviourHand, LoginDecision,
+        LootDecision, LootEdit as EntityLootEdit, ServerCommand,
     },
     horizon::mods::entities::{
         Area as EntityArea, AttributeChange as EntityAttributeChange, Death, EffectChange,
@@ -140,10 +141,11 @@ mod behaviour;
 mod events;
 mod net_host;
 mod player_world;
+mod world_events;
 mod worldgen_host;
 pub use behaviour::*;
 pub use server_bindings::horizon::mods::server_hooks::{
-    BehaviourConfig, EventConfig, LifecycleConfig,
+    BehaviourConfig, EventConfig, LifecycleConfig, WorldEventConfig,
 };
 mod channel_host;
 mod text_host;
