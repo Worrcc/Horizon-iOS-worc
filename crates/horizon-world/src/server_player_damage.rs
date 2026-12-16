@@ -40,6 +40,10 @@ pub trait ServerDamageEnvironment<A: HealthAttributes = EntityAttributes>:
     ArmorWorld + Observer<Error = <Self as ArmorWorld>::Error>
 {
     type Attacker: Copy;
+    /// Applied health/absorption loss, before hurtServer death protection.
+    fn damage_applied(&mut self, _amount: f32) -> Result<(), EnvError<Self>> {
+        Ok(())
+    }
     fn invulnerable(&mut self) -> Result<bool, EnvError<Self>>;
     fn bypasses(&mut self, kind: Bypass) -> Result<bool, EnvError<Self>>;
     /// Equipment breakage may update the live attribute map before armor and

@@ -84,6 +84,15 @@ impl<A: HealthAttributes, E: CombatEnvironment<A>> HurtWorld for ServerPlayerCom
         {
             return Ok(());
         }
+        let before = self
+            .data
+            .get(self.ids.health)
+            .map_err(|id| ServerDamageError::Data(DataError::UnknownId(id)))?
+            .max(0.0)
+            + self
+                .data
+                .get(self.ids.absorption)
+                .map_err(|id| ServerDamageError::Data(DataError::UnknownId(id)))?;
         ServerPlayerDamage::new(
             self.attributes,
             self.data,
@@ -92,7 +101,19 @@ impl<A: HealthAttributes, E: CombatEnvironment<A>> HurtWorld for ServerPlayerCom
             self.environment,
         )
         .expect("validated immutable player schema")
-        .apply_after_immunity_check(damage)
+        .apply_after_immunity_check(damage)?;
+        let after = self
+            .data
+            .get(self.ids.health)
+            .map_err(|id| ServerDamageError::Data(DataError::UnknownId(id)))?
+            .max(0.0)
+            + self
+                .data
+                .get(self.ids.absorption)
+                .map_err(|id| ServerDamageError::Data(DataError::UnknownId(id)))?;
+        self.environment
+            .damage_applied((before - after).max(0.0))
+            .map_err(ServerDamageError::Environment)
     }
     fn blocking_component(&mut self, item: Self::UseItem) -> Option<Self::Blocking> {
         self.environment.blocking_component(item)

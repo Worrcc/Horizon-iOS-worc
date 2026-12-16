@@ -52,6 +52,15 @@ pub enum Hurting<'a> {
 /// game: `LivingEntity.hurtServer` once its guards passed. It may change the
 /// amount; true cancels the hit.
 pub static HURT_SERVER: OnceLock<fn(Hurting<'_>, &mut f32) -> bool> = OnceLock::new();
+/// Positive health/absorption loss, after reduction and before death protection.
+pub static HURT_APPLIED: OnceLock<fn(Hurting<'_>, f32)> = OnceLock::new();
+pub fn hurt_applied(hurting: Hurting<'_>, amount: f32) {
+    if amount > 0.0
+        && let Some(hook) = HURT_APPLIED.get()
+    {
+        hook(hurting, amount);
+    }
+}
 /// Whether [`HURT_SERVER`] canceled the hit (never while it is unset).
 pub fn hurt_server_canceled(hurting: Hurting<'_>, amount: &mut f32) -> bool {
     HURT_SERVER.get().is_some_and(|hook| hook(hurting, amount))
@@ -718,6 +727,20 @@ impl ArmorWorld for Environment<'_> {
 }
 impl ServerDamageEnvironment<Attributes> for Environment<'_> {
     type Attacker = ();
+    fn damage_applied(&mut self, amount: f32) -> io::Result<()> {
+        hurt_applied(
+            Hurting::Player(
+                self.entity,
+                HurtSource {
+                    damage_type: &self.source.definition().name,
+                    causing: self.causing,
+                    direct: 0,
+                },
+            ),
+            amount,
+        );
+        Ok(())
+    }
     fn invulnerable(&mut self) -> io::Result<bool> {
         damage_immunity::server_player_immunity(self)
     }
@@ -1217,7 +1240,7 @@ mod tests {
                 }
                 Hurting::Mob(mob, source) => (mob.id as i32, format!("{:?}", source.kind)),
             };
-            if !matches!(entity, 9001..=9004 | 9011..=9013) {
+            if !matches!(entity, 9001..=9004 | 9011..=9013 | 9021) {
                 return false;
             }
             SEEN.lock().unwrap().push((entity, seen, *amount));
@@ -1239,6 +1262,49 @@ mod tests {
             let hits = seen.iter().filter(|s| s.0 == entity);
             hits.map(|s| (s.1.clone(), s.2)).collect()
         }
+    }
+
+    #[test]
+    fn applied_damage_observes_absorption_and_skips_canceled_or_refused_hits() {
+        use crate::mobs::{Damage, DamageKind, Mob};
+        static APPLIED: std::sync::Mutex<Vec<(u32, f32, f32, f32)>> =
+            std::sync::Mutex::new(Vec::new());
+        fn applied(hurting: super::Hurting<'_>, amount: f32) {
+            if let super::Hurting::Mob(mob, _) = hurting
+                && (9020..=9021).contains(&mob.id)
+            {
+                APPLIED
+                    .lock()
+                    .unwrap()
+                    .push((mob.id, amount, mob.health, mob.absorption));
+            }
+        }
+        set_hook();
+        let installed = *super::HURT_APPLIED.get_or_init(|| applied);
+        assert!(std::ptr::fn_addr_eq(
+            installed,
+            applied as fn(super::Hurting<'_>, f32)
+        ));
+        let mut mob = Mob::new(
+            9020,
+            crate::mobs::sensor_scan_tests::kind(),
+            Default::default(),
+            0.,
+        );
+        mob.absorption = 2.;
+        let hit = Damage::of(DamageKind::Magic);
+        assert!(mob.damage(4., hit));
+        assert_eq!((mob.health, mob.absorption), (8., 0.));
+        assert!(!mob.damage(2., hit));
+        let mut canceled = Mob::new(
+            9021,
+            crate::mobs::sensor_scan_tests::kind(),
+            Default::default(),
+            0.,
+        );
+        assert!(!canceled.damage(4., hit));
+        assert_eq!(canceled.health, 10.);
+        assert_eq!(*APPLIED.lock().unwrap(), [(9020, 4., 8., 0.)]);
     }
 
     #[test]

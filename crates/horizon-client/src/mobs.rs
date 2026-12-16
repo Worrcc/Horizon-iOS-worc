@@ -3548,6 +3548,7 @@ impl Mob {
                 amount *= 0.15;
             }
         }
+        let loss_before = self.health.max(0.0) + self.absorption;
         // Wolf.actuallyHurt: wolf armor takes the damage instead of the wolf.
         let absorbed = self.wolf_armor_absorbs(&source);
         let mut knock = true;
@@ -3577,6 +3578,10 @@ impl Mob {
             self.hurt_time = 10;
             amount
         };
+        crate::health::hurt_applied(
+            crate::health::Hurting::Mob(self, &source),
+            loss_before - self.health.max(0.0) - self.absorption,
+        );
         // LivingEntity.actuallyHurt: a hit that reaches the health is
         // recorded (`CombatTracker.recordDamage`), with the fall it ends;
         // Wolf.actuallyHurt keeps a hit its armor takes out of it.
