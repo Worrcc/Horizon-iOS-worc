@@ -1,0 +1,7 @@
+id = "world60"
+name = "World events 60"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "world"]
+experimental = ["players", "world"]
