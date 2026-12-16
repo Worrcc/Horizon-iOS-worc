@@ -64,11 +64,12 @@
    "limitations": "Polling can detect some transitions; not a connection or unload callback.",
    "residual": "Host prerequisite: connect/disconnect/world-unload callbacks.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/gap-lifecycle",
    "test": {
     "state": "partial",
     "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::client_world_reads_are_checked"
+     "crates/horizon-mods/tests/sandbox.rs::client_world_reads_are_checked",
+     "crates/horizon-mods/tests/gap_lifecycle.rs::client_dimension_reports_the_lent_view_and_none_without_one"
     ]
    }
   },
@@ -439,11 +440,12 @@
    "limitations": "Save outcome after save; these callbacks do not cancel saving.",
    "residual": "Downgraded from supported: not every symbol has a behavioural test yet.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/gap-lifecycle",
    "test": {
     "state": "partial",
     "refs": [
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api40_lifecycle_hooks_are_opt_in_and_routed"
+     "crates/horizon-mods/tests/afterlight36/mod.rs::api40_lifecycle_hooks_are_opt_in_and_routed",
+     "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_hooks_fire_only_after_opt_in_in_tick_and_save_order"
     ]
    }
   },
@@ -474,12 +476,13 @@
    "limitations": "Not pre-login permission checks or dimension travel events.",
    "residual": "Host prerequisite: pre-login and dimension-change events.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/gap-lifecycle",
    "test": {
     "state": "partial",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does",
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api40_lifecycle_hooks_are_opt_in_and_routed"
+     "crates/horizon-mods/tests/afterlight36/mod.rs::api40_lifecycle_hooks_are_opt_in_and_routed",
+     "crates/horizon-mods/tests/gap_lifecycle.rs::player_left_follows_player_joined_and_sees_membership"
     ]
    }
   },
@@ -509,11 +512,12 @@
    "limitations": "New generation is not a load/unload event.",
    "residual": "Host prerequisite: chunk load/unload callbacks.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/gap-world",
    "test": {
     "state": "partial",
     "refs": [
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_sites_are_seeded_and_only_for_new_chunks"
+     "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_sites_are_seeded_and_only_for_new_chunks",
+     "crates/horizon-mods/tests/gap_world.rs::get_biome_and_heightmap_read_the_lent_world_view"
     ]
    }
   },
@@ -552,7 +556,8 @@
     "refs": [
      "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets",
      "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does",
-     "crates/horizon-mods/tests/fixture_shared.rs::listener_order_follows_load_order_and_cancel_shortcircuits"
+     "crates/horizon-mods/tests/fixture_shared.rs::listener_order_follows_load_order_and_cancel_shortcircuits",
+     "crates/horizon-mods/tests/gap_world.rs::cancelled_placing_sends_no_block_placed_but_allowed_does"
     ]
    }
   },
@@ -587,13 +592,14 @@
    "limitations": "Watched IDs, hand and vanilla fallback ordering; not every raw interaction.",
    "residual": "Out of scope: every raw interaction.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/gap-world",
    "test": {
     "state": "partial",
     "refs": [
      "crates/horizon-mods/tests/behaviour/mod.rs::api29_item_hooks_match_items_and_cancel_independently_with_full_context",
      "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_interaction_preserves_context_and_has_its_own_filter_and_budget"
+     "crates/horizon-mods/tests/behaviour/mod.rs::api29_interaction_preserves_context_and_has_its_own_filter_and_budget",
+     "crates/horizon-mods/tests/gap_world.rs::item_use_finished_fires_for_watched_items_only"
     ]
    }
   },
@@ -625,13 +631,15 @@
    "limitations": "Scoped to watched blocks; does not replace the engine scheduler.",
    "residual": "Out of scope: engine scheduler replacement.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/gap-world",
    "test": {
     "state": "partial",
     "refs": [
      "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets",
      "crates/horizon-mods/tests/behaviour/mod.rs::api29_neighbour_and_random_observations_are_filtered_and_bounded",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_scheduling_validates_bounds_and_caps_and_fires_once_when_due"
+     "crates/horizon-mods/tests/behaviour/mod.rs::api29_scheduling_validates_bounds_and_caps_and_fires_once_when_due",
+     "crates/horizon-mods/tests/gap_world.rs::scheduled_ticks_fire_once_when_due_and_invalidate_on_change",
+     "crates/horizon-mods/tests/gap_world.rs::schedule_tick_accepts_256_pending_and_refuses_the_rest"
     ]
    }
   },
@@ -881,12 +889,13 @@
    "limitations": "Recipe reads and loot-table edits; no recipe serializers, craft cancellation or cross-mod loot ordering.",
    "residual": "Host prerequisite: craft cancellation, loot ordering.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/gap-services",
    "test": {
     "state": "partial",
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api36_recipes_for_item_pages_and_resolves_ids",
-     "crates/horizon-mods/tests/api50/mod.rs::api50_loot_edits_are_handed_out_once_and_go_with_the_mod"
+     "crates/horizon-mods/tests/api50/mod.rs::api50_loot_edits_are_handed_out_once_and_go_with_the_mod",
+     "crates/horizon-mods/tests/gap_services.rs::give_item_with_components_and_set_loot_table_queue_exact_outputs"
     ]
    }
   },
@@ -1151,10 +1160,12 @@
    "limitations": "Reading flow gives no shared tank storage or insert/extract/commit.",
    "residual": "Host prerequisite: fluid storage contract with transactions.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/gap-services",
    "test": {
-    "state": "none",
-    "refs": []
+    "state": "partial",
+    "refs": [
+     "crates/horizon-mods/tests/gap_services.rs::fluid_flow_returns_supplied_current_and_none_for_unmatched_position"
+    ]
    }
   },
   {
@@ -1218,12 +1229,13 @@
    "limitations": "Mod-scoped channel; cross-mod server messages separate; not raw packet parity.",
    "residual": "Out of scope: raw packet parity.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/gap-services",
    "test": {
     "state": "partial",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::api28_client_channel_checks_peers_size_scope_and_tick_budget",
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api42_net_registers_sends_and_delivers"
+     "crates/horizon-mods/tests/afterlight36/mod.rs::api42_net_registers_sends_and_delivers",
+     "crates/horizon-mods/tests/gap_services.rs::send_to_mod_delivers_registered_message_and_enforces_payload_bound"
     ]
    }
   },

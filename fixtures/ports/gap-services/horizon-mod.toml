@@ -1,0 +1,7 @@
+id = "gap_services"
+name = "Gap services fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["world", "players", "net"]
+experimental = ["world", "players", "net"]

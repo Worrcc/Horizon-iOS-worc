@@ -1,0 +1,8 @@
+id = "gap_client"
+name = "Gap lifecycle client fixture"
+version = "0.1.0"
+description = "Reports client-world.dimension"
+api = "0.1"
+side = "client"
+capabilities = ["game-read", "chat", "world-read"]
+experimental = ["world-read"]

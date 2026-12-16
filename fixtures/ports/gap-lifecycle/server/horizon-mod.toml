@@ -1,0 +1,8 @@
+id = "gap_server"
+name = "Gap lifecycle server fixture"
+version = "0.1.0"
+description = "Lifecycle hooks, player joins and leaves"
+api = "0.3"
+side = "server"
+capabilities = ["players", "world"]
+experimental = ["players", "world"]

@@ -76,3 +76,15 @@ required-features = ["runtime", "pack"]
 
 [lints]
 workspace = true
+
+[[test]]
+name = "gap_lifecycle"
+required-features = ["runtime", "pack"]
+
+[[test]]
+name = "gap_world"
+required-features = ["runtime", "pack"]
+
+[[test]]
+name = "gap_services"
+required-features = ["runtime", "pack"]
