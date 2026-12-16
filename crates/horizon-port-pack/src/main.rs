@@ -23,6 +23,9 @@
 //!   browser installs it: carried over into `<out>/carry/`, its classes
 //!   read, and the verdict (Works, Partly, Doesn't run) in
 //!   `<out>/check.json`.
+//! - `intake <mod.jar|profile.json> [--out <file>]`: one JSON intake report
+//!   for one mod, or for a hand-written profile of a jar that cannot be
+//!   shared (what it declares, what Horizon needs, what is still unknown).
 //! - `port <pack> <work> [--from <folder>] [--resources <prepared>]`: every
 //!   step for the portable mods, as the launcher's "Import modpack" runs it.
 //! - `upgrade-datapack <pack> <out> | --world <world>`: a 26.2 data pack
@@ -32,13 +35,13 @@
 //!
 //! The work folder belongs to the user: jars and carried-over files stay
 //! there and are never uploaded or committed.
-use horizon_port_pack::{fetch, inventory::Record, pipeline, upgrade};
+use horizon_port_pack::{fetch, intake, inventory::Record, pipeline, upgrade};
 use std::{
     path::{Path, PathBuf},
     process::ExitCode,
 };
 
-const USAGE: &str = "usage: horizon-port-pack import <pack> <work> | inventory <work> [--offline] | fetch <work> [--from <folder>] [<mod id>...] | carry <work> [--resources <prepared>] [<mod id>...] | report <work> | check <jar> <out> | port <pack> <work> [--from <folder>] [--resources <prepared>] | upgrade-datapack <pack> (<out> | --world <world>)";
+const USAGE: &str = "usage: horizon-port-pack import <pack> <work> | inventory <work> [--offline] | fetch <work> [--from <folder>] [<mod id>...] | carry <work> [--resources <prepared>] [<mod id>...] | report <work> | check <jar> <out> | intake <mod.jar|profile.json> [--out <file>] | port <pack> <work> [--from <folder>] [--resources <prepared>] | upgrade-datapack <pack> (<out> | --world <world>)";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -46,6 +49,7 @@ fn main() -> ExitCode {
         let from = option(&mut args, "--from")?;
         let resources = option(&mut args, "--resources")?;
         let world = option(&mut args, "--world")?;
+        let out = option(&mut args, "--out")?;
         let offline = take_flag(&mut args, "--offline");
         let path = |i: usize| args.get(i).map(Path::new).ok_or(USAGE.to_owned());
         let rest = || args.get(2..).unwrap_or_default().to_vec();
@@ -83,6 +87,19 @@ fn main() -> ExitCode {
                 }
                 for s in &c.skipped {
                     println!("  skipped: {s}");
+                }
+                Ok(())
+            }
+            Some("intake") => {
+                let report = intake::read(path(1)?)?;
+                let mut json =
+                    serde_json::to_string_pretty(&report).map_err(|e| format!("intake: {e}"))?;
+                json.push('\n');
+                match &out {
+                    Some(out) => {
+                        std::fs::write(out, json).map_err(|e| format!("{}: {e}", out.display()))?;
+                    }
+                    None => print!("{json}"),
                 }
                 Ok(())
             }

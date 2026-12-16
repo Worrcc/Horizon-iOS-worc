@@ -62,5 +62,9 @@ required-features = ["runtime", "pack"]
 name = "api_reference"
 required-features = ["pack"]
 
+[[test]]
+name = "hook_catalog"
+required-features = ["pack"]
+
 [lints]
 workspace = true

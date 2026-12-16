@@ -11,6 +11,10 @@
 //! - `test [--debug] [--hmod <file>] [<name>]`: sandbox scripts, without a game.
 //! - `check <file> [--json]`: what the registry checks of a submission
 //!   (`.hmod`, `.hnmod`, `.hpack`, resource pack `.zip`, `.hshader`).
+//! - `port-report <file.hmod|.hnmod> [--intake <intake.json>]
+//!   [--out <report.json>]`: one reproducible JSON port report: the
+//!   artifact's check, the intake file when given, provenance, and what a
+//!   port must map by hand.
 //! - `registry build|review|check|list`: the registry repository's CI.
 use horizon_mods::{
     Capability, Content, Manifest, Package,
@@ -18,6 +22,7 @@ use horizon_mods::{
     testing::{Script, TestGame},
 };
 mod check;
+mod port_report;
 mod registry;
 
 use std::{
@@ -26,8 +31,10 @@ use std::{
 };
 
 const TARGET: &str = "wasm32-unknown-unknown";
-// Upstream removed the SDK; use the fork revision that serves API levels 9–16.
-const SDK_GIT: &str = "{ git = \"https://github.com/Worrcc/Horizon-iOS-worc\", rev = \"0bab7370fc7ff1dfb9a2d106803ae4447027940d\" }";
+// Upstream removed the SDK; the fork serves API levels 9–16. A new mod pins
+// the SDK revision this CLI itself was built from (build.rs embeds it), so
+// the SDK and the tools that build for it move together.
+const SDK_GIT_URL: &str = "https://github.com/Worrcc/Horizon-iOS-worc";
 
 fn main() -> ExitCode {
     // Cargo runs `cargo-horizon-mod horizon-mod <args>`.
@@ -43,8 +50,9 @@ fn main() -> ExitCode {
         Some("run") => run(&args[1..]),
         Some("test") => test(&args[1..]),
         Some("check") => check(&args[1..]),
+        Some("port-report") => port_report::main(&args[1..]),
         Some("registry") => registry::main(&args[1..]),
-        _ => Err("usage: cargo horizon-mod new <path> [--name \"Name\"] [--sdk-path <dir>] [--template code|content|native [--horizon <commit>]] | build [--debug] | test [--debug] [--hmod <file>] [<name>] | run [--game <horizon-client>] [-- <game args>] | check <file> [--kind <kind>] [--key <public key> --signature <file.minisig>] [--json] | registry build|review|check|list".into()),
+        _ => Err("usage: cargo horizon-mod new <path> [--name \"Name\"] [--sdk-path <dir>] [--sdk-rev <sha>] [--template code|content|native [--horizon <commit>]] | build [--debug] | test [--debug] [--hmod <file>] [<name>] | run [--game <horizon-client>] [-- <game args>] | check <file> [--kind <kind>] [--key <public key> --signature <file.minisig>] [--json] | port-report <file.hmod|.hnmod> [--intake <intake.json>] [--out <report.json>] | registry build|review|check|list".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -85,12 +93,13 @@ fn new(args: &[String]) -> Result<(), String> {
         })
         .collect();
     let name = flag(args, "--name").map_or_else(|| base.replace(['-', '_'], " "), str::to_string);
-    let sdk = match flag(args, "--sdk-path") {
-        Some(p) => {
-            let p = std::fs::canonicalize(p).map_err(|e| format!("--sdk-path {p}: {e}"))?;
-            format!("{{ path = {:?} }}", p.display().to_string())
-        }
-        None => SDK_GIT.to_string(),
+    // Only a code mod has an SDK dependency: a content mod has no code, and
+    // a native mod's API crate pins Horizon itself.
+    let template = flag(args, "--template").unwrap_or("code");
+    let (sdk, pin) = if template == "code" {
+        sdk_spec(args)?
+    } else {
+        (String::new(), String::new())
     };
     let fill = |t: &str| {
         t.replace("{crate}", &id.replace('_', "-"))
@@ -98,7 +107,7 @@ fn new(args: &[String]) -> Result<(), String> {
             .replace("{name}", &name)
             .replace("{sdk}", &sdk)
     };
-    if flag(args, "--template") == Some("native") {
+    if template == "native" {
         return new_native(dir, &id, flag(args, "--horizon"), fill);
     }
     let code = [
@@ -151,7 +160,7 @@ fn new(args: &[String]) -> Result<(), String> {
         ),
         (".gitignore", include_str!("../template/gitignore")),
     ];
-    let files: &[(&str, &str)] = match flag(args, "--template").unwrap_or("code") {
+    let files: &[(&str, &str)] = match template {
         "code" => &code,
         "content" => &content,
         _ => return Err("--template is code, content or native".into()),
@@ -164,6 +173,15 @@ fn new(args: &[String]) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         std::fs::write(&to, fill(text)).map_err(|e| format!("{}: {e}", to.display()))?;
     }
+    // Record the SDK choice, so `port-report` reads it back (see port_report.rs).
+    if template == "code" {
+        let mut cargo = std::fs::read_to_string(dir.join("Cargo.toml")).map_err(|e| e.to_string())?;
+        if !cargo.ends_with('\n') {
+            cargo.push('\n');
+        }
+        cargo.push_str(&format!("# horizon-sdk-pin: {pin}\n"));
+        std::fs::write(dir.join("Cargo.toml"), cargo).map_err(|e| e.to_string())?;
+    }
     let manifest =
         Manifest::parse(&std::fs::read_to_string(dir.join(MANIFEST)).map_err(|e| e.to_string())?)?;
     Content::read(dir, &manifest)?;
@@ -172,6 +190,37 @@ fn new(args: &[String]) -> Result<(), String> {
         dir.display()
     );
     Ok(())
+}
+
+/// The SDK dependency a new mod's Cargo.toml gets, and the pin the report
+/// reads back: `--sdk-path` wins, then `--sdk-rev <sha>`, then this CLI's own
+/// build revision. No embedded revision: an error, never a guess.
+fn sdk_spec(args: &[String]) -> Result<(String, String), String> {
+    if let (Some(_), Some(_)) = (flag(args, "--sdk-path"), flag(args, "--sdk-rev")) {
+        return Err("--sdk-path and --sdk-rev are alternatives".into());
+    }
+    if let Some(p) = flag(args, "--sdk-path") {
+        let p = std::fs::canonicalize(p).map_err(|e| format!("--sdk-path {p}: {e}"))?;
+        let p = p.display().to_string();
+        return Ok((format!("{{ path = {p:?} }}"), p));
+    }
+    let rev = match flag(args, "--sdk-rev") {
+        Some(rev) => rev.to_string(),
+        None => {
+            let rev = env!("HORIZON_BUILD_REV");
+            if rev == "unknown" {
+                return Err(
+                    "this CLI has no SDK revision embedded (built outside a git repo): pass --sdk-path <dir> or --sdk-rev <sha>"
+                        .into(),
+                );
+            }
+            rev.to_string()
+        }
+    };
+    Ok((
+        format!("{{ git = \"{SDK_GIT_URL}\", rev = \"{rev}\" }}"),
+        rev,
+    ))
 }
 
 /// A native trait mod's bundle in `dir` (docs/native-mods.md, "Trait mods"): its
@@ -462,19 +511,65 @@ fn run(args: &[String]) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// A stand-in SDK revision the tests pass explicitly.
+    const REV: &str = "aaaabbbbccccdddd000011112222333344445555";
+
     #[test]
     fn the_template_is_a_valid_mod() {
         let dir = std::env::temp_dir().join(format!("horizon-mod-new-{}", std::process::id()));
         let path = dir.join("My-Mod");
-        new(&[path.display().to_string(), "--name".into(), "My Mod".into()]).unwrap();
+        // The default SDK pin is this CLI's own build revision; built outside
+        // a git repo there is none, and the default is an error, never a guess.
+        let rev = env!("HORIZON_BUILD_REV");
+        let mut args = vec![
+            path.display().to_string(),
+            "--name".into(),
+            "My Mod".into(),
+        ];
+        if rev == "unknown" {
+            assert!(new(&args).unwrap_err().contains("--sdk-rev"));
+            args.push("--sdk-rev".into());
+            args.push(REV.into());
+        }
+        new(&args).unwrap();
         let manifest =
             Manifest::parse(&std::fs::read_to_string(path.join(MANIFEST)).unwrap()).unwrap();
         assert_eq!(
             (manifest.id.as_str(), manifest.name.as_str()),
             ("my_mod", "My Mod")
         );
+        // The chosen SDK pin is recorded for `port-report`.
         let cargo = std::fs::read_to_string(path.join("Cargo.toml")).unwrap();
-        assert!(cargo.contains("name = \"my-mod\"") && cargo.contains(SDK_GIT));
+        assert!(cargo.contains("name = \"my-mod\"") && cargo.contains("horizon-mod-sdk"));
+        assert!(
+            cargo.contains(&format!(
+                "# horizon-sdk-pin: {}",
+                if rev == "unknown" { REV } else { rev }
+            )),
+            "{cargo}"
+        );
+        // An explicit --sdk-rev is the pin, verbatim.
+        let pinned = dir.join("Pinned");
+        new(&[
+            pinned.display().to_string(),
+            "--sdk-rev".into(),
+            REV.into(),
+        ])
+        .unwrap();
+        let cargo = std::fs::read_to_string(pinned.join("Cargo.toml")).unwrap();
+        assert!(cargo.contains(&format!("# horizon-sdk-pin: {REV}")), "{cargo}");
+        // Both flags together: no.
+        assert!(
+            new(&[
+                dir.join("Both").display().to_string(),
+                "--sdk-path".into(),
+                ".".into(),
+                "--sdk-rev".into(),
+                REV.into(),
+            ])
+            .unwrap_err()
+            .contains("alternatives")
+        );
         let script = std::fs::read_to_string(path.join("tests/hello.toml")).unwrap();
         assert_eq!(Script::parse(&script).unwrap().steps.len(), 3);
         assert!(

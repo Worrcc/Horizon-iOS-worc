@@ -1890,3 +1890,13 @@ and its lines are appended under the vanilla tooltip. At most 8 lines of 256
 characters are kept per mod. Answers are cached per item for about one second (20
 ticks), so a steady hover makes no guest call.
 
+
+## Porting a Java mod: the reproducible path
+
+The hook mapping is [docs/api/hook-catalog.md](api/hook-catalog.md) (generated from `docs/api/hook-catalog.json`; a test checks every symbol against the WIT contract and the API registry). A row is *supported* only with a behavioural test; engine rows record the host work still needed, and nothing here claims parity with a Java loader.
+
+1. Intake (reads the jar as data, never runs it): `horizon-port-pack intake <mod.jar|profile.json> --out intake.json`. Unknowns are listed, not guessed.
+2. Starter: `cargo horizon-mod new <dir> [--sdk-path <dir> | --sdk-rev <sha>]` (pins the SDK, by default to the CLI's own build revision).
+3. Build and test: `cargo horizon-mod build`, `cargo horizon-mod test`.
+4. Artifact authority: `cargo horizon-mod check <file.hmod> --json`.
+5. Report: `cargo horizon-mod port-report <file.hmod> --intake intake.json --out report.json` (host revision, SDK pin, toolchain, capabilities, package SHA-256, minimum API, unmapped mixins).

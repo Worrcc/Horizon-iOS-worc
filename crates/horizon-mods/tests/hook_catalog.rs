@@ -1,0 +1,235 @@
+//! docs/api/hook-catalog.json: the Java-mod-hook to Horizon-symbol catalog, checked against the WIT
+//! contract and the API registry, and docs/api/hook-catalog.md generated from it. Update the markdown with:
+//! `HORIZON_WRITE_DOCS=1 cargo test -p horizon-mods --features pack --test hook_catalog`.
+use horizon_mods::api_level::{EVENT_EXPORTS, EVENT_TYPES, FUNCTIONS, LEVEL, level_of};
+use serde::Deserialize;
+use std::{collections::BTreeSet, fmt::Write, path::Path};
+use wit_parser::{Resolve, WorldItem};
+
+const WIT: &str = "crates/horizon-mod-sdk/wit/horizon.wit";
+const JSON: &str = "docs/api/hook-catalog.json";
+const DOC: &str = "docs/api/hook-catalog.md";
+const STATUSES: [&str; 4] = ["supported", "partial", "missing", "engine"];
+
+#[derive(Deserialize)]
+struct Catalog {
+    schema: u32,
+    /// The API level the rows were reconciled against; the registry's `LEVEL` must not have moved past it
+    /// without the rows being re-read.
+    reviewed_api_level: u32,
+    rows: Vec<Row>,
+}
+
+#[derive(Deserialize)]
+struct Row {
+    id: String,
+    group: String,
+    family: String,
+    java: Vec<String>,
+    symbols: Vec<String>,
+    side: String,
+    phase: String,
+    powers: Vec<String>,
+    gates: Vec<String>,
+    api_floor: u32,
+    status: String,
+    limitations: String,
+    /// What the host still needs (engine work, missing hook, out of scope). Required unless `supported`.
+    residual: String,
+    /// A link into docs/ for the contract (path#anchor).
+    contract: String,
+    /// The fixture directory or file that distinguishes a port from a false positive, if any.
+    fixture: Option<String>,
+    test: Test,
+}
+
+#[derive(Deserialize)]
+struct Test {
+    /// `verified`: a behavioural test calls the symbol and asserts an outcome; `partial`: some symbols
+    /// only; `none`.
+    state: String,
+    /// `path::name` of tests that really run (path from the repo root).
+    refs: Vec<String>,
+}
+
+fn root() -> &'static Path {
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+}
+
+fn catalog() -> Catalog {
+    let text = std::fs::read_to_string(root().join(JSON)).expect(JSON);
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{JSON}: {e}"))
+}
+
+/// Every `interface.function` in the contract, and the interfaces some world exports (guest callbacks).
+fn contract() -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut resolve = Resolve::default();
+    let package = resolve.push_file(root().join(WIT)).unwrap();
+    let package = &resolve.packages[package];
+    let exported: BTreeSet<_> = package
+        .worlds
+        .values()
+        .flat_map(|&w| resolve.worlds[w].exports.values())
+        .filter_map(|item| match item {
+            WorldItem::Interface { id, .. } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    let (mut all, mut guest) = (BTreeSet::new(), BTreeSet::new());
+    for (name, &id) in &package.interfaces {
+        for function in resolve.interfaces[id].functions.keys() {
+            all.insert(format!("{name}.{function}"));
+            if exported.contains(&id) {
+                guest.insert(format!("{name}.{function}"));
+            }
+        }
+    }
+    (all, guest)
+}
+
+fn floor(symbols: &[String]) -> u32 {
+    symbols.iter().filter_map(|s| level_of(s)).max().unwrap_or(0)
+}
+
+fn markdown(c: &Catalog) -> String {
+    let (all, guest) = contract();
+    let imports = all.len() - guest.len();
+    let mut out = String::new();
+    out.push_str("<!-- Generated from docs/api/hook-catalog.json, the WIT contract and crates/horizon-mods/src/api_level.rs by crates/horizon-mods/tests/hook_catalog.rs; a test fails when this file is out of date. Update it with: HORIZON_WRITE_DOCS=1 cargo test -p horizon-mods --features pack --test hook_catalog -->\n");
+    out.push_str("# Java hook to Horizon symbol catalog\n\n");
+    writeln!(
+        out,
+        "Maps {} reusable Java mod hook families to Horizon's WASM API. Reviewed at API level {}; this game serves level {LEVEL} ({imports} host imports and {} guest callbacks in the contract). The rows are source-level classifications; a row counts as **supported** only with a contract link and a behavioural test.\n",
+        c.rows.len(),
+        c.reviewed_api_level,
+        guest.len()
+    )
+    .unwrap();
+    out.push_str("**Status.** supported: a comparable Horizon contract with a behavioural test. partial: narrower operation, side or timing. missing: no general guest contract. engine: a hook alone cannot provide it.\n\n");
+    out.push_str("| ID | Java hook | Horizon symbols (API level) | Side · phase | Powers | Gates | API floor | Status | Limits and residual | Fixture · test |\n|---|---|---|---|---|---|---|---|---|---|\n");
+    for r in &c.rows {
+        let symbols = if r.symbols.is_empty() {
+            "none".to_string()
+        } else {
+            r.symbols
+                .iter()
+                .map(|s| match level_of(s) {
+                    Some(l) => format!("`{s}` ({l})"),
+                    None => format!("`{s}`"),
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let mut limits = r.limitations.replace('|', "\\|");
+        if !r.residual.is_empty() {
+            write!(limits, " **Residual:** {}", r.residual.replace('|', "\\|")).unwrap();
+        }
+        let fixture = r.fixture.as_deref().map_or("none".into(), |f| format!("`{f}`"));
+        let test = if r.test.refs.is_empty() {
+            r.test.state.clone()
+        } else {
+            format!("{}: {}", r.test.state, r.test.refs.iter().map(|t| format!("`{t}`")).collect::<Vec<_>>().join(", "))
+        };
+        writeln!(
+            out,
+            "| `{}` | {} | {} | {} · {} · {} | {} | {} | {} | {} | {} | {} · {} |",
+            r.id,
+            r.java.join("; ").replace('|', "\\|"),
+            symbols,
+            r.group,
+            r.side,
+            r.phase,
+            r.powers.join(", "),
+            r.gates.join("; ").replace('|', "\\|"),
+            r.api_floor,
+            r.status,
+            limits,
+            fixture,
+            test
+        )
+        .unwrap();
+    }
+    // Contract symbols no row mentions: where to look for a new mapping.
+    let named: BTreeSet<_> = c.rows.iter().flat_map(|r| r.symbols.iter().cloned()).collect();
+    let rest: Vec<_> = all.iter().filter(|s| !named.contains(*s)).collect();
+    writeln!(out, "\n## Contract symbols in no row ({})\n", rest.len()).unwrap();
+    out.push_str("Imports and callbacks the rows do not name; each is a candidate for a new row, not a gap by itself.\n\n");
+    let mut by_interface = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+    for s in &rest {
+        let (i, f) = s.split_once('.').unwrap();
+        by_interface.entry(i).or_default().push(f);
+    }
+    for (i, fs) in by_interface {
+        writeln!(out, "- `{i}`: {}", fs.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", ")).unwrap();
+    }
+    out
+}
+
+#[test]
+fn the_hook_catalog_is_well_formed() {
+    let c = catalog();
+    assert_eq!(c.schema, 1);
+    let (all, guest) = contract();
+    let ids: BTreeSet<_> = c.rows.iter().map(|r| &r.id).collect();
+    assert_eq!(ids.len(), c.rows.len(), "duplicate row ids");
+    for r in &c.rows {
+        let id = &r.id;
+        assert!(STATUSES.contains(&r.status.as_str()), "{id}: status {}", r.status);
+        assert!(["client", "server", "shared"].contains(&r.group.as_str()), "{id}: group");
+        assert!(!r.family.is_empty() && !r.java.is_empty() && !r.side.is_empty() && !r.phase.is_empty(), "{id}: empty field");
+        assert!(!r.powers.is_empty() && r.powers.iter().all(|p| ["observe", "modify", "cancel"].contains(&p.as_str())), "{id}: powers");
+        assert!(!r.gates.is_empty(), "{id}: gates");
+        assert!(!r.limitations.is_empty(), "{id}: limitations");
+        for s in &r.symbols {
+            assert!(all.contains(s), "{id}: {s} isn't in the WIT contract");
+        }
+        // A callback with its own level is checked against the registry; any other symbol must be one the registry knows or a callback.
+        for s in &r.symbols {
+            assert!(level_of(s).is_some() || guest.contains(s), "{id}: {s} has no API level and isn't a guest callback");
+        }
+        assert_eq!(r.api_floor, floor(&r.symbols), "{id}: api_floor must equal the newest registered symbol's level");
+        assert!(r.api_floor <= LEVEL, "{id}: floor above LEVEL");
+        if r.status != "supported" {
+            assert!(!r.residual.is_empty(), "{id}: {} needs the exact host prerequisite or residual behaviour", r.status);
+        }
+        if r.status == "missing" && r.symbols.is_empty() {
+            assert!(r.test.state == "none", "{id}: a missing row has no test");
+        }
+        if r.status == "supported" {
+            assert!(!r.symbols.is_empty(), "{id}: supported needs symbols");
+            assert_eq!(r.test.state, "verified", "{id}: supported needs a behavioural test");
+        }
+        let (doc, _) = r.contract.split_once('#').unwrap_or((&r.contract, ""));
+        assert!(root().join(doc).is_file() || r.status == "missing", "{id}: contract {doc} doesn't exist");
+        if let Some(f) = &r.fixture {
+            assert!(root().join(f).exists(), "{id}: fixture {f} doesn't exist");
+        }
+        assert!(["verified", "partial", "none"].contains(&r.test.state.as_str()), "{id}: test state");
+        assert_eq!(r.test.state == "none", r.test.refs.is_empty(), "{id}: test refs and state disagree");
+        for t in &r.test.refs {
+            let (path, name) = t.split_once("::").unwrap_or_else(|| panic!("{id}: test ref {t} isn't path::name"));
+            let source = std::fs::read_to_string(root().join(path)).unwrap_or_else(|_| panic!("{id}: test file {path} doesn't exist"));
+            assert!(source.contains(name), "{id}: {name} isn't in {path}");
+        }
+    }
+    // The registry's own bookkeeping the catalog depends on.
+    assert!(c.reviewed_api_level <= LEVEL);
+    assert!(EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n)) && EVENT_TYPES.len() == 4 && FUNCTIONS.len() > 100);
+}
+
+/// A new API level means the rows were not read against it yet: bump `reviewed_api_level` after re-reading.
+#[test]
+fn the_catalog_was_reviewed_at_the_current_api_level() {
+    assert_eq!(catalog().reviewed_api_level, LEVEL, "API level moved: re-read each row in {JSON}, then set reviewed_api_level");
+}
+
+#[test]
+fn the_hook_catalog_doc_is_up_to_date() {
+    let path = root().join(DOC);
+    let want = markdown(&catalog());
+    if std::env::var_os("HORIZON_WRITE_DOCS").is_some() {
+        std::fs::write(&path, &want).unwrap();
+    }
+    let have = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
+    assert!(have == want, "{DOC} is out of date: HORIZON_WRITE_DOCS=1 cargo test -p horizon-mods --features pack --test hook_catalog");
+}
