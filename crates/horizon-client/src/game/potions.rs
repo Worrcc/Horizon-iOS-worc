@@ -881,7 +881,17 @@ impl Game<'_> {
                             // `LivingEntity.addEffect` refuses nothing here; the
                             // tick hurts with magic (6 << amp) or heals (4 << amp).
                             if (effect == "instant_damage") != inverted {
-                                m.damage((6 << amp.min(30)) as f32, Damage::of(DamageKind::Magic));
+                                crate::game::server_world_events::damage_call(
+                                    &mut self.mods,
+                                    self.dim.id(),
+                                    self.ticks,
+                                    || {
+                                        m.damage(
+                                            (6 << amp.min(30)) as f32,
+                                            Damage::of(DamageKind::Magic),
+                                        )
+                                    },
+                                );
                             } else {
                                 m.heal((4 << amp.min(30)) as f32);
                             }

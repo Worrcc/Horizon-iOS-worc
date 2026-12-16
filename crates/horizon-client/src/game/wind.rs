@@ -168,7 +168,12 @@ impl Game<'_> {
                     if horizon_client::mobs::wither::armor_refuses(m, &p.kind) {
                         return;
                     }
-                    m.damage(1.0, source);
+                    crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || m.damage(1.0, source),
+                    );
                 }
                 if p.owner == Some(Who::Player) {
                     self.last_hurt_by_player.insert(id, self.lan_acting);

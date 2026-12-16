@@ -210,13 +210,20 @@ impl Game<'_> {
                     || m.species() == Species::Vex
                         && illagers.contains(&(m.extra.counter2 as u32)));
             if m.id != f.owner && !ally && m.alive() && m.bounds().intersects(b) {
-                m.damage(
-                    6.0,
-                    horizon_client::mobs::Damage {
-                        kind: horizon_client::mobs::DamageKind::Magic,
-                        attacker: owner.map(horizon_client::mobs::Who::Mob),
-                        from: Some(f.pos),
-                        attacker_species: None,
+                crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || {
+                        m.damage(
+                            6.0,
+                            horizon_client::mobs::Damage {
+                                kind: horizon_client::mobs::DamageKind::Magic,
+                                attacker: owner.map(horizon_client::mobs::Who::Mob),
+                                from: Some(f.pos),
+                                attacker_species: None,
+                            },
+                        )
                     },
                 );
             }

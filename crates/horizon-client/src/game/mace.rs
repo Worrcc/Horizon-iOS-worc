@@ -262,10 +262,25 @@ impl Game<'_> {
         // not this player's.
         self.mobs[index].dealt_absorbed = 0;
         let hurt = match player_uuid {
-            Some(uuid) => {
-                self.mobs[index].damage_with_player_uuid(amount, source, uuid, Some(&mut breach))
-            }
-            None => self.mobs[index].damage_with(amount, source, Some(&mut breach)),
+            Some(uuid) => crate::game::server_world_events::damage_call(
+                &mut self.mods,
+                self.dim.id(),
+                self.ticks,
+                || {
+                    self.mobs[index].damage_with_player_uuid(
+                        amount,
+                        source,
+                        uuid,
+                        Some(&mut breach),
+                    )
+                },
+            ),
+            None => crate::game::server_world_events::damage_call(
+                &mut self.mods,
+                self.dim.id(),
+                self.ticks,
+                || self.mobs[index].damage_with(amount, source, Some(&mut breach)),
+            ),
         };
         self.mobs[index].attacker_aim = None;
         // LivingEntity.actuallyHurt: Stats.DAMAGE_DEALT_ABSORBED for the attacking player,

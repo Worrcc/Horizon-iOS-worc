@@ -384,8 +384,18 @@ impl Game<'_> {
         let hurt = self.mobs.iter_mut().find(|m| m.id == id).is_some_and(|m| {
             let queued = m.outbox.len();
             let hurt = match player_uuid {
-                Some(uuid) => m.damage_with_player_uuid(amount, damage, uuid, None),
-                None => m.damage(amount, damage),
+                Some(uuid) => crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || m.damage_with_player_uuid(amount, damage, uuid, None),
+                ),
+                None => crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || m.damage(amount, damage),
+                ),
             };
             if hurt {
                 reinforcements = take_new_reinforcements(&mut m.outbox, queued);

@@ -211,7 +211,12 @@ impl Game<'_> {
                         false
                     }
                     Some(m) => {
-                        let hit = m.damage(amount, source);
+                        let hit = crate::game::server_world_events::damage_call(
+                            &mut self.mods,
+                            self.dim.id(),
+                            self.ticks,
+                            || m.damage(amount, source),
+                        );
                         if hit && m.alive() && m.species() != Species::Wither && wither_ticks > 0 {
                             m.add_effect("minecraft:wither", wither_ticks, 1);
                         }

@@ -612,7 +612,12 @@ impl Game<'_> {
                     continue;
                 }
                 Species::Turtle => {
-                    m.damage(f32::MAX, damage);
+                    crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || m.damage(f32::MAX, damage),
+                    );
                     continue;
                 }
                 Species::Creeper => {
@@ -638,7 +643,12 @@ impl Game<'_> {
                 m.ignite_for_ticks(160);
             }
 
-            m.damage(5.0, damage);
+            crate::game::server_world_events::damage_call(
+                &mut self.mods,
+                self.dim.id(),
+                self.ticks,
+                || m.damage(5.0, damage),
+            );
         }
         if !events.is_empty() {
             let _ = self.handle_mob_events(events);

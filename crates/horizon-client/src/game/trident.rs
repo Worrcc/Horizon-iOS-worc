@@ -800,16 +800,23 @@ impl Game<'_> {
                         };
                         if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
                             let from = Some([t.position.x, t.position.y, t.position.z]);
-                            let hurt = m.damage_projectile(
-                                damage,
-                                Damage {
-                                    kind: DamageKind::Arrow,
-                                    attacker: Some(Who::Player),
-                                    from,
-                                    attacker_species: None,
+                            let hurt = crate::game::server_world_events::damage_call(
+                                &mut self.mods,
+                                self.dim.id(),
+                                self.ticks,
+                                || {
+                                    m.damage_projectile(
+                                        damage,
+                                        Damage {
+                                            kind: DamageKind::Arrow,
+                                            attacker: Some(Who::Player),
+                                            from,
+                                            attacker_species: None,
+                                        },
+                                        aim,
+                                        [t.velocity.x, t.velocity.z],
+                                    )
                                 },
-                                aim,
-                                [t.velocity.x, t.velocity.z],
                             );
                             if hurt {
                                 #[cfg(feature = "mods")]

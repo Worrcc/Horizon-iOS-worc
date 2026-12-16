@@ -1003,6 +1003,8 @@ impl Game<'_> {
         let uuid = self.level.player_uuid;
         let mut snapshot: Vec<Seen> = self.mobs.iter().map(|m| seen(m, uuid)).collect();
         let mut events = Vec::new();
+        #[cfg(feature = "mods")]
+        let damage_scope = self.begin_player_damage();
         let mut mobs = std::mem::take(&mut self.mobs);
         let mut dead = Vec::new();
         let mut corpses = Vec::new();
@@ -1255,6 +1257,8 @@ impl Game<'_> {
             }
             level_random = scratch;
         }
+        #[cfg(feature = "mods")]
+        self.end_player_damage(damage_scope);
         self.world.random = level_random;
         if let Some(host) = self.lan.as_mut()
             && !guests.is_empty()
@@ -1797,7 +1801,12 @@ impl Game<'_> {
         // So `living_knockback_v2` sees who hit and what they hold.
         let _attacker = self.knockback_scope_for(source.attacker);
         if let Some(t) = self.mobs.iter_mut().find(|m| m.id == target) {
-            let hit = t.damage_aimed(amount, source, aim);
+            let hit = crate::game::server_world_events::damage_call(
+                &mut self.mods,
+                self.dim.id(),
+                self.ticks,
+                || t.damage_aimed(amount, source, aim),
+            );
             hurt = hit;
             if hit {
                 killed = !t.alive();
@@ -2558,7 +2567,12 @@ impl Game<'_> {
                 }
                 MobEvent::HurtSelf { mob, kind, amount } => {
                     if let Some(m) = self.mobs.iter_mut().find(|m| m.id == mob) {
-                        m.damage(amount, horizon_client::mobs::Damage::of(kind));
+                        crate::game::server_world_events::damage_call(
+                            &mut self.mods,
+                            self.dim.id(),
+                            self.ticks,
+                            || m.damage(amount, horizon_client::mobs::Damage::of(kind)),
+                        );
                     }
                 }
                 MobEvent::SetTarget { mob, target } => {
@@ -4875,7 +4889,19 @@ impl Game<'_> {
                         "minecraft:trident",
                     ),
                     Who::Mob(id) => self.mobs.iter_mut().find(|m| m.id == id).is_some_and(|m| {
-                        m.damage_projectile(amount, source, aim, [p.velocity.x, p.velocity.z])
+                        crate::game::server_world_events::damage_call(
+                            &mut self.mods,
+                            self.dim.id(),
+                            self.ticks,
+                            || {
+                                m.damage_projectile(
+                                    amount,
+                                    source,
+                                    aim,
+                                    [p.velocity.x, p.velocity.z],
+                                )
+                            },
+                        )
                     }),
                 };
                 let outcome = if hurt {
@@ -4936,7 +4962,19 @@ impl Game<'_> {
                     }
                     Who::Mob(id) => {
                         let hurt = self.mobs.iter_mut().find(|m| m.id == id).is_some_and(|m| {
-                            m.damage_projectile(amount, source, aim, [p.velocity.x, p.velocity.z])
+                            crate::game::server_world_events::damage_call(
+                                &mut self.mods,
+                                self.dim.id(),
+                                self.ticks,
+                                || {
+                                    m.damage_projectile(
+                                        amount,
+                                        source,
+                                        aim,
+                                        [p.velocity.x, p.velocity.z],
+                                    )
+                                },
+                            )
                         });
                         dodged = !hurt
                             && self.mobs.iter().find(|m| m.id == id).is_some_and(|m| {
@@ -5102,7 +5140,12 @@ impl Game<'_> {
                     } else {
                         0.0
                     };
-                    if m.damage_projectile(amount, source, aim, [p.velocity.x, p.velocity.z]) {
+                    if crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || m.damage_projectile(amount, source, aim, [p.velocity.x, p.velocity.z]),
+                    ) {
                         self.thrown_hurt_mob(p, id, "minecraft:snowball", amount);
                     }
                 } else if let Hit::Entity {
@@ -5123,11 +5166,14 @@ impl Game<'_> {
                         who: Who::Mob(id), ..
                     } => {
                         let push = [p.velocity.x, p.velocity.z];
-                        let hurt = self
-                            .mobs
-                            .iter_mut()
-                            .find(|m| m.id == id)
-                            .is_some_and(|m| m.damage_projectile(t.damage, source, aim, push));
+                        let hurt = self.mobs.iter_mut().find(|m| m.id == id).is_some_and(|m| {
+                            crate::game::server_world_events::damage_call(
+                                &mut self.mods,
+                                self.dim.id(),
+                                self.ticks,
+                                || m.damage_projectile(t.damage, source, aim, push),
+                            )
+                        });
                         if hurt {
                             self.player_hurt_mob(p, id);
                         }
@@ -5163,7 +5209,12 @@ impl Game<'_> {
                 } = hit
                     && let Some(m) = self.mobs.iter_mut().find(|m| m.id == id)
                 {
-                    if m.damage_projectile(0.0, source, aim, [p.velocity.x, p.velocity.z]) {
+                    if crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || m.damage_projectile(0.0, source, aim, [p.velocity.x, p.velocity.z]),
+                    ) {
                         self.thrown_hurt_mob(p, id, "minecraft:egg", 0.0);
                     }
                 } else if let Hit::Entity {
@@ -5197,7 +5248,12 @@ impl Game<'_> {
                 } = hit
                     && let Some(m) = self.mobs.iter_mut().find(|m| m.id == id)
                 {
-                    if m.damage_projectile(0.0, source, aim, [p.velocity.x, p.velocity.z]) {
+                    if crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || m.damage_projectile(0.0, source, aim, [p.velocity.x, p.velocity.z]),
+                    ) {
                         self.thrown_hurt_mob(p, id, "minecraft:ender_pearl", 0.0);
                     }
                 } else if let Hit::Entity {
@@ -5301,8 +5357,19 @@ impl Game<'_> {
                             if !m.kind.flags.fire_immune {
                                 m.ignite_for_ticks(100);
                             }
-                            let hurt =
-                                m.damage_projectile(5.0, source, aim, [p.velocity.x, p.velocity.z]);
+                            let hurt = crate::game::server_world_events::damage_call(
+                                &mut self.mods,
+                                self.dim.id(),
+                                self.ticks,
+                                || {
+                                    m.damage_projectile(
+                                        5.0,
+                                        source,
+                                        aim,
+                                        [p.velocity.x, p.velocity.z],
+                                    )
+                                },
+                            );
                             if !hurt {
                                 m.fire_ticks = remaining;
                             }
@@ -5355,7 +5422,19 @@ impl Game<'_> {
                         }
                         Who::Mob(id) => {
                             if self.mobs.iter_mut().find(|m| m.id == id).is_some_and(|m| {
-                                m.damage_projectile(6.0, source, aim, [p.velocity.x, p.velocity.z])
+                                crate::game::server_world_events::damage_call(
+                                    &mut self.mods,
+                                    self.dim.id(),
+                                    self.ticks,
+                                    || {
+                                        m.damage_projectile(
+                                            6.0,
+                                            source,
+                                            aim,
+                                            [p.velocity.x, p.velocity.z],
+                                        )
+                                    },
+                                )
                             }) {
                                 self.player_hurt_mob(p, id);
                             }
@@ -5429,7 +5508,12 @@ impl Game<'_> {
                 }
                 Who::Mob(id) => {
                     if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
-                        m.damage_projectile(1.0, source, aim, [p.velocity.x, p.velocity.z]);
+                        crate::game::server_world_events::damage_call(
+                            &mut self.mods,
+                            self.dim.id(),
+                            self.ticks,
+                            || m.damage_projectile(1.0, source, aim, [p.velocity.x, p.velocity.z]),
+                        );
                     }
                 }
             },
@@ -5449,7 +5533,12 @@ impl Game<'_> {
                 }
                 Who::Mob(id) => {
                     if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id)
-                        && m.damage_projectile(4.0, source, aim, [p.velocity.x, p.velocity.z])
+                        && crate::game::server_world_events::damage_call(
+                            &mut self.mods,
+                            self.dim.id(),
+                            self.ticks,
+                            || m.damage_projectile(4.0, source, aim, [p.velocity.x, p.velocity.z]),
+                        )
                     {
                         m.add_effect("minecraft:levitation", 200, 0);
                         // Shulker.hurtServer: a shulker hit by a bullet.
@@ -6230,9 +6319,16 @@ impl Game<'_> {
                 consume = true;
                 m.add_effect("minecraft:poison", 900, 0);
                 let id = m.id;
-                let hurt = m.damage(
-                    f32::MAX,
-                    horizon_client::mobs::Damage::player(player_at.unwrap_or(center)),
+                let hurt = crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || {
+                        m.damage(
+                            f32::MAX,
+                            horizon_client::mobs::Damage::player(player_at.unwrap_or(center)),
+                        )
+                    },
                 );
                 // The feeder gets the kill, as for a normal player attack.
                 if hurt {

@@ -562,7 +562,12 @@ impl Game<'_> {
         });
         for &(id, amount) in hits {
             if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
-                let hurt = m.damage(amount, Damage::fireworks(attacker, at));
+                let hurt = crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || m.damage(amount, Damage::fireworks(attacker, at)),
+                );
                 // LivingEntity.hurtServer: a player's rocket makes them the
                 // last player to hurt it (`setLastHurtByPlayer`), so its death
                 // message names them and their item.

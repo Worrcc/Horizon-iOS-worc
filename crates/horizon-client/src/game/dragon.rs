@@ -667,6 +667,10 @@ impl Dragon {
             self.hurt_time = 10;
             true
         };
+        horizon_client::health::hurt_applied(
+            horizon_client::health::Hurting::Dragon(self.id as i32, source),
+            before - self.health.max(0.0),
+        );
         if self.health <= 0.0 {
             if self.phase.sitting() {
                 self.health = 0.0;
@@ -1396,7 +1400,12 @@ impl Game<'_> {
         };
         let was_down = d.down();
         let (cooldown, last_hurt) = (d.invulnerable, d.last_hurt);
-        let hurt = d.hurt_part_from(part, damage, source, kind, direct, from);
+        let hurt = super::server_world_events::damage_call(
+            &mut self.mods,
+            self.dim.id(),
+            self.ticks,
+            || d.hurt_part_from(part, damage, source, kind, direct, from),
+        );
         // LivingEntity.hurtServer: damage that is applied sets lastHurtByPlayer
         // (100 ticks); a hit the damage cooldown absorbs returns before that.
         if counts

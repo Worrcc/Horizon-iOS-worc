@@ -157,7 +157,12 @@ impl Game<'_> {
                 }
                 if hurts && sensitive {
                     let invulnerable = m.invulnerable_flag;
-                    m.damage(1.0, source);
+                    crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || m.damage(1.0, source),
+                    );
                     // `Enderman.hurtServer` for a thrown potion: the hit is
                     // `Enderman.hurtWithCleanWater`, then
                     // `Enderman.repeatedlyTryToTeleport`, which does nothing

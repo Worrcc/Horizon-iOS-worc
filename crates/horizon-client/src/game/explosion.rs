@@ -677,7 +677,12 @@ impl Game<'_> {
                         // `EXPLOSION_KNOCKBACK_RESISTANCE`, not `KNOCKBACK_RESISTANCE`:
                         // its base is 0 for every mob type, so iron golems and
                         // ravagers are pushed.
-                        hurt_mob(m, hurtable, cause, (amount, source));
+                        crate::game::server_world_events::damage_call(
+                            &mut self.mods,
+                            self.dim.id(),
+                            self.ticks,
+                            || hurt_mob(m, hurtable, cause, (amount, source)),
+                        );
                     }
                     // 5 health, destroyed by the explosion damage (nether stars resist).
                     EntityHandle::Item(i) => {
