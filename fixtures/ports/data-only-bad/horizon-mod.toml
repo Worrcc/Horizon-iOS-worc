@@ -1,0 +1,6 @@
+id = "data_only_bad"
+name = "Moon Orchard malformed fixture"
+version = "0.1.0"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]

@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "source": {
+    "kind": "jar",
+    "file_name": "moon-orchard.jar",
+    "sha256": "16f059b50f3427c4aedd5fa06e5dbedafad01636b29a8c174b9f35bc8a71531b",
+    "size": 2624
+  },
+  "mod_id": "data_only",
+  "name": "Moon Orchard",
+  "version": "0.1.0",
+  "loader": "fabric",
+  "minecraft": "26.3",
+  "depends": [],
+  "entrypoints": [],
+  "side": "both",
+  "mixin_configs": [],
+  "census": {
+    "blockstates": 0,
+    "item_models": 0,
+    "recipes": 2,
+    "loot_tables": 1,
+    "tags": 2,
+    "worldgen": 0,
+    "structures": 0,
+    "languages": 2,
+    "textures": 0,
+    "sounds": 0,
+    "classes": 0,
+    "mixin_configs": 0
+  },
+  "license": {
+    "declared": "MIT",
+    "kind": "permissive",
+    "decision": "carry",
+    "reason": "permissive license: data and assets can be carried over with attribution"
+  },
+  "unknown": []
+}

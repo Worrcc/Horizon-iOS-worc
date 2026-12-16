@@ -1,0 +1,251 @@
+//! Client port contract checks; no reload callback exists to exercise.
+use horizon_mods::{ItemInfo, Mods, Output, Package, Status, manifest::componentize};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+    sync::OnceLock,
+};
+
+fn fixture() -> &'static Path {
+    static HMOD: OnceLock<PathBuf> = OnceLock::new();
+    HMOD.get_or_init(|| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let output = Command::new(env!("CARGO"))
+            .current_dir(root.join("fixtures/ports/client"))
+            .args(["run", "--offline", "--quiet", "--manifest-path"])
+            .arg(root.join("Cargo.toml"))
+            .args(["-p", "cargo-horizon-mod", "--", "horizon-mod", "build"])
+            .env("CARGO_NET_OFFLINE", "true")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        target().join("horizon-mod/client.hmod")
+    })
+}
+
+fn target() -> PathBuf {
+    PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").expect("set CARGO_TARGET_DIR"))
+}
+
+fn load(path: &Path) -> Mods {
+    let mut mods = Mods::load(&[path.to_path_buf()], |_| true, |_| false);
+    assert_eq!(mods.entries().len(), 1);
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    assert!(mods.drain().is_empty());
+    mods
+}
+
+fn item(id: &str) -> ItemInfo {
+    ItemInfo {
+        item: id.into(),
+        count: 3,
+        display_name: String::new(),
+        lore: vec![],
+        components: String::new(),
+    }
+}
+
+fn chat(mods: &mut Mods, command: &str) -> Vec<String> {
+    assert!(mods.command(command));
+    mods.drain()
+        .into_iter()
+        .map(|o| match o {
+            Output::Chat { text, .. } => text,
+            other => panic!("unexpected output: {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn tooltip_known_unknown_and_unicode_bounds() {
+    let mut mods = load(fixture());
+    assert!(mods.wants_tooltips());
+    assert_eq!(
+        mods.tooltip_lines(&item("minecraft:diamond")),
+        ["client diamond x3"]
+    );
+    for id in ["missing:unregistered", "minecraft:unregistered", "bad id"] {
+        assert!(mods.tooltip_lines(&item(id)).is_empty());
+        assert!(mods.drain().is_empty());
+        assert_eq!(mods.entries()[0].status, Status::Running);
+    }
+    let lines = mods.tooltip_lines(&item("minecraft:book"));
+    assert_eq!(lines.len(), 8);
+    for (i, line) in lines.iter().enumerate() {
+        assert_eq!(line, &format!("{i}{}", "é".repeat(255)));
+        assert_eq!(line.chars().count(), 256);
+    }
+    assert!(mods.drain().is_empty());
+    assert_eq!(mods.entries()[0].status, Status::Running);
+}
+
+#[test]
+fn touch_controller_focus_context_and_removal() {
+    let mut mods = load(fixture());
+    let key = &mods.keys_of(0)[0];
+    assert_eq!(
+        (&*key.name, &*key.key, &*key.default_key),
+        ("focus", "key.keyboard.r", "key.keyboard.r")
+    );
+    assert!(key.touch_context.is_none());
+    assert!(!key.auto_shown);
+    assert!(chat(&mut mods, "client_context").is_empty());
+    let context = mods.keys_of(0)[0].touch_context.as_ref().unwrap();
+    assert!(context.matches(Some("minecraft:horse"), Some("minecraft:diamond")));
+    assert!(!context.matches(None, Some("minecraft:diamond")));
+    assert!(!context.matches(Some("minecraft:horse"), Some("minecraft:stick")));
+    assert!(chat(&mut mods, "client_button").is_empty());
+    let (owner, name, button, pressed) = mods.touch_buttons().next().unwrap();
+    assert_eq!(
+        (owner, name, &*button.label, button.size, pressed),
+        (0, "focus", "Port", 24.0, false)
+    );
+    mods.touch_key(0, "focus", true);
+    mods.controller_key(0, "focus", true);
+    mods.touch_key(0, "focus", false);
+    assert_eq!(chat(&mut mods, "client_poll"), ["down focus"]);
+    mods.controller_key(0, "focus", false);
+    assert_eq!(chat(&mut mods, "client_poll"), ["up focus"]);
+    mods.key("key.keyboard.r", true);
+    mods.controller_key(0, "focus", true);
+    mods.touch_key(0, "focus", true);
+    assert_eq!(chat(&mut mods, "client_poll"), ["down focus"]);
+    mods.release_keys();
+    assert!(!mods.touch_key_down(0, "focus"));
+    assert_eq!(chat(&mut mods, "client_poll"), ["up focus"]);
+    mods.key("key.keyboard.r", false);
+    mods.controller_key(0, "focus", false);
+    mods.touch_key(0, "focus", false);
+    assert!(chat(&mut mods, "client_poll").is_empty());
+    mods.touch_key(0, "focus", true);
+    assert_eq!(chat(&mut mods, "client_poll"), ["down focus"]);
+    assert!(chat(&mut mods, "client_remove").is_empty());
+    assert_eq!(chat(&mut mods, "client_poll"), ["up focus"]);
+    assert_eq!(mods.touch_buttons().count(), 0);
+    assert!(!mods.touch_key_down(0, "focus"));
+    assert!(mods.keys_of(0)[0].touch_context.is_none());
+    assert!(!mods.keys_of(0)[0].auto_shown);
+    assert_eq!(mods.keys_of(0)[0].key, "key.keyboard.r");
+    mods.key("key.keyboard.r", true);
+    mods.key("key.keyboard.r", false);
+    assert_eq!(chat(&mut mods, "client_poll"), ["down focus", "up focus"]);
+}
+
+fn variant(name: &str, core: &[u8]) -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/ports/client");
+    let manifest = std::fs::read_to_string(root.join("horizon-mod.toml")).unwrap();
+    let path = target().join(format!("horizon-mod/{name}.hmod"));
+    std::fs::write(
+        &path,
+        Package::write(&manifest, &componentize(core).unwrap()).unwrap(),
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn no_tooltip_export_is_optional() {
+    fixture();
+    let core = std::fs::read(target().join("wasm32-unknown-unknown/release/client.wasm")).unwrap();
+    let (stripped, mut metadata) = wit_component::metadata::decode(&core).unwrap();
+    let interfaces = &metadata.resolve.interfaces;
+    let exports = &mut metadata.resolve.worlds[metadata.world].exports;
+    let before = exports.len();
+    exports.retain(|_, item| {
+        !matches!(item, wit_parser::WorldItem::Interface {id, ..}
+        if interfaces[*id].name.as_deref() == Some("tooltip-events"))
+    });
+    assert_eq!(exports.len(), before - 1);
+    let mut core = stripped.unwrap();
+    wit_component::embed_component_metadata(
+        &mut core,
+        &metadata.resolve,
+        metadata.world,
+        wit_component::StringEncoding::UTF8,
+    )
+    .unwrap();
+    let mut mods = load(&variant("client-no-listener", &core));
+    assert!(!mods.wants_tooltips());
+    assert!(mods.tooltip_lines(&item("minecraft:diamond")).is_empty());
+    assert!(chat(&mut mods, "client_poll").is_empty());
+    assert_eq!(mods.entries()[0].status, Status::Running);
+}
+
+fn leb(mut n: usize, out: &mut Vec<u8>) {
+    loop {
+        let byte = (n & 127) as u8;
+        n >>= 7;
+        out.push(byte | if n == 0 { 0 } else { 128 });
+        if n == 0 {
+            break;
+        }
+    }
+}
+
+#[test]
+fn malformed_tooltip_return_pointer_is_bounded() {
+    use wasmparser::{Parser, Payload, TypeRef};
+    fixture();
+    let core = std::fs::read(target().join("wasm32-unknown-unknown/release/client.wasm")).unwrap();
+    let mut imported = 0;
+    let mut function = None;
+    let mut sections = Vec::new();
+    let mut bodies = Vec::new();
+    for payload in Parser::new(0).parse_all(&core) {
+        let payload = payload.unwrap();
+        if let Some(section) = payload.as_section() {
+            sections.push(section);
+        }
+        match payload {
+            Payload::ImportSection(reader) => {
+                for import in reader.into_imports() {
+                    if matches!(import.unwrap().ty, TypeRef::Func(_)) {
+                        imported += 1;
+                    }
+                }
+            }
+            Payload::ExportSection(reader) => {
+                for export in reader {
+                    let export = export.unwrap();
+                    if export.name.contains("tooltip-events") && export.name.ends_with("lines") {
+                        function = Some(export.index as usize);
+                    }
+                }
+            }
+            Payload::CodeSectionEntry(body) => bodies.push(body.range()),
+            _ => {}
+        }
+    }
+    let broken = function.expect("tooltip lines export") - imported;
+    let mut code = Vec::new();
+    leb(bodies.len(), &mut code);
+    for (i, range) in bodies.into_iter().enumerate() {
+        // Return an out-of-memory pointer to the canonical ABI's list record.
+        let body = if i == broken {
+            &[0, 0x41, 0x7c, 0x0b][..]
+        } else {
+            &core[range]
+        };
+        leb(body.len(), &mut code);
+        code.extend_from_slice(body);
+    }
+    let mut malformed = core[..8].to_vec();
+    for (id, range) in sections {
+        let bytes = if id == 10 { &code[..] } else { &core[range] };
+        malformed.push(id);
+        leb(bytes.len(), &mut malformed);
+        malformed.extend_from_slice(bytes);
+    }
+    let mut mods = load(&variant("client-malformed", &malformed));
+    assert!(mods.wants_tooltips());
+    assert!(mods.tooltip_lines(&item("minecraft:diamond")).is_empty());
+    assert!(
+        matches!(&mods.entries()[0].status, Status::Failed(reason) if reason.contains("out of bounds")),
+        "{:?}",
+        mods.entries()[0].status
+    );
+}

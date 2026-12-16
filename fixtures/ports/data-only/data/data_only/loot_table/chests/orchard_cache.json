@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:chest",
+  "pools": [{
+    "rolls": 1,
+    "entries": [
+      {"type": "minecraft:item", "name": "minecraft:apple", "weight": 3},
+      {"type": "minecraft:item", "name": "minecraft:glow_berries", "weight": 1}
+    ],
+    "functions": [{
+      "function": "minecraft:set_name",
+      "target": "item_name",
+      "name": {"translate": "data_only.orchard_gift"}
+    }]
+  }],
+  "random_sequence": "data_only:chests/orchard_cache"
+}

@@ -99,13 +99,14 @@
    "limitations": "Use actions, not raw keycodes; controller bindings and touch focus checked separately.",
    "residual": "Host prerequisite: focus-aware input routing proof on touch and controller.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/client",
    "test": {
     "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::input_claims_keys_and_events",
      "crates/horizon-mods/src/runtime.rs::api20_touch_buttons_validate_replace_remove_and_deliver_keys",
-     "crates/horizon-mods/src/runtime.rs::api25_context_validation_is_atomic_and_matches_both_conditions"
+     "crates/horizon-mods/src/runtime.rs::api25_context_validation_is_atomic_and_matches_both_conditions",
+     "crates/horizon-mods/tests/fixture_client.rs::touch_controller_focus_context_and_removal"
     ]
    }
   },
@@ -212,11 +213,14 @@
    "limitations": "Append lines only; no replacement, layout control or render pass.",
    "residual": "",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/client",
    "test": {
     "state": "verified",
     "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::api58_tooltip_lines_round_trip_through_the_guest_and_cache"
+     "crates/horizon-mods/tests/sandbox.rs::api58_tooltip_lines_round_trip_through_the_guest_and_cache",
+     "crates/horizon-mods/tests/fixture_client.rs::tooltip_known_unknown_and_unicode_bounds",
+     "crates/horizon-mods/tests/fixture_client.rs::no_tooltip_export_is_optional",
+     "crates/horizon-mods/tests/fixture_client.rs::malformed_tooltip_return_pointer_is_bounded"
     ]
    }
   },
@@ -542,12 +546,13 @@
    "limitations": "Pre-hooks target watched blocks; test cancel before consuming items or spawning drops.",
    "residual": "Host prerequisite: unwatched-block interception.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/shared-a",
    "test": {
     "state": "partial",
     "refs": [
      "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets",
-     "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does"
+     "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does",
+     "crates/horizon-mods/tests/fixture_shared.rs::listener_order_follows_load_order_and_cancel_shortcircuits"
     ]
    }
   },
@@ -1071,12 +1076,13 @@
    "limitations": "Private bytes not auto-synced or publicly queryable; choose stable identity and migration rules.",
    "residual": "Host prerequisite: typed shared persistence/sync contract.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/shared-a",
    "test": {
     "state": "partial",
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api41_machine_ticks_and_attachments_cross_the_sandbox",
-     "crates/horizon-mods/tests/sandbox.rs::api28_client_channel_checks_peers_size_scope_and_tick_budget"
+     "crates/horizon-mods/tests/sandbox.rs::api28_client_channel_checks_peers_size_scope_and_tick_budget",
+     "crates/horizon-mods/tests/fixture_shared.rs::saved_storage_and_attachments_restore_in_fresh_runtime_from_bytes"
     ]
    }
   },
@@ -1106,15 +1112,18 @@
    "api_floor": 53,
    "status": "partial",
    "limitations": "Shared contracts; lookup is not a callable provider; test two independent mods.",
-   "residual": "Host prerequisite: a callable provider lookup so two mods can negotiate a transfer; verified with two separately built mods only once such a fixture lands.",
+   "residual": "Host prerequisite: a callable provider lookup so two mods can negotiate a transfer; verified with two separately built mods only once such a fixture lands. Measured by fixture: a failed second transfer does not roll back the first queued one, so cross-mod rollback is not provided; two-client consistency is untested.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/shared-a",
    "test": {
     "state": "partial",
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api37_machine_stacks_read_components_and_queue_checked_writes",
      "crates/horizon-mods/tests/afterlight36/mod.rs::api39_energy_reads_and_queues_checked_changes",
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api44_transfer_is_one_atomic_operation"
+     "crates/horizon-mods/tests/afterlight36/mod.rs::api44_transfer_is_one_atomic_operation",
+     "crates/horizon-mods/tests/fixture_shared.rs::items_queue_across_independent_mods_and_read_supplied_before_after_views",
+     "crates/horizon-mods/tests/fixture_shared.rs::energy_reservations_are_shared_across_both_mods",
+     "crates/horizon-mods/tests/fixture_shared.rs::invalid_second_transfer_does_not_roll_back_first_queued_transfer"
     ]
    }
   },

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "data_only",
+  "version": "0.1.0",
+  "name": "Moon Orchard",
+  "description": "Fictional data-only fixture; no Java entrypoints or mixins",
+  "authors": ["Horizon fixture authors"],
+  "license": "MIT",
+  "environment": "*",
+  "depends": {"minecraft": "26.3"},
+  "entrypoints": {},
+  "mixins": []
+}

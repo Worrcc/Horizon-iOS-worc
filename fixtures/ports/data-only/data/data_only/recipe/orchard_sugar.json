@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": ["#data_only:orchard_fruit"],
+  "result": {"id": "minecraft:sugar", "count": 2}
+}

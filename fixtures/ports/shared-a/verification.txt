@@ -1,0 +1,84 @@
+Verification: 2026-12-16
+All commands offline; no JARs, Gradle, game, commits, pushes or network.
+
+cwd: /home/worc/Projects/horizon-hook-catalog/fixtures/ports/shared-a
+$ CARGO_TARGET_DIR="$HOME/Projects/target-sol-c" CARGO_NET_OFFLINE=true cargo run --offline --manifest-path /home/worc/Projects/horizon-hook-catalog/Cargo.toml -p cargo-horizon-mod -- horizon-mod build
+exit: 0
+combined stdout/stderr:
+   Compiling ring v0.17.14
+   Compiling cargo-horizon-mod v0.1.0 (/home/worc/Projects/horizon-hook-catalog/crates/cargo-horizon-mod)
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.16
+   Compiling ureq v2.12.1
+   Compiling horizon-mods v0.1.0 (/home/worc/Projects/horizon-hook-catalog/crates/horizon-mods)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.49s
+     Running `/home/worc/Projects/target-sol-c/debug/cargo-horizon-mod horizon-mod build`
+    Finished `release` profile [optimized] target(s) in 0.02s
+Built /home/worc/Projects/target-sol-c/horizon-mod/shared_a.hmod
+
+cwd: /home/worc/Projects/horizon-hook-catalog/fixtures/ports/shared-b
+$ CARGO_TARGET_DIR="$HOME/Projects/target-sol-c" CARGO_NET_OFFLINE=true cargo run --offline --manifest-path /home/worc/Projects/horizon-hook-catalog/Cargo.toml -p cargo-horizon-mod -- horizon-mod build
+exit: 0
+combined stdout/stderr:
+   Compiling cargo-horizon-mod v0.1.0 (/home/worc/Projects/horizon-hook-catalog/crates/cargo-horizon-mod)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.18s
+     Running `/home/worc/Projects/target-sol-c/debug/cargo-horizon-mod horizon-mod build`
+    Finished `release` profile [optimized] target(s) in 0.02s
+Built /home/worc/Projects/target-sol-c/horizon-mod/shared_b.hmod
+
+cwd: /home/worc/Projects/horizon-hook-catalog
+$ CARGO_TARGET_DIR="$HOME/Projects/target-sol-c" CARGO_NET_OFFLINE=true cargo run --offline -p cargo-horizon-mod -- horizon-mod check /home/worc/Projects/target-sol-c/horizon-mod/shared_a.hmod --json
+exit: 0
+stdout:
+{"ok":true,"report":{"api":"0.3","api_level":53,"capabilities":["world","players","energy","storage","attachments"],"code":true,"commands":["shared_a"],"datapacks":[],"game":null,"id":"shared_a","imports":["horizon:mods/storage@0.1.0","horizon:mods/players@0.1.0","horizon:mods/world@0.1.0","horizon:mods/energy@0.1.0","horizon:mods/attachments@0.1.0","horizon:mods/server-hooks@0.1.0"],"kind":"mod","output":["error: unknown fixture command"],"requires":[],"sha256":"88c156dd5b0cb32903c8fed2a2a3ab61f5f57e9b7fc0afd28ce9683d22645a14","side":"server","signed":false,"size":24287,"storage_mb":null,"version":"0.1.0"}}
+stderr:
+   Compiling cargo-horizon-mod v0.1.0 (/home/worc/Projects/horizon-hook-catalog/crates/cargo-horizon-mod)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.17s
+     Running `/home/worc/Projects/target-sol-c/debug/cargo-horizon-mod horizon-mod check /home/worc/Projects/target-sol-c/horizon-mod/shared_a.hmod --json`
+
+cwd: /home/worc/Projects/horizon-hook-catalog
+$ CARGO_TARGET_DIR="$HOME/Projects/target-sol-c" CARGO_NET_OFFLINE=true cargo run --offline -p cargo-horizon-mod -- horizon-mod check /home/worc/Projects/target-sol-c/horizon-mod/shared_b.hmod --json
+exit: 0
+stdout:
+{"ok":true,"report":{"api":"0.3","api_level":53,"capabilities":["world","players","energy","storage","attachments"],"code":true,"commands":["shared_b"],"datapacks":[],"game":null,"id":"shared_b","imports":["horizon:mods/storage@0.1.0","horizon:mods/players@0.1.0","horizon:mods/world@0.1.0","horizon:mods/energy@0.1.0","horizon:mods/attachments@0.1.0","horizon:mods/server-hooks@0.1.0"],"kind":"mod","output":["error: unknown fixture command"],"requires":[],"sha256":"c9edd4ece0c4ffa456292f42179e6dd7aa51f68b9cbbc6d92ef30178fb837a71","side":"server","signed":false,"size":24285,"storage_mb":null,"version":"0.1.0"}}
+stderr:
+   Compiling cargo-horizon-mod v0.1.0 (/home/worc/Projects/horizon-hook-catalog/crates/cargo-horizon-mod)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.20s
+     Running `/home/worc/Projects/target-sol-c/debug/cargo-horizon-mod horizon-mod check /home/worc/Projects/target-sol-c/horizon-mod/shared_b.hmod --json`
+
+cwd: /home/worc/Projects/horizon-hook-catalog
+$ CARGO_TARGET_DIR="$HOME/Projects/target-sol-c" CARGO_NET_OFFLINE=true cargo test --offline -p horizon-mods --features runtime,pack --test fixture_shared
+exit: 0
+combined stdout/stderr:
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.16
+   Compiling ureq v2.12.1
+   Compiling horizon-mods v0.1.0 (/home/worc/Projects/horizon-hook-catalog/crates/horizon-mods)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.58s
+     Running tests/fixture_shared.rs (/home/worc/Projects/target-sol-c/debug/deps/fixture_shared-5e98622662aa2dd9)
+
+running 5 tests
+test invalid_second_transfer_does_not_roll_back_first_queued_transfer ... ok
+test energy_reservations_are_shared_across_both_mods ... ok
+test items_queue_across_independent_mods_and_read_supplied_before_after_views ... ok
+test saved_storage_and_attachments_restore_in_fresh_runtime_from_bytes ... ok
+test listener_order_follows_load_order_and_cancel_shortcircuits ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.41s
+
+
+$ rustfmt --edition 2024 --check fixtures/ports/shared-a/src/lib.rs fixtures/ports/shared-b/src/lib.rs crates/horizon-mods/tests/fixture_shared.rs
+exit: 0
+(no output)
+
+$ git diff --check -- crates/horizon-mods/Cargo.toml crates/horizon-mods/tests/fixture_shared.rs fixtures/ports/shared-a fixtures/ports/shared-b
+exit: 0
+(no output)
+
+$ sha256sum /home/worc/Projects/target-sol-c/horizon-mod/shared_a.hmod /home/worc/Projects/target-sol-c/horizon-mod/shared_b.hmod
+exit: 0
+88c156dd5b0cb32903c8fed2a2a3ab61f5f57e9b7fc0afd28ce9683d22645a14  /home/worc/Projects/target-sol-c/horizon-mod/shared_a.hmod
+c9edd4ece0c4ffa456292f42179e6dd7aa51f68b9cbbc6d92ef30178fb837a71  /home/worc/Projects/target-sol-c/horizon-mod/shared_b.hmod
+
+Limits: no multi-call transfer rollback: the valid first transfer stays queued after the second fails with "a side is 0..5". No game apply loop, engine cancellation routing or two-client consistency tested. Item before/after views are supplied snapshots. Energy assertions cover shared reservations, not committed game energy. Persistence covers private mod storage/world attachments, not machine world saves. The checker smoke probe returns "error: unknown fixture command" despite ok:true. Rust integration tests are used instead of single-package TOML script tests. Full workspace and sandbox suites not run.

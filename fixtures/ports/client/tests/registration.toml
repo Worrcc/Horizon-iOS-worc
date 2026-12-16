@@ -1,0 +1,18 @@
+[[step]]
+expect.commands = ["client_context", "client_button", "client_remove", "client_poll"]
+
+[[step]]
+command = "client_context"
+expect.chat = []
+
+[[step]]
+command = "client_button"
+expect.chat = []
+
+[[step]]
+command = "client_remove"
+expect.chat = []
+
+[[step]]
+command = "client_poll"
+expect.chat = []

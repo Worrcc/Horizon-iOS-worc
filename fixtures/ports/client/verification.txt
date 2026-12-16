@@ -1,0 +1,40 @@
+CARGO_TARGET_DIR=/home/worc/Projects/target-sol-b
+CARGO_NET_OFFLINE=true
+
+cwd: /home/worc/Projects/horizon-hook-catalog/fixtures/ports/client
+
+$ cargo run --offline -q --manifest-path /home/worc/Projects/horizon-hook-catalog/Cargo.toml -p cargo-horizon-mod -- horizon-mod build
+Built /home/worc/Projects/target-sol-b/horizon-mod/client.hmod
+    Finished `release` profile [optimized] target(s) in 0.02s
+exit: 0
+
+$ cargo run --offline -q --manifest-path /home/worc/Projects/horizon-hook-catalog/Cargo.toml -p cargo-horizon-mod -- horizon-mod check /home/worc/Projects/target-sol-b/horizon-mod/client.hmod --json
+{"ok":true,"report":{"api":"0.1","api_level":58,"capabilities":["game-read","chat","input","render"],"code":true,"commands":["client_context","client_button","client_remove","client_poll"],"datapacks":[],"game":null,"id":"client","imports":["horizon:mods/render@0.1.0","horizon:mods/game@0.1.0","horizon:mods/input@0.1.0","horizon:mods/chat@0.1.0"],"kind":"mod","output":[],"requires":[],"sha256":"3cefcc3574b207fada340987b45ee07748b3120b87eca9992fac04b0d201ea3f","side":"client","signed":false,"size":17169,"storage_mb":null,"version":"0.1.0"}}
+exit: 0
+
+$ cargo run --offline -q --manifest-path /home/worc/Projects/horizon-hook-catalog/Cargo.toml -p cargo-horizon-mod -- horizon-mod test --hmod /home/worc/Projects/target-sol-b/horizon-mod/client.hmod
+running 1 scripts against /home/worc/Projects/target-sol-b/horizon-mod/client.hmod
+test tests/registration.toml ... ok (5 steps)
+test result: ok. 1 passed
+exit: 0
+
+$ sha256sum /home/worc/Projects/target-sol-b/horizon-mod/client.hmod
+3cefcc3574b207fada340987b45ee07748b3120b87eca9992fac04b0d201ea3f  /home/worc/Projects/target-sol-b/horizon-mod/client.hmod
+exit: 0
+
+cwd: /home/worc/Projects/horizon-hook-catalog
+$ cargo test --offline -q -p horizon-mods --features runtime,pack --test fixture_client
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 55.57s
+
+exit: 0
+
+$ rustfmt --edition 2024 --check crates/horizon-mods/tests/fixture_client.rs fixtures/ports/client/src/lib.rs
+(no output)
+exit: 0
+
+$ git diff --check -- crates/horizon-mods/Cargo.toml
+(no output)
+exit: 0

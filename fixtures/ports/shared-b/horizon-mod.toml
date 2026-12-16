@@ -1,0 +1,7 @@
+id = "shared_b"
+name = "Shared B fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["world", "players", "energy", "storage", "attachments"]
+experimental = ["world", "players", "energy", "attachments"]

@@ -1,0 +1,15 @@
+[package]
+name = "data-only-fixture-checks"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+path = "content.rs"
+doctest = false
+
+[dependencies]
+horizon-mods = { path = "../../../../crates/horizon-mods", default-features = false, features = ["pack"] }
+serde_json = "1.0.151"

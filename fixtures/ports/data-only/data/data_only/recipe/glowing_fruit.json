@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": ["minecraft:sweet_berries", "minecraft:glowstone_dust"],
+  "result": {"id": "minecraft:glow_berries", "count": 1}
+}
