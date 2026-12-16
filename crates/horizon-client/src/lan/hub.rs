@@ -128,6 +128,7 @@ pub struct TickCtx<'a> {
 
 /// What the gameplay code has to do for a guest.
 pub enum HostEvent {
+    LoggingIn(String, String, std::sync::mpsc::SyncSender<Option<String>>),
     /// Validated, moderated chat awaiting an opted-in WASM decision on the game thread.
     BehaviourChat {
         name: String,
@@ -1764,6 +1765,9 @@ impl Hub {
         self.expire_arrivals(&mut events);
         for event in self.lan.poll() {
             match event {
+                NetEvent::LoggingIn(name, address, reply) => {
+                    events.push(HostEvent::LoggingIn(name, address, reply));
+                }
                 NetEvent::Joined(j) => {
                     let conn = self.admit(*j, ctx);
                     events.push(HostEvent::Joined(conn));

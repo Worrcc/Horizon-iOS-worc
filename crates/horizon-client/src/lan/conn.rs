@@ -701,6 +701,36 @@ fn serve_login(
         return Ok(());
     }
     let (mut name, mut address) = (hello.name.clone(), address);
+    if shared.login_hook.load(Ordering::Relaxed) {
+        let (reply, answer) = std::sync::mpsc::sync_channel(1);
+        shared
+            .events
+            .send(NetEvent::LoggingIn(
+                name.clone(),
+                address.to_string(),
+                reply,
+            ))
+            .map_err(|_| "server stopped during pre-login")?;
+        match answer.recv_timeout(Duration::from_secs(30)) {
+            Ok(Some(reason)) => {
+                let tag = if reason.is_empty() {
+                    translatable("multiplayer.disconnect.generic", &[])
+                } else {
+                    horizon_client_core::nbt_value::string(&reason)
+                };
+                login_disconnect(&mut c, &tag);
+                return Ok(());
+            }
+            Ok(None) => {}
+            Err(_) => {
+                login_disconnect(
+                    &mut c,
+                    &translatable("multiplayer.disconnect.slow_login", &[]),
+                );
+                return Ok(());
+            }
+        }
+    }
     let user_of = |name: &str, address| {
         shared
             .config
@@ -1698,6 +1728,55 @@ mod tests {
                 login::Clientbound::Disconnect(d) => return Err(d.reason_json),
                 other => panic!("unexpected login packet {other:?}"),
             }
+        }
+    }
+
+    #[test]
+    fn pre_login_decision_precedes_player_creation_and_denies_on_the_wire() {
+        for (reason, expected) in [
+            ("fixture pre-login refusal", "fixture pre-login refusal"),
+            ("", "multiplayer.disconnect.generic"),
+        ] {
+            let config = crate::lan::NetConfig {
+                announce: false,
+                listen: false,
+                accepts_transfers: true,
+                login_hook: true,
+                ..crate::lan::NetConfig::loopback(0, "Prelogin".into(), 8)
+            };
+            let lan =
+                crate::lan::Lan::start_with(Arc::new(crate::lan::data::SyncData::empty()), config)
+                    .unwrap();
+            let pipe = lan.connect_local().unwrap();
+            let client =
+                std::thread::spawn(move || transfer_login(Connection::local(pipe), "Alex"));
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let mut answered = false;
+                for event in lan.poll() {
+                    match event {
+                        NetEvent::LoggingIn(name, address, reply) => {
+                            assert_eq!(name, "Alex");
+                            assert_eq!(address, MEMORY_ADDRESS.to_string());
+                            assert!(lan.shared.online.lock().unwrap().is_empty());
+                            reply.send(Some(reason.into())).unwrap();
+                            answered = true;
+                        }
+                        NetEvent::Joined(_) => panic!("player joined before pre-login decision"),
+                        _ => {}
+                    }
+                }
+                if answered {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "pre-login request was not queued"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(client.join().unwrap().unwrap_err().contains(expected));
+            assert!(lan.shared.online.lock().unwrap().is_empty());
         }
     }
 

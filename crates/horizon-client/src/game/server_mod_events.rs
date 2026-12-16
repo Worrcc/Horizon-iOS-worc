@@ -155,7 +155,7 @@ pub(super) mod damage {
 
     thread_local! {
         static TICK: Cell<bool> = const { Cell::new(false) };
-        static CURRENT: RefCell<Option<(Mods, i32, ServerPlayer)>> = const { RefCell::new(None) };
+        static CURRENT: RefCell<Option<(Mods, String, Option<(i32, ServerPlayer)>)>> = const { RefCell::new(None) };
     }
     pub struct TickScope(bool);
     pub fn tick_scope(enabled: bool) -> TickScope {
@@ -170,8 +170,8 @@ pub(super) mod damage {
         TICK.get() && CURRENT.with(|slot| slot.try_borrow().is_ok_and(|current| current.is_none()))
     }
     pub struct Scope(bool);
-    pub fn enter(mods: Mods, entity: i32, player: ServerPlayer) -> Scope {
-        CURRENT.with(|slot| *slot.borrow_mut() = Some((mods, entity, player)));
+    pub fn enter(mods: Mods, dimension: String, player: Option<(i32, ServerPlayer)>) -> Scope {
+        CURRENT.with(|slot| *slot.borrow_mut() = Some((mods, dimension, player)));
         Scope(true)
     }
     impl Scope {
@@ -203,7 +203,7 @@ pub(super) mod damage {
             None => true,
         }
     }
-    pub fn hurt(entity: i32, causing: i32, source: &str, amount: &mut f32) -> bool {
+    pub fn hurt(entity: i32, kind: &str, causing: i32, source: &str, amount: &mut f32) -> bool {
         if !TICK.get() {
             return false;
         }
@@ -212,16 +212,40 @@ pub(super) mod damage {
                 log::warn!("Horizon: recursive WASM player-damage hook; allowing");
                 return false;
             };
-            let Some((mods, target, player)) = current.as_mut() else {
+            let Some((mods, dimension, player)) = current.as_mut() else {
                 return false;
             };
-            if *target != entity {
-                return false;
+            let attacker = (causing != 0).then_some(causing);
+            if let Some((target, player)) = player
+                && *target == entity
+            {
+                let decision = mods.player_damage(player, attacker, *amount, source);
+                if apply(amount, decision) {
+                    return true;
+                }
             }
-            let decision =
-                mods.player_damage(player, (causing != 0).then_some(causing), *amount, source);
+            let decision = mods.living_damage(dimension, entity, kind, attacker, *amount, source);
             apply(amount, decision)
         })
+    }
+    pub fn damaged(entity: i32, kind: &str, causing: i32, source: &str, amount: f32) {
+        if !TICK.get() || amount <= 0.0 {
+            return;
+        }
+        CURRENT.with(|slot| {
+            if let Ok(mut current) = slot.try_borrow_mut()
+                && let Some((mods, dimension, _)) = current.as_mut()
+            {
+                mods.living_damaged(
+                    dimension,
+                    entity,
+                    kind,
+                    (causing != 0).then_some(causing),
+                    amount,
+                    source,
+                );
+            }
+        });
     }
     #[cfg(test)]
     mod tests {
@@ -243,18 +267,36 @@ pub(super) mod damage {
             CURRENT.with(|slot| {
                 let _held = slot.borrow_mut();
                 assert!(!available());
-                assert!(!hurt(42, 7, "minecraft:magic", &mut amount));
+                assert!(!hurt(
+                    42,
+                    "minecraft:player",
+                    7,
+                    "minecraft:magic",
+                    &mut amount
+                ));
             });
             assert_eq!(amount, 8.);
         }
         #[test]
         fn server_mod_damage_unset_scope_allows_and_tick_scope_restores() {
             let mut amount = 8.;
-            assert!(!hurt(42, 0, "minecraft:fall", &mut amount));
+            assert!(!hurt(
+                42,
+                "minecraft:player",
+                0,
+                "minecraft:fall",
+                &mut amount
+            ));
             {
                 let _tick = tick_scope(true);
                 assert!(available());
-                assert!(!hurt(42, 7, "minecraft:magic", &mut amount));
+                assert!(!hurt(
+                    42,
+                    "minecraft:player",
+                    7,
+                    "minecraft:magic",
+                    &mut amount
+                ));
             }
             assert!(!available());
             assert_eq!(amount, 8.);

@@ -365,7 +365,7 @@ fn encode_collected(drops: &[ItemStack]) -> Result<Vec<horizon_mods::MachineStac
 
 /// API 37: rebuild a real stack from a guest-supplied component patch. The
 /// bytes are lossless network NBT from `encode_components`, as collected drops.
-fn decode_machine_stack(stack: &MachineStack) -> Result<ItemStack, String> {
+pub(super) fn decode_machine_stack(stack: &MachineStack) -> Result<ItemStack, String> {
     let components = stack
         .components
         .as_ref()

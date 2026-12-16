@@ -367,6 +367,7 @@ mod server_mod_world;
 mod server_mods;
 mod server_packs;
 mod server_travel;
+mod server_world_events;
 mod shader_packs;
 mod sheep_dye;
 mod shelf;
@@ -22776,6 +22777,7 @@ pub fn run_with() -> Result<()> {
         return Ok(());
     }
     let _ = horizon_client::health::HURT_SERVER.set(native_hooks::hurt_server);
+    let _ = horizon_client::health::HURT_APPLIED.set(native_hooks::hurt_applied);
     let _ = horizon_client::block_contact::HOOK.set(native_hooks::block_contact);
     let _ = horizon_client::health::KNOCKBACK.set(native_hooks::knockback);
     // Before any worker starts: on Linux they go behind the server thread

@@ -59,6 +59,7 @@ pub const MAX_PLAYERS: usize = 8;
 
 /// Messages from the connection threads to the game thread.
 pub enum NetEvent {
+    LoggingIn(String, String, std::sync::mpsc::SyncSender<Option<String>>),
     /// A client finished configuration and enters the play state.
     Joined(Box<Joined>),
     /// A packet and the bytes of its body on the wire.
@@ -156,6 +157,8 @@ pub const HORIZON_CLIENTS_ONLY_REASON: &str =
 pub struct NetConfig {
     /// server-ip (all interfaces when absent).
     pub bind: Option<std::net::IpAddr>,
+    /// Server-thread pre-login decisions; set before accepting connections.
+    pub login_hook: bool,
     /// 0 picks a free port.
     pub port: u16,
     pub motd: String,
@@ -235,6 +238,7 @@ impl NetConfig {
     pub fn lan(port: u16, motd: String, max_players: usize) -> Self {
         Self {
             bind: None,
+            login_hook: false,
             port,
             motd,
             max_players,
@@ -358,6 +362,7 @@ pub struct Shared {
     max_players: AtomicUsize,
     hide_online_players: AtomicBool,
     enable_status: AtomicBool,
+    login_hook: AtomicBool,
     /// `DedicatedServer.setAcceptsTransfers`: whether a login by transfer from another server
     /// is accepted (`accepts-transfers`), live.
     accepts_transfers: AtomicBool,
@@ -379,6 +384,11 @@ pub struct Shared {
     turned_away: Mutex<(usize, Option<Instant>)>,
 }
 impl Shared {
+    /// API 60: connection threads only enqueue while a server listener is enabled.
+    pub fn set_login_hook(&self, enabled: bool) {
+        self.login_hook.store(enabled, Ordering::Relaxed);
+    }
+
     /// The registries and tags a new connection is sent.
     pub fn sync(&self) -> Arc<data::SyncData> {
         self.sync.lock().unwrap_or_else(|e| e.into_inner()).clone()
@@ -602,6 +612,7 @@ impl Lan {
             max_players: AtomicUsize::new(config.max_players),
             hide_online_players: AtomicBool::new(hide_online_players),
             enable_status: AtomicBool::new(enable_status),
+            login_hook: AtomicBool::new(config.login_hook),
             accepts_transfers: AtomicBool::new(config.accepts_transfers),
             online: Mutex::new(Vec::new()),
             next: AtomicU32::new(1),

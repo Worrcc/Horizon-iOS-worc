@@ -7051,6 +7051,7 @@ impl Game<'_> {
     /// Server-side. API 57.
     pub(super) fn native_chunk_load(&mut self, dimension: &str, chunk: [i32; 2], new: bool) {
         mod_api::dispatch_chunk_load(self, mod_api::mods(), dimension, chunk, new);
+        self.wasm_chunk_loaded(dimension, chunk, new);
     }
     /// Chunk `chunk` of `dimension` left the world (NeoForge's
     /// `ChunkEvent.Unload`), with a level that closes for being empty too. Don't
@@ -7360,6 +7361,7 @@ impl Game<'_> {
     /// it). Check `kind`. Server-side.
     pub(super) fn native_entity_leave_level(&mut self, dimension: &str, entity: u32, kind: &str) {
         mod_api::dispatch_entity_leave_level(self, mod_api::mods(), dimension, entity, kind);
+        self.wasm_entity_untracked(dimension, entity, kind);
     }
     /// An entity joins the server level `dimension` (NeoForge's
     /// `EntityJoinLevelEvent`): vanilla's `PersistentEntitySectionManager.addEntity`.
@@ -7581,6 +7583,7 @@ impl Game<'_> {
         drops: &mut Vec<ItemStack>,
     ) {
         mod_api::dispatch_loot_drops(self, mod_api::mods(), context, drops);
+        self.wasm_entity_loot(context, drops);
     }
     /// The item `item` of a server player is about to lose `amount` points of
     /// durability (`ItemStack.hurtAndBreak`; Bukkit's `PlayerItemDamageEvent`):
@@ -8208,7 +8211,7 @@ pub(super) fn block_contact(
 /// `native_living_incoming_damage` for the damage code (`health::HURT_SERVER`): whether
 /// it canceled the hit. Its one caller.
 pub(super) fn hurt_server(hurting: Hurting<'_>, amount: &mut f32) -> bool {
-    let (entity, kind, player, source) = hurt_server_args(hurting);
+    let (entity, kind, _player, source) = hurt_server_args(hurting);
     let HurtSource {
         damage_type,
         causing,
@@ -8224,8 +8227,12 @@ pub(super) fn hurt_server(hurting: Hurting<'_>, amount: &mut f32) -> bool {
         amount,
         &mut canceled,
     );
-    super::server_mods::hurt_player(player, entity, causing, damage_type, amount, &mut canceled);
+    super::server_mods::hurt_player(kind, entity, causing, damage_type, amount, &mut canceled);
     canceled
+}
+pub(super) fn hurt_applied(hurting: Hurting<'_>, amount: f32) {
+    let (entity, kind, _, source) = hurt_server_args(hurting);
+    super::server_mods::living_damaged(entity, kind, source.causing, source.damage_type, amount);
 }
 /// `native_living_incoming_damage`'s entity, entity type and source for a hit,
 /// and whether the hurt was to a player (the WASM damage hook only fires for

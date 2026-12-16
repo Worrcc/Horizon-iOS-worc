@@ -1349,7 +1349,7 @@ impl Game<'_> {
     pub(super) fn lan_host(
         &mut self,
         settings: LanSettings,
-        net: NetConfig,
+        mut net: NetConfig,
         config: HubConfig,
     ) -> Result<()> {
         let mut sync = sync_data(&self.options.resources, &self.pack_files())?;
@@ -1416,6 +1416,7 @@ impl Game<'_> {
         });
         let far = (net.lod_distance > 0)
             .then(|| horizon_client::lod_net::Service::new(net.lod_distance, biome_names.clone()));
+        net.login_hook = self.wasm_login_enabled();
         let lan = Lan::start_with(sync.clone(), net)?;
         let mut hub = Hub::new(lan, sync, encoder, config);
         hub.sync_attachments = !crate::mod_api::mods().is_empty();
@@ -2033,6 +2034,9 @@ impl Game<'_> {
                 HostEvent::PlayerChat { sender, text } => {
                     self.lan_hear_player_chat(&mut host, sender, text)
                 }
+                HostEvent::LoggingIn(name, address, reply) => {
+                    let _ = reply.send(self.wasm_logging_in(&name, &address));
+                }
                 HostEvent::Joined(conn) => {
                     // The mods may refuse the login before the player is placed.
                     if let Some((uuid, name)) =
@@ -2268,6 +2272,7 @@ impl Game<'_> {
         let Some(mut host) = self.lan.take() else {
             return;
         };
+        self.wasm_enable_login(&host.hub.lan.shared);
         let holding = lan::Holding::start();
         // Last tick's tracked entities: enough for place collision and joins
         // before this tick moves anyone.
@@ -2472,6 +2477,7 @@ impl Game<'_> {
             }
             return;
         };
+        self.wasm_enable_login(&host.hub.lan.shared);
         // What the tick sends a guest goes to its connection at the end.
         let holding = lan::Holding::start();
         self.register_native_commands(&mut host);
@@ -3261,6 +3267,7 @@ type EventKind = (&'static str, Option<u32>, Option<String>);
 
 fn event_kind(event: &HostEvent) -> EventKind {
     match event {
+        HostEvent::LoggingIn(name, ..) => ("pre-login", None, Some(name.clone())),
         HostEvent::Joined(c) => ("join", Some(*c), None),
         HostEvent::Left(g) => ("leave", None, Some(g.name.clone())),
         HostEvent::Packet(c, p) => (p.name(), Some(*c), None),

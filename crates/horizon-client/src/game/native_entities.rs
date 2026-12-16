@@ -343,6 +343,7 @@ impl Game<'_> {
                 self.discard_slot(slot);
                 kept &= id != watch;
             } else {
+                self.wasm_entity_spawned(dimension, id, &kind, loaded_from_disk);
                 self.persist.live.push((id, kind.into_owned(), true));
             }
         }

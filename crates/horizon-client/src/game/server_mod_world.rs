@@ -22,7 +22,7 @@ pub(super) fn energy_of(entity: &BlockEntity) -> Option<(u64, u64)> {
 /// API 37: a real slot with its full component patch as lossless network NBT.
 pub(super) fn encode_machine_stack(stack: &ItemStack) -> Option<MachineStack> {
     let components = horizon_client::item_data::encode_components(stack)
-        .and_then(|tag| {
+        .map(|tag| {
             horizon_world::nbt::write_network(
                 &tag,
                 horizon_world::nbt::Limits {
@@ -30,9 +30,9 @@ pub(super) fn encode_machine_stack(stack: &ItemStack) -> Option<MachineStack> {
                     ..Default::default()
                 },
             )
-            .ok()
         })
-        .filter(|bytes| !bytes.is_empty());
+        .transpose()
+        .ok()?;
     Some(MachineStack {
         item: stack.item.to_string(),
         count: stack.count,
@@ -255,6 +255,16 @@ impl Game<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn machine_stack_encoding_refuses_oversized_components_without_stripping_them() {
+        let mut stack = ItemStack::new("minecraft:stone", 1);
+        assert!(encode_machine_stack(&stack).unwrap().components.is_none());
+        stack.data_mut().custom_name =
+            Some(horizon_client_core::nbt_value::string(&"x".repeat(65536)));
+        assert!(encode_machine_stack(&stack).is_none());
+        assert!(stack.data().unwrap().custom_name.is_some());
+    }
 
     #[test]
     fn container_slots_include_persistent_inventories_and_lectern_books() {

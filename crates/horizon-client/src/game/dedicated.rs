@@ -1075,6 +1075,7 @@ impl Game<'_> {
                 .into());
         }
         let net = NetConfig {
+            login_hook: self.wasm_login_enabled(),
             bind: (!props.server_ip.is_empty())
                 .then(|| props.server_ip.parse().ok())
                 .flatten(),

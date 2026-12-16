@@ -1,0 +1,184 @@
+#![cfg_attr(not(feature = "mods"), allow(unused_variables))]
+//! API 60 adapters at the existing server lifecycle transitions.
+use super::Game;
+
+impl Game<'_> {
+    #[cfg(feature = "mods")]
+    fn world_mod_event<R: Default + Send>(
+        &mut self,
+        family: horizon_mods::BehaviourFamily,
+        call: impl FnOnce(&mut horizon_mods::Mods) -> R + Send,
+    ) -> R {
+        if !self.mods.server || self.remote.is_some() || !self.mods.mods.wants_behaviour(family, "")
+        {
+            return R::default();
+        }
+        let players = self.server_players(None);
+        let snapshot = self.server_snapshot(players, None);
+        self.mods.mods.set_snapshot(snapshot);
+        self.with_machine_mods(None, call)
+    }
+    pub(super) fn wasm_chunk_loaded(&mut self, dimension: &str, chunk: [i32; 2], generated: bool) {
+        #[cfg(feature = "mods")]
+        self.world_mod_event(horizon_mods::BehaviourFamily::ChunkLoaded, |mods| {
+            mods.chunk_loaded(dimension, chunk, generated)
+        });
+    }
+    pub(super) fn wasm_entity_spawned(
+        &mut self,
+        dimension: &str,
+        id: u32,
+        kind: &str,
+        loaded: bool,
+    ) {
+        #[cfg(feature = "mods")]
+        self.world_mod_event(horizon_mods::BehaviourFamily::EntitySpawned, |mods| {
+            mods.entity_spawned(dimension, id as i32, kind, loaded)
+        });
+    }
+    pub(super) fn wasm_entity_untracked(&mut self, dimension: &str, id: u32, kind: &str) {
+        #[cfg(feature = "mods")]
+        self.world_mod_event(horizon_mods::BehaviourFamily::EntityUntracked, |mods| {
+            mods.entity_untracked(dimension, id as i32, kind)
+        });
+    }
+    pub(super) fn wasm_changed_dimension(&mut self, from: &str, to: &str) {
+        #[cfg(feature = "mods")]
+        if from != to {
+            self.mod_behaviour(
+                horizon_mods::BehaviourFamily::DimensionChanged,
+                "",
+                |mods, player| {
+                    let at = horizon_mods::DeathPoint {
+                        x: player.x,
+                        y: player.y,
+                        z: player.z,
+                    };
+                    mods.player_changed_dimension(player, from, to, at);
+                    false
+                },
+            );
+        }
+    }
+    pub(super) fn wasm_login_enabled(&self) -> bool {
+        #[cfg(feature = "mods")]
+        return self.mods.server
+            && self.remote.is_none()
+            && self
+                .mods
+                .mods
+                .wants_behaviour(horizon_mods::BehaviourFamily::LoggingIn, "");
+        #[cfg(not(feature = "mods"))]
+        false
+    }
+    pub(super) fn wasm_enable_login(&self, shared: &horizon_client::lan::Shared) {
+        shared.set_login_hook(self.wasm_login_enabled());
+    }
+    pub(super) fn wasm_logging_in(&mut self, name: &str, address: &str) -> Option<String> {
+        #[cfg(feature = "mods")]
+        return self.world_mod_event(horizon_mods::BehaviourFamily::LoggingIn, |mods| {
+            mods.player_logging_in(name, address)
+        });
+        #[cfg(not(feature = "mods"))]
+        None
+    }
+    pub(super) fn wasm_entity_loot(
+        &mut self,
+        context: &horizon_client::mod_api::NativeLootDrops<'_>,
+        drops: &mut Vec<horizon_client::items::ItemStack>,
+    ) {
+        #[cfg(feature = "mods")]
+        if !context.used
+            && let Some((id, kind)) = context.entity
+        {
+            use super::server_mod_machines::decode_machine_stack;
+            use super::server_mod_world::encode_machine_stack;
+            if !self.mods.server
+                || self.remote.is_some()
+                || drops.len() > 256
+                || !self
+                    .mods
+                    .mods
+                    .wants_behaviour(horizon_mods::BehaviourFamily::EntityLoot, "")
+            {
+                return;
+            }
+            let resources = self.res.clone();
+            let items = resources.items();
+            let mut encoded = Vec::with_capacity(drops.len());
+            for stack in drops.iter() {
+                let Some(s) = encode_machine_stack(stack) else {
+                    return;
+                };
+                encoded.push(horizon_mods::DeathStack {
+                    item: s.item,
+                    count: s.count,
+                    components: s.components,
+                });
+            }
+            let dimension = self.dim.id().to_owned();
+            self.world_mod_event(horizon_mods::BehaviourFamily::EntityLoot, |mods| {
+                mods.entity_loot_checked(&dimension, id as i32, kind, &mut encoded, |s| {
+                    let stack = horizon_mods::MachineStack {
+                        item: s.item.clone(),
+                        count: s.count,
+                        components: s.components.clone(),
+                    };
+                    decode_machine_stack(&stack).is_ok()
+                        && items
+                            .get(&s.item)
+                            .is_some_and(|item| s.count <= item.max_stack)
+                })
+            });
+            let decoded: Result<Vec<_>, _> = encoded
+                .into_iter()
+                .map(|s| {
+                    decode_machine_stack(&horizon_mods::MachineStack {
+                        item: s.item,
+                        count: s.count,
+                        components: s.components,
+                    })
+                })
+                .collect();
+            if let Ok(decoded) = decoded {
+                *drops = decoded;
+            }
+        }
+    }
+}
+
+/// A damage call may borrow a mob and other Game fields; lend only the runtime.
+/// Existing player scopes nest silently, so one hit is never delivered twice.
+pub(super) fn damage_call<R>(
+    state: &mut super::mods::ModsState,
+    dimension: &str,
+    tick: u64,
+    call: impl FnOnce() -> R,
+) -> R {
+    #[cfg(feature = "mods")]
+    let scope = {
+        use super::server_mod_events::damage;
+        use horizon_mods::BehaviourFamily as F;
+        if damage::available()
+            && state.server
+            && [F::LivingDamage, F::LivingDamaged]
+                .iter()
+                .any(|f| state.mods.wants_behaviour(*f, ""))
+        {
+            state.mods.set_event_tick(tick);
+            Some(damage::enter(
+                std::mem::take(&mut state.mods),
+                dimension.into(),
+                None,
+            ))
+        } else {
+            None
+        }
+    };
+    let result = call();
+    #[cfg(feature = "mods")]
+    if let Some(scope) = scope {
+        state.mods = scope.finish();
+    }
+    result
+}

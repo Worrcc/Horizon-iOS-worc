@@ -927,6 +927,7 @@ impl Game<'_> {
         };
         self.as_guest(host, conn, |g| {
             g.native_player_changed_dimension(uuid, &name, from.id(), to.id());
+            g.wasm_changed_dimension(from.id(), to.id());
         });
     }
 

@@ -811,38 +811,43 @@ pub(super) mod run {
             &mut self,
         ) -> Option<super::super::server_mod_events::damage::Scope> {
             use super::super::server_mod_events::damage;
+            use horizon_mods::BehaviourFamily as F;
             if !damage::available()
                 || !self.hears_players()
-                || !self
-                    .mods
-                    .mods
-                    .wants_behaviour(horizon_mods::BehaviourFamily::PlayerDamage, "")
+                || ![F::PlayerDamage, F::LivingDamage, F::LivingDamaged]
+                    .iter()
+                    .any(|f| self.mods.mods.wants_behaviour(*f, ""))
             {
                 return None;
             }
-            let p = self.player.as_ref()?;
-            let entity = p.entity_id;
-            let player = ServerPlayer {
-                id: self
-                    .lan_acting_uuid
-                    .map(uuid_string)
-                    .unwrap_or_else(|| self.player_uuid_string()),
-                name: self.acting_player_name().to_owned(),
-                dimension: self.dim.id().to_owned(),
-                x: p.position.x,
-                y: p.position.y,
-                z: p.position.z,
-                game_mode: mode(self.mode_id()),
-                health: p.health.health(),
-            };
+            let player = self.player.as_ref().map(|p| {
+                (
+                    p.entity_id,
+                    ServerPlayer {
+                        id: self
+                            .lan_acting_uuid
+                            .map(uuid_string)
+                            .unwrap_or_else(|| self.player_uuid_string()),
+                        name: self.acting_player_name().to_owned(),
+                        dimension: self.dim.id().to_owned(),
+                        x: p.position.x,
+                        y: p.position.y,
+                        z: p.position.z,
+                        game_mode: mode(self.mode_id()),
+                        health: p.health.health(),
+                    },
+                )
+            });
             let mut players = self.server_players(None);
-            players.retain(|p| p.id != player.id);
-            players.push(player.clone());
+            if let Some((_, player)) = &player {
+                players.retain(|p| p.id != player.id);
+                players.push(player.clone());
+            }
             let snapshot = self.server_snapshot(players, None);
             self.mods.mods.set_snapshot(snapshot);
             Some(damage::enter(
                 std::mem::take(&mut self.mods.mods),
-                entity,
+                self.dim.id().into(),
                 player,
             ))
         }
@@ -1436,7 +1441,7 @@ pub(super) mod run {
             claimed
         }
 
-        fn server_snapshot(
+        pub(in crate::game) fn server_snapshot(
             &mut self,
             players: Vec<ServerPlayer>,
             host: Option<&LanHost>,
@@ -2105,7 +2110,12 @@ pub(super) mod run {
                     continue;
                 }
                 if amount > 0.0 {
-                    let landed = m.damage(amount, attack);
+                    let landed = crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || m.damage(amount, attack),
+                    );
                     if landed && credit.is_some() {
                         self.last_hurt_by_player.insert(m.id, killer);
                         if let Some(player) = credit {
@@ -3071,7 +3081,10 @@ impl Game<'_> {
         }
     }
     pub(in crate::game) fn wasm_chunk_unloaded(&mut self, dimension: &str, chunk: [i32; 2]) {
-        self.mods.mods.behaviour_chunk_unloaded(dimension, chunk);
+        if self.mods.server && self.remote.is_none() {
+            self.mods.mods.set_event_tick(self.ticks);
+            self.mods.mods.chunk_unloaded(dimension, chunk);
+        }
     }
     pub(in crate::game) fn wasm_item_picked_up(&mut self, item: &str, canceled: &mut bool) {
         if !*canceled {
@@ -3165,25 +3178,39 @@ impl super::GameLevel<'_> {
 /// forbids (`tests::hook_points_stay_hookable`).
 #[cfg(feature = "mods")]
 pub(super) fn hurt_player(
-    player: bool,
+    kind: &str,
     entity: i32,
     causing: i32,
     source: &str,
     amount: &mut f32,
     canceled: &mut bool,
 ) {
-    if !*canceled && player {
-        *canceled = super::server_mod_events::damage::hurt(entity, causing, source, amount);
+    if !*canceled {
+        *canceled = super::server_mod_events::damage::hurt(entity, kind, causing, source, amount);
     }
 }
 
 #[cfg(not(feature = "mods"))]
 pub(super) fn hurt_player(
-    _player: bool,
+    _kind: &str,
     _entity: i32,
     _causing: i32,
     _source: &str,
     _amount: &mut f32,
     _canceled: &mut bool,
+) {
+}
+
+#[cfg(feature = "mods")]
+pub(super) fn living_damaged(entity: i32, kind: &str, causing: i32, source: &str, amount: f32) {
+    super::server_mod_events::damage::damaged(entity, kind, causing, source, amount);
+}
+#[cfg(not(feature = "mods"))]
+pub(super) fn living_damaged(
+    _entity: i32,
+    _kind: &str,
+    _causing: i32,
+    _source: &str,
+    _amount: f32,
 ) {
 }
