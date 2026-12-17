@@ -69,6 +69,72 @@ impl Game<'_> {
         }
         rest
     }
+    /// API 61: stage only bounded inventory parts; publish notifications
+    /// after every leg succeeds. Composters have non-inventory side effects.
+    #[cfg(feature = "mods")]
+    pub(in crate::game) fn move_item_group(
+        &mut self,
+        legs: &[horizon_mods::ItemTransfer],
+    ) -> Result<(), String> {
+        use std::collections::BTreeMap;
+        let mut before = BTreeMap::new();
+        let mut hoppers = BTreeMap::new();
+        for leg in legs {
+            for pos in [leg.from, leg.to] {
+                let view = self
+                    .native_item_source(&leg.dimension, [pos.x, pos.y, pos.z])
+                    .ok_or("group endpoint is not a loaded inventory")?;
+                for (pos, _) in view.parts {
+                    if let std::collections::btree_map::Entry::Vacant(e) = before.entry(pos) {
+                        e.insert(
+                            self.world
+                                .block_entities
+                                .get(&pos)
+                                .ok_or("group inventory missing")?
+                                .clone(),
+                        );
+                        hoppers.insert(pos, self.hoppers.get(&pos).copied());
+                    }
+                }
+            }
+        }
+        let success = legs.iter().all(|p| {
+            let (Some(&from_face), Some(&to_face)) = (
+                Direction::ALL.get(p.from_face as usize),
+                Direction::ALL.get(p.to_face as usize),
+            ) else {
+                return false;
+            };
+            self.move_items_quiet(
+                &p.dimension,
+                [p.from.x, p.from.y, p.from.z],
+                from_face,
+                [p.to.x, p.to.y, p.to.z],
+                to_face,
+                p.item.as_deref(),
+                p.amount,
+                false,
+            ) > 0
+        });
+        if !success {
+            for (pos, entity) in before {
+                self.world.block_entities.insert(pos, entity);
+            }
+            for (pos, state) in hoppers {
+                if let Some(state) = state {
+                    self.hoppers.insert(pos, state);
+                } else {
+                    self.hoppers.remove(&pos);
+                }
+            }
+            return Err("empty transfer leg; group rolled back".into());
+        }
+        for pos in before.keys() {
+            self.container_changed(*pos);
+        }
+        Ok(())
+    }
+
     /// `native_insert_item`: `tryMoveInItem` puts all it's given in an empty
     /// slot, and a hopper gives it one item, so a bigger stack goes in one by
     /// one or it would pass the slot's limit. The rest.
@@ -187,6 +253,21 @@ impl Game<'_> {
         item: Option<&str>,
         max: u32,
     ) -> u32 {
+        self.move_items_quiet(dimension, from, from_face, to, to_face, item, max, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn move_items_quiet(
+        &mut self,
+        dimension: &str,
+        from: [i32; 3],
+        from_face: Direction,
+        to: [i32; 3],
+        to_face: Direction,
+        item: Option<&str>,
+        max: u32,
+        notify: bool,
+    ) -> u32 {
         let Some(source) = self.native_item_source(dimension, from) else {
             return 0;
         };
@@ -225,7 +306,7 @@ impl Game<'_> {
                 moved += 1;
             }
         }
-        if moved > 0 {
+        if moved > 0 && notify {
             self.view_changed(&source);
             self.view_changed(&target);
         }
@@ -250,6 +331,101 @@ mod tests {
                 })
             }),
         }
+    }
+
+    #[test]
+    #[cfg(feature = "mods")]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+    fn api61_live_group_rolls_back_a_failed_second_leg_and_commits_success() {
+        use crate::game::{Audio, Options, Progress, Settings, load_resources};
+        use horizon_client::{chunk::Chunk, containers::BlockEntity};
+        use horizon_mods::{BlockChangePos, ItemTransfer};
+        let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let settings = Settings::default();
+        let loaded = load_resources(
+            root.clone(),
+            None,
+            &root,
+            &settings,
+            std::time::Instant::now(),
+            false,
+            true,
+            &Progress::new(),
+            &mut |_, _| unreachable!(),
+        )
+        .unwrap();
+        let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
+        options.resources = root.clone();
+        options.execution_role = crate::game::execution_role::ExecutionRole::DedicatedServer;
+        options.dedicated = Some(Vec::new());
+        let scratch = std::env::temp_dir().join(format!(
+            "horizon-group61-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&scratch).unwrap();
+        options.game_dir = Some(scratch.clone());
+        let mut game = Game::new(
+            &loaded.resources,
+            loaded.pack,
+            loaded.gui.unwrap(),
+            options,
+            settings,
+            Audio::silent(&root),
+            None,
+        )
+        .unwrap();
+        game.build_registries();
+        let chest = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:chest")
+            .unwrap();
+        let mut chunk = Chunk::empty(0, 0);
+        for x in [0, 2, 4] {
+            chunk.set(x, 64, 0, chest.0);
+            let mut slots = vec![None; 27];
+            if x == 0 {
+                slots[0] = Some(ItemStack::new("minecraft:stick", 4));
+            }
+            game.world
+                .block_entities
+                .insert((x, 64, 0), BlockEntity::Chest(slots));
+        }
+        game.world.chunks.insert((0, 0), Arc::new(chunk));
+        let at = |x| BlockChangePos { x, y: 64, z: 0 };
+        let leg = |to, amount| ItemTransfer {
+            mod_id: "one".into(),
+            dimension: game.dim.id().into(),
+            from: at(0),
+            from_face: 1,
+            to: at(to),
+            to_face: 0,
+            item: None,
+            amount,
+        };
+        let failed = [leg(2, 4), leg(4, 4)];
+        assert!(game.move_item_group(&failed).is_err());
+        let counts = |game: &Game<'_>| {
+            [0, 2, 4].map(|x| {
+                game.world.block_entities[&(x, 64, 0)]
+                    .slots()
+                    .iter()
+                    .flatten()
+                    .map(|s| s.count)
+                    .sum::<u32>()
+            })
+        };
+        assert_eq!(counts(&game), [4, 0, 0]);
+        let success = failed.map(|p| ItemTransfer { amount: 2, ..p });
+        game.move_item_group(&success).unwrap();
+        assert_eq!(counts(&game), [0, 2, 2]);
+        drop(game);
+        std::fs::remove_dir_all(scratch).unwrap();
     }
 
     #[test]
