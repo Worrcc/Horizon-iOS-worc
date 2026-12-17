@@ -31,9 +31,7 @@ impl TooltipCallbacks {
     pub fn new(store: &mut Store<State>, instance: &Instance) -> Self {
         let lines = instance
             .get_export_index(&mut *store, None, "horizon:mods/tooltip-events@0.1.0")
-            .and_then(|interface| {
-                instance.get_export_index(&mut *store, Some(&interface), "lines")
-            })
+            .and_then(|interface| instance.get_export_index(&mut *store, Some(&interface), "lines"))
             .and_then(|index| instance.get_typed_func(&mut *store, index).ok());
         Self { lines }
     }
@@ -46,9 +44,10 @@ impl Mods {
     /// Some running client mod exported `lines` and opted in.
     pub fn wants_tooltips(&self) -> bool {
         self.entries.iter().any(|entry| {
-            entry.run.as_ref().is_some_and(|run| {
-                run.tooltip.lines.is_some() && run.store.data().tooltip_hook
-            })
+            entry
+                .run
+                .as_ref()
+                .is_some_and(|run| run.tooltip.lines.is_some() && run.store.data().tooltip_hook)
         })
     }
 

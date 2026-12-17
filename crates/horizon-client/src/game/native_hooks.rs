@@ -9590,6 +9590,14 @@ impl Game<'_> {
         if self.remote.is_some() {
             return;
         }
+        // `wasm_chunk_unloaded` (unlike `wasm_chunk_loaded`) does not rebuild the
+        // read view; refresh once per batch so unload handlers see current players.
+        #[cfg(feature = "mods")]
+        if !unloaded.is_empty() && self.mods.server {
+            let players = self.server_players(None);
+            let snapshot = self.server_snapshot(players, None);
+            self.mods.mods.set_snapshot(snapshot);
+        }
         let dimension = self.dim.id();
         for (x, z, new) in loaded {
             self.native_chunk_load(dimension, [x, z], new);

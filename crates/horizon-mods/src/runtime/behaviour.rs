@@ -27,9 +27,11 @@ pub(super) struct Behaviour {
     pub config: BehaviourConfig,
     pub events: EventConfig,
     pub world: WorldEventConfig,
+    /// API 63: `<api>:` prefixes whose shared-attachment writes this mod hears.
+    pub shared_watches: Vec<String>,
     pub blocks: Vec<String>,
     pub items: Vec<String>,
-    budgets: RefCell<[(Option<u64>, usize); 25]>,
+    budgets: RefCell<[(Option<u64>, usize); 28]>,
     warned: Cell<u32>,
     bad_chat_warned: Cell<bool>,
     observations: RefCell<Vec<BlockObservation>>,
@@ -82,6 +84,7 @@ pub enum BehaviourFamily {
     ChatFilter,
     PlayerDamage,
     CommandExecuting,
+    CraftExecuting,
     ItemDropped,
     EntityDied,
     LoggingIn,
@@ -93,6 +96,8 @@ pub enum BehaviourFamily {
     LivingDamage,
     LivingDamaged,
     EntityLoot,
+    SharedChanged,
+    CommandDispatch,
 }
 impl BehaviourFamily {
     fn watches(self, b: &Behaviour, id: &str) -> bool {
@@ -102,6 +107,7 @@ impl BehaviourFamily {
                 | Self::ChatFilter
                 | Self::PlayerDamage
                 | Self::CommandExecuting
+                | Self::CraftExecuting
                 | Self::ItemDropped
                 | Self::EntityDied
                 | Self::LoggingIn
@@ -113,6 +119,8 @@ impl BehaviourFamily {
                 | Self::LivingDamage
                 | Self::LivingDamaged
                 | Self::EntityLoot
+                | Self::SharedChanged
+                | Self::CommandDispatch
         ) {
             return true;
         }
@@ -147,6 +155,7 @@ impl BehaviourFamily {
             Self::ChatFilter => m.chat_filter.is_some(),
             Self::PlayerDamage => m.player_damage.is_some(),
             Self::CommandExecuting => m.command_executing.is_some(),
+            Self::CraftExecuting => m.craft_executing.is_some(),
             Self::ItemDropped => m.item_dropped.is_some(),
             Self::EntityDied => m.entity_died.is_some(),
             Self::LoggingIn => m.player_logging_in.is_some(),
@@ -158,6 +167,8 @@ impl BehaviourFamily {
             Self::LivingDamage => m.living_damage.is_some(),
             Self::LivingDamaged => m.living_damaged.is_some(),
             Self::EntityLoot => m.entity_loot.is_some(),
+            Self::SharedChanged => m.shared_changed.is_some(),
+            Self::CommandDispatch => m.command_dispatching.is_some(),
         }
     }
     fn enabled(self, b: &Behaviour) -> bool {
@@ -176,6 +187,7 @@ impl BehaviourFamily {
             Self::ChatFilter => b.config.chat_sent_filter,
             Self::PlayerDamage => b.events.player_damage,
             Self::CommandExecuting => b.events.command_executing,
+            Self::CraftExecuting => b.events.craft_executing,
             Self::ItemDropped => b.events.item_dropped,
             Self::EntityDied => b.events.entity_died,
             Self::LoggingIn => b.world.player_logging_in,
@@ -187,6 +199,8 @@ impl BehaviourFamily {
             Self::LivingDamage => b.world.living_damage,
             Self::LivingDamaged => b.world.living_damaged,
             Self::EntityLoot => b.world.entity_loot,
+            Self::SharedChanged => !b.shared_watches.is_empty(),
+            Self::CommandDispatch => b.events.command_dispatching,
         }
     }
 }
@@ -703,7 +717,7 @@ impl Mods {
                 let b = &mut r.store.data_mut().behaviour;
                 b.scheduled.get_mut().clear();
                 b.observations.get_mut().clear();
-                *b.budgets.get_mut() = [(None, 0); 25];
+                *b.budgets.get_mut() = [(None, 0); 28];
             }
         }
     }

@@ -85,6 +85,24 @@ impl server_hooks::Host for State {
         }
         Ok(())
     }
+    fn watch_shared(&mut self, prefixes: Vec<String>) -> Result<(), String> {
+        if prefixes.len() > 16 {
+            return Err("at most 16 watched shared prefixes".into());
+        }
+        for p in &prefixes {
+            let ok = !p.is_empty()
+                && p.len() <= 64
+                && p.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b));
+            if !ok {
+                return Err("watched shared prefixes must be mod ids".into());
+            }
+        }
+        if self.server {
+            self.behaviour.shared_watches = prefixes;
+        }
+        Ok(())
+    }
     fn set_block_uses(&mut self, enabled: bool, including_sneaking_item: bool) {
         if self.server {
             self.uses = (enabled, including_sneaking_item);

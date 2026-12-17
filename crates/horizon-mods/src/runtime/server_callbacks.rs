@@ -1,5 +1,6 @@
 //! Resolve server exports individually so pre-28 components stay loadable.
 use super::*;
+use server_bindings::horizon::mods::attachment_types::AttachmentTarget;
 
 type InteractionParams = (
     ServerPlayer,
@@ -46,6 +47,11 @@ pub(super) struct ServerCallbacks {
     pub player_damage:
         Option<TypedFunc<(ServerPlayer, Option<i32>, f32, String), (DamageDecision,)>>,
     pub command_executing: Option<TypedFunc<(Option<ServerPlayer>, String), (CommandDecision,)>>,
+    /// API 64: the crafting grid and the id of the recipe whose result is taken.
+    pub craft_executing:
+        Option<TypedFunc<(ServerPlayer, String, Vec<Option<DeathStack>>), (Decision,)>>,
+    /// API 65: every command dispatch, before routing.
+    pub command_dispatching: Option<TypedFunc<(CommandDispatch,), (DispatchDecision,)>>,
     pub item_dropped: Option<TypedFunc<(ServerPlayer, DeathStack), (Decision,)>>,
     pub entity_died: Option<TypedFunc<(String, i32, String), ()>>,
     pub chat_filter: Option<TypedFunc<(ServerPlayer, String), (ChatDecision,)>>,
@@ -68,6 +74,8 @@ pub(super) struct ServerCallbacks {
     pub after_save: Option<TypedFunc<(bool,), ()>>,
     /// API 42: from the separate `net-events` export interface.
     pub request: Option<TypedFunc<(String, String, Vec<u8>), (Option<Vec<u8>>,)>>,
+    /// API 63: a watched shared-attachment prefix changed.
+    pub shared_changed: Option<TypedFunc<(AttachmentTarget, String, String), ()>>,
     pub net_message: Option<TypedFunc<(String, String, Vec<u8>), ()>>,
     pub menu_clicked: Option<TypedFunc<(ServerPlayer, i32, i32, i32), ()>>,
     pub menu_closed: Option<TypedFunc<(ServerPlayer,), ()>>,
@@ -121,6 +129,8 @@ impl ServerCallbacks {
             chat_filter: get!("chat-sent-filter"),
             player_damage: get!("player-damage"),
             command_executing: get!("command-executing"),
+            craft_executing: get!("craft-executing"),
+            command_dispatching: get!("command-dispatching"),
             item_dropped: get!("item-dropped"),
             entity_died: get!("entity-died"),
             neighbour: get!("block-neighbour-changed"),
@@ -143,6 +153,7 @@ impl ServerCallbacks {
                 .and_then(|net| instance.get_export_index(&mut *store, Some(&net), "request"))
                 .and_then(|i| instance.get_typed_func(&mut *store, i).ok()),
             net_message,
+            shared_changed: get!("shared-changed"),
             channel: get!("channel-message"),
             menu_clicked: get!("menu-clicked"),
             menu_closed: get!("menu-closed"),

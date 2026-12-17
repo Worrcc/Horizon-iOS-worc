@@ -3,5 +3,5 @@ name = "Shared A fixture"
 version = "0.1.0"
 api = "0.3"
 side = "server"
-capabilities = ["world", "players", "energy", "storage", "attachments", "net", "lookup", "fluids"]
-experimental = ["world", "players", "energy", "attachments", "net", "lookup", "fluids"]
+capabilities = ["world", "players", "energy", "storage", "attachments", "shared-attachments", "net", "lookup", "fluids"]
+experimental = ["world", "players", "energy", "attachments", "shared-attachments", "net", "lookup", "fluids"]

@@ -684,7 +684,7 @@ pub(super) mod run {
 
         /// Whether what players do now reaches server mods: one is running
         /// and this game simulates the world.
-        fn hears_players(&self) -> bool {
+        pub(in crate::game) fn hears_players(&self) -> bool {
             self.mods.server && self.remote.is_none()
         }
 
@@ -918,6 +918,53 @@ pub(super) mod run {
             self.lend_world(host.as_deref());
             let result = self.with_machine_mods(host.as_deref_mut(), |mods| {
                 mods.command_executing(player.as_ref(), line.trim_start_matches('/'))
+            });
+            self.return_world();
+            self.route_mod_output(host);
+            result
+        }
+
+        pub(in crate::game) fn mod_command_dispatch(
+            &mut self,
+            mut host: Option<&mut LanHost>,
+            sender: Option<u128>,
+            mod_id: Option<&str>,
+            console: bool,
+            line: &str,
+        ) -> horizon_mods::DispatchDecision {
+            use horizon_mods::BehaviourFamily;
+            let line = line.trim_start_matches('/');
+            let name = line.split(' ').next().unwrap_or_default().to_owned();
+            if !self.hears_players()
+                || name.is_empty()
+                || !self
+                    .mods
+                    .mods
+                    .wants_behaviour(BehaviourFamily::CommandDispatch, "")
+            {
+                return horizon_mods::DispatchDecision::Allow;
+            }
+            let players = self.server_players(host.as_deref());
+            let player = sender
+                .and_then(|id| players.iter().find(|p| p.id == uuid_string(id)))
+                .cloned();
+            let mod_registered = !super::super::mods::vanilla_command(name.as_str())
+                && self.mods.mods.server_commands().any(|c| c.name == name);
+            let dispatch = horizon_mods::CommandDispatch {
+                source: horizon_mods::CommandSource {
+                    player,
+                    mod_id: mod_id.map(str::to_owned),
+                    console,
+                },
+                args: line.split_once(' ').map_or("", |(_, rest)| rest).to_owned(),
+                name,
+                mod_registered,
+            };
+            let snapshot = self.server_snapshot(players, host.as_deref());
+            self.mods.mods.set_snapshot(snapshot);
+            self.lend_world(host.as_deref());
+            let result = self.with_machine_mods(host.as_deref_mut(), |mods| {
+                mods.command_dispatching(&dispatch)
             });
             self.return_world();
             self.route_mod_output(host);
@@ -1193,7 +1240,7 @@ pub(super) mod run {
 
         /// Lends the levels' chunks to capability `world` for the calls up to
         /// [`Game::return_world`], when a running server mod has it.
-        fn lend_world(&mut self, host: Option<&LanHost>) {
+        pub(in crate::game) fn lend_world(&mut self, host: Option<&LanHost>) {
             self.lend_mod_displays();
             if !self.mods.world {
                 return;
@@ -1367,7 +1414,7 @@ pub(super) mod run {
         }
 
         /// Puts back the chunks [`Game::lend_world`] lent.
-        fn return_world(&mut self) {
+        pub(in crate::game) fn return_world(&mut self) {
             self.return_mod_displays();
             let Some(view) = self.mods.mods.take_world() else {
                 return;
@@ -1614,11 +1661,14 @@ pub(super) mod run {
         /// the loot engines when they changed, and remove the modifiers of
         /// mods that stopped (or lost `entity-attributes`) from loaded mobs.
         pub(in crate::game) fn sync_mod_loot_and_attributes(&mut self) {
-            if let Some(edits) = self.mods.mods.take_loot_edits() {
-                let mut by_table: std::collections::HashMap<_, Vec<_>> = Default::default();
-                for (table, edit) in edits {
-                    by_table.entry(table).or_default().push(loot_edit(edit));
-                }
+            // API 64: each table's edits apply in the mods' set order, then by mod id.
+            if let Some(edits) = self.mods.mods.take_ordered_loot_edits() {
+                let by_table: std::collections::HashMap<_, Vec<_>> = edits
+                    .into_iter()
+                    .map(|(table, edits)| {
+                        (table, (edits.into_iter()).map(|e| loot_edit(e.edit)).collect())
+                    })
+                    .collect();
                 horizon_world::loot::set_mod_loot_edits(by_table);
             }
             let owners = self.mods.mods.attribute_owners();
@@ -2535,7 +2585,20 @@ pub(super) mod run {
         pub(in crate::game) fn local_server_mod_command(&mut self, line: &str) -> bool {
             self.local_server_mod_command_mode(line, false)
         }
-        pub(in crate::game) fn local_server_mod_command_quiet(&mut self, line: &str) -> bool {
+        pub(in crate::game) fn local_server_mod_command_quiet(
+            &mut self,
+            mod_id: Option<&str>,
+            line: &str,
+        ) -> bool {
+            #[cfg(feature = "mods")]
+            // API 65: the line is a mod's own dispatch; a cancel or reply
+            // drops it quietly.
+            if !matches!(
+                self.mod_command_dispatch(None, None, mod_id, false, line),
+                horizon_mods::DispatchDecision::Allow
+            ) {
+                return false;
+            }
             self.local_server_mod_command_mode(line, true)
         }
         fn local_server_mod_command_mode(&mut self, line: &str, quiet: bool) -> bool {

@@ -561,3 +561,158 @@ fn api61_missing_optional_request_export_is_silent_and_capabilities_are_required
         assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
     }
 }
+
+#[test]
+fn api63_shared_entries_are_visible_across_mods_and_watch_fires_in_write_order() {
+    let fixture = Fixture::new();
+    for reverse in [false, true] {
+        let mut mods = fixture.load(reverse);
+        // A writes its own key; only B hears it (own writes are not echoed).
+        command(&mut mods, "shared_a shared-write", "shared_a ok");
+        mods.deliver_shared_changes();
+        assert_eq!(
+            messages(&mut mods),
+            ["shared_b saw shared_a shared_a:count"]
+        );
+        // B reads A's entry, whichever mod wrote it.
+        command(
+            &mut mods,
+            "shared_b shared-read",
+            "shared_b read shared_a 7",
+        );
+        // The second write is queued after the first delivery, in write order.
+        command(&mut mods, "shared_b shared-write", "shared_b ok");
+        mods.deliver_shared_changes();
+        assert_eq!(
+            messages(&mut mods),
+            ["shared_a saw shared_b shared_b:count"]
+        );
+        command(
+            &mut mods,
+            "shared_a shared-read",
+            "shared_a read shared_b 7",
+        );
+    }
+}
+
+#[test]
+fn api63_shared_remove_keeps_other_mods_entries_and_clears_own_keys() {
+    let fixture = Fixture::new();
+    let mut mods = fixture.load(false);
+    command(&mut mods, "shared_a shared-write", "shared_a ok");
+    mods.deliver_shared_changes();
+    mods.drain();
+    command(&mut mods, "shared_b shared-write", "shared_b ok");
+    mods.deliver_shared_changes();
+    mods.drain();
+    command(&mut mods, "shared_b shared-remove", "shared_b ok");
+    // B's own command asserted A's entry survived, its own is gone and its
+    // key list is empty. A still reads and writes fine.
+    command(&mut mods, "shared_a shared-write", "shared_a ok");
+    command(
+        &mut mods,
+        "shared_b shared-read",
+        "shared_b read shared_a 7",
+    );
+}
+
+#[test]
+fn api63_a_trapped_watcher_stops_alone_and_writes_keep_working() {
+    let fixture = Fixture::new();
+    let mut mods = fixture.load(false);
+    assert!(mods.server_command(&player(), "shared_a shared-boom"));
+    mods.deliver_shared_changes();
+    let out = mods.drain();
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    assert!(matches!(mods.entries()[1].status, Status::Failed(_)));
+    assert!(out.iter().any(|o| matches!(o, Output::Stopped { .. })));
+    // The writer is unaffected: further shared writes still succeed. `command`
+    // would demand both mods running, and B is deliberately stopped.
+    assert!(mods.server_command(&player(), "shared_a shared-write"));
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    mods.deliver_shared_changes();
+}
+
+#[test]
+fn api63_missing_shared_changed_export_is_silent_and_capability_is_required() {
+    use horizon_mods::manifest::{Package, componentize};
+    let fixture = Fixture::new();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let target = PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").unwrap());
+    let core = fs::read(target.join("wasm32-unknown-unknown/release/port_shared_b.wasm")).unwrap();
+    let manifest =
+        fs::read_to_string(root.join("fixtures/ports/shared-b/horizon-mod.toml")).unwrap();
+    // Without the optional `shared-changed` export the watcher hears nothing
+    // and nothing else complains.
+    let (stripped, mut metadata) = wit_component::metadata::decode(&core).unwrap();
+    for (_, interface) in metadata.resolve.interfaces.iter_mut() {
+        if interface.name.as_deref() == Some("server-events") {
+            interface.functions.shift_remove("shared-changed");
+        }
+    }
+    let mut legacy = stripped.unwrap();
+    wit_component::embed_component_metadata(
+        &mut legacy,
+        &metadata.resolve,
+        metadata.world,
+        wit_component::StringEncoding::UTF8,
+    )
+    .unwrap();
+    let component = componentize(&legacy).unwrap();
+    fs::write(
+        fixture.0.join("shared_b.hmod"),
+        Package::write(&manifest, &component).unwrap(),
+    )
+    .unwrap();
+    let mut mods = fixture.load(false);
+    command(&mut mods, "shared_a shared-write", "shared_a ok");
+    mods.deliver_shared_changes();
+    assert!(messages(&mut mods).is_empty());
+    // Without the capability the mod is refused at load.
+    let denied = manifest.replace(", \"shared-attachments\"", "");
+    fs::write(
+        fixture.0.join("shared_b.hmod"),
+        Package::write(&denied, &component).unwrap(),
+    )
+    .unwrap();
+    let mods = Mods::load_for(
+        Runs::Server,
+        &[fixture.0.join("shared_b.hmod")],
+        |_| true,
+        |_| false,
+    );
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+}
+
+#[test]
+fn api63_shared_entries_round_trip_through_each_mods_saved_data() {
+    let original = Fixture::new();
+    let mut mods = original.load(false);
+    for id in ["a", "b"] {
+        command(
+            &mut mods,
+            &format!("shared_{id} shared-save"),
+            &format!("shared_{id} ok"),
+        );
+    }
+    mods.save_attachments();
+    drop(mods);
+    let reopened = Fixture::new();
+    let data = Path::new(horizon_mods::manifest::STORAGE_DIR);
+    for id in ["a", "b"] {
+        let shared = data.join(format!("shared_{id}.shared-attachments"));
+        let bytes = fs::read(original.0.join(&shared)).unwrap();
+        assert!(!bytes.is_empty());
+        fs::create_dir_all(reopened.0.join(&shared).parent().unwrap()).unwrap();
+        fs::write(reopened.0.join(shared), bytes).unwrap();
+    }
+    drop(original);
+    let mut fresh = reopened.load(true);
+    for id in ["a", "b"] {
+        command(
+            &mut fresh,
+            &format!("shared_{id} shared-restore"),
+            &format!("shared_{id} ok"),
+        );
+    }
+}

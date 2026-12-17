@@ -141,6 +141,9 @@ pub enum Capability {
     /// Host-managed persistent byte values on game objects (server mods;
     /// interface `attachments`, API level 41, experimental).
     Attachments,
+    /// API 63: typed shared persistence and sync across server mods
+    /// (interface `shared-attachments`, experimental).
+    SharedAttachments,
     /// Cross-mod messages between running server mods (capability `net`,
     /// API level 42, experimental).
     Net,
@@ -167,7 +170,7 @@ pub enum Capability {
     Http,
 }
 impl Capability {
-    pub const ALL: [Capability; 33] = [
+    pub const ALL: [Capability; 34] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -189,6 +192,7 @@ impl Capability {
         Capability::Fluids,
         Capability::Lookup,
         Capability::Attachments,
+        Capability::SharedAttachments,
         Capability::Net,
         Capability::Worldgen,
         Capability::Bossbars,
@@ -215,6 +219,7 @@ impl Capability {
                 | Capability::Energy
                 | Capability::Lookup
                 | Capability::Attachments
+                | Capability::SharedAttachments
                 | Capability::Net
                 | Capability::Worldgen
                 | Capability::Bossbars
@@ -252,6 +257,7 @@ impl Capability {
             Capability::Fluids => "fluids",
             Capability::Lookup => "lookup",
             Capability::Attachments => "attachments",
+            Capability::SharedAttachments => "shared-attachments",
             Capability::Net => "net",
             Capability::Worldgen => "worldgen",
             Capability::Bossbars => "bossbars",
@@ -284,6 +290,7 @@ impl Capability {
                 | Capability::Energy
                 | Capability::Lookup
                 | Capability::Attachments
+                | Capability::SharedAttachments
                 | Capability::Net
                 | Capability::Worldgen
                 | Capability::Bossbars
@@ -348,6 +355,9 @@ impl Capability {
             Capability::Http => "fetch web pages from the hosts it lists",
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
+            Capability::SharedAttachments => {
+                "read and write shared data on blocks, chunks, worlds and creatures with other server mods"
+            }
             Capability::Net => "exchange messages with other server mods",
             Capability::Worldgen => "place registered structures in newly generated chunks",
         }
@@ -377,8 +387,10 @@ impl Capability {
         if !version.starts_with("0.1.") {
             return Err(format!("needs API {version}; this Horizon runs {API}"));
         }
-        // Capability-free: `text` only formats and validates.
-        if matches!(interface, "log" | "text") {
+        // Capability-free: `text` only formats and validates;
+        // `attachment-types` is the shared targets every server mod's
+        // `shared-changed` export mentions, so it must not gate `attachments`.
+        if matches!(interface, "log" | "text" | "attachment-types") {
             return Ok(None);
         }
         // A recipe viewer's panel is part of capability `ui`, a mod's own
@@ -424,6 +436,7 @@ impl fmt::Display for Capability {
             Capability::Fluids => "fluids",
             Capability::Lookup => "lookup",
             Capability::Attachments => "attachments",
+            Capability::SharedAttachments => "shared-attachments",
             Capability::Net => "net",
             Capability::Worldgen => "worldgen",
             Capability::Bossbars => "bossbars",

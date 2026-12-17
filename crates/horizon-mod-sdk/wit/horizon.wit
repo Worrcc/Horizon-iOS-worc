@@ -1958,6 +1958,24 @@ interface net {
     send-to-all: func(name: string, data: list<u8>) -> result<_, string>;
 }
 
+/// API 63: the targets shared attachments hang from. Capability-free: the
+/// `server-events.shared-changed` export mentions one, so every server mod
+/// imports this interface; keeping its own copies of the records and variant
+/// avoids pulling in the gated `attachments` interface.
+interface attachment-types {
+    /// A chunk column in a dimension.
+    record chunk-ref { dimension: string, x: s32, z: s32 }
+    /// A block in a dimension.
+    record block-ref { dimension: string, x: s32, y: s32, z: s32 }
+    /// Which object a value hangs from.
+    variant attachment-target {
+        entity(u32),
+        chunk(chunk-ref),
+        %world(string),
+        block(block-ref),
+    }
+}
+
 /// API 41: host-managed, persistent byte values attached to game objects,
 /// capability `attachments`, server mods only. Values are saved with the
 /// mod's data and restored on load; no other mod can read them.
@@ -1980,6 +1998,33 @@ interface attachments {
     /// This mod's value, or none. Host-managed: the guest never sees it in
     /// the object's saved NBT.
     attachment: func(target: attachment-target, key: string) -> option<list<u8>>;
+}
+
+/// API 63: typed shared persistence and sync, capability `shared-attachments`
+/// (experimental), server mods only. Entries hang from the same targets as
+/// `attachments` under a schema key `<api>:<key>`, where `<api>` is the
+/// writing mod's manifest id and `<key>` is 1..64 bytes of [a-z0-9_.-/].
+/// Entries are visible to every mod with the capability, are saved with the
+/// writing mod's data and restored on load. A mod may write only keys under
+/// its own `<api>:` prefix; reads need no prefix. All calls, including reads
+/// and invalid attempts, share 64 attempts/mod/tick. Writes apply at once
+/// (read-your-write within the tick); there is no queue to cancel: set the
+/// entry again or remove it. A trapped watcher stops only its mod.
+interface shared-attachments {
+    use attachment-types.{attachment-target};
+
+    /// A typed entry: a flag, a finite number, UTF-8 text or raw bytes.
+    variant shared-value { flag(bool), number(f64), text(string), bytes(list<u8>) }
+    /// Set or remove (`none`) the value under `<api>:<key>`; text at most
+    /// 256 bytes, bytes at most 4096. At most 256 keys per mod, 4 MiB of
+    /// values per mod in total. `sync` also sends the value to the clients
+    /// watching the target; synced entries re-send on change.
+    set-shared: func(target: attachment-target, key: string, value: option<shared-value>, sync: bool) -> result<_, string>;
+    /// The entry's owner (manifest id) and value, whichever mod wrote it;
+    /// none when no entry is under `key`.
+    shared: func(target: attachment-target, key: string) -> option<tuple<string, shared-value>>;
+    /// This mod's keys on the target, in write order, at most 256.
+    shared-keys: func(target: attachment-target) -> list<string>;
 }
 
 /// API 62: shared saved tanks on loaded content block entities only,
@@ -2351,6 +2396,8 @@ interface menus {
 }
 
 interface server-events {
+    use attachment-types.{attachment-target};
+
     /// API 60: first deny wins before authentication/configuration and before a player exists.
     variant login-decision { allow, deny(string) }
     /// API 60: chunk coordinates in the named dimension.
@@ -2359,6 +2406,22 @@ interface server-events {
     record loot-edit { removed: list<u32>, appended: list<death-stack> }
     /// API 60: cancel empties the list and skips later listeners.
     variant loot-decision { allow, cancel, edit(loot-edit) }
+    /// API 63: a shared-attachment entry under an `<api>:` prefix this mod
+    /// watches changed. Own writes are not echoed back. Opt in with
+    /// `server-hooks.watch-shared` (at most 16 prefixes); at most 32
+    /// calls/mod/tick, bounded fuel, delivered in write order; a trap stops
+    /// only this mod.
+    shared-changed: func(target: attachment-target, key: string, writer: string);
+    /// API 64: a player is about to take a crafting grid's result slot (the
+    /// crafting table, the inventory's 2x2 grid, or a recipe-book click with
+    /// "craft once"). `recipe` is the id the server matched; `grid` is that
+    /// grid's input in slot order, 9 for a table and 4 for the inventory, one
+    /// entry per grid slot. Opt in with event-config's `craft-executing` flag,
+    /// which this Horizon leaves off for packages built before it. Load order,
+    /// at most 32 calls/mod/tick, bounded fuel, missing exports silent; a trap
+    /// stops only its mod. `cancel` leaves the grid, the result and the
+    /// cursor as they were: the player takes nothing.
+    craft-executing: func(player: player, recipe: string, grid: list<option<death-stack>>) -> decision;
     /// API 60: optional, world capability and set-world-hooks opt-in. Load order;
     /// first deny wins. Reasons must be nonempty, <=256 chars, without controls.
     /// Missing exports, exhausted budgets and traps allow; a trap stops only its mod.
@@ -2524,6 +2587,41 @@ interface server-events {
     player-damage: func(player: player, attacker: option<s32>, amount: f32, damage-type: string) -> damage-decision;
     /// API 48: before command dispatch, without the slash. None means a non-player source.
     command-executing: func(player: option<player>, text: string) -> command-decision;
+    /// API 65: where a dispatched command came from. Exactly one of the
+    /// three applies: a player's line, a mod's (`command.run-mod-quiet`),
+    /// or the console.
+    record command-source {
+        /// The player whose line it is; none for the console or a mod.
+        player: option<player>,
+        /// The mod that sent the line, when the server knows its id.
+        mod-id: option<string>,
+        /// The server console.
+        console: bool,
+    }
+    /// API 65: one command dispatch, before any routing: vanilla and
+    /// mod-registered names alike, from players, mods and the console.
+    record command-dispatch {
+        source: command-source,
+        /// The command's name, without the slash, as parsed; a line that
+        /// doesn't parse never reaches mods.
+        name: string,
+        /// The raw remainder after the name, spaces included.
+        args: string,
+        /// A running server mod registered this name.
+        mod-registered: bool,
+    }
+    /// API 65: `cancel` keeps the command from running at all; `reply` answers
+    /// the source instead of running it (at most 256 characters); `allow`
+    /// defers to the later mods. An `allow` after an earlier mod's cancel or
+    /// reply wins nothing.
+    variant dispatch-decision { allow, cancel, reply(option<string>) }
+    /// API 65: before every command dispatch, structured. Opt in with
+    /// event-config's command-dispatching flag; leave that false when the mod
+    /// also sets command-executing, or one dispatch reaches both. Mods are
+    /// called in load order, at most 32 calls/mod/tick, bounded fuel; a
+    /// failure allows. The first cancel or reply stops the walk: later mods
+    /// hear nothing of that dispatch.
+    command-dispatching: func(dispatch: command-dispatch) -> dispatch-decision;
     /// API 48: before a player's stack enters the world; cancel preserves the stack.
     item-dropped: func(player: player, stack: death-stack) -> decision;
     /// API 48: a living entity died, after death cancellation checks; observation only.
@@ -2627,11 +2725,22 @@ interface server-hooks {
         command-executing: bool,
         item-dropped: bool,
         entity-died: bool,
+        /// API 64: `server-events.craft-executing`; every package sets it
+        /// explicitly, and false costs the mod no guest calls.
+        craft-executing: bool,
+        /// API 65: `server-events.command-dispatching`; every package sets it
+        /// explicitly, and false costs the mod no guest calls.
+        command-dispatching: bool,
     }
     /// Replace general-event flags; each family has 32 calls/mod/tick and bounded fuel.
     set-event-hooks: func(config: event-config);
     /// API 29: replace the opt-in flags; disabled flags cost no guest calls.
     set-behaviour-hooks: func(config: behaviour-config);
+    /// API 63: watch other mods' shared-attachment writes under these
+    /// `<api>:` prefixes: mod ids, at most 16, each 1..64 bytes of
+    /// [a-z0-9_.-]. Replaces the list atomically; invalid input leaves the
+    /// previous list intact. May be set during init.
+    watch-shared: func(prefixes: list<string>) -> result<_, string>;
     /// Exact resource ids or namespace:*, at most 64. No global wildcard.
     /// Replaces the list atomically; invalid input leaves the previous list intact.
     watch-blocks: func(ids: list<string>) -> result<_, string>;
@@ -3237,6 +3346,13 @@ interface loot-tables {
     /// replacing its earlier one; none removes it. At most 64 tables per mod.
     /// Errors: an unknown table or item, a count or chance out of range.
     set-table-edit: func(table: string, edit: option<loot-edit>) -> result<_, string>;
+    /// API 64: where this mod's edit of a table lands among the mods that edit
+    /// it: lower applies first, equal orders by mod id. Default 0. Set it when
+    /// the mod has an edit on the table; the order stays when the edit is
+    /// removed. Applies from the next roll; shares set-table-edit's 64 calls
+    /// per mod per tick. Errors: orders outside -1000000..=1000000, or a table
+    /// the mod has no edit on.
+    set-table-order: func(table: string, order: s32) -> result<_, string>;
 }
 
 /// API 50, experimental. Requires capability and experimental opt-in
@@ -3416,7 +3532,9 @@ world horizon-server-mod {
     import energy;
     import fluids;
     import lookup;
+    import attachment-types;
     import attachments;
+    import shared-attachments;
     import net;
     import worldgen;
     import server-hooks;

@@ -7,13 +7,18 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 62;
+pub const LEVEL: u32 = 65;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 295] = [
+pub const FUNCTIONS: [(&str, u32); 300] = [
+    ("loot-tables.set-table-order", 64),
+    ("shared-attachments.set-shared", 63),
+    ("shared-attachments.shared", 63),
+    ("shared-attachments.shared-keys", 63),
+    ("server-hooks.watch-shared", 63),
     ("fluids.fluid-side", 62),
     ("fluids.set-fluid-capacity", 62),
     ("fluids.insert-fluid", 62),
@@ -312,7 +317,10 @@ pub const FUNCTIONS: [(&str, u32); 295] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 27] = [
+pub const EVENT_EXPORTS: [(&str, u32); 30] = [
+    ("server-events.command-dispatching", 65),
+    ("server-events.craft-executing", 64),
+    ("server-events.shared-changed", 63),
     ("net-events.request", 61),
     ("server-events.player-logging-in", 60),
     ("server-events.player-changed-dimension", 60),
@@ -341,7 +349,10 @@ pub const EVENT_EXPORTS: [(&str, u32); 27] = [
     ("server-events.item-dropped", 48),
     ("server-events.entity-died", 48),
 ];
-pub const EVENT_TYPES: [(&str, u32); 9] = [
+pub const EVENT_TYPES: [(&str, u32); 12] = [
+    ("server-events.command-dispatch", 65),
+    ("server-events.command-source", 65),
+    ("server-events.dispatch-decision", 65),
     ("server-hooks.world-event-config", 60),
     ("server-events.login-decision", 60),
     ("server-events.chunk-coord", 60),
@@ -468,6 +479,59 @@ mod tests {
                 .chain(EVENT_EXPORTS.iter())
                 .any(|&(_, level)| level == LEVEL)
         );
+    }
+
+    #[test]
+    fn api65_server_commands_have_an_additive_level() {
+        for name in [
+            "server-events.command-dispatching",
+            "server-events.command-dispatch",
+            "server-events.command-source",
+            "server-events.dispatch-decision",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (65, Some(name)));
+        }
+        // The API 48 hook and its type keep their shape and level.
+        assert_eq!(
+            needed(["server-events.command-executing"]),
+            (48, Some("server-events.command-executing"))
+        );
+        assert_eq!(level_of("server-events.command-decision"), Some(48));
+        assert_eq!(needed(["server-events.craft-executing"]), (64, Some("server-events.craft-executing")));
+    }
+
+    #[test]
+    fn api64_recipes_and_loot_have_an_additive_level() {
+        for name in [
+            "server-events.craft-executing",
+            "loot-tables.set-table-order",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (64, Some(name)));
+        }
+        assert_eq!(
+            needed(["loot-tables.set-table-edit"]),
+            (50, Some("loot-tables.set-table-edit"))
+        );
+        assert_eq!(needed(["server-events.command-executing"]), (48, Some("server-events.command-executing")));
+    }
+
+    #[test]
+    fn api63_shared_attachments_have_an_additive_level() {
+        for name in [
+            "shared-attachments.set-shared",
+            "shared-attachments.shared",
+            "shared-attachments.shared-keys",
+            "server-hooks.watch-shared",
+            "server-events.shared-changed",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (63, Some(name)));
+        }
+        assert_eq!(
+            needed(["fluids.insert-fluid"]),
+            (62, Some("fluids.insert-fluid"))
+        );
+        assert_eq!(too_new(LEVEL, None), None);
+        assert!(too_new(LEVEL + 1, None).is_some());
     }
 
     #[test]

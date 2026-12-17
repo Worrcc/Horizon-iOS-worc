@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 60,
+ "reviewed_api_level": 65,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -926,7 +926,9 @@
    "symbols": [
     "world.recipes-for-item",
     "loot-tables.set-table-edit",
-    "world.set-loot-table"
+    "world.set-loot-table",
+    "loot-tables.set-table-order",
+    "server-events.craft-executing"
    ],
    "side": "server",
    "phase": "read / scoped edit",
@@ -938,10 +940,10 @@
     "world",
     "loot-tables"
    ],
-   "api_floor": 50,
+   "api_floor": 64,
    "status": "partial",
-   "limitations": "Recipe reads and loot-table edits; no recipe serializers, craft cancellation or cross-mod loot ordering.",
-   "residual": "Host prerequisite: craft cancellation, loot ordering.",
+   "limitations": "Recipe reads, loot-table edits with cross-mod ordering, and the craft-executing cancel hook; no recipe serializers.",
+   "residual": "craft-executing is implemented (host callback, guest fixture) but no behavioural test drives it, and the engine-side cancel routing after the hook is untested; loot ordering is unit-tested at the host only (guest error paths and real roll ordering undriven); two-client consistency is untested.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/gap-services",
    "test": {
@@ -949,7 +951,8 @@
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api36_recipes_for_item_pages_and_resolves_ids",
      "crates/horizon-mods/tests/api50/mod.rs::api50_loot_edits_are_handed_out_once_and_go_with_the_mod",
-     "crates/horizon-mods/tests/gap_services.rs::give_item_with_components_and_set_loot_table_queue_exact_outputs"
+     "crates/horizon-mods/tests/gap_services.rs::give_item_with_components_and_set_loot_table_queue_exact_outputs",
+     "crates/horizon-mods/src/runtime/loot_attributes_host.rs::api64_loot_order_needs_an_edit_and_is_bounded"
     ]
    }
   },
@@ -1002,6 +1005,7 @@
     "server-events.command",
     "server-events.command-executing",
     "server-events.chat-sent-filter",
+    "server-events.command-dispatching",
     "server-hooks.set-event-hooks"
    ],
    "side": "server",
@@ -1013,10 +1017,10 @@
    "gates": [
     "world"
    ],
-   "api_floor": 48,
+   "api_floor": 65,
    "status": "partial",
-   "limitations": "Owning a command differs from intercepting dispatch; validate sender and authorization.",
-   "residual": "Host prerequisite: a command-dispatch interception callback that is not tied to commands the mod registered.",
+   "limitations": "Owning a command differs from intercepting dispatch; the API 65 command-dispatching hook sees every dispatch with its source (player, mod, console) before routing. Vanilla command names win the register; validate sender and authorization.",
+   "residual": "The dispatch hook is behaviourally tested at the runtime level (order, cancel, reply, missing export, traps) but the engine-side routing that honours its decision in the LAN and dedicated command pipelines is untested, as is the ordering against Horizon's own moderation commands.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
@@ -1025,7 +1029,13 @@
      "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does",
      "crates/horizon-mods/tests/events48/mod.rs::command_allow_veto_optional_message_and_console",
      "crates/horizon-mods/tests/behaviour/mod.rs::api29_chat_and_pickup_flags_need_no_ids_and_fail_open_on_budget_or_bad_output",
-     "crates/horizon-mods/tests/events48/mod.rs::event_and_behaviour_opt_ins_are_independent"
+     "crates/horizon-mods/tests/events48/mod.rs::event_and_behaviour_opt_ins_are_independent",
+     "crates/horizon-mods/tests/command65.rs::the_hook_fires_for_every_dispatch_with_its_source",
+     "crates/horizon-mods/tests/command65.rs::mods_are_called_in_load_order_and_an_allow_defers",
+     "crates/horizon-mods/tests/command65.rs::a_cancel_stops_the_walk_and_later_mods_hear_nothing",
+     "crates/horizon-mods/tests/command65.rs::a_reply_answers_the_source_instead_of_running",
+     "crates/horizon-mods/tests/command65.rs::a_missing_export_is_silent_and_not_fatal",
+     "crates/horizon-mods/tests/command65.rs::a_trap_stops_only_its_mod"
     ]
    }
   },
@@ -1122,30 +1132,39 @@
    "symbols": [
     "storage.set",
     "attachments.set-attachment",
-    "channel.send"
+    "channel.send",
+    "shared-attachments.set-shared",
+    "shared-attachments.shared",
+    "shared-attachments.shared-keys",
+    "server-events.shared-changed",
+    "server-hooks.watch-shared"
    ],
    "side": "both",
    "phase": "saved data / transport",
    "powers": [
-    "modify"
+    "modify",
+    "observe"
    ],
    "gates": [
     "storage",
     "attachments",
-    "channel"
+    "channel",
+    "shared-attachments"
    ],
-   "api_floor": 41,
-   "status": "partial",
-   "limitations": "Private bytes not auto-synced or publicly queryable; choose stable identity and migration rules.",
-   "residual": "Host prerequisite: typed shared persistence/sync contract.",
+   "api_floor": 63,
+   "status": "supported",
+   "limitations": "Typed values (flag/number/text/bytes) under `<api>:` ownership prefixes, 256 keys and 4 MiB per mod; synced entries are marked and bounded but client HUD transport is not exercised by the runtime fixtures.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/shared-a",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api41_machine_ticks_and_attachments_cross_the_sandbox",
-     "crates/horizon-mods/tests/sandbox.rs::api28_client_channel_checks_peers_size_scope_and_tick_budget",
-     "crates/horizon-mods/tests/fixture_shared.rs::saved_storage_and_attachments_restore_in_fresh_runtime_from_bytes"
+     "crates/horizon-mods/tests/fixture_shared.rs::api63_shared_entries_are_visible_across_mods_and_watch_fires_in_write_order",
+     "crates/horizon-mods/tests/fixture_shared.rs::api63_shared_remove_keeps_other_mods_entries_and_clears_own_keys",
+     "crates/horizon-mods/tests/fixture_shared.rs::api63_a_trapped_watcher_stops_alone_and_writes_keep_working",
+     "crates/horizon-mods/tests/fixture_shared.rs::api63_missing_shared_changed_export_is_silent_and_capability_is_required",
+     "crates/horizon-mods/tests/fixture_shared.rs::api63_shared_entries_round_trip_through_each_mods_saved_data"
     ]
    }
   },

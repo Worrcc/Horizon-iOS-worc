@@ -80,6 +80,24 @@ fn store_player(menu: &mut Menu, g: &mut Guest) {
     g.carried = menu.carried.take();
 }
 
+/// API 64: puts back what a click changed in `menu` since `before`, and the
+/// cursor the guest had before it (`cursor`): a cancelled take leaves the
+/// grid, the result and the cursor as they were. The cursor is not a slot, so
+/// `before` alone would leave the taken result on it.
+fn put_back_take(
+    menu: &mut Menu,
+    env: &Env,
+    before: &[Option<ItemStack>],
+    cursor: Option<ItemStack>,
+) {
+    for (s, stack) in before.iter().enumerate() {
+        if menu.slot(s) != stack.as_ref() {
+            menu.set_slot(env, s, stack.clone());
+        }
+    }
+    menu.set_carried(cursor);
+}
+
 /// Inventory.placeItemBackInInventory for each stack: what doesn't fit is
 /// left for Player.drop (creative players keep it too).
 fn place_back(menu: &mut Menu, env: &Env, stacks: Vec<ItemStack>) {
@@ -187,6 +205,28 @@ impl Game<'_> {
                 }
             });
         }
+        self.guest_recipe_crafted(host, gi, crafted, item_crafted);
+        if !equipped.is_empty() {
+            let conn = host.hub.guests[gi].conn;
+            self.as_guest(host, conn, |g| {
+                for (slot, stack) in equipped {
+                    g.player_equipped(slot, stack.as_ref());
+                }
+            });
+        }
+        self.drop_guest_items(host, gi, dropped);
+        result
+    }
+
+    /// What a guest menu's taken results report (`awardUsedRecipes` and
+    /// `RecipeManager.onRecipeCrafted`), once the click's changes are kept.
+    pub(super) fn guest_recipe_crafted(
+        &mut self,
+        host: &mut LanHost,
+        gi: usize,
+        crafted: Vec<(String, Vec<Option<ItemStack>>)>,
+        item_crafted: Vec<(String, ItemStack)>,
+    ) {
         if !crafted.is_empty() {
             let conn = host.hub.guests[gi].conn;
             self.as_guest(host, conn, |g| {
@@ -204,16 +244,73 @@ impl Game<'_> {
                 }
             });
         }
-        if !equipped.is_empty() {
-            let conn = host.hub.guests[gi].conn;
-            self.as_guest(host, conn, |g| {
-                for (slot, stack) in equipped {
-                    g.player_equipped(slot, stack.as_ref());
-                }
-            });
+    }
+
+    /// API 64: asks the server mods whether guest `gi` may take the result
+    /// menu slot 0 holds after a click. `grid` is that menu's crafting input,
+    /// 9 slots for a table and 4 for the inventory. `true` when a mod
+    /// cancels: the click's changes are put back and nothing is taken.
+    /// Called with the live world lent (the guest's body is not swapped in).
+    #[cfg(feature = "mods")]
+    pub(super) fn mod_craft_executing(
+        &mut self,
+        host: Option<&LanHost>,
+        gi: usize,
+        menu: &Menu,
+    ) -> bool {
+        use crate::game::server_mod_world::encode_machine_stack;
+        use horizon_mods::{BehaviourFamily, DeathStack};
+        if !self.hears_players()
+            || !self
+                .mods
+                .mods
+                .wants_behaviour(BehaviourFamily::CraftExecuting, "")
+        {
+            return false;
         }
-        self.drop_guest_items(host, gi, dropped);
-        result
+        let Some(g) = host.and_then(|h| h.hub.guests.get(gi)) else {
+            return false;
+        };
+        let Some(recipe) = menu.crafted.first().map(|(id, _)| id.clone()) else {
+            return false;
+        };
+        let players = self.server_players(host);
+        let id = super::server_mods::run::uuid_string(g.uuid);
+        let Some(player) = players.iter().find(|p| p.id == id).cloned() else {
+            return false;
+        };
+        let n = if menu.kind() == Kind::Inventory { 4 } else { 9 };
+        let grid: Vec<Option<DeathStack>> = (1..=n)
+            .map(|s| {
+                menu.slot(s).and_then(|stack| {
+                    encode_machine_stack(stack).map(|stack| DeathStack {
+                        item: stack.item,
+                        count: stack.count,
+                        components: stack.components,
+                    })
+                })
+            })
+            .collect();
+        let snapshot = self.server_snapshot(players, host);
+        self.mods.mods.set_snapshot(snapshot);
+        self.mods.mods.set_event_tick(self.ticks);
+        self.lend_world(host);
+        let canceled =
+            self.with_machine_mods(None, |mods| mods.craft_executing(&player, &recipe, &grid));
+        self.return_world();
+        self.show_mod_output();
+        canceled
+    }
+
+    /// Not built with mods: nothing to ask.
+    #[cfg(not(feature = "mods"))]
+    pub(super) fn mod_craft_executing(
+        &mut self,
+        _host: Option<&LanHost>,
+        _gi: usize,
+        _menu: &Menu,
+    ) -> bool {
+        false
     }
 
     /// A click on the guest's inventory menu (window 0): `InventoryMenu`,
@@ -240,7 +337,8 @@ impl Game<'_> {
             .take()
             .unwrap_or_else(|| Box::new(Menu::new(Kind::Inventory)));
         let grid = host.hub.guests[gi].craft_grid.clone();
-        let changed = self.guest_menu_op(host, gi, &mut menu, |menu, env| {
+        let cursor = host.hub.guests[gi].carried.clone();
+        let (mut changed, before) = self.guest_menu_op(host, gi, &mut menu, |menu, env| {
             for (k, s) in grid.into_iter().enumerate() {
                 menu.set_slot(env, 1 + k, s);
             }
@@ -248,10 +346,18 @@ impl Game<'_> {
                 .map(|s| menu.slot(s).cloned())
                 .collect();
             let _ = menu.click(env, i32::from(p.slot), i32::from(p.button), input(p.input));
-            (0..menu.slot_count())
+            let changed: Vec<_> = (0..menu.slot_count())
                 .filter(|&s| menu.slot(s) != before[s].as_ref())
-                .collect::<Vec<_>>()
+                .collect();
+            (changed, before)
         });
+        // API 64: a taken result the mods cancel leaves the menu as it was:
+        // the grid, the result and the cursor.
+        if changed.contains(&0) && self.mod_craft_executing(Some(&*host), gi, &menu) {
+            let env = self.menu_env();
+            put_back_take(&mut menu, &env, &before, cursor);
+            changed.clear();
+        }
         let guest = &host.hub.guests[gi];
         let (uuid, name) = (guest.uuid, guest.name.clone());
         let mut result = menu.slot(0).cloned();
@@ -640,28 +746,45 @@ impl Game<'_> {
         // state, else only what the client got wrong. The whole menu after every
         // click would undo the clicks it has predicted since.
         let mut agreed = false;
+        let mut canceled = false;
         // A table that is no longer valid takes no clicks (handleContainerClick).
         if let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn)
             && !host.hub.guests[gi].spectator()
             && self.lan_table_valid(&host.hub.guests[gi], pos)
         {
-            let mut changed = self.guest_menu_op(host, gi, &mut menu, |menu, env| {
+            let cursor = host.hub.guests[gi].carried.clone();
+            let (mut changed, before) = self.guest_menu_op(host, gi, &mut menu, |menu, env| {
                 let before: Vec<_> = (0..menu.slot_count())
                     .map(|s| menu.slot(s).cloned())
                     .collect();
                 let _ = menu.click(env, i32::from(p.slot), i32::from(p.button), input(p.input));
-                (0..menu.slot_count())
+                let changed: Vec<_> = (0..menu.slot_count())
                     .filter(|&s| menu.slot(s) != before[s].as_ref())
-                    .collect::<Vec<_>>()
+                    .collect();
+                (changed, before)
             });
             let guest = &host.hub.guests[gi];
             let (uuid, name) = (guest.uuid, guest.name.clone());
             let mut result = menu.slot(0).cloned();
             let vanilla = result.clone();
+            // API 64: a taken result the mods cancel leaves the table as it
+            // was: the grid, the result and the cursor untouched.
+            if changed.contains(&0) && self.mod_craft_executing(Some(&*host), gi, &menu) {
+                canceled = true;
+                let env = self.menu_env();
+                put_back_take(&mut menu, &env, &before, cursor);
+                changed.clear();
+            }
             self.native_prepare_item_craft(uuid, &name, Some(pos), &mut result);
             if result != vanilla && !changed.contains(&0) {
                 changed.push(0);
             }
+            // A canceled take leaves the cursor as the grid change before it left it.
+            if canceled {
+                self.guest_menu_op(host, gi, &mut menu, |_, _| ());
+            }
+            // A canceled take still shows the result the grid makes.
+            let result = if canceled { before[0].clone() } else { result };
             let env = self.menu_env();
             menu.set_slot(&env, 0, result);
             agreed = p.state == state
@@ -851,5 +974,130 @@ impl Game<'_> {
         for stack in dropped {
             self.spawn_item(stack, g.position, [0.0, 0.1, 0.0], 40);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use horizon_client::{
+        banner::Banners, brewing::Brewing, crafting::Recipes, enchant::Enchantments as Enchants,
+        stations::StationRecipes,
+    };
+    use horizon_world::loot::PackOverlay;
+
+    fn stack(item: &str, count: u32) -> Option<ItemStack> {
+        Some(ItemStack {
+            item: format!("minecraft:{item}").into(),
+            count,
+            damage: 0,
+            extra: None,
+        })
+    }
+
+    fn sticks(count: u32) -> Option<ItemStack> {
+        stack("stick", count)
+    }
+
+    fn same(got: Option<&ItemStack>, want: Option<ItemStack>) -> bool {
+        got.cloned() == want
+    }
+
+    /// A crafting table's menu over the game's data (`.local/horizon-client`),
+    /// its grid making 4 sticks (`minecraft:stick`, 1x2 planks) from 2 oak
+    /// planks in slots 1 and 4, as a result pickup takes them; skipped without
+    /// that data.
+    fn with_table(test: impl FnOnce(&Env, Menu)) -> bool {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.local/horizon-client")
+            .join(horizon_core::VANILLA_VERSION);
+        if !root.join("items.json").exists() {
+            return false;
+        }
+        let items = horizon_client::items::Items::catalog(&root, &PackOverlay::NONE).unwrap();
+        let recipes = Recipes::load(&root, &items, &PackOverlay::NONE).unwrap();
+        let brewing = Brewing::load(&root, &items, &PackOverlay::NONE);
+        let banners = Banners::load(&root);
+        let station_recipes = StationRecipes::load(&root, &items, &PackOverlay::NONE);
+        let enchantments = Enchants::default();
+        let names = horizon_client::creative::Names::default();
+        let env = Env {
+            items: &items,
+            recipes: &recipes,
+            brewing: &brewing,
+            banners: &banners,
+            station_recipes: &station_recipes,
+            enchantments: &enchantments,
+            names: &names,
+            trade: None,
+            maps: None,
+            limited_crafting: false,
+            known_recipes: None,
+        };
+        // 0 result, 1..=9 grid, 10..=45 inventory and hotbar.
+        let mut menu = Menu::new(Kind::Crafting);
+        menu.creative = false;
+        menu.set_slot(&env, 1, stack("oak_planks", 1));
+        menu.set_slot(&env, 4, stack("oak_planks", 1));
+        test(&env, menu);
+        true
+    }
+
+    /// The click a cancel judges (slot 0, `PICKUP`) and what it changed.
+    fn take(env: &Env, menu: &mut Menu) -> (Vec<Option<ItemStack>>, Vec<usize>) {
+        let before: Vec<_> = (0..menu.slot_count())
+            .map(|s| menu.slot(s).cloned())
+            .collect();
+        menu.click(env, 0, 0, Input::Pickup).unwrap();
+        let changed: Vec<_> = (0..menu.slot_count())
+            .filter(|&s| menu.slot(s) != before[s].as_ref())
+            .collect();
+        (before, changed)
+    }
+
+    /// Vanilla's ResultSlot.onTake took the ingredients: 4 sticks are on the
+    /// cursor, which a cancel has to put back too (both click paths). Without
+    /// the data the test still fails, so its coverage is never skipped.
+    #[test]
+    fn a_cancelled_take_leaves_no_result_on_the_cursor() {
+        assert!(
+            with_table(|env, mut menu| {
+                let cursor = menu.carried().cloned();
+                let (before, changed) = take(env, &mut menu);
+                assert_eq!(changed, [0, 1, 4], "the result and both planks");
+                assert_eq!(menu.slot(0), None);
+                assert_eq!(menu.carried().map(|s| s.count), Some(4));
+                // lan_inventory_click / lan_crafting_click on a mod's cancel.
+                put_back_take(&mut menu, env, &before, cursor);
+                assert_eq!(menu.carried(), None, "the cursor is as it was");
+                assert!(
+                    same(menu.slot(0), sticks(4)),
+                    "the grid still makes the result"
+                );
+                for s in [1, 4] {
+                    assert!(same(menu.slot(s), stack("oak_planks", 1)));
+                }
+                // Nothing left to give: the furniture's own drop is untouched.
+                assert_eq!(menu.slot(10), None);
+            }),
+            "needs .local/horizon-client data"
+        );
+    }
+
+    /// A cancel with the result already on the cursor keeps it, and one that
+    /// changed nothing puts back the cursor it was given.
+    #[test]
+    fn put_back_take_restores_the_cursor_it_was_given() {
+        assert!(
+            with_table(|env, mut menu| {
+                let (before, _) = take(env, &mut menu);
+                put_back_take(&mut menu, env, &before, sticks(4));
+                assert!(same(menu.carried(), sticks(4)));
+                put_back_take(&mut menu, env, &before, None);
+                assert_eq!(menu.carried(), None);
+                assert!(same(menu.slot(0), sticks(4)));
+            }),
+            "needs .local/horizon-client data"
+        );
     }
 }

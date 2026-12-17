@@ -10,6 +10,10 @@ pub const API50_CALLS: usize = 64;
 pub const LOOT_TABLES: usize = 64;
 pub const LOOT_REMOVES: usize = 16;
 pub const LOOT_ADDS: usize = 8;
+/// API 64: the order a table edit applies in unless the mod sets one, and
+/// the range it may set.
+pub const LOOT_ORDER_DEFAULT: i32 = 0;
+pub const LOOT_ORDER_LIMIT: i32 = 1_000_000;
 /// One mod's modifiers on one mob, at most.
 pub const ATTRIBUTE_MODIFIERS: usize = 16;
 /// The attributes a mod reads and modifies (armor has its own store).
@@ -92,6 +96,37 @@ impl loot_tables::Host for State {
         self.loot_generation += 1;
         Ok(())
     }
+
+    fn set_table_order(&mut self, table: String, order: i32) -> Result<(), String> {
+        if !self.server {
+            return Err("server only".into());
+        }
+        if !channel_host::allowance(&mut self.loot_budget, self.snapshot.tick, API50_CALLS) {
+            return Err("at most 64 loot-tables calls per mod per tick".into());
+        }
+        if !(-LOOT_ORDER_LIMIT..=LOOT_ORDER_LIMIT).contains(&order) {
+            return Err(format!(
+                "order must be -{LOOT_ORDER_LIMIT} to {LOOT_ORDER_LIMIT}"
+            ));
+        }
+        if self.loot_edits.contains_key(&table) {
+            self.loot_orders.insert(table, order);
+        } else {
+            self.loot_orders.remove(&table);
+            return Err(format!("this mod has no edit on {table}"));
+        }
+        self.loot_generation += 1;
+        Ok(())
+    }
+}
+
+/// One mod's edit of a table, as a loot roll applies it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OrderedLootEdit {
+    /// The manifest id of the mod that made the edit.
+    pub mod_id: String,
+    pub order: i32,
+    pub edit: LootEdit,
 }
 
 /// A modifier id after the mod's prefix: 1 to 64 of a-z 0-9 _ - . /
@@ -253,6 +288,49 @@ impl Mods {
         self.loot_seen = Some(key);
         Some(edits)
     }
+    /// API 64: the running mods' edits by table, each table's edits in
+    /// apply order (their `set-table-order`, then mod id), when they changed
+    /// since the last call; a fresh `Mods` always answers.
+    pub fn take_ordered_loot_edits(&mut self) -> Option<Vec<(String, Vec<OrderedLootEdit>)>> {
+        let running = || {
+            (self.entries.iter())
+                .filter(|e| Self::has(e, crate::Capability::LootTables))
+                .filter_map(|e| Some(e.run.as_ref()?.store.data()))
+        };
+        let key = (
+            self.generation,
+            running().map(|s| s.loot_generation).sum::<u64>(),
+        );
+        if self.loot_seen == Some(key) {
+            return None;
+        }
+        let mut tables: std::collections::BTreeMap<String, Vec<OrderedLootEdit>> =
+            Default::default();
+        for s in running() {
+            for (table, edit) in &s.loot_edits {
+                let order = s
+                    .loot_orders
+                    .get(table)
+                    .copied()
+                    .unwrap_or(LOOT_ORDER_DEFAULT);
+                tables
+                    .entry(table.clone())
+                    .or_default()
+                    .push(OrderedLootEdit {
+                        mod_id: s.id.clone(),
+                        order,
+                        edit: edit.clone(),
+                    });
+            }
+        }
+        let mut edits: Vec<_> = tables.into_iter().collect();
+        for (_, list) in &mut edits {
+            // Stable: equal orders and ids (never two, one edit per mod) keep load order.
+            list.sort_by(|a, b| (a.order, &a.mod_id).cmp(&(b.order, &b.mod_id)));
+        }
+        self.loot_seen = Some(key);
+        Some(edits)
+    }
 }
 
 #[cfg(test)]
@@ -353,6 +431,44 @@ mod tests {
             set(&mut s, "minecraft:chests/a", None).unwrap();
         }
         assert!(set(&mut s, "minecraft:chests/a", None).is_err());
+    }
+
+    #[test]
+    fn api64_loot_order_needs_an_edit_and_is_bounded() {
+        let mut s = super::super::entity_tests::state();
+        let table = || "minecraft:chests/a".to_owned();
+        let order = |s: &mut State, o| loot_tables::Host::set_table_order(s, table(), o);
+        assert_eq!(order(&mut s, 3).unwrap_err(), "server only");
+        s.server = true;
+        *s.registries.lock().unwrap() = Some(Arc::new(registries()));
+        // No edit on the table yet: refused, and nothing is kept.
+        assert!(order(&mut s, 3).unwrap_err().contains("no edit"));
+        assert!(s.loot_orders.is_empty());
+        loot_tables::Host::set_table_edit(&mut s, table(), Some(edit("minecraft:diamond", 1, 1.0)))
+            .unwrap();
+        assert!(order(&mut s, LOOT_ORDER_LIMIT + 1).is_err());
+        assert!(order(&mut s, -LOOT_ORDER_LIMIT - 1).is_err());
+        order(&mut s, -LOOT_ORDER_LIMIT).unwrap();
+        assert_eq!(s.loot_orders[&table()], -LOOT_ORDER_LIMIT);
+        order(&mut s, 7).unwrap();
+        assert_eq!(s.loot_orders[&table()], 7);
+        // The order stays through a removed edit but only counts again with one.
+        loot_tables::Host::set_table_edit(&mut s, table(), None).unwrap();
+        assert_eq!(s.loot_orders[&table()], 7);
+        assert!(order(&mut s, 1).unwrap_err().contains("no edit"));
+        assert!(s.loot_orders.is_empty());
+        // Orders and edits share the 64 calls a tick. The calls above spent
+        // part of this tick's budget; a new tick starts a fresh one.
+        s.snapshot = Arc::new(Snapshot {
+            tick: s.snapshot.tick + 1,
+            ..(*s.snapshot).clone()
+        });
+        loot_tables::Host::set_table_edit(&mut s, table(), Some(edit("minecraft:diamond", 1, 1.0)))
+            .unwrap();
+        for _ in 1..API50_CALLS {
+            order(&mut s, 0).unwrap();
+        }
+        assert!(order(&mut s, 0).unwrap_err().contains("64"));
     }
 
     fn modifier(attribute: &str, id: &str, amount: f64) -> AttributeModifier {

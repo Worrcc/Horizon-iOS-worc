@@ -1591,6 +1591,18 @@ impl Game<'_> {
             }
             return;
         }
+        #[cfg(feature = "mods")]
+        // API 65: structured dispatch interception, before any routing.
+        match self.mod_command_dispatch(None, None, None, true, line) {
+            horizon_mods::DispatchDecision::Allow => {}
+            horizon_mods::DispatchDecision::Cancel => return,
+            horizon_mods::DispatchDecision::Reply(message) => {
+                if let Some(message) = message {
+                    self.console_reply(Text::literal(message));
+                }
+                return;
+            }
+        }
         let mut words = line.split_whitespace();
         let Some(command) = words.next() else {
             return;

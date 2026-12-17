@@ -91,6 +91,7 @@ impl Game<'_> {
             };
             let conn = batch.conn;
             let mod_commands = batch.mod_commands;
+            let mod_id = batch.mod_id.clone();
             let key = (conn, mod_commands.then(|| batch.mod_id.clone()));
             let budget = left.entry(key).or_insert(if mod_commands {
                 quiet::MOD_PER_TICK
@@ -116,7 +117,7 @@ impl Game<'_> {
             *budget -= 1;
             let line = batch.lines.pop_front().expect("not empty");
             let ok = if mod_commands {
-                self.run_mod_quiet_line(conn, &line)
+                self.run_mod_quiet_line(conn, &mod_id, &line)
             } else {
                 self.run_quiet_line(conn, &line)
             };
@@ -127,10 +128,22 @@ impl Game<'_> {
         }
     }
 
-    fn run_mod_quiet_line(&mut self, conn: u32, line: &str) -> bool {
+    fn run_mod_quiet_line(&mut self, conn: u32, mod_id: &str, line: &str) -> bool {
         let Some(mut host) = self.lan.take() else {
             return false;
         };
+        #[cfg(feature = "mods")]
+        {
+            // API 65: the line is the mod's own dispatch; a cancel or reply
+            // drops it quietly.
+            if !matches!(
+                self.mod_command_dispatch(None, None, Some(mod_id), false, line),
+                horizon_mods::DispatchDecision::Allow
+            ) {
+                self.lan = Some(host);
+                return false;
+            }
+        }
         let ok = self.guest_server_mod_command_quiet(&mut host, conn, line);
         self.lan = Some(host);
         ok
@@ -159,6 +172,14 @@ impl Game<'_> {
         if matches!(
             self.mod_command_executing(None, Some(uuid), command),
             horizon_mods::CommandDecision::Veto(_)
+        ) {
+            return false;
+        }
+        #[cfg(feature = "mods")]
+        // API 65: structured dispatch interception, before any routing.
+        if !matches!(
+            self.mod_command_dispatch(None, Some(uuid), None, false, command),
+            horizon_mods::DispatchDecision::Allow
         ) {
             return false;
         }

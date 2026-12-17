@@ -82,6 +82,9 @@
 //! through [`Mod::reloaded`] and [`server::ServerMod::reloaded`].
 //! Level 60 adds opt-in server login/dimension, chunk/entity lifecycle, living damage
 //! and composable loot events through [`server::WorldEventConfig`].
+//! Level 64 adds an opt-in crafting-result hook ([`server::ServerMod::craft_executing`],
+//! flag [`server::EventConfig::craft_executing`]) and
+//! [`server::loot_tables::set_table_order`] for the order of several mods' loot edits.
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
 //! column, read from the blocks; [`server::surface_block`] is its whole-column shorthand.
@@ -645,13 +648,18 @@ pub mod server {
         },
     });
 
+    pub use attachment_types::{
+        AttachmentTarget as SharedAttachmentTarget, BlockRef as SharedBlockRef,
+        ChunkRef as SharedChunkRef,
+    };
     pub use attachments::{AttachmentTarget, BlockRef, ChunkRef};
     pub use energy::EnergyPos;
     pub use exports::horizon::mods::net_events::Guest as __NetGuest;
     pub use exports::horizon::mods::server_events::{
         Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, ChunkCoord, CommandDecision,
-        DamageDecision, DeathPoint, DeathStack, Decision, Guest as __Guest, Hand as BehaviourHand,
-        LoginDecision, LootDecision, LootEdit, Registration, ServerCommand,
+        CommandDispatch, CommandSource, DamageDecision, DeathPoint, DeathStack, Decision,
+        DispatchDecision, Guest as __Guest, Hand as BehaviourHand, LoginDecision, LootDecision,
+        LootEdit, Registration, ServerCommand,
     };
     pub use exports::horizon::mods::server_reload_events::Guest as __ReloadEventsGuest;
     pub use fluids::FluidPos;
@@ -670,13 +678,14 @@ pub mod server {
         WorldTime,
     };
     pub use horizon::mods::{
-        advancements, attachments, block_entities, bossbars, channel, energy, entity_attributes,
-        fake_player, fluids, lookup, loot_tables, menus, net, registries_read, scoreboard,
-        server_hooks, teams, text, worldgen,
+        advancements, attachment_types, attachments, block_entities, bossbars, channel, energy,
+        entity_attributes, fake_player, fluids, lookup, loot_tables, menus, net, registries_read,
+        scoreboard, server_hooks, shared_attachments, teams, text, worldgen,
     };
     pub use lookup::TargetKind;
     pub use menus::MenuItem;
     pub use server_hooks::{BehaviourConfig, EventConfig, LifecycleConfig, WorldEventConfig};
+    pub use shared_attachments::SharedValue;
     // The generated WIT type cannot carry a per-type derive here.
     #[allow(clippy::derivable_impls)]
     impl Default for BehaviourConfig {
@@ -706,6 +715,8 @@ pub mod server {
                 command_executing: false,
                 item_dropped: false,
                 entity_died: false,
+                craft_executing: false,
+                command_dispatching: false,
             }
         }
     }
@@ -886,6 +897,29 @@ pub mod server {
         fn command_executing(&mut self, _player: Option<&Player>, _text: &str) -> CommandDecision {
             CommandDecision::Allow
         }
+        /// API 65: every command dispatch, before routing: vanilla and
+        /// mod-registered names, from players, mods and the console. Opt in
+        /// with `EventConfig::command_dispatching` and
+        /// [`server_hooks::set_event_hooks`]. The first cancel or reply
+        /// among the running mods wins; [`DispatchDecision::Cancel`] keeps
+        /// the command from running at all, and [`DispatchDecision::Reply`]
+        /// answers the source instead (at most 256 characters).
+        fn command_dispatching(&mut self, _dispatch: &CommandDispatch) -> DispatchDecision {
+            DispatchDecision::Allow
+        }
+        /// API 64: opt in with `EventConfig::craft_executing` and
+        /// [`server_hooks::set_event_hooks`]. `recipe` is the matched id; `grid`
+        /// is the taken grid's input, 9 slots for a table and 4 for the
+        /// inventory's. [`Decision::Cancel`] leaves grid, result and cursor as
+        /// they were.
+        fn craft_executing(
+            &mut self,
+            _player: &Player,
+            _recipe: &str,
+            _grid: &[Option<DeathStack>],
+        ) -> Decision {
+            Decision::Allow
+        }
         fn item_dropped(&mut self, _player: &Player, _stack: &DeathStack) -> Decision {
             Decision::Allow
         }
@@ -946,6 +980,10 @@ pub mod server {
         fn request(&mut self, _from: &str, _method: &str, _data: &[u8]) -> Option<Vec<u8>> {
             None
         }
+        /// API 63: a shared-attachment entry under a watched `<api>:` prefix
+        /// changed. Opt in with `server_hooks::watch_shared`; own writes are
+        /// not echoed back.
+        fn shared_changed(&mut self, _target: &SharedAttachmentTarget, _key: &str, _writer: &str) {}
         fn net_message(&mut self, _from: &str, _name: &str, _data: &[u8]) {}
         /// API 41: a watched content block with a container was ticked.
         fn machine_ticked(&mut self, _dimension: &str, _pos: BlockPos, _state: &str) {}
@@ -1252,6 +1290,22 @@ macro_rules! export_server_mod {
                     with(|m| answer = m.command_executing(player.as_ref(), &text));
                     answer
                 }
+                fn command_dispatching(
+                    dispatch: $crate::server::CommandDispatch,
+                ) -> $crate::server::DispatchDecision {
+                    let mut answer = $crate::server::DispatchDecision::Allow;
+                    with(|m| answer = m.command_dispatching(&dispatch));
+                    answer
+                }
+                fn craft_executing(
+                    player: Player,
+                    recipe: String,
+                    grid: Vec<Option<$crate::server::DeathStack>>,
+                ) -> $crate::server::Decision {
+                    let mut answer = $crate::server::Decision::Allow;
+                    with(|m| answer = m.craft_executing(&player, &recipe, &grid));
+                    answer
+                }
                 fn item_dropped(
                     player: Player,
                     stack: $crate::server::DeathStack,
@@ -1262,6 +1316,13 @@ macro_rules! export_server_mod {
                 }
                 fn entity_died(dimension: String, entity_id: i32, entity_kind: String) {
                     with(|m| m.entity_died(&dimension, entity_id, &entity_kind));
+                }
+                fn shared_changed(
+                    target: $crate::server::SharedAttachmentTarget,
+                    key: String,
+                    writer: String,
+                ) {
+                    with(|m| m.shared_changed(&target, &key, &writer));
                 }
                 fn chat_sent_filter(player: Player, text: String) -> $crate::server::ChatDecision {
                     let mut answer = $crate::server::ChatDecision::Allow;

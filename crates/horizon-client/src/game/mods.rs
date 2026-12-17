@@ -373,6 +373,15 @@ pub(super) fn vanilla_command(name: &str) -> bool {
         .any(|&c| d.nodes[c].name() == name)
 }
 
+/// A command name a mod may not take: vanilla's, and Horizon's moderation
+/// commands, which the game runs itself (`tempban`, `mute` and their lists).
+#[cfg(feature = "mods")]
+pub(super) fn reserved_command(name: &str) -> bool {
+    vanilla_command(name)
+        || super::tempban::TEMPBAN_COMMANDS.contains(&name)
+        || super::chat_filter::MUTE_COMMANDS.contains(&name)
+}
+
 /// The mods in `mods/` and the dev mods as the Mods page lists them, read from their
 /// manifests: what the startup menu shows before any mod runs (iOS opens on it).
 pub(super) fn installed_on_disk(dev: &[std::path::PathBuf]) -> Vec<mod_list::Installed> {
@@ -974,7 +983,7 @@ impl Game<'_> {
         let runs = self.mod_runs();
         self.lend_initial_mod_displays();
         self.refresh_mod_registries();
-        self.mods.mods.load_into(runs, &paths, on, vanilla_command);
+        self.mods.mods.load_into(runs, &paths, on, reserved_command);
         self.return_mod_displays();
         self.return_client_world();
         self.forget_client_world();
@@ -1424,9 +1433,9 @@ impl Game<'_> {
         for (mod_id, lines) in std::mem::take(&mut self.mods.quiet) {
             self.run_quiet_batch(&mod_id, &lines);
         }
-        for (_, lines) in std::mem::take(&mut self.mods.mod_quiet) {
+        for (mod_id, lines) in std::mem::take(&mut self.mods.mod_quiet) {
             for line in lines {
-                self.local_server_mod_command_quiet(&line);
+                self.local_server_mod_command_quiet(Some(&mod_id), &line);
             }
         }
         if !self.mods.mods.is_running() {
@@ -1454,7 +1463,7 @@ impl Game<'_> {
         self.mods.checked = Some(Instant::now());
         self.lend_client_world(true);
         self.lend_mod_displays();
-        let reloaded = self.with_mod_container(|mods| mods.reload_changed(vanilla_command));
+        let reloaded = self.with_mod_container(|mods| mods.reload_changed(reserved_command));
         self.return_mod_displays();
         self.return_client_world();
         self.forget_client_world();
@@ -3050,6 +3059,46 @@ mod frame_gate_tests {
             handed += gate.step(ms(frame), rate).unwrap_or_default();
         }
         assert_eq!(handed, elapsed);
+    }
+}
+
+#[cfg(all(test, feature = "mods"))]
+mod reserve_tests {
+    use super::*;
+
+    /// Horizon's own moderation commands are not vanilla's, yet a mod must not
+    /// take them: the game runs them itself (`tempban`, `mute`, their lists).
+    #[test]
+    fn moderation_commands_are_reserved_from_mods() {
+        for name in [
+            "tempban",
+            "tempbanlist",
+            "mute",
+            "tempmute",
+            "mutelist",
+            "unmute",
+        ] {
+            assert!(!vanilla_command(name), "{name} is not vanilla's");
+            assert!(reserved_command(name), "{name} is reserved");
+        }
+        let vanilla = vanilla::game_dispatcher().nodes[0]
+            .children
+            .iter()
+            .map(|&c| vanilla::game_dispatcher().nodes[c].name().to_owned())
+            .find(|n| {
+                ![
+                    "tempban",
+                    "tempbanlist",
+                    "mute",
+                    "tempmute",
+                    "mutelist",
+                    "unmute",
+                ]
+                .contains(&n.as_str())
+            })
+            .expect("a vanilla command");
+        assert!(reserved_command(&vanilla), "{vanilla} stays reserved");
+        assert!(!reserved_command("horizon-mod-only-command"));
     }
 }
 

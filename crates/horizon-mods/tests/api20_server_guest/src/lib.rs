@@ -8,6 +8,8 @@ mod advancements47;
 mod anim54;
 #[cfg(feature = "api50")]
 mod api50;
+#[cfg(feature = "api64")]
+mod api64;
 #[cfg(feature = "blockentities49")]
 mod blockentities49;
 #[cfg(feature = "config")]
@@ -57,6 +59,7 @@ impl ServerMod for Guest {
                 .command("events48")
                 .command("blockentities49")
                 .command("api50")
+                .command("api64")
                 .command("models51")
                 .command("text52")
                 .command("transfer53")
@@ -155,6 +158,15 @@ impl ServerMod for Guest {
     fn entity_died(&mut self, dimension: &str, id: i32, kind: &str) {
         events48::death(dimension, id, kind)
     }
+    #[cfg(feature = "api64")]
+    fn craft_executing(
+        &mut self,
+        player: &Player,
+        recipe: &str,
+        grid: &[Option<horizon_mod_sdk::server::DeathStack>],
+    ) -> horizon_mod_sdk::server::Decision {
+        api64::craft(player, recipe, grid)
+    }
     fn chat_sent_filter(
         &mut self,
         _: &Player,
@@ -248,6 +260,10 @@ impl ServerMod for Guest {
         #[cfg(feature = "api50")]
         if name == "api50" {
             return api50::run(args);
+        }
+        #[cfg(feature = "api64")]
+        if name == "api64" {
+            return api64::run(args);
         }
         #[cfg(feature = "models51")]
         if name == "models51" {

@@ -1,0 +1,7 @@
+id = "recipes_loot64"
+name = "Recipes and loot 64 fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "world", "loot-tables"]
+experimental = ["players", "world", "loot-tables"]

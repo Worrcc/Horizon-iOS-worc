@@ -322,6 +322,8 @@ impl Game<'_> {
             super::lan_entities::assign_entity_id(&mut self.next_entity, &mut r.id);
         }
         let mut kept = true;
+        #[cfg(feature = "mods")]
+        let mut spawned: Vec<(u32, String)> = Vec::new();
         while let Some((slot, id)) = self.next_unannounced() {
             self.persist.joined_mark = id;
             let (kind, at) = self.slot_kind_and_position(slot);
@@ -343,8 +345,26 @@ impl Game<'_> {
                 self.discard_slot(slot);
                 kept &= id != watch;
             } else {
-                self.wasm_entity_spawned(dimension, id, &kind, loaded_from_disk);
+                #[cfg(feature = "mods")]
+                spawned.push((id, kind.to_string()));
                 self.persist.live.push((id, kind.into_owned(), true));
+            }
+        }
+        // `wasm_entity_spawned` rebuilds the read view, so calling it per entity
+        // made a chunk's join flush quadratic. One call after the walk refreshes
+        // it; the rest of the batch shares that snapshot.
+        #[cfg(feature = "mods")]
+        if self.mods.server
+            && let Some((id, kind)) = spawned.first()
+        {
+            let dimension = self.dim.id();
+            self.wasm_entity_spawned(dimension, *id, kind, loaded_from_disk);
+            if spawned.len() > 1 {
+                self.with_machine_mods(None, |mods| {
+                    for (id, kind) in spawned.iter().skip(1) {
+                        mods.entity_spawned(dimension, *id as i32, kind, loaded_from_disk);
+                    }
+                });
             }
         }
         // Ids taken and never announced (the dragon's parts, another level's

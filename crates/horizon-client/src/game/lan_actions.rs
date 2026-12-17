@@ -3462,6 +3462,25 @@ impl Game<'_> {
                 }
                 return;
             }
+            // API 65: structured dispatch interception, before any routing.
+            match self.mod_command_dispatch(Some(host), sender, None, false, command) {
+                horizon_mods::DispatchDecision::Allow => {}
+                horizon_mods::DispatchDecision::Cancel => return,
+                horizon_mods::DispatchDecision::Reply(message) => {
+                    if let Some(message) = message {
+                        host.hub.send_to(
+                            conn,
+                            &C::SystemChat(play::SystemChat {
+                                content: horizon_client::lan::data::component_nbt(
+                                    &horizon_client::text::Text::literal(message).component(),
+                                ),
+                                overlay: false,
+                            }),
+                        );
+                    }
+                    return;
+                }
+            }
         }
         // The mods hear every command first, and may stop it.
         let mut canceled = false;

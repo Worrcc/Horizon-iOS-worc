@@ -73,8 +73,9 @@ pub use chat_host::{IncomingChat, IncomingChatDecision};
 pub use server_bindings::{
     exports::horizon::mods::server_events::{
         Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, ChunkCoord, CommandDecision,
-        DamageDecision, DeathPoint, DeathStack, Decision, Hand as BehaviourHand, LoginDecision,
-        LootDecision, LootEdit as EntityLootEdit, ServerCommand,
+        CommandDispatch, CommandSource, DamageDecision, DeathPoint, DeathStack, Decision,
+        DispatchDecision, Hand as BehaviourHand, LoginDecision, LootDecision,
+        LootEdit as EntityLootEdit, ServerCommand,
     },
     horizon::mods::entities::{
         Area as EntityArea, AttributeChange as EntityAttributeChange, Death, EffectChange,
@@ -106,6 +107,9 @@ mod machines;
 pub use machines::*;
 mod attachments_host;
 use attachments_host::AttachmentStore;
+mod shared_attachments_host;
+pub use shared_attachments_host::SharedChange;
+use shared_attachments_host::{SharedAttachments, SharedStore, shared_target, shared_watch_hit};
 mod advancements_host;
 pub use advancements_host::{
     API47_CALLS, API47_PAGE_SIZE, AdvancementOperation, AdvancementProgress, AdvancementReply,
@@ -115,7 +119,8 @@ mod block_entities_host;
 mod loot_attributes_host;
 pub use loot_attributes_host::{
     API50_CALLS, ATTRIBUTE_MODIFIERS, AttributeModifier, AttributeOperation, LOOT_ADDS,
-    LOOT_REMOVES, LOOT_TABLES, LootAddition, LootEdit, MOB_ATTRIBUTES, MobAttributes,
+    LOOT_ORDER_DEFAULT, LOOT_ORDER_LIMIT, LOOT_REMOVES, LOOT_TABLES, LootAddition, LootEdit,
+    MOB_ATTRIBUTES, MobAttributes, OrderedLootEdit,
 };
 mod fake_player_host;
 pub use block_entities_host::{
@@ -1305,6 +1310,12 @@ struct State {
     lifecycle: (bool, bool, bool),
     /// API 41: this mod's host-managed persistent values.
     attachments: AttachmentStore,
+    /// API 63: the engine-wide shared entries and this mod's budgets and
+    /// queued change notices for them.
+    shared_attachments: SharedAttachments,
+    shared_budget: (Option<u64>, usize),
+    shared_events: Vec<SharedChange>,
+    shared_allowed: bool,
     /// API 41: block ids whose machines get a tick callback.
     machine_watches: Vec<String>,
     /// API 44: where the fair 32-per-tick rotation resumes.
@@ -1344,6 +1355,8 @@ struct State {
     /// API 50: this mod's loot edits by table, their change count and the
     /// per-tick budgets of `loot-tables` and `entity-attributes`.
     loot_edits: std::collections::BTreeMap<String, LootEdit>,
+    /// API 64: this mod's edit order per table (`loot-tables.set-table-order`).
+    loot_orders: std::collections::BTreeMap<String, i32>,
     loot_generation: u64,
     loot_budget: (Option<u64>, usize),
     attribute_budget: (Option<u64>, usize),
@@ -1368,6 +1381,10 @@ pub struct Mods {
     menu_leases: machines::MenuLeases,
     /// API 39: the provider directory shared by every running mod.
     lookup: LookupDirectory,
+    /// API 63: the shared-attachment entries every capability holder reads.
+    shared: SharedAttachments,
+    /// API 63: shared-attachment changes awaiting their watchers.
+    shared_events: Vec<SharedChange>,
     displays: displays_host::DisplaySlot,
     registries: registries_host::RegistrySlot,
     /// API 44: shared energy reservations for this tick.
@@ -1921,6 +1938,10 @@ impl Mods {
             .join(crate::manifest::STORAGE_DIR)
             .join(&m.id);
         let attachment_path = AttachmentStore::path(&data_dir);
+        // API 63: this mod's earlier shared entries join the engine store.
+        if let Ok(mut shared) = self.shared.lock() {
+            shared.load(&m.id, &SharedStore::path(&data_dir));
+        }
         let state = State {
             call_budget: budget::CallBudget::default(),
             player_world: Default::default(),
@@ -1961,6 +1982,12 @@ impl Mods {
             death_drops: false,
             lifecycle: (false, false, false),
             attachments: AttachmentStore::load(&attachment_path),
+            shared_attachments: self.shared.clone(),
+            shared_budget: (None, 0),
+            shared_events: Vec::new(),
+            shared_allowed: m
+                .capabilities
+                .contains(&crate::Capability::SharedAttachments),
             machine_watches: Vec::new(),
             machine_cursor: 0,
             net_calls: self.net_calls.clone(),
@@ -1985,6 +2012,7 @@ impl Mods {
             block_entity_models: Default::default(),
             block_entity_animations: Default::default(),
             loot_edits: Default::default(),
+            loot_orders: Default::default(),
             loot_generation: 0,
             loot_budget: (None, 0),
             attribute_budget: (None, 0),
@@ -2293,6 +2321,9 @@ impl Mods {
         }
         let data = run.store.data_mut();
         self.out.append(&mut data.out);
+        if !data.shared_events.is_empty() {
+            self.shared_events.append(&mut data.shared_events);
+        }
         data.ui.drain(i, &mut self.out);
         let result = match result {
             Ok(r) => Some(r),
@@ -2310,6 +2341,16 @@ impl Mods {
                     name,
                     reason: reason.clone(),
                 });
+                // Write the mod's shared entries out before its run (and so
+                // its data dir) is cleared: a stopped mod keeps its writes.
+                let mut dirs = HashMap::new();
+                dirs.insert(
+                    run.store.data().id.clone(),
+                    run.store.data().data_dir.clone(),
+                );
+                if let Ok(shared) = self.shared.lock() {
+                    shared.save(&dirs);
+                }
                 entry.status = Status::Failed(reason);
                 entry.run = None;
                 self.generation += 1;
@@ -2979,14 +3020,27 @@ impl Mods {
             }
         }
     }
-    /// API 41: write each mod's host-managed attachments beside its storage.
+    /// API 41: write each mod's host-managed attachments beside its storage,
+    /// and API 63 each mod's shared-attachment entries.
     pub fn save_attachments(&mut self) {
+        let mut dirs = HashMap::new();
         for i in 0..self.entries.len() {
             let data = self.entries[i].run.as_ref().map(|r| {
                 let s = r.store.data();
                 (s.data_dir.clone(), s.attachments.values.len())
             });
             if let Some((dir, _)) = data {
+                dirs.insert(
+                    self.entries[i]
+                        .run
+                        .as_ref()
+                        .unwrap()
+                        .store
+                        .data()
+                        .id
+                        .clone(),
+                    dir.clone(),
+                );
                 self.entries[i]
                     .run
                     .as_ref()
@@ -2996,6 +3050,34 @@ impl Mods {
                     .attachments
                     .save(&AttachmentStore::path(&dir));
             }
+        }
+        if let Ok(shared) = self.shared.lock() {
+            shared.save(&dirs);
+        }
+    }
+    /// API 63: deliver queued shared-attachment changes to the mods watching
+    /// their prefixes, in write order, each mod in load order. Own writes are
+    /// not echoed back; at most 32 calls/mod/tick; a trap stops only its mod.
+    pub fn deliver_shared_changes(&mut self) {
+        let events = std::mem::take(&mut self.shared_events);
+        for event in events {
+            self.behaviour_decision(BehaviourFamily::SharedChanged, "", |r| {
+                if let Hooks::Server(m, _) = &r.hooks
+                    && let Some(f) = m.shared_changed
+                    && r.store.data().id != event.writer
+                    && shared_watch_hit(&r.store.data().behaviour.shared_watches, &event.key)
+                {
+                    f.call(
+                        &mut r.store,
+                        (
+                            shared_target(&event.target),
+                            event.key.clone(),
+                            event.writer.clone(),
+                        ),
+                    )?;
+                }
+                Ok(false)
+            });
         }
     }
     /// Restarts the mods whose file changed since they loaded (mod
@@ -3012,6 +3094,9 @@ impl Mods {
             any = true;
             self.generation += 1;
             self.entries[i].modified = now;
+            // Write the mod's shared entries out while its run (and so its
+            // data dir) is still known: a reload must not lose them.
+            self.save_attachments();
             self.entries[i].run = None;
             let path = self.entries[i].path.clone();
             let started = Package::read(&path).and_then(|p| {
@@ -3122,6 +3207,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     )
     .map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::attachments::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::shared_attachments::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
         |s| s,
     )
@@ -6111,6 +6201,10 @@ mod entity_tests {
             death_drops: false,
             lifecycle: (false, false, false),
             attachments: AttachmentStore::default(),
+            shared_attachments: Default::default(),
+            shared_budget: (None, 0),
+            shared_events: Vec::new(),
+            shared_allowed: false,
             machine_watches: Vec::new(),
             machine_cursor: 0,
             net_calls: Default::default(),
@@ -6135,6 +6229,7 @@ mod entity_tests {
             block_entity_models: Default::default(),
             block_entity_animations: Default::default(),
             loot_edits: Default::default(),
+            loot_orders: Default::default(),
             loot_generation: 0,
             loot_budget: (None, 0),
             attribute_budget: (None, 0),

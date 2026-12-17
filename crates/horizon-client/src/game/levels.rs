@@ -485,7 +485,12 @@ impl Game<'_> {
         {
             self.native_lifecycle_server_tick_start(running);
             #[cfg(feature = "mods")]
-            self.with_mod_displays(|mods| mods.deliver_net());
+            self.with_mod_displays(|mods| {
+                mods.deliver_net();
+                // Shared-attachment changes queued since the last tick reach
+                // their watchers here, where `deliver_net` already runs.
+                mods.deliver_shared_changes();
+            });
             #[cfg(feature = "mods")]
             {
                 let tick = self.ticks;

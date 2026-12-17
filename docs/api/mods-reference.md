@@ -28,6 +28,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `fluids` | [`fluids`](#fluids) | read and transfer fluids in shared tanks |
 | `lookup` | [`lookup`](#lookup) | see which mod provides an API for a block, item or creature |
 | `attachments` | [`attachments`](#attachments) | save its own data on blocks, chunks, worlds and creatures |
+| `shared-attachments` | [`shared-attachments`](#shared-attachments) | read and write shared data on blocks, chunks, worlds and creatures with other server mods |
 | `net` | [`net`](#net) | exchange messages with other server mods |
 | `worldgen` | [`worldgen`](#worldgen) | place registered structures in newly generated chunks |
 | `bossbars` | [`bossbars`](#bossbars) | show its own boss bars to players |
@@ -73,7 +74,7 @@ A client mod: runs in the player's game.
 
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
 
-- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
 - Exports (what the mod provides): `server-events`, `net-events`, `server-reload-events`
 
 ## World `horizon-ui-mod`
@@ -1899,6 +1900,45 @@ API 42: cross-mod messages on a Horizon server, capability `net`. Payload names 
 | `send-to-mod` | `func(to: string, name: string, data: list<u8>) -> result<_, string>` | Send to one running mod, by its manifest id. The target must have registered `name`; otherwise the message is dropped. |
 | `send-to-all` | `func(name: string, data: list<u8>) -> result<_, string>` | Send to every running mod that registered `name`, except this one. |
 
+## `attachment-types`
+
+Access: always granted.
+
+API 63: the targets shared attachments hang from. Capability-free: the `server-events.shared-changed` export mentions one, so every server mod imports this interface; keeping its own copies of the records and variant avoids pulling in the gated `attachments` interface.
+
+### record `chunk-ref`
+
+A chunk column in a dimension.
+
+| Field | Type | |
+| --- | --- | --- |
+| `dimension` | `string` |  |
+| `x` | `s32` |  |
+| `z` | `s32` |  |
+
+### record `block-ref`
+
+A block in a dimension.
+
+| Field | Type | |
+| --- | --- | --- |
+| `dimension` | `string` |  |
+| `x` | `s32` |  |
+| `y` | `s32` |  |
+| `z` | `s32` |  |
+
+### variant `attachment-target`
+
+Which object a value hangs from.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `entity` | `u32` |  |
+| `chunk` | `chunk-ref` |  |
+| `world` | `string` |  |
+| `block` | `block-ref` |  |
+
+
 ## `attachments`
 
 Access: capability `attachments`.
@@ -1941,6 +1981,33 @@ Which object a value hangs from. Entities are the content mobs' runtime ids, as 
 | --- | --- | --- |
 | `set-attachment` | `func(target: attachment-target, key: string, value: option<list<u8>>) -> result<_, string>` | Set or remove (`none`) this mod's value under `key`, at most 4096 bytes. At most 4096 keys and 4 MiB per mod in total. |
 | `attachment` | `func(target: attachment-target, key: string) -> option<list<u8>>` | This mod's value, or none. Host-managed: the guest never sees it in the object's saved NBT. |
+
+## `shared-attachments`
+
+Access: capability `shared-attachments`.
+
+API 63: typed shared persistence and sync, capability `shared-attachments` (experimental), server mods only. Entries hang from the same targets as `attachments` under a schema key `<api>:<key>`, where `<api>` is the writing mod's manifest id and `<key>` is 1..64 bytes of [a-z0-9_.-/]. Entries are visible to every mod with the capability, are saved with the writing mod's data and restored on load. A mod may write only keys under its own `<api>:` prefix; reads need no prefix. All calls, including reads and invalid attempts, share 64 attempts/mod/tick. Writes apply at once (read-your-write within the tick); there is no queue to cancel: set the entry again or remove it. A trapped watcher stops only its mod.
+
+### type `attachment-target`
+
+`type attachment-target = attachment-target`
+
+### variant `shared-value`
+
+A typed entry: a flag, a finite number, UTF-8 text or raw bytes.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `flag` | `bool` |  |
+| `number` | `f64` |  |
+| `text` | `string` |  |
+| `bytes` | `list<u8>` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `set-shared` | `func(target: attachment-target, key: string, value: option<shared-value>, sync: bool) -> result<_, string>` | Set or remove (`none`) the value under `<api>:<key>`; text at most 256 bytes, bytes at most 4096. At most 256 keys per mod, 4 MiB of values per mod in total. `sync` also sends the value to the clients watching the target; synced entries re-send on change. |
+| `shared` | `func(target: attachment-target, key: string) -> option<tuple<string, shared-value>>` | The entry's owner (manifest id) and value, whichever mod wrote it; none when no entry is under `key`. |
+| `shared-keys` | `func(target: attachment-target) -> list<string>` | This mod's keys on the target, in write order, at most 256. |
 
 ## `fluids`
 
@@ -2266,6 +2333,10 @@ What the server calls in a server mod (manifest `api = "0.3"`, experimental). On
 
 Access: exported by the mod: the game calls it.
 
+### type `attachment-target`
+
+`type attachment-target = attachment-target`
+
 ### type `player`
 
 `type player = player`
@@ -2431,8 +2502,41 @@ API 48: an optional plain-text reply to the command sender (at most 256 characte
 | `allow` |  |  |
 | `veto` | `option<string>` |  |
 
+### record `command-source`
+
+API 65: where a dispatched command came from. Exactly one of the three applies: a player's line, a mod's (`command.run-mod-quiet`), or the console.
+
+| Field | Type | |
+| --- | --- | --- |
+| `player` | `option<player>` | The player whose line it is; none for the console or a mod. |
+| `mod-id` | `option<string>` | The mod that sent the line, when the server knows its id. |
+| `console` | `bool` | The server console. |
+
+### record `command-dispatch`
+
+API 65: one command dispatch, before any routing: vanilla and mod-registered names alike, from players, mods and the console.
+
+| Field | Type | |
+| --- | --- | --- |
+| `source` | `command-source` |  |
+| `name` | `string` | The command's name, without the slash, as parsed; a line that doesn't parse never reaches mods. |
+| `args` | `string` | The raw remainder after the name, spaces included. |
+| `mod-registered` | `bool` | A running server mod registered this name. |
+
+### variant `dispatch-decision`
+
+API 65: `cancel` keeps the command from running at all; `reply` answers the source instead of running it (at most 256 characters); `allow` defers to the later mods. An `allow` after an earlier mod's cancel or reply wins nothing.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `cancel` |  |  |
+| `reply` | `option<string>` |  |
+
 | Function | Signature | What it does |
 | --- | --- | --- |
+| `shared-changed` | `func(target: attachment-target, key: string, writer: string)` | API 63: a shared-attachment entry under an `<api>:` prefix this mod watches changed. Own writes are not echoed back. Opt in with `server-hooks.watch-shared` (at most 16 prefixes); at most 32 calls/mod/tick, bounded fuel, delivered in write order; a trap stops only this mod. |
+| `craft-executing` | `func(player: player, recipe: string, grid: list<option<death-stack>>) -> decision` | API 64: a player is about to take a crafting grid's result slot (the crafting table, the inventory's 2x2 grid, or a recipe-book click with "craft once"). `recipe` is the id the server matched; `grid` is that grid's input in slot order, 9 for a table and 4 for the inventory, one entry per grid slot. Opt in with event-config's `craft-executing` flag, which this Horizon leaves off for packages built before it. Load order, at most 32 calls/mod/tick, bounded fuel, missing exports silent; a trap stops only its mod. `cancel` leaves the grid, the result and the cursor as they were: the player takes nothing. |
 | `player-logging-in` | `func(name: string, address: string) -> login-decision` | API 60: optional, world capability and set-world-hooks opt-in. Load order; first deny wins. Reasons must be nonempty, <=256 chars, without controls. Missing exports, exhausted budgets and traps allow; a trap stops only its mod. |
 | `player-changed-dimension` | `func(player: player, from: string, to: string, at: death-point)` | API 60: after arrival, not respawn within the same dimension. |
 | `chunk-loaded` | `func(dimension: string, chunk: chunk-coord, generated: bool)` | API 60: actual server chunk admission, before saved entities; not a client send. |
@@ -2463,6 +2567,7 @@ API 48: an optional plain-text reply to the command sender (at most 256 characte
 | `channel-message` | `func(player: player, name: string, data: list<u8>)` | API level 28: channel capability, only this mod id's messages (32/tick). |
 | `player-damage` | `func(player: player, attacker: option<s32>, amount: f32, damage-type: string) -> damage-decision` | API 48: before player damage. Attacker is a server entity id, if known. Opt in via event-config; 32 calls/mod/tick, bounded fuel, failures allow. |
 | `command-executing` | `func(player: option<player>, text: string) -> command-decision` | API 48: before command dispatch, without the slash. None means a non-player source. |
+| `command-dispatching` | `func(dispatch: command-dispatch) -> dispatch-decision` | API 65: before every command dispatch, structured. Opt in with event-config's command-dispatching flag; leave that false when the mod also sets command-executing, or one dispatch reaches both. Mods are called in load order, at most 32 calls/mod/tick, bounded fuel; a failure allows. The first cancel or reply stops the walk: later mods hear nothing of that dispatch. |
 | `item-dropped` | `func(player: player, stack: death-stack) -> decision` | API 48: before a player's stack enters the world; cancel preserves the stack. |
 | `entity-died` | `func(dimension: string, entity-id: s32, entity-kind: string)` | API 48: a living entity died, after death cancellation checks; observation only. |
 | `item-picked-up` | `func(player: player, item: string) -> decision` | API 29: general hooks use flags without watched ids. |
@@ -2551,6 +2656,8 @@ API 48: independent general-event flags; all false by default.
 | `command-executing` | `bool` |  |
 | `item-dropped` | `bool` |  |
 | `entity-died` | `bool` |  |
+| `craft-executing` | `bool` | API 64: `server-events.craft-executing`; every package sets it explicitly, and false costs the mod no guest calls. |
+| `command-dispatching` | `bool` | API 65: `server-events.command-dispatching`; every package sets it explicitly, and false costs the mod no guest calls. |
 
 | Function | Signature | What it does |
 | --- | --- | --- |
@@ -2561,6 +2668,7 @@ API 48: independent general-event flags; all false by default.
 | `set-world-hooks` | `func(config: world-event-config)` | API 60: world capability, server only. Replace flags; 32 calls/mod/family/tick, bounded event fuel, load order, missing exports silent, failure isolated per mod. |
 | `set-event-hooks` | `func(config: event-config)` | Replace general-event flags; each family has 32 calls/mod/tick and bounded fuel. |
 | `set-behaviour-hooks` | `func(config: behaviour-config)` | API 29: replace the opt-in flags; disabled flags cost no guest calls. |
+| `watch-shared` | `func(prefixes: list<string>) -> result<_, string>` | API 63: watch other mods' shared-attachment writes under these `<api>:` prefixes: mod ids, at most 16, each 1..64 bytes of [a-z0-9_.-]. Replaces the list atomically; invalid input leaves the previous list intact. May be set during init. |
 | `watch-blocks` | `func(ids: list<string>) -> result<_, string>` | Exact resource ids or namespace:*, at most 64. No global wildcard. Replaces the list atomically; invalid input leaves the previous list intact. |
 | `watch-items` | `func(ids: list<string>) -> result<_, string>` | Replace item id filters atomically, with the same bounds as watch-blocks. |
 
@@ -2908,7 +3016,7 @@ API level 28: optional client export, gated by capability `channel`.
 
 ## `text`
 
-Access: not granted by any capability.
+Access: always granted.
 
 API 52: text helpers that need no capability.
 
@@ -3140,6 +3248,7 @@ API 50, experimental. Requires capability and experimental opt-in `loot-tables`.
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `set-table-edit` | `func(table: string, edit: option<loot-edit>) -> result<_, string>` | Set this mod's edit of a loaded loot table (`minecraft:chests/simple_dungeon`), replacing its earlier one; none removes it. At most 64 tables per mod. Errors: an unknown table or item, a count or chance out of range. |
+| `set-table-order` | `func(table: string, order: s32) -> result<_, string>` | API 64: where this mod's edit of a table lands among the mods that edit it: lower applies first, equal orders by mod id. Default 0. Set it when the mod has an edit on the table; the order stays when the edit is removed. Applies from the next roll; shares set-table-edit's 64 calls per mod per tick. Errors: orders outside -1000000..=1000000, or a table the mod has no edit on. |
 
 ## `entity-attributes`
 

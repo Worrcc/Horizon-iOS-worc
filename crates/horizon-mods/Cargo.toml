@@ -39,6 +39,9 @@ libc = { version = "0.2", optional = true }
 # A component made for a newer Horizon, from the WIT alone (tests/sandbox.rs).
 wit-component = { version = "0.254", features = ["dummy-module"] }
 wit-parser = "0.254"
+# A component whose optional export is genuinely absent (tests/command65.rs).
+wat = "1.254"
+wasmprinter = "0.254"
 
 [features]
 # Loads and runs mods (the game's `mods` feature); without it only manifests,

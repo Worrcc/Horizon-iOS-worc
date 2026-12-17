@@ -9,6 +9,8 @@ impl Default for EventConfig {
             command_executing: false,
             item_dropped: false,
             entity_died: false,
+            craft_executing: false,
+            command_dispatching: false,
         }
     }
 }
@@ -79,6 +81,71 @@ impl Mods {
             Ok(false)
         });
         answer
+    }
+
+    /// API 65: mods in load order; the first cancel or reply stops the walk
+    /// and later mods hear nothing. A reply over 256 characters or with
+    /// control characters is discarded while keeping the stop, as a
+    /// command-executing veto is; the dispatch then runs no command and
+    /// answers nothing. A failure allows and the walk goes on.
+    pub fn command_dispatching(&mut self, dispatch: &CommandDispatch) -> DispatchDecision {
+        let mut answer = DispatchDecision::Allow;
+        let mut stopped = false;
+        self.behaviour_decision(BehaviourFamily::CommandDispatch, "", |r| {
+            if stopped || !matches!(answer, DispatchDecision::Allow) {
+                return Ok(true);
+            }
+            if let Hooks::Server(m, _) = &r.hooks
+                && let Some(f) = m.command_dispatching
+            {
+                let (decision,) = f.call(&mut r.store, (dispatch.clone(),))?;
+                match decision {
+                    DispatchDecision::Allow => {}
+                    DispatchDecision::Cancel => {
+                        answer = DispatchDecision::Cancel;
+                        stopped = true;
+                    }
+                    DispatchDecision::Reply(message) => {
+                        let message = message.filter(|text| {
+                            let valid =
+                                text.chars().count() <= 256 && !text.chars().any(char::is_control);
+                            if !valid {
+                                log::warn!(
+                                    "Horizon: mod {} invalid command reply; discarding it",
+                                    r.store.data().id
+                                );
+                            }
+                            valid
+                        });
+                        answer = message.map_or(DispatchDecision::Cancel, |text| {
+                            DispatchDecision::Reply(Some(text))
+                        });
+                        stopped = true;
+                    }
+                }
+            }
+            Ok(stopped)
+        });
+        answer
+    }
+
+    /// API 64: the first cancel wins; the rest are not called. Load order.
+    pub fn craft_executing(
+        &mut self,
+        player: &ServerPlayer,
+        recipe: &str,
+        grid: &[Option<DeathStack>],
+    ) -> bool {
+        self.behaviour_decision(BehaviourFamily::CraftExecuting, "", |r| {
+            if let Hooks::Server(m, _) = &r.hooks
+                && let Some(f) = m.craft_executing
+            {
+                let (decision,) =
+                    f.call(&mut r.store, (player.clone(), recipe.into(), grid.to_vec()))?;
+                return Ok(decision == Decision::Cancel);
+            }
+            Ok(false)
+        })
     }
 
     /// True cancels the drop; the engine retains ownership of the original stack.

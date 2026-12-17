@@ -110,7 +110,8 @@ fn access(interface: &str, exported: bool) -> String {
     // `browser` `ui`'s.
     match Capability::of_import(&format!("horizon:mods/{interface}@0.1.0")) {
         Ok(Some(c)) => format!("capability `{c}`"),
-        _ => "not granted by any capability".into(),
+        Ok(None) => "always granted".into(),
+        Err(_) => "not granted by any capability".into(),
     }
 }
 
