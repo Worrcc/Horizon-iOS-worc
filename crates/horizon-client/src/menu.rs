@@ -1318,6 +1318,12 @@ impl Menu {
         self.put(env, i, stack);
     }
 
+    /// Sets the cursor stack directly (crafted-result restore in the LAN
+    /// crafting path); the cursor is not a slot, so `set_slot` can't reach it.
+    pub fn set_carried(&mut self, stack: Option<ItemStack>) {
+        self.carried = stack;
+    }
+
     pub fn player_item(&self, i: usize) -> Option<&ItemStack> {
         self.containers[PLAYER][i].as_ref()
     }
