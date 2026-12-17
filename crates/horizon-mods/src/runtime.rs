@@ -2320,11 +2320,16 @@ impl Mods {
             }
         }
         let data = run.store.data_mut();
-        self.out.append(&mut data.out);
-        if !data.shared_events.is_empty() {
-            self.shared_events.append(&mut data.shared_events);
+        if result.is_ok() {
+            self.out.append(&mut data.out);
+            if !data.shared_events.is_empty() {
+                self.shared_events.append(&mut data.shared_events);
+            }
+            data.ui.drain(i, &mut self.out);
+        } else {
+            data.out.clear();
+            data.shared_events.clear();
         }
-        data.ui.drain(i, &mut self.out);
         let result = match result {
             Ok(r) => Some(r),
             Err(e) => {

@@ -243,6 +243,35 @@ fn http_response_export_is_optional() {
     assert_eq!(mods.entries()[0].status, Status::Running);
 }
 
+#[test]
+fn http_response_trap_stops_mod_and_discards_callback_output() {
+    let _guard = HTTP_TEST_LOCK.lock().unwrap();
+    set_http_fetcher(Some(fixture_http_response));
+    let mut mods = load(fixture());
+    assert!(mods.command("client_http_trap"));
+    let mut outputs = Vec::new();
+    for tick in 0..200 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        mods.tick(tick);
+        outputs.extend(mods.drain());
+        if mods.entries()[0].status != Status::Running {
+            break;
+        }
+    }
+    set_http_fetcher(None);
+    assert!(
+        !outputs
+            .iter()
+            .any(|item| matches!(item, Output::Chat { .. }))
+    );
+    assert!(
+        outputs
+            .iter()
+            .any(|item| matches!(item, Output::Stopped { .. }))
+    );
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+}
+
 fn leb(mut n: usize, out: &mut Vec<u8>) {
     loop {
         let byte = (n & 127) as u8;

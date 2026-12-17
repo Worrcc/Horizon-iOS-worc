@@ -1359,7 +1359,8 @@
     "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/fixture_client.rs::http_response_export_receives_async_fixture_result",
-     "crates/horizon-mods/tests/fixture_client.rs::http_response_export_is_optional"
+     "crates/horizon-mods/tests/fixture_client.rs::http_response_export_is_optional",
+     "crates/horizon-mods/tests/fixture_client.rs::http_response_trap_stops_mod_and_discards_callback_output"
     ]
    }
   }

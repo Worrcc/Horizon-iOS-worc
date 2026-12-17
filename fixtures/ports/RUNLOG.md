@@ -13,4 +13,4 @@ Digests change when the host revision or toolchain changes; re-run to refresh.
 | shared-b | shared_b.hmod | 53 | c9edd4ece0c4ffa456292f42179e6dd7aa51f68b9cbbc6d92ef30178fb837a71 |
 
 Desktop Pulley and iPhone runs of these artifacts: pending (not performed).
-The client fixture now requests its allowlisted HTTPS host; `fixture_client.rs::http_response_export_receives_async_fixture_result` covers asynchronous `http-events.response` delivery, and `http_response_export_is_optional_for_older_components` covers an older component without the listener. Both use the offline fetcher seam.
+The client fixture now requests its allowlisted HTTPS host; `fixture_client.rs::http_response_export_receives_async_fixture_result` covers asynchronous `http-events.response` delivery, and `http_response_export_is_optional` covers an older component without the listener. Both use the offline fetcher seam.

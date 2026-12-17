@@ -1,4 +1,7 @@
 use horizon_mod_sdk::{HttpEventOutcome, Mod, Registration, chat, game, http, input};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static TRAP_HTTP_RESPONSE: AtomicBool = AtomicBool::new(false);
 
 struct Client;
 
@@ -13,7 +16,8 @@ impl Mod for Client {
                 .command("client_button")
                 .command("client_remove")
                 .command("client_poll")
-                .command("client_http"),
+                .command("client_http")
+                .command("client_http_trap"),
         ))
     }
 
@@ -54,6 +58,10 @@ impl Mod for Client {
             "client_http" => {
                 http::get("https://example.com/result", 0).map_err(|e| format!("{e:?}"))?;
             }
+            "client_http_trap" => {
+                TRAP_HTTP_RESPONSE.store(true, Ordering::Relaxed);
+                http::get("https://example.com/result", 0).map_err(|e| format!("{e:?}"))?;
+            }
             _ => {}
         }
         Ok(None)
@@ -74,6 +82,9 @@ impl Mod for Client {
                 "http {id} {}",
                 String::from_utf8_lossy(&response.body)
             ));
+            if TRAP_HTTP_RESPONSE.swap(false, Ordering::Relaxed) {
+                panic!("fixture HTTP callback trap");
+            }
         }
     }
 }
