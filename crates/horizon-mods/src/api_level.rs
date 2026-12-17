@@ -7,13 +7,18 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 66;
+pub const LEVEL: u32 = 67;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 304] = [
+pub const FUNCTIONS: [(&str, u32); 309] = [
+    ("messaging.cancel", 67),
+    ("messaging.define-packet", 67),
+    ("messaging.send", 67),
+    ("messaging.send-to", 67),
+    ("messaging.subscribe", 67),
     ("client-chat.send", 66),
     ("client-chat.send-command", 66),
     ("client-hud.set-layer", 66),
@@ -321,7 +326,9 @@ pub const FUNCTIONS: [(&str, u32); 304] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 32] = [
+pub const EVENT_EXPORTS: [(&str, u32); 34] = [
+    ("messaging-events.message", 67),
+    ("messaging-events.outgoing", 67),
     ("client-chat-events.incoming", 66),
     ("client-hud-events.frame", 66),
     ("server-events.command-dispatching", 65),
@@ -355,7 +362,8 @@ pub const EVENT_EXPORTS: [(&str, u32); 32] = [
     ("server-events.item-dropped", 48),
     ("server-events.entity-died", 48),
 ];
-pub const EVENT_TYPES: [(&str, u32); 13] = [
+pub const EVENT_TYPES: [(&str, u32); 14] = [
+    ("messaging.field-kind", 67),
     ("client-chat-events.chat-decision", 66),
     ("server-events.command-dispatch", 65),
     ("server-events.command-source", 65),
@@ -512,10 +520,7 @@ mod tests {
             assert_eq!(needed(["game.world-id", name]), (65, Some(name)));
         }
         // The API 48 hook and its type keep their shape and level.
-        assert_eq!(
-            needed(["server-events.command-executing"]),
-            (48, Some("server-events.command-executing"))
-        );
+        assert_eq!(needed(["server-events.command-executing"]), (48, Some("server-events.command-executing")));
         assert_eq!(level_of("server-events.command-decision"), Some(48));
         assert_eq!(needed(["server-events.craft-executing"]), (64, Some("server-events.craft-executing")));
     }

@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 66,
+ "reviewed_api_level": 67,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -1323,6 +1323,13 @@
     "Architectury network"
    ],
    "symbols": [
+    "messaging.define-packet",
+    "messaging.subscribe",
+    "messaging.send",
+    "messaging.send-to",
+    "messaging.cancel",
+    "messaging-events.message",
+    "messaging-events.outgoing",
     "channel.send",
     "net.register",
     "net.send-to-mod"
@@ -1333,13 +1340,14 @@
     "modify"
    ],
    "gates": [
+    "shared-messaging",
     "channel",
     "net"
    ],
-   "api_floor": 42,
+   "api_floor": 67,
    "status": "partial",
-   "limitations": "Mod-scoped channel; cross-mod server messages separate; not raw packet parity.",
-   "residual": "Out of scope: raw packet parity.",
+   "limitations": "Typed names reuse the mod-scoped channel transport and validate payload schemas; client action packets can be cancelled. Packet schemas are not version-negotiated at handshake, server-side action cancellation has no active hook, and local prediction may already have run before a packet is refused.",
+   "residual": "No raw packet access, schema-version negotiation or server action cancellation.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/gap-services",
    "test": {
@@ -1347,7 +1355,10 @@
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::api28_client_channel_checks_peers_size_scope_and_tick_budget",
      "crates/horizon-mods/tests/afterlight36/mod.rs::api42_net_registers_sends_and_delivers",
-     "crates/horizon-mods/tests/gap_services.rs::send_to_mod_delivers_registered_message_and_enforces_payload_bound"
+     "crates/horizon-mods/tests/gap_services.rs::send_to_mod_delivers_registered_message_and_enforces_payload_bound",
+     "crates/horizon-mods/tests/hook_catalog.rs::messaging_is_an_additive_world_for_legacy_components",
+     "crates/horizon-mods/src/runtime/messaging_host.rs::payload_schema_rejects_truncation_bad_presence_and_trailing_bytes",
+     "crates/horizon-mods/src/runtime/messaging_host.rs::action_callback_only_names_the_documented_action_packets"
     ]
    }
   },

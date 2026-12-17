@@ -104,6 +104,18 @@ wit_bindgen::generate!({
     default_bindings_module: "horizon_mod_sdk",
 });
 
+/// API 67 messaging import and callback types. The host supplies this
+/// interface only to components that request `messaging`.
+pub mod messaging_api {
+    wit_bindgen::generate!({
+        path: "wit", world: "messaging-host", pub_export_macro: true,
+        export_macro_name: "__export_messaging_host",
+        default_bindings_module: "horizon_mod_sdk::messaging_api",
+    });
+}
+pub use messaging_api::exports::horizon::mods::messaging_events::Guest as __MessagingEventsGuest;
+pub use messaging_api::horizon::mods::messaging;
+
 pub use exports::horizon::mods::channel_events::Guest as __ChannelEventsGuest;
 pub use exports::horizon::mods::chat_events::{
     Decision as IncomingChatDecision, Guest as __ChatEventsGuest, Incoming as IncomingChat,
@@ -407,6 +419,13 @@ pub trait Mod: Sized + 'static {
     /// trap or work overrun lets the frame draw without this mod and stops
     /// it, layers and all.
     fn hud_frame(&mut self, _stage: client_hud::Stage) {}
+    /// API 67, capability `shared-messaging`: a subscribed, schema-valid
+    /// message from this mod's negotiated channel.
+    fn messaging_message(&mut self, _packet: u64, _name: &str, _data: &[u8]) {}
+    /// API 67: return true to cancel the named local action.
+    fn messaging_outgoing(&mut self, _name: &str) -> bool {
+        false
+    }
     /// API 57: the answer to `http::get` (capability `http`).
     fn http_response(&mut self, _id: u32, _outcome: HttpEventOutcome) {}
     /// API 58: extra tooltip lines under a hovered item. Called only after
@@ -563,6 +582,16 @@ macro_rules! export_mod {
                     })
                 }
             }
+            impl $crate::__MessagingEventsGuest for Export {
+                fn message(packet: u64, name: String, data: Vec<u8>) {
+                    with(|m| $crate::Mod::messaging_message(m, packet, &name, &data))
+                }
+                fn outgoing(name: String) -> bool {
+                    let mut cancel = false;
+                    with(|m| cancel = $crate::Mod::messaging_outgoing(m, &name));
+                    cancel
+                }
+            }
             impl $crate::__ClientEventsGuest for Export {
                 fn start_tick(tick: u64) {
                     with(|m| $crate::Mod::start_tick(m, tick))
@@ -663,6 +692,8 @@ macro_rules! export_mod {
             $crate::client_chat::__export_client_chat_host!(Export);
             #[cfg(target_arch = "wasm32")]
             $crate::client_hud::__export_hud_host!(Export);
+            #[cfg(target_arch = "wasm32")]
+            $crate::messaging_api::__export_messaging_host!(Export);
             #[cfg(not(target_arch = "wasm32"))]
             let _ = (
                 <Export as $crate::__Guest>::init,
@@ -671,6 +702,7 @@ macro_rules! export_mod {
                 <Export as $crate::__ContainerClicksGuest>::veto,
                 <Export as $crate::__ClientChatEventsGuest>::incoming,
                 <Export as $crate::__ClientHudEventsGuest>::frame,
+                <Export as $crate::__MessagingEventsGuest>::message,
             );
         };
     };
@@ -909,6 +941,11 @@ pub mod server {
         fn init() -> Result<(Self, Registration), String>;
         /// Every server tick, when [`Registration::tick`] is set.
         fn tick(&mut self, _tick: u64) {}
+        /// API 67, capability `shared-messaging`: a subscribed message.
+        fn messaging_message(&mut self, _packet: u64, _name: &str, _data: &[u8]) {}
+        fn messaging_outgoing(&mut self, _name: &str) -> bool {
+            false
+        }
         /// API 60: world capability and set-world-hooks opt-in.
         #[allow(clippy::too_many_arguments)]
         fn player_logging_in(&mut self, _name: &str, _address: &str) -> LoginDecision {
@@ -1345,6 +1382,16 @@ macro_rules! export_server_mod {
                     with(|m| m.net_message(&from, &name, &data));
                 }
             }
+            impl $crate::__MessagingEventsGuest for Export {
+                fn message(packet: u64, name: String, data: Vec<u8>) {
+                    with(|m| $crate::server::ServerMod::messaging_message(m, packet, &name, &data))
+                }
+                fn outgoing(name: String) -> bool {
+                    let mut cancel = false;
+                    with(|m| cancel = $crate::server::ServerMod::messaging_outgoing(m, &name));
+                    cancel
+                }
+            }
             impl $crate::server::__Guest for Export {
                 fn init() -> Result<Registration, String> {
                     let (m, registration) = <$t as ServerMod>::init()?;
@@ -1670,6 +1717,8 @@ macro_rules! export_server_mod {
             }
             #[cfg(target_arch = "wasm32")]
             $crate::server::__export_horizon_server_mod!(Export);
+            #[cfg(target_arch = "wasm32")]
+            $crate::messaging_api::__export_messaging_host!(Export);
             #[cfg(not(target_arch = "wasm32"))]
             let _ = <Export as $crate::server::__Guest>::init;
         };

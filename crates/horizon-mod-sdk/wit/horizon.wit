@@ -3258,6 +3258,38 @@ interface channel-events {
     message: func(name: string, data: list<u8>);
 }
 
+/// API 67: validated mod packets over the negotiated channel transport.
+interface messaging {
+    enum side { client, server }
+    enum field-kind { byte, short, int, long, signed-byte, signed-short, signed-int, signed-long, boolean, float, double, text, raw-bytes, uuid }
+    record packet-field { name: string, kind: field-kind, repeated: bool, optional: bool }
+    /// Register a name in this mod's negotiated channel, with at most 32
+    /// unique fields. Values are big-endian; fixed-width kinds use their
+    /// named width, text/raw-bytes have a big-endian u32 byte length,
+    /// optional fields have a 0/1 presence byte, and repeated fields have
+    /// a big-endian u16 count before their values. No trailing bytes allowed.
+    define-packet: func(name: string, direction: side, fields: list<packet-field>) -> result<_, string>;
+    /// Subscribe to packet names registered by this mod.
+    subscribe: func(names: list<string>) -> result<_, string>;
+    /// Send client to server, or server to every online peer.
+    send: func(name: string, data: list<u8>) -> result<_, string>;
+    /// Server only: send to an online player's UUID or exact name.
+    send-to: func(player: string, name: string, data: list<u8>) -> result<_, string>;
+    /// Server only: cancel a cancellable action observed this tick.
+    cancel: func(packet: u64) -> result<_, string>;
+}
+
+/// API 67: optional messaging callbacks.
+interface messaging-events {
+    /// A validated packet delivered by the negotiated channel.
+    message: func(packet: u64, name: string, data: list<u8>);
+    /// Return true to refuse the local player's PlayerAction, Interact,
+    /// UseItemOn or UseItem packet; movement, chat and session packets are
+    /// outside this hook. A trap or work overrun allows the action and stops
+    /// the mod, discarding outputs from that callback.
+    outgoing: func(name: string) -> bool;
+}
+
 /// API 52: text helpers that need no capability.
 interface text {
     /// Replaces `%name%` and `${name}` in `template` with the value of `name`
@@ -3377,6 +3409,12 @@ world channel-host {
     import channel;
     import server-hooks;
     export channel-events;
+}
+
+/// The game's additive shared-messaging imports and optional export.
+world messaging-host {
+    import messaging;
+    export messaging-events;
 }
 
 /// A client mod: runs in the player's game.

@@ -8,6 +8,10 @@ pub const CHANNEL_DATA: usize = 65536;
 pub const CHANNEL_MESSAGES: usize = 32;
 /// Mod id -> online peer UUIDs; a client's server peer uses the empty string.
 pub type ChannelPeers = HashMap<String, Vec<String>>;
+fn can_use_channel_transport(capabilities: &[crate::Capability]) -> bool {
+    capabilities.contains(&crate::Capability::Channel)
+        || capabilities.contains(&crate::Capability::SharedMessaging)
+}
 
 pub(super) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> {
     channel::add_to_linker::<State, HasSelf<State>>(linker, |s| s)?;
@@ -22,7 +26,7 @@ pub(super) fn callback(
     let function = instance.get_export_index(&mut *store, Some(&interface), "message")?;
     instance.get_typed_func(store, function).ok()
 }
-fn name_ok(name: &str) -> bool {
+pub(super) fn name_ok(name: &str) -> bool {
     (1..=64).contains(&name.len())
         && name.bytes().all(|b| {
             b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'/' | b'-')
@@ -110,7 +114,7 @@ impl server_hooks::Host for State {
     }
 }
 impl State {
-    fn channel_send(
+    pub(super) fn channel_send(
         &mut self,
         player: Option<String>,
         name: String,
@@ -175,6 +179,43 @@ impl channel::Host for State {
     }
 }
 impl Mods {
+    /// Ask opted-in client mods whether this local action should be refused.
+    pub fn messaging_outgoing(&mut self, name: &str) -> bool {
+        if !super::messaging_host::action_name_ok(name) {
+            return false;
+        }
+        let tick = self.snapshot.tick;
+        for i in 0..self.entries.len() {
+            if !self.entries[i]
+                .manifest
+                .as_ref()
+                .is_some_and(|m| m.capabilities.contains(&crate::Capability::SharedMessaging))
+            {
+                continue;
+            }
+            let Some(r) = self.entries[i].run.as_mut() else {
+                continue;
+            };
+            if r.hooks.server().is_some() || r.store.data().messaging_outgoing.is_none() {
+                continue;
+            }
+            let callback = r.store.data().messaging_outgoing.unwrap();
+            if self.call(i, FUEL_EVENT, |r| {
+                if !allowance(&mut r.store.data_mut().messaging_outgoing_budget, tick, 32) {
+                    return Err(wasmtime::Error::msg(
+                        "at most 32 messaging outgoing callbacks per mod per tick",
+                    ));
+                }
+                let (cancel,) = callback.call(&mut r.store, (name.to_owned(),))?;
+                Ok(cancel)
+            }) == Some(true)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Running mods that can receive channels; used for peer negotiation.
     pub fn channel_mods(&self) -> Vec<String> {
         self.entries
@@ -183,7 +224,7 @@ impl Mods {
                 e.run.is_some()
                     && e.manifest
                         .as_ref()
-                        .is_some_and(|m| m.capabilities.contains(&crate::Capability::Channel))
+                        .is_some_and(|m| can_use_channel_transport(&m.capabilities))
             })
             .filter_map(|e| e.manifest.as_ref().map(|m| m.id.clone()))
             .collect()
@@ -193,6 +234,7 @@ impl Mods {
         &mut self,
         id: &str,
         player: Option<&ServerPlayer>,
+        packet: u64,
         name: &str,
         data: &[u8],
     ) {
@@ -202,7 +244,8 @@ impl Mods {
         let Some(i) = self.entries.iter().position(|e| {
             e.run.is_some()
                 && e.manifest.as_ref().is_some_and(|m| {
-                    m.id == id && m.capabilities.contains(&crate::Capability::Channel)
+                    m.id == id
+                        && can_use_channel_transport(&m.capabilities)
                 })
         }) else {
             return;
@@ -218,6 +261,21 @@ impl Mods {
         {
             return;
         }
+        let messaging = r.store.data().packet_subscriptions.contains(name)
+            && r.store
+                .data()
+                .packet_schemas
+                .get(name)
+                .is_some_and(|schema| {
+                    schema.direction
+                        == if player.is_some() {
+                            super::messaging_host::Side::Client
+                        } else {
+                            super::messaging_host::Side::Server
+                        }
+                        && super::messaging_host::valid_payload(&schema.fields, data)
+                })
+            && r.store.data().messaging_callback.is_some();
         self.call(i, FUEL_EVENT, |r| {
             if let (Hooks::Server(m, _), Some(p)) = (&r.hooks, player) {
                 if let Some(f) = m.channel {
@@ -225,6 +283,11 @@ impl Mods {
                 }
             } else if let Some(f) = r.store.data().channel_callback {
                 f.call(&mut r.store, (name.into(), data.to_vec()))?;
+            }
+            if messaging {
+                if let Some(f) = r.store.data().messaging_callback {
+                    f.call(&mut r.store, (packet, name.into(), data.to_vec()))?;
+                }
             }
             Ok(())
         });
@@ -279,5 +342,17 @@ impl Mods {
             }
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_messaging_uses_the_negotiated_channel_transport() {
+        assert!(can_use_channel_transport(&[crate::Capability::SharedMessaging]));
+        assert!(can_use_channel_transport(&[crate::Capability::Channel]));
+        assert!(!can_use_channel_transport(&[]));
     }
 }

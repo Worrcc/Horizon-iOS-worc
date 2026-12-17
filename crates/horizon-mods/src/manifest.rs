@@ -176,9 +176,11 @@ pub enum Capability {
     /// stages the mod hears per frame (client mods; interface `client-hud`,
     /// experimental).
     ClientHud,
+    /// API 67: typed messages over the negotiated channel transport.
+    SharedMessaging,
 }
 impl Capability {
-    pub const ALL: [Capability; 36] = [
+    pub const ALL: [Capability; 37] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -215,6 +217,7 @@ impl Capability {
         Capability::Http,
         Capability::ClientChat,
         Capability::ClientHud,
+        Capability::SharedMessaging,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -241,6 +244,7 @@ impl Capability {
                 | Capability::FakePlayer
                 | Capability::LootTables
                 | Capability::EntityAttributes
+                | Capability::SharedMessaging
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -282,6 +286,7 @@ impl Capability {
             Capability::Http => "http",
             Capability::ClientChat => "client-chat",
             Capability::ClientHud => "client-hud",
+            Capability::SharedMessaging => "messaging",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -317,6 +322,7 @@ impl Capability {
                 | Capability::Http
                 | Capability::ClientChat
                 | Capability::ClientHud
+                | Capability::SharedMessaging
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -373,6 +379,9 @@ impl Capability {
             Capability::ClientHud => {
                 "draw under, over and around your game's heads-up display, chat and screens"
             }
+            Capability::SharedMessaging => {
+                "send typed, size-limited messages to the server and its players"
+            }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::SharedAttachments => {
@@ -424,6 +433,12 @@ impl Capability {
         if matches!(interface, "server-hooks" | "menus") {
             return Ok(Some(Capability::World));
         }
+        if interface == "messaging" {
+            return Ok(Some(Capability::SharedMessaging));
+        }
+        if interface == "messaging-events" {
+            return Ok(Some(Capability::SharedMessaging));
+        }
         Capability::ALL
             .into_iter()
             .filter(|c| *c != Capability::Registries)
@@ -471,6 +486,7 @@ impl fmt::Display for Capability {
             Capability::Http => "http",
             Capability::ClientChat => "client-chat",
             Capability::ClientHud => "client-hud",
+            Capability::SharedMessaging => "shared-messaging",
         };
         f.write_str(name)
     }
@@ -663,6 +679,8 @@ impl Manifest {
         for name in imports {
             if let Some(c) = Capability::of_import(name)?
                 && !self.capabilities.contains(&c)
+                && !(c == Capability::Channel
+                    && self.capabilities.contains(&Capability::SharedMessaging))
             {
                 return Err(format!("uses capability {c}, missing from {MANIFEST}"));
             }
@@ -1125,5 +1143,20 @@ mod channel_tests {
                     .contains("channel")
             );
         }
+    }
+
+    #[test]
+    fn shared_messaging_grants_its_channel_transport_without_channel_capability() {
+        let manifest = Manifest::parse(
+            "id = \"messaging_test\"\nname = \"Messaging test\"\nversion = \"1.0.0\"\napi = \"0.3\"\nside = \"server\"\ncapabilities = [\"shared-messaging\"]\nexperimental = [\"shared-messaging\"]\n",
+        )
+        .unwrap();
+        manifest
+            .check_imports([
+                "horizon:mods/messaging@0.1.0",
+                "horizon:mods/channel@0.1.0",
+            ])
+            .unwrap();
+        assert!(manifest.check_imports(["horizon:mods/net@0.1.0"]).is_err());
     }
 }

@@ -43,6 +43,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `http` | [`http`](#http) | fetch web pages from the hosts it lists |
 | `client-chat` | [`client-chat`](#client-chat) | send chat and commands as you, and read, hide or rewrite the messages you receive |
 | `client-hud` | [`client-hud`](#client-hud) | draw under, over and around your game's heads-up display, chat and screens |
+| `shared-messaging` | [`messaging`](#messaging) | send typed, size-limited messages to the server and its players |
 
 ## World `hud-host`
 
@@ -71,6 +72,13 @@ The game's additive channel imports and optional exports.
 
 - Imports (what the game offers): `channel`, `server-hooks`
 - Exports (what the mod provides): `channel-events`
+
+## World `messaging-host`
+
+The game's additive shared-messaging imports and optional export.
+
+- Imports (what the game offers): `messaging`
+- Exports (what the mod provides): `messaging-events`
 
 ## World `horizon-mod`
 
@@ -3193,6 +3201,66 @@ API level 28: optional client export, gated by capability `channel`.
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `message` | `func(name: string, data: list<u8>)` | A complete message from the same mod id on the server, at most 32/tick. |
+
+## `messaging`
+
+Access: capability `shared-messaging`.
+
+API 67: validated mod packets over the negotiated channel transport.
+
+### enum `side`
+
+| Case | |
+| --- | --- |
+| `client` |  |
+| `server` |  |
+
+### enum `field-kind`
+
+| Case | |
+| --- | --- |
+| `byte` |  |
+| `short` |  |
+| `int` |  |
+| `long` |  |
+| `signed-byte` |  |
+| `signed-short` |  |
+| `signed-int` |  |
+| `signed-long` |  |
+| `boolean` |  |
+| `float` |  |
+| `double` |  |
+| `text` |  |
+| `raw-bytes` |  |
+| `uuid` |  |
+
+### record `packet-field`
+
+| Field | Type | |
+| --- | --- | --- |
+| `name` | `string` |  |
+| `kind` | `field-kind` |  |
+| `repeated` | `bool` |  |
+| `optional` | `bool` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `define-packet` | `func(name: string, direction: side, fields: list<packet-field>) -> result<_, string>` | Register a name in this mod's negotiated channel, with at most 32 unique fields. Values are big-endian; fixed-width kinds use their named width, text/raw-bytes have a big-endian u32 byte length, optional fields have a 0/1 presence byte, and repeated fields have a big-endian u16 count before their values. No trailing bytes allowed. |
+| `subscribe` | `func(names: list<string>) -> result<_, string>` | Subscribe to packet names registered by this mod. |
+| `send` | `func(name: string, data: list<u8>) -> result<_, string>` | Send client to server, or server to every online peer. |
+| `send-to` | `func(player: string, name: string, data: list<u8>) -> result<_, string>` | Server only: send to an online player's UUID or exact name. |
+| `cancel` | `func(packet: u64) -> result<_, string>` | Server only: cancel a cancellable action observed this tick. |
+
+## `messaging-events`
+
+Access: exported by the mod: the game calls it.
+
+API 67: optional messaging callbacks.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `message` | `func(packet: u64, name: string, data: list<u8>)` | A validated packet delivered by the negotiated channel. |
+| `outgoing` | `func(name: string) -> bool` | Return true to refuse the local player's PlayerAction, Interact, UseItemOn or UseItem packet; movement, chat and session packets are outside this hook. A trap or work overrun allows the action and stops the mod, discarding outputs from that callback. |
 
 ## `text`
 

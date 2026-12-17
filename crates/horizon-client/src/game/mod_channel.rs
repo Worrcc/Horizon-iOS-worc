@@ -16,7 +16,7 @@ pub(super) struct Peer {
 #[derive(Default)]
 pub(super) struct Channels {
     peers: std::collections::HashMap<u128, Peer>,
-    incoming: Vec<(u128, String, String, Vec<u8>)>,
+    incoming: Vec<(u128, String, String, u32, Vec<u8>)>,
     serial: u32,
     received: std::collections::HashMap<String, (u64, usize)>,
 }
@@ -127,7 +127,7 @@ impl Game<'_> {
         {
             return;
         }
-        if let Some((id, name, data)) = peer.assembly.accept(packet)
+        if let Some((id, name, packet, data)) = peer.assembly.accept(packet)
             && self.mods.channel.incoming.len() < 256
         {
             let budget = self.mods.channel.received.entry(id.clone()).or_default();
@@ -138,17 +138,17 @@ impl Game<'_> {
                 return;
             }
             budget.1 += 1;
-            self.mods.channel.incoming.push((uuid, id, name, data));
+            self.mods.channel.incoming.push((uuid, id, name, packet, data));
         }
     }
     pub(super) fn run_wasm_channels(&mut self, players: &[horizon_mods::ServerPlayer]) {
-        for (uuid, id, name, data) in std::mem::take(&mut self.mods.channel.incoming) {
+        for (uuid, id, name, packet, data) in std::mem::take(&mut self.mods.channel.incoming) {
             if let Some(player) = players
                 .iter()
                 .find(|p| p.id == super::server_mods::run::uuid_string(uuid))
             {
                 self.with_machine_mods(None, |mods| {
-                    mods.channel_message(&id, Some(player), &name, &data)
+                    mods.channel_message(&id, Some(player), packet as u64, &name, &data)
                 });
             }
         }
@@ -178,11 +178,11 @@ impl Game<'_> {
         {
             return;
         }
-        if let Some((id, name, data)) = peer.assembly.accept(packet) {
+        if let Some((id, name, packet, data)) = peer.assembly.accept(packet) {
             let snapshot = self.mod_snapshot_with(Vec::new());
             self.mods.mods.set_snapshot(snapshot);
             self.lend_client_world(false);
-            self.with_mod_container(|mods| mods.channel_message(&id, None, &name, &data));
+            self.with_mod_container(|mods| mods.channel_message(&id, None, packet as u64, &name, &data));
             self.return_client_world();
             self.show_mod_output();
         }

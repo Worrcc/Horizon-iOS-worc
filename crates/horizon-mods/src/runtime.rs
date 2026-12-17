@@ -151,6 +151,7 @@ mod lookup_host;
 use lookup_host::LookupDirectory;
 mod behaviour;
 mod events;
+mod messaging_host;
 mod net_host;
 mod player_world;
 mod world_events;
@@ -1328,6 +1329,12 @@ struct State {
     uses: (bool, bool),
     use_budget: (Option<u64>, usize),
     channel_budget: (Option<u64>, usize),
+    packet_names: std::collections::HashSet<String>,
+    packet_subscriptions: std::collections::HashSet<String>,
+    packet_schemas: HashMap<String, messaging_host::PacketDef>,
+    messaging_callback: Option<TypedFunc<(u64, String, Vec<u8>), ()>>,
+    messaging_outgoing: Option<TypedFunc<(String,), (bool,)>>,
+    messaging_outgoing_budget: (Option<u64>, usize),
     channel_receive_budget: (Option<u64>, usize),
     channel_callback: Option<TypedFunc<(String, Vec<u8>), ()>>,
     /// Capability `atmosphere`'s profiles and mix (API 33).
@@ -2009,6 +2016,12 @@ impl Mods {
             uses: (false, false),
             use_budget: (None, 0),
             channel_budget: (None, 0),
+            packet_names: Default::default(),
+            packet_subscriptions: Default::default(),
+            packet_schemas: Default::default(),
+            messaging_callback: None,
+            messaging_outgoing: None,
+            messaging_outgoing_budget: (None, 0),
             channel_receive_budget: (None, 0),
             channel_callback: None,
             atmosphere: atmosphere_host::AtmosphereState::new(m.namespaces.clone()),
@@ -2112,6 +2125,10 @@ impl Mods {
         let lifecycle = lifecycle_host::Callbacks::new(&mut store, &instance, m, server);
         let channel_callback = channel_host::callback(&mut store, &instance);
         store.data_mut().channel_callback = channel_callback;
+        let messaging_callback = messaging_host::callback(&mut store, &instance);
+        let messaging_outgoing = messaging_host::outgoing_callback(&mut store, &instance);
+        store.data_mut().messaging_callback = messaging_callback;
+        store.data_mut().messaging_outgoing = messaging_outgoing;
         let (mut hooks, ui) = if server {
             let exports = HorizonServerMod::new(&mut store, &instance).map_err(|e| reason(&e))?;
             let r = exports
@@ -3186,6 +3203,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     )
     .map_err(|e| e.to_string())?;
     channel_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    messaging_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::fake_player::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
         |s| s,
@@ -6255,6 +6273,12 @@ mod entity_tests {
             uses: (false, false),
             use_budget: (None, 0),
             channel_budget: (None, 0),
+            packet_names: Default::default(),
+            packet_subscriptions: Default::default(),
+            packet_schemas: Default::default(),
+            messaging_callback: None,
+            messaging_outgoing: None,
+            messaging_outgoing_budget: (None, 0),
             channel_receive_budget: (None, 0),
             channel_callback: None,
             atmosphere: Default::default(),

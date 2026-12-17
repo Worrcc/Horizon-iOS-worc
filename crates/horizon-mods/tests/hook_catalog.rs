@@ -214,16 +214,16 @@ fn the_hook_catalog_is_well_formed() {
     }
     // The registry's own bookkeeping the catalog depends on.
     assert!(c.reviewed_api_level <= LEVEL);
-    assert!(EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n)) && EVENT_TYPES.len() == 13 && FUNCTIONS.len() > 100);
+    assert!(EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n)) && EVENT_TYPES.len() == 14 && FUNCTIONS.len() > 100);
 }
 
 /// C1 reviews the shared rows; each API batch reviews its own rows.
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 66);
+    assert_eq!(c.reviewed_api_level, 67);
     assert_eq!(
-        LEVEL, 66,
+        LEVEL, 67,
         "API level moved: review the next batch's catalog scope"
     );
     for (id, level) in [
@@ -234,6 +234,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-commands", 65),
         ("client-chat", 66),
         ("client-hud", 66),
+        ("shared-messaging", 67),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }
@@ -249,4 +250,26 @@ fn the_hook_catalog_doc_is_up_to_date() {
     }
     let have = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
     assert!(have == want, "{DOC} is out of date: HORIZON_WRITE_DOCS=1 cargo test -p horizon-mods --features pack --test hook_catalog");
+}
+
+#[test]
+fn messaging_is_an_additive_world_for_legacy_components() {
+    let root = root();
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve.push_dir(root.join("crates/horizon-mod-sdk/wit")).unwrap();
+    let package = &resolve.packages[pkg];
+    fn has_interface<'a>(resolve: &Resolve, items: impl IntoIterator<Item = (&'a wit_parser::WorldKey, &'a WorldItem)>, name: &str) -> bool {
+        items.into_iter().any(|(_, item)| match item {
+            WorldItem::Interface { id, .. } => resolve.interfaces[*id].name.as_deref().is_some_and(|n| n == name || n.ends_with(&format!("/{name}"))),
+            _ => false,
+        })
+    }
+    for name in ["horizon-ui-mod", "horizon-server-mod"] {
+        let world = &resolve.worlds[package.worlds[name]];
+        assert!(!has_interface(&resolve, world.imports.iter(), "messaging"));
+        assert!(!has_interface(&resolve, world.exports.iter(), "messaging-events"));
+    }
+    let world = &resolve.worlds[package.worlds["messaging-host"]];
+    assert!(has_interface(&resolve, world.imports.iter(), "messaging"));
+    assert!(has_interface(&resolve, world.exports.iter(), "messaging-events"));
 }
