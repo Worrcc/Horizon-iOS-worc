@@ -168,9 +168,13 @@ pub enum Capability {
     /// API 58: HTTPS requests to the hosts listed in `http-hosts` (client
     /// mods; interface `http`, experimental).
     Http,
+    /// API 66: the mod's own particle kinds and sounds, made from its pack's
+    /// sprite sets and `sounds.json` (client mods; interface `client-fx`,
+    /// experimental).
+    ClientFx,
 }
 impl Capability {
-    pub const ALL: [Capability; 34] = [
+    pub const ALL: [Capability; 35] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -205,6 +209,7 @@ impl Capability {
         Capability::LootTables,
         Capability::EntityAttributes,
         Capability::Http,
+        Capability::ClientFx,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -270,6 +275,7 @@ impl Capability {
             Capability::LootTables => "loot-tables",
             Capability::EntityAttributes => "entity-attributes",
             Capability::Http => "http",
+            Capability::ClientFx => "client-fx",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -303,6 +309,7 @@ impl Capability {
                 | Capability::LootTables
                 | Capability::EntityAttributes
                 | Capability::Http
+                | Capability::ClientFx
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -353,6 +360,9 @@ impl Capability {
                 "read creatures' attributes and change them with its own modifiers"
             }
             Capability::Http => "fetch web pages from the hosts it lists",
+            Capability::ClientFx => {
+                "show its own particles and play its own sounds and ambient loops"
+            }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::SharedAttachments => {
@@ -449,6 +459,7 @@ impl fmt::Display for Capability {
             Capability::LootTables => "loot-tables",
             Capability::EntityAttributes => "entity-attributes",
             Capability::Http => "http",
+            Capability::ClientFx => "client-fx",
         };
         f.write_str(name)
     }
@@ -1024,6 +1035,38 @@ experimental = ["ui", "recipes"]
             e.contains("capability world-read is for client mods"),
             "{e}"
         );
+    }
+
+    #[test]
+    fn client_fx_is_an_experimental_client_capability() {
+        let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\n";
+        let text = format!("{base}capabilities = [\"client-fx\"]\n");
+        assert!(
+            Manifest::parse(&text)
+                .unwrap_err()
+                .contains("experimental = [\"client-fx\"]")
+        );
+        let m = Manifest::parse(&format!("{text}experimental = [\"client-fx\"]\n")).unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/client-fx@0.1.0"),
+            Ok(Some(Capability::ClientFx))
+        );
+        assert!(m
+            .check_code_imports(["horizon:mods/client-fx@0.1.0"], &[])
+            .is_ok());
+        // Without the capability the import is refused, as for old mods that never had it.
+        assert!(Manifest::parse(base)
+            .unwrap()
+            .check_code_imports(["horizon:mods/client-fx@0.1.0"], &[])
+            .unwrap_err()
+            .contains("capability client-fx"));
+        let server = format!(
+            "{text}experimental = [\"client-fx\"]\nside = \"server\"\n"
+        )
+        .replace("0.1", "0.3");
+        assert!(Manifest::parse(&server)
+            .unwrap_err()
+            .contains("capability client-fx is for client mods"));
     }
 
     #[test]

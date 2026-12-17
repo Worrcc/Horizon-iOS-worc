@@ -7,14 +7,20 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 65;
+pub const LEVEL: u32 = 66;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 300] = [
+pub const FUNCTIONS: [(&str, u32); 306] = [
+    ("client-fx.register-particle", 66),
+    ("client-fx.spawn-particle", 66),
+    ("client-fx.register-sound", 66),
+    ("client-fx.play-sound", 66),
+    ("client-fx.set-ambient", 66),
     ("loot-tables.set-table-order", 64),
+    ("world.generated-chunks", 11),
     ("shared-attachments.set-shared", 63),
     ("shared-attachments.shared", 63),
     ("shared-attachments.shared-keys", 63),
@@ -479,6 +485,32 @@ mod tests {
                 .chain(EVENT_EXPORTS.iter())
                 .any(|&(_, level)| level == LEVEL)
         );
+    }
+
+    #[test]
+    fn api66_client_fx_has_an_additive_level() {
+        for name in [
+            "client-fx.register-particle",
+            "client-fx.spawn-particle",
+            "client-fx.register-sound",
+            "client-fx.play-sound",
+            "client-fx.set-ambient",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (66, Some(name)));
+        }
+        // The older sound and particle actions keep their level and shape.
+        assert_eq!(
+            needed(["world.spawn-particles"]),
+            (31, Some("world.spawn-particles"))
+        );
+        assert_eq!(needed(["atmosphere.define-effect"]), (33, Some("atmosphere.define-effect")));
+        assert_eq!(level_of("client-fx.spawn-particle"), Some(66));
+        assert_eq!(EVENT_EXPORTS.iter().map(|&(_, l)| l).max(), Some(65));
+        // 66 is the newest level a client mod can be built against; a 67
+        // manifest is refused until this Horizon serves it.
+        assert_eq!(LEVEL, 66);
+        assert_eq!(too_new(66, None), None);
+        assert_eq!(needed(["game.world-id"]).0, 0, "an old mod needs no 66");
     }
 
     #[test]

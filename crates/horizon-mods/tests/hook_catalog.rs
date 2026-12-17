@@ -217,15 +217,21 @@ fn the_hook_catalog_is_well_formed() {
     assert!(EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n)) && EVENT_TYPES.len() == 12 && FUNCTIONS.len() > 100);
 }
 
-/// C1 reviews the shared rows; the API 64/65 batch reviews the server rows.
+/// C1 reviews the shared rows; the API 64/65 batch reviews the server rows;
+/// the API 66 batch reviews the client `client-fx` row.
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 65);
+    assert_eq!(c.reviewed_api_level, 66);
     assert_eq!(
-        LEVEL, 65,
+        LEVEL, 66,
         "API level moved: review the next batch's catalog scope"
     );
+    // API 66's new interface has one row, and only an interface whose
+    // behaviour is tested end to end may call itself supported.
+    let fx = c.rows.iter().find(|r| r.id == "client-fx").unwrap();
+    assert_eq!(fx.api_floor, 66);
+    assert_eq!(fx.status, "partial");
     for (id, level) in [
         ("shared-transfer", 61),
         ("shared-fluids", 62),

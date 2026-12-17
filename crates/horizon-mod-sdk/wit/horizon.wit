@@ -3565,6 +3565,8 @@ world horizon-ui-mod {
     import channel;
     export channel-events;
     import atmosphere;
+    /// API 66: custom particle kinds and sounds from the mod's own pack.
+    import client-fx;
     export chat-events;
     /// API 57: `http` fetches and its response export.
     import http;
@@ -3668,4 +3670,62 @@ world chat-host {
 /// The game's side of capability `atmosphere` (imports only).
 world atmosphere-host {
     import atmosphere;
+}
+
+/// API 66, experimental. Requires client capability `client-fx` (see the manifest's
+/// `experimental` list). A client mod's own particle kinds and mixer sounds, named by the
+/// mod's own pack assets: `assets/<namespace>/particles/<path>.json` (the sprite set the
+/// game's particle engine already loads) and the event ids in the mod's `sounds.json`
+/// (the sound registry already loads them with their `.ogg` files). Nothing here is
+/// engine code or a file handle: the game draws and mixes with its own code.
+///
+/// Names are local to the mod, `[a-z0-9_.-]{1,32}`. A sprite set or sound must belong to
+/// one of the mod's owned namespaces (its id or the manifest's `namespaces`) and be
+/// loaded in the tick's snapshot, so a mod cannot name vanilla's or another mod's
+/// resource. Registration is per mod and goes when the mod stops. Errors change nothing.
+/// Limits per mod: 16 particle kinds, 16 sounds, 64 spawn/play/ambient calls a tick
+/// (registration counts), 4096 particles a tick, 256 particles a call.
+/// A trap or an overrun stops that mod and discards its queued particle and sound work.
+interface client-fx {
+    /// The sprite sheet a particle kind draws, as the particle engine keys it.
+    record particle-kind {
+        /// `namespace:path`, e.g. `mymod:spark`.
+        sprite-set: string,
+    }
+    /// One burst of particles: what vanilla's `addParticle` takes.
+    record particle-burst {
+        /// The world position, each component finite and within +/-30000000.
+        at: tuple<f64, f64, f64>,
+        /// Per-axis spread (vanilla's Gaussian delta), each 0..64.
+        delta: tuple<f64, f64, f64>,
+        /// 0 sends one particle along `delta`; otherwise 1..256.
+        count: u32,
+        /// Velocity scale, 0..16.
+        speed: f32,
+    }
+    /// A registered sound: an event of the mod's `sounds.json`.
+    record sound {
+        /// `namespace:path`, e.g. `mymod:spark`.
+        event: string,
+        /// 0..1.
+        volume: f32,
+        /// 0.5..2.
+        pitch: f32,
+    }
+    /// Register a particle kind (at most 16); returns its id, 1 and up.
+    register-particle: func(name: string, kind: particle-kind) -> result<u32, string>;
+    /// Spawn a registered kind's particles. Errors outside a world or for an unknown name.
+    spawn-particle: func(name: string, burst: particle-burst) -> result<_, string>;
+    /// Register a sound (at most 16); returns its id, 1 and up.
+    register-sound: func(name: string, sound: sound) -> result<u32, string>;
+    /// Play a registered sound: at a world position, or to the player only when none.
+    play-sound: func(name: string, at: option<tuple<f64, f64, f64>>) -> result<_, string>;
+    /// The mod's ambient layer: one looping sound at `volume` 0..1, or none when the name
+    /// is none or empty, which stops it. Replaces the layer it had.
+    set-ambient: func(name: option<string>, volume: f32) -> result<_, string>;
+}
+
+/// The game's side of capability `client-fx` (imports only).
+world client-fx-host {
+    import client-fx;
 }

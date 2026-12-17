@@ -1274,6 +1274,54 @@ impl Audio {
         cache.entries.clear();
         cache.bytes = 0;
     }
+    /// API 66: start a looping ambient layer (a mod's `client-fx.set-ambient`):
+    /// an own looping instance past the registry's random pick, on the AMBIENT
+    /// source, relative to the listener, updated through
+    /// [`Self::set_ambient_volume`] while it lives. The caller keeps its id.
+    pub fn play_ambient_layer(
+        &mut self,
+        event: &str,
+        volume: f32,
+        pitch: f32,
+    ) -> Option<InstanceId> {
+        let event = crate::sound_events::normalize(event);
+        let sound = self.engine.registry.sound(&event, &mut self.random)?;
+        let mut instance = SoundInstance::at(
+            &event,
+            crate::sound_engine::AMBIENT,
+            volume,
+            pitch,
+            LegacyRandom::new(self.random.next_long()),
+            [0.0; 3],
+        );
+        // The layer keeps this exact pick (a registry event may name several
+        // tracks and `resolve` would draw again); it is relative to the
+        // listener, so it carries no attenuation.
+        instance.sound = Some(sound);
+        instance.event = Some(None);
+        instance.chosen = true;
+        instance.attenuation = Attenuation::None;
+        instance.relative = true;
+        instance.looping = true;
+        let (id, result) = self.play_instance(instance, true);
+        matches!(
+            result,
+            PlayResult::Started | PlayResult::StartedSilently | PlayResult::NotStarted
+        )
+        .then_some(id)
+    }
+    /// API 66: the gain of a held instance, applied on the engine's next tick.
+    pub fn set_ambient_volume(&mut self, id: InstanceId, volume: f32) {
+        if let Some(instance) = self.engine.instance_mut(id) {
+            instance.volume = volume;
+            instance.pitch = 1.0;
+        }
+    }
+    /// API 66: stop a held instance and give its channel back.
+    pub fn stop_held(&mut self, id: InstanceId) {
+        self.stop_instance(id);
+        self.engine.release(id);
+    }
     /// Play a sound event at a world position, as `ClientLevel.playLocalSound`
     /// (a `SimpleSoundInstance` seeded from the level random), or relative to
     /// the listener without attenuation (`None`).
@@ -1615,6 +1663,41 @@ mod tests {
         expected.next_long();
         expected.next_long();
         assert_eq!(audio.random.next_long(), expected.next_long());
+    }
+
+    #[test]
+    fn an_ambient_layer_loops_on_the_ambient_source_and_stops_when_released() {
+        let root = std::env::temp_dir().join(format!("horizon-ambient-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("assets/mymod/sounds")).unwrap();
+        std::fs::write(
+            root.join("assets/mymod/sounds.json"),
+            br#"{"wind":{"sounds":["mymod:wind/loop"]}}"#,
+        )
+        .unwrap();
+        std::fs::write(root.join("assets/mymod/sounds/wind/loop.ogg"), b"OggS\0").unwrap();
+        let mut audio = Audio::silent(&root);
+        assert!(audio.engine.registry.contains("mymod:wind"));
+        // Played on the ambient source, looping, and not in the shared capture.
+        audio.capture = Some(Vec::new());
+        let id = audio
+            .play_ambient_layer("mymod:wind", 0.3, 1.0)
+            .expect("the mod's event plays");
+        let instance = audio.engine.instance(id).unwrap();
+        assert_eq!(instance.source, crate::sound_engine::AMBIENT);
+        assert!(instance.looping);
+        assert_eq!(instance.volume, 0.3);
+        assert!(audio.capture.as_ref().unwrap().is_empty());
+        // A volume change reaches the held instance.
+        audio.set_ambient_volume(id, 0.1);
+        assert_eq!(audio.engine.instance(id).unwrap().volume, 0.1);
+        // Stop and release: the engine forgets it (releasing keeps the
+        // stopped channel only while the backend fades it).
+        audio.stop_held(id);
+        audio.engine.release(id);
+        assert!(audio.engine.instance(id).is_none());
+        // An event no pack registers plays nothing.
+        assert!(audio.play_ambient_layer("mymod:missing", 1.0, 1.0).is_none());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
