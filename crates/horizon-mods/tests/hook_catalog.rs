@@ -287,7 +287,7 @@ fn the_hook_catalog_is_well_formed() {
     assert!(c.reviewed_api_level <= LEVEL);
     assert!(
         EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n))
-        && EVENT_TYPES.len() == 18
+            && EVENT_TYPES.len() == 18
             && FUNCTIONS.len() > 100
     );
 }
@@ -313,6 +313,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("shared-http", 67),
         ("server-state", 68),
         ("server-use", 68),
+        ("server-block-ticks", 68),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }
@@ -375,6 +376,53 @@ fn server_use_is_an_additive_world_for_legacy_components() {
     assert!(world.exports.values().any(|item| matches!(item,
         WorldItem::Interface { id, .. } if resolve.interfaces[*id].name.as_deref() == Some("server-use-events")
     )));
+}
+
+#[test]
+fn server_block_ticks_are_an_additive_world_for_legacy_components() {
+    let (all, _) = contract();
+    for symbol in [
+        "server-block-ticks.watch",
+        "server-block-ticks.reschedule",
+        "server-block-ticks-events.scheduled",
+        "server-block-ticks-events.random",
+        "server-block-ticks-events.neighbour",
+        "server-block-ticks-events.ticked",
+    ] {
+        assert!(all.contains(symbol), "{symbol}");
+    }
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve
+        .push_dir(root().join("crates/horizon-mod-sdk/wit"))
+        .unwrap();
+    let package = &resolve.packages[pkg];
+    let legacy = &resolve.worlds[package.worlds["horizon-server-mod"]];
+    let additive = &resolve.worlds[package.worlds["server-block-ticks-mod"]];
+    let has = |world: &wit_parser::World, name: &str, imports: bool| {
+        let items = if imports {
+            &world.imports
+        } else {
+            &world.exports
+        };
+        items.values().any(|item| matches!(item,
+            WorldItem::Interface { id, .. } if resolve.interfaces[*id].name.as_deref() == Some(name)
+        ))
+    };
+    assert!(!has(legacy, "server-block-ticks", true));
+    assert!(!has(legacy, "server-block-ticks-events", false));
+    assert!(has(additive, "server-block-ticks", true));
+    assert!(has(additive, "server-block-ticks-events", false));
+}
+
+#[test]
+fn server_block_ticks_catalog_stays_partial_until_runtime_behaviour_exists() {
+    let c = catalog();
+    let row = c.rows.iter().find(|r| r.id == "server-block-ticks").unwrap();
+    assert_eq!(row.status, "partial");
+    assert!(row.residual.contains("event budgets"));
+    assert!(row.residual.contains("trap output rollback"));
+    assert!(row.residual.contains("scheduler integration"));
+    assert_eq!(row.test.state, "partial");
 }
 
 #[test]

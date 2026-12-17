@@ -620,8 +620,8 @@
     "server-events.item-used-on-block",
     "server-events.item-hit-entity",
     "server-events.item-use-finished",
-    "server-events.block-interacted"
-    ,"server-use.subscribe",
+    "server-events.block-interacted",
+    "server-use.subscribe",
     "server-use-events.before-use",
     "server-use-events.after-use",
     "server-use-events.before-attack",
@@ -656,40 +656,46 @@
   {
    "id": "server-block-ticks",
    "group": "server",
-   "family": "Neighbor, random and scheduled block ticks",
+   "family": "Neighbour, random and scheduled block ticks",
    "java": [
-    "Vanilla block methods",
-    "Forge/NeoForge block hooks"
+    "Block#neighborChanged",
+    "Level#scheduleTick",
+    "LevelChunkSection#randomTick"
    ],
    "symbols": [
     "world.schedule-tick",
     "server-hooks.watch-blocks",
     "server-events.block-neighbour-changed",
     "server-events.block-random-tick",
-    "server-events.block-scheduled-tick"
+    "server-events.block-scheduled-tick",
+    "server-block-ticks.watch",
+    "server-block-ticks.reschedule",
+    "server-block-ticks.subscribe",
+    "server-block-ticks-events.scheduled",
+    "server-block-ticks-events.random",
+    "server-block-ticks-events.neighbour",
+    "server-block-ticks-events.ticked"
    ],
    "side": "server",
-   "phase": "observe / schedule",
+   "phase": "observe / reschedule",
    "powers": [
-    "observe"
+    "observe",
+    "modify"
    ],
    "gates": [
-    "world"
+    "world",
+    "server-block-ticks"
    ],
-   "api_floor": 29,
+   "api_floor": 68,
    "status": "partial",
-   "limitations": "Scoped to watched blocks; does not replace the engine scheduler.",
-   "residual": "Out of scope: engine scheduler replacement.",
+   "limitations": "API 68 adds a capability-gated additive contract; runtime event delivery and scheduler integration are incomplete.",
+   "residual": "Event callbacks, event budgets, trap output rollback, and vanilla scheduler integration remain unimplemented.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/gap-world",
+   "fixture": null,
    "test": {
     "state": "partial",
     "refs": [
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_neighbour_and_random_observations_are_filtered_and_bounded",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_scheduling_validates_bounds_and_caps_and_fires_once_when_due",
-     "crates/horizon-mods/tests/gap_world.rs::scheduled_ticks_fire_once_when_due_and_invalidate_on_change",
-     "crates/horizon-mods/tests/gap_world.rs::schedule_tick_accepts_256_pending_and_refuses_the_rest"
+     "crates/horizon-mods/tests/hook_catalog.rs::server_block_ticks_are_an_additive_world_for_legacy_components"
     ]
    }
   },

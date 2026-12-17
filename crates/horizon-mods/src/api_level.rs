@@ -13,7 +13,10 @@ pub const LEVEL: u32 = 68;
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 313] = [
+pub const FUNCTIONS: [(&str, u32); 316] = [
+    ("server-block-ticks.reschedule", 68),
+    ("server-block-ticks.subscribe", 68),
+    ("server-block-ticks.watch", 68),
     ("server-use.subscribe", 68),
     ("server-state.subscribe", 68),
     ("http.fetch", 67),
@@ -330,7 +333,11 @@ pub const FUNCTIONS: [(&str, u32); 313] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 42] = [
+pub const EVENT_EXPORTS: [(&str, u32); 46] = [
+    ("server-block-ticks-events.neighbour", 68),
+    ("server-block-ticks-events.random", 68),
+    ("server-block-ticks-events.scheduled", 68),
+    ("server-block-ticks-events.ticked", 68),
     ("server-use-events.after-interact", 68),
     ("server-use-events.after-use", 68),
     ("server-use-events.before-attack", 68),
@@ -522,7 +529,10 @@ mod tests {
             (66, Some("client-chat-events.incoming"))
         );
         // The API-55 filter keeps its shape and level.
-        assert_eq!(needed(["chat.set-incoming-filter"]), (55, Some("chat.set-incoming-filter")));
+        assert_eq!(
+            needed(["chat.set-incoming-filter"]),
+            (55, Some("chat.set-incoming-filter"))
+        );
     }
 
     #[test]
@@ -536,9 +546,15 @@ mod tests {
             assert_eq!(needed(["game.world-id", name]), (65, Some(name)));
         }
         // The API 48 hook and its type keep their shape and level.
-        assert_eq!(needed(["server-events.command-executing"]), (48, Some("server-events.command-executing")));
+        assert_eq!(
+            needed(["server-events.command-executing"]),
+            (48, Some("server-events.command-executing"))
+        );
         assert_eq!(level_of("server-events.command-decision"), Some(48));
-        assert_eq!(needed(["server-events.craft-executing"]), (64, Some("server-events.craft-executing")));
+        assert_eq!(
+            needed(["server-events.craft-executing"]),
+            (64, Some("server-events.craft-executing"))
+        );
     }
 
     #[test]
@@ -553,7 +569,10 @@ mod tests {
             needed(["loot-tables.set-table-edit"]),
             (50, Some("loot-tables.set-table-edit"))
         );
-        assert_eq!(needed(["server-events.command-executing"]), (48, Some("server-events.command-executing")));
+        assert_eq!(
+            needed(["server-events.command-executing"]),
+            (48, Some("server-events.command-executing"))
+        );
     }
 
     #[test]

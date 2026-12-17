@@ -2607,6 +2607,27 @@ interface server-use-events {
     after-interact: func(player: string, block: tuple<string, s32, s32, s32>, changed: bool);
 }
 
+/// API 68 server block tick watches. Runtime callback delivery is unavailable.
+interface server-block-ticks {
+    /// Watch at most 64 exact block ids or namespace wildcards.
+    /// Replace this mod's watched ids (at most 64 exact ids or namespace wildcards).
+    watch: func(ids: list<string>) -> result<_, string>;
+    /// Currently returns an error: pending tick scheduler integration is unavailable.
+    reschedule: func(pos: tuple<string, s32, s32, s32>, delay: u32) -> result<_, string>;
+    /// Select scheduled tick, neighbour and random tick events.
+    subscribe: func(ticks: bool, neighbours: bool, random: bool);
+}
+interface server-block-ticks-events {
+    /// A watched block tick was scheduled; due is absolute game time.
+    scheduled: func(pos: tuple<string, s32, s32, s32>, state: string, due: u64);
+    /// A watched block was considered for a random tick.
+    random: func(dimension: string, x: s32, y: s32, z: s32, state: string);
+    /// A watched block received a neighbour update.
+    neighbour: func(dimension: string, x: s32, y: s32, z: s32, state: string, from-state: string);
+    /// A watched scheduled block tick ran; late is overdue ticks.
+    ticked: func(dimension: string, x: s32, y: s32, z: s32, state: string, late: u32);
+}
+
 interface server-state-events {
     use server-state.{team};
     /// Returning true refuses this mod's grant; a trap allows it and stops that mod.
@@ -3496,6 +3517,12 @@ world server-use-host {
     export server-use-events;
 }
 
+/// API 68 additive server block tick callbacks.
+world server-block-ticks-host {
+    import server-block-ticks;
+    export server-block-ticks-events;
+}
+
 /// A client mod: runs in the player's game.
 world horizon-mod {
     import log;
@@ -3856,6 +3883,13 @@ world server-use-mod {
     include horizon-server-mod;
     import server-use;
     export server-use-events;
+}
+
+/// API 68 opt-in block tick hooks, separate from the legacy server world.
+world server-block-ticks-mod {
+    include horizon-server-mod;
+    import server-block-ticks;
+    export server-block-ticks-events;
 }
 
 /// A mod with widgets (capability `ui`): the SDK builds every mod against

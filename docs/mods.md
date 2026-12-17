@@ -104,6 +104,10 @@ The chat box colours and Tab-completes a mod's commands like vanilla's, for
 every player whatever their permission level, and takes any text after the
 name (the mod reads it as `args`; API 0.1 has no way to declare argument types).
 
+### API 68 server block ticks (experimental)
+
+`server-block-ticks` is an additive, server-only experimental capability. A mod can configure up to 64 watched block ids and select scheduled, neighbour and random tick events, but callback delivery is unavailable. `reschedule` always returns an error because scheduler integration is unavailable. The planned limits are 256 pending requests, 64 reschedule calls and 32 delivered events per mod per tick; they are not enforced. Trap and budget-overrun handling is not implemented. Add `server-block-ticks` to both `capabilities` and `experimental`.
+
 ### Server APIs added for Afterlight ports (API 39–43)
 
 These experimental, capability-gated interfaces are available to server mods:

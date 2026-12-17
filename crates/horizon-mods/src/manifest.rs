@@ -183,9 +183,11 @@ pub enum Capability {
     ServerState,
     /// API 68: observe and refuse raw server use and attack actions.
     ServerUse,
+    /// API 68: observe watched block ticks and shorten their pending delays.
+    ServerBlockTicks,
 }
 impl Capability {
-    pub const ALL: [Capability; 39] = [
+    pub const ALL: [Capability; 40] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -225,6 +227,7 @@ impl Capability {
         Capability::SharedMessaging,
         Capability::ServerState,
         Capability::ServerUse,
+        Capability::ServerBlockTicks,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -254,6 +257,7 @@ impl Capability {
                 | Capability::SharedMessaging
                 | Capability::ServerState
                 | Capability::ServerUse
+                | Capability::ServerBlockTicks
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -298,6 +302,7 @@ impl Capability {
             Capability::SharedMessaging => "messaging",
             Capability::ServerState => "server-state",
             Capability::ServerUse => "server-use",
+            Capability::ServerBlockTicks => "server-block-ticks",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -336,6 +341,7 @@ impl Capability {
                 | Capability::SharedMessaging
                 | Capability::ServerState
                 | Capability::ServerUse
+                | Capability::ServerBlockTicks
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -398,7 +404,12 @@ impl Capability {
             Capability::ServerState => {
                 "hear and refuse its changes to advancements and teams, and observe scores"
             }
-            Capability::ServerUse => "hear use, interaction and attack actions, and refuse use or attack",
+            Capability::ServerUse => {
+                "hear use, interaction and attack actions, and refuse use or attack"
+            }
+            Capability::ServerBlockTicks => {
+                "configure block tick watches and subscriptions; rescheduling is unavailable"
+            }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::SharedAttachments => {
@@ -456,6 +467,9 @@ impl Capability {
         if interface == "messaging-events" {
             return Ok(Some(Capability::SharedMessaging));
         }
+        if interface == "server-block-ticks-events" {
+            return Ok(Some(Capability::ServerBlockTicks));
+        }
         Capability::ALL
             .into_iter()
             .filter(|c| *c != Capability::Registries)
@@ -506,6 +520,7 @@ impl fmt::Display for Capability {
             Capability::SharedMessaging => "shared-messaging",
             Capability::ServerState => "server-state",
             Capability::ServerUse => "server-use",
+            Capability::ServerBlockTicks => "server-block-ticks",
         };
         f.write_str(name)
     }
@@ -1008,12 +1023,18 @@ experimental = ["ui", "recipes"]
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let manifest = |count| format!(
-            "id = \"http_test\"\nname = \"HTTP\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = [\"http\"]\nexperimental = [\"http\"]\nhttp-hosts = [{}]\n",
-            host_list(count)
-        );
+        let manifest = |count| {
+            format!(
+                "id = \"http_test\"\nname = \"HTTP\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = [\"http\"]\nexperimental = [\"http\"]\nhttp-hosts = [{}]\n",
+                host_list(count)
+            )
+        };
         assert_eq!(Manifest::parse(&manifest(16)).unwrap().http_hosts.len(), 16);
-        assert!(Manifest::parse(&manifest(17)).unwrap_err().contains("at most 16 http-hosts"));
+        assert!(
+            Manifest::parse(&manifest(17))
+                .unwrap_err()
+                .contains("at most 16 http-hosts")
+        );
     }
 
     #[test]
@@ -1141,6 +1162,16 @@ experimental = ["ui", "recipes"]
         let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\n";
         let err = Manifest::parse(&format!("{base}capabilities = [\"ui\"]\n")).unwrap_err();
         assert!(err.contains("experimental = [\"ui\"]"), "{err}");
+        let server = base.replace("api = \"0.1\"", "api = \"0.3\"\nside = \"server\"");
+        let err = Manifest::parse(&format!(
+            "{server}capabilities = [\"server-block-ticks\"]\n"
+        ))
+        .unwrap_err();
+        assert!(err.contains("experimental = [\"server-block-ticks\"]"), "{err}");
+        Manifest::parse(&format!(
+            "{server}capabilities = [\"server-block-ticks\"]\nexperimental = [\"server-block-ticks\"]\n"
+        ))
+        .unwrap();
         let m = Manifest::parse(&format!(
             "{base}capabilities = [\"ui\"]\nexperimental = [\"ui\"]\n"
         ))
@@ -1187,10 +1218,7 @@ mod channel_tests {
         )
         .unwrap();
         manifest
-            .check_imports([
-                "horizon:mods/messaging@0.1.0",
-                "horizon:mods/channel@0.1.0",
-            ])
+            .check_imports(["horizon:mods/messaging@0.1.0", "horizon:mods/channel@0.1.0"])
             .unwrap();
         assert!(manifest.check_imports(["horizon:mods/net@0.1.0"]).is_err());
     }

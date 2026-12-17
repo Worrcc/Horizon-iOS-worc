@@ -57,6 +57,9 @@ mod server_state_bindings {
         world: "server-state-host",
     });
 }
+mod server_block_ticks_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-block-ticks-host" });
+}
 /// Capability `ui`'s world beyond `horizon-mod` (docs/mods.md): a second
 /// world, so mods built before it (no `ui-events` export) still instantiate
 /// as `horizon-mod` and simply hear nothing of their widgets.
@@ -157,6 +160,7 @@ pub use server_bindings::horizon::mods::fluids::FluidStats;
 mod lookup_host;
 use lookup_host::LookupDirectory;
 mod behaviour;
+mod block_ticks_host;
 mod events;
 mod messaging_host;
 mod net_host;
@@ -1363,6 +1367,9 @@ struct State {
     /// API 68: server-state subscription and capability gate.
     server_state_allowed: bool,
     server_state_subscriptions: (bool, bool, bool),
+    server_block_ticks_allowed: bool,
+    server_block_tick_watches: Vec<String>,
+    server_block_tick_subscriptions: (bool, bool, bool),
     /// API 41: block ids whose machines get a tick callback.
     machine_watches: Vec<String>,
     /// API 44: where the fair 32-per-tick rotation resumes.
@@ -2048,6 +2055,11 @@ impl Mods {
                 .contains(&crate::Capability::SharedAttachments),
             server_state_allowed: m.capabilities.contains(&crate::Capability::ServerState),
             server_state_subscriptions: (false, false, false),
+            server_block_ticks_allowed: m
+                .capabilities
+                .contains(&crate::Capability::ServerBlockTicks),
+            server_block_tick_watches: Vec::new(),
+            server_block_tick_subscriptions: (false, false, false),
             machine_watches: Vec::new(),
             machine_cursor: 0,
             net_calls: self.net_calls.clone(),
@@ -3218,6 +3230,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     channel_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     messaging_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     state_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::fake_player::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
         |s| s,
@@ -6306,6 +6319,9 @@ mod entity_tests {
             shared_allowed: false,
             server_state_allowed: false,
             server_state_subscriptions: (false, false, false),
+            server_block_ticks_allowed: false,
+            server_block_tick_watches: Vec::new(),
+            server_block_tick_subscriptions: (false, false, false),
             machine_watches: Vec::new(),
             machine_cursor: 0,
             net_calls: Default::default(),

@@ -46,6 +46,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `shared-messaging` | [`messaging`](#messaging) | send typed, size-limited messages to the server and its players |
 | `server-state` | [`server-state`](#server-state) | hear and refuse its changes to advancements and teams, and observe scores |
 | `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
+| `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | configure block tick watches and subscriptions; rescheduling is unavailable |
 
 ## World `hud-host`
 
@@ -103,6 +104,13 @@ API 68 additive raw server-use callbacks; legacy components remain unchanged.
 - Imports (what the game offers): `server-use`
 - Exports (what the mod provides): `server-use-events`
 
+## World `server-block-ticks-host`
+
+API 68 additive server block tick callbacks.
+
+- Imports (what the game offers): `server-block-ticks`
+- Exports (what the mod provides): `server-block-ticks-events`
+
 ## World `horizon-mod`
 
 A client mod: runs in the player's game.
@@ -130,6 +138,13 @@ API 68 opt-in server action hooks, separate from the legacy server world.
 
 - Imports (what the game offers): `server-use`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
 - Exports (what the mod provides): `server-use-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `server-block-ticks-mod`
+
+API 68 opt-in block tick hooks, separate from the legacy server world.
+
+- Imports (what the game offers): `server-block-ticks`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
+- Exports (what the mod provides): `server-block-ticks-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `horizon-ui-mod`
 
@@ -2613,6 +2628,29 @@ Access: exported by the mod: the game calls it.
 | `after-use` | `func(player: string, item: string, consumed: bool)` | Observe the completed use after vanilla has applied its effects. |
 | `before-attack` | `func(player: string, entity: s32, item: string) -> decision` | Trap or budget overrun allows this action and stops the mod. |
 | `after-interact` | `func(player: string, block: tuple<string, s32, s32, s32>, changed: bool)` | Observe a block interaction after vanilla has applied its effects. |
+
+## `server-block-ticks`
+
+Access: capability `server-block-ticks`.
+
+API 68 server block tick watches. Runtime callback delivery is unavailable.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `watch` | `func(ids: list<string>) -> result<_, string>` | Watch at most 64 exact block ids or namespace wildcards. Replace this mod's watched ids (at most 64 exact ids or namespace wildcards). |
+| `reschedule` | `func(pos: tuple<string, s32, s32, s32>, delay: u32) -> result<_, string>` | Currently returns an error: pending tick scheduler integration is unavailable. |
+| `subscribe` | `func(ticks: bool, neighbours: bool, random: bool)` | Select scheduled tick, neighbour and random tick events. |
+
+## `server-block-ticks-events`
+
+Access: exported by the mod: the game calls it.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `scheduled` | `func(pos: tuple<string, s32, s32, s32>, state: string, due: u64)` | A watched block tick was scheduled; due is absolute game time. |
+| `random` | `func(dimension: string, x: s32, y: s32, z: s32, state: string)` | A watched block was considered for a random tick. |
+| `neighbour` | `func(dimension: string, x: s32, y: s32, z: s32, state: string, from-state: string)` | A watched block received a neighbour update. |
+| `ticked` | `func(dimension: string, x: s32, y: s32, z: s32, state: string, late: u32)` | A watched scheduled block tick ran; late is overdue ticks. |
 
 ## `server-state-events`
 

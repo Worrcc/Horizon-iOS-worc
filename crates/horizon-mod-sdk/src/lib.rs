@@ -134,12 +134,25 @@ pub mod server_state_api {
         default_bindings_module: "horizon_mod_sdk::server_state_api",
     });
 }
-pub use server_state_api::horizon::mods::server_state;
 pub use server_state_api::exports::horizon::mods::server_state_events::Guest as __ServerStateEventsGuest;
+pub use server_state_api::horizon::mods::server_state;
+
+/// API 68 server block-tick imports and callbacks, isolated from legacy server worlds.
+pub mod server_block_ticks_api {
+    wit_bindgen::generate!({
+        path: "wit", world: "server-block-ticks-host", pub_export_macro: true,
+        export_macro_name: "__export_server_block_ticks_host",
+        default_bindings_module: "horizon_mod_sdk::server_block_ticks_api",
+    });
+}
 pub use http_chunk_api::exports::horizon::mods::http_chunk_events::Guest as __HttpChunkEventsGuest;
 pub use messaging_api::exports::horizon::mods::messaging_events::Guest as __MessagingEventsGuest;
 pub use messaging_api::horizon::mods::messaging;
+pub use server_block_ticks_api::exports::horizon::mods::server_block_ticks_events::Guest as __ServerBlockTicksEventsGuest;
+pub use server_block_ticks_api::horizon::mods::server_block_ticks;
 
+pub use client_chat::{__ClientChatEventsGuest, ClientChatDecision, ClientChatMessage};
+pub use client_hud::__ClientHudEventsGuest;
 pub use exports::horizon::mods::channel_events::Guest as __ChannelEventsGuest;
 pub use exports::horizon::mods::chat_events::{
     Decision as IncomingChatDecision, Guest as __ChatEventsGuest, Incoming as IncomingChat,
@@ -159,10 +172,6 @@ pub use exports::horizon::mods::tooltip_events::{
     Guest as __TooltipEventsGuest, TooltipItem as __TooltipItem,
 };
 pub use exports::horizon::mods::ui_events::{Guest as __UiEventsGuest, PointerKind};
-pub use client_chat::{
-    ClientChatDecision, ClientChatMessage, __ClientChatEventsGuest,
-};
-pub use client_hud::__ClientHudEventsGuest;
 pub use horizon::mods::{
     atmosphere, browser, browser_ext, canvas, channel, chat, client_world, command, container,
     game, http, hud, input, log, recipes, render, storage, ui,
@@ -429,10 +438,7 @@ pub trait Mod: Sized + 'static {
     /// not fail for the hook to run; the game finds the callback by name, so
     /// leaving this default (or not using the capability at all) costs
     /// nothing. A trap or work overrun lets the line show and stops the mod.
-    fn incoming_client_chat(
-        &mut self,
-        _message: &ClientChatMessage,
-    ) -> ClientChatDecision {
+    fn incoming_client_chat(&mut self, _message: &ClientChatMessage) -> ClientChatDecision {
         ClientChatDecision::Allow
     }
     /// API 66, capability `client-hud`: one subscribed, dirty HUD stage's
@@ -594,19 +600,17 @@ macro_rules! export_mod {
                 }
             }
             impl $crate::__ClientChatEventsGuest for Export {
-                fn incoming(
-                    message: $crate::ClientChatMessage,
-                ) -> $crate::ClientChatDecision {
+                fn incoming(message: $crate::ClientChatMessage) -> $crate::ClientChatDecision {
                     let mut decision = $crate::ClientChatDecision::Allow;
                     with(|m| decision = $crate::Mod::incoming_client_chat(m, &message));
                     decision
                 }
             }
             impl $crate::__ClientHudEventsGuest for Export {
-                fn frame(stage: $crate::client_hud::exports::horizon::mods::client_hud_events::Stage) {
-                    with(|m| {
-                        $crate::Mod::hud_frame(m, $crate::client_hud::of_raw(stage))
-                    })
+                fn frame(
+                    stage: $crate::client_hud::exports::horizon::mods::client_hud_events::Stage,
+                ) {
+                    with(|m| $crate::Mod::hud_frame(m, $crate::client_hud::of_raw(stage)))
                 }
             }
             impl $crate::__MessagingEventsGuest for Export {
