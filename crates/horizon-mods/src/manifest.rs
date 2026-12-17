@@ -333,7 +333,9 @@ impl Capability {
             Capability::Atmosphere => {
                 "change the colours and distance of fog and the sky, and show particle effects and sky sprites"
             }
-            Capability::Container => "inspect and click your open inventory and container screens",
+            Capability::Container => {
+                "inspect and click your open inventory and container screens, and veto server container clicks"
+            }
             Capability::WorldRead => {
                 "see the blocks, biomes and light your game has loaded around you"
             }
@@ -401,12 +403,18 @@ impl Capability {
         if interface == "canvas" {
             return Ok(Some(Capability::Render));
         }
+        if interface == "container-server-clicks" {
+            return Ok(Some(Capability::Container));
+        }
         if interface == "worldgen-events" {
             return Ok(Some(Capability::Worldgen));
         }
         if matches!(
             interface,
-            "server-hooks" | "server-lifecycle" | "block-watch-ext" | "menus"
+            "server-hooks"
+                | "server-lifecycle"
+                | "block-watch-ext"
+                | "menus"
         ) {
             return Ok(Some(Capability::World));
         }
@@ -502,7 +510,11 @@ impl Manifest {
             ));
         }
         if let Some(c) = m.capabilities.iter().find(|c| {
-            c.on_server() != server && !matches!(**c, Capability::Storage | Capability::Channel)
+            c.on_server() != server
+                && !matches!(
+                    **c,
+                    Capability::Storage | Capability::Channel | Capability::Container
+                )
         }) {
             let side = if server { "client" } else { "server" };
             return Err(format!("{MANIFEST}: capability {c} is for {side} mods"));
@@ -1033,7 +1045,7 @@ experimental = ["ui", "recipes"]
     }
 
     #[test]
-    fn container_is_an_experimental_client_capability() {
+    fn container_is_an_experimental_client_and_server_capability() {
         let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\n";
         let text = format!("{base}capabilities = [\"container\"]\n");
         assert!(Manifest::parse(&text).unwrap_err().contains("experimental"));
@@ -1060,10 +1072,10 @@ experimental = ["ui", "recipes"]
         );
         let server = format!("{text}experimental = [\"container\"]\nside = \"server\"\n")
             .replace("0.1", "0.3");
-        assert!(
-            Manifest::parse(&server)
-                .unwrap_err()
-                .contains("for client mods")
+        assert!(Manifest::parse(&server).is_ok());
+        assert_eq!(
+            Capability::of_import("horizon:mods/container-server-clicks@0.1.0").unwrap(),
+            Some(Capability::Container)
         );
     }
 

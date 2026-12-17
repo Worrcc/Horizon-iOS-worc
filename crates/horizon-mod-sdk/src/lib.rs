@@ -89,6 +89,8 @@
 //! chunk columns since the prior server tick, nearest online player first.
 //! Level 72 adds reusable [`browser_ext::RecipeLayout`] registration for later
 //! recipe pages and [`Mod::browser_panel_opened`] when the UI panel appears.
+//! Level 73 adds [`server::ServerMod::container_click_veto`] for server-side
+//! container permissions.
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
 //! column, read from the blocks; [`server::surface_block`] is its whole-column shorthand.
@@ -651,7 +653,7 @@ macro_rules! export_mod {
 pub mod server {
     wit_bindgen::generate!({
         path: "wit",
-        world: "worldgen-mod",
+        world: "container-server-mod",
         pub_export_macro: true,
         export_macro_name: "__export_horizon_server_mod",
         default_bindings_module: "horizon_mod_sdk::server",
@@ -667,6 +669,7 @@ pub mod server {
     };
     pub use attachments::{AttachmentTarget, BlockRef, ChunkRef};
     pub use energy::EnergyPos;
+    pub use exports::horizon::mods::container_server_clicks::Guest as __ContainerServerClicksGuest;
     pub use exports::horizon::mods::net_events::Guest as __NetGuest;
     pub use exports::horizon::mods::server_events::{
         Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, ChunkCoord, CommandDecision,
@@ -695,8 +698,7 @@ pub mod server {
         advancements, attachment_types, attachments, block_entities, block_watch_ext, bossbars,
         channel, energy, entity_attributes, fake_player, fluids, lookup, loot_tables, menus, net,
         registries_read, scoreboard, server_hooks, server_lifecycle, shared_attachments, teams,
-        text, worldgen,
-        worldgen_events,
+        text, worldgen, worldgen_events,
     };
     pub use lookup::TargetKind;
     pub use menus::MenuItem;
@@ -870,6 +872,17 @@ pub mod server {
         }
         fn block_random_tick(&mut self, _dimension: &str, _pos: BlockPos, _state: &str) {}
         fn menu_clicked(&mut self, _player: &Player, _slot: i32, _button: i32, _mode: i32) {}
+        /// API 73: capability `container`; true refuses this server click and resends the menu.
+        fn container_click_veto(
+            &mut self,
+            _player: &str,
+            _container_id: u32,
+            _slot: u32,
+            _button: u32,
+            _mode: i32,
+        ) -> bool {
+            false
+        }
         fn menu_closed(&mut self, _player: &Player) {}
         fn block_scheduled_tick(&mut self, _dimension: &str, _pos: BlockPos, _state: &str) {}
         fn item_used_on_block(
@@ -1212,6 +1225,21 @@ macro_rules! export_server_mod {
                 }
                 fn net_message(from: String, name: String, data: Vec<u8>) {
                     with(|m| m.net_message(&from, &name, &data));
+                }
+            }
+            impl $crate::server::__ContainerServerClicksGuest for Export {
+                fn veto(
+                    player: String,
+                    container_id: u32,
+                    slot: u32,
+                    button: u32,
+                    mode: i32,
+                ) -> bool {
+                    let mut vetoed = false;
+                    with(|m| {
+                        vetoed = m.container_click_veto(&player, container_id, slot, button, mode)
+                    });
+                    vetoed
                 }
             }
             impl $crate::server::__Guest for Export {

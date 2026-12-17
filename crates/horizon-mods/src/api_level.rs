@@ -7,7 +7,7 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 72;
+pub const LEVEL: u32 = 73;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
@@ -321,7 +321,8 @@ pub const FUNCTIONS: [(&str, u32); 304] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 32] = [
+pub const EVENT_EXPORTS: [(&str, u32); 33] = [
+    ("container-server-clicks.veto", 73),
     ("browser-events.panel-opened", 72),
     ("server-lifecycle-events.save-begin", 69),
     ("server-events.command-dispatching", 65),

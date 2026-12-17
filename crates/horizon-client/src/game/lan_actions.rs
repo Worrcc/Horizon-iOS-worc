@@ -2626,6 +2626,24 @@ impl Game<'_> {
             }
             S::ContainerClick(p) => {
                 let rules = ItemRules(world_items!(self));
+                #[cfg(feature = "mods")]
+                let vetoed = if p.slot >= 0 {
+                    let guest = &host.hub.guests[gi];
+                    self.mods.mods.container_server_click_veto(
+                        &guest.name,
+                        p.container.max(0) as u32,
+                        p.slot as u32,
+                        p.button as u8 as u32,
+                        p.input,
+                    )
+                } else {
+                    false
+                };
+                #[cfg(not(feature = "mods"))]
+                let vetoed = false;
+                if vetoed {
+                    host.hub.resend_menu(conn, p.container, &self.world);
+                }
                 let slots = host.hub.guests[gi]
                     .menu
                     .as_ref()
@@ -2648,7 +2666,11 @@ impl Game<'_> {
                         )
                     });
                 #[allow(unused_mut)]
-                let mut drops = host.hub.container_click(conn, &p, &mut self.world, &rules);
+                let mut drops = if vetoed {
+                    Vec::new()
+                } else {
+                    host.hub.container_click(conn, &p, &mut self.world, &rules)
+                };
                 #[cfg(feature = "mods")]
                 if let Some((inventory, armor, offhand, carried, items)) = undo {
                     let canceled = self

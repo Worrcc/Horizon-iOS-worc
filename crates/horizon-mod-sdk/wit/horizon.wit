@@ -483,6 +483,13 @@ interface container-clicks {
     veto: func(slot: u32, button: u32, shift: bool) -> bool;
 }
 
+/// API level 73: optional server-side container click veto for capability `container`.
+interface container-server-clicks {
+    /// Cancel refuses the click; the server resends the menu so client prediction rolls back.
+    /// Missing export, trap or budget overrun allows.
+    veto: func(player: string, container-id: u32, slot: u32, button: u32, mode: s32) -> bool;
+}
+
 /// Capability `input` (experimental: the manifest needs
 /// `experimental = ["input"]`): the use button on items the mod claims, and
 /// the mod's own keys. Events wait for `poll`, at most 256.
@@ -3690,6 +3697,13 @@ world worldgen-mod {
     import worldgen-events;
 }
 
+/// API 73: adds the optional server container click veto. Older packages use
+/// `worldgen-mod` and keep instantiating without this export.
+world container-server-mod {
+    include worldgen-mod;
+    export container-server-clicks;
+}
+
 /// The game's side of capability `world`'s save opt-in (imports only).
 world server-lifecycle-host {
     import server-lifecycle;
@@ -3739,6 +3753,12 @@ world container-host {
     export container-clicks;
     /// API 55: `container` uses `game`'s item details.
     import game;
+}
+
+/// The game's optional server-side container click decision.
+world container-server-host {
+    include horizon-server-mod;
+    export container-server-clicks;
 }
 
 /// The game's incoming-chat import and optional pre-display export.

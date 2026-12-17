@@ -21,7 +21,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `recipes` | [`recipes`](#recipes) | read the game's recipes and items and which recipes you know, place recipes in your crafting grid and, in creative mode, give you items |
 | `entities` | [`entities`](#entities) | see the creatures around, and move, animate and remove its own, whose breath and stomps hurt what is near them |
 | `world-read` | [`client-world`](#client-world) | see the blocks, biomes and light your game has loaded around you |
-| `container` | [`container`](#container) | inspect and click your open inventory and container screens |
+| `container` | [`container`](#container) | inspect and click your open inventory and container screens, and veto server container clicks |
 | `channel` | [`channel`](#channel) | exchange mod messages with the server and its players |
 | `atmosphere` | [`atmosphere`](#atmosphere) | change the colours and distance of fog and the sky, and show particle effects and sky sprites |
 | `energy` | [`energy`](#energy) | read and transfer energy in machines that store it |
@@ -105,6 +105,13 @@ API 71: adds the optional new-chunk query. Older packages use `server-lifecycle-
 - Imports (what the game offers): `worldgen-events`, `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
 
+## World `container-server-mod`
+
+API 73: adds the optional server container click veto. Older packages use `worldgen-mod` and keep instantiating without this export.
+
+- Imports (what the game offers): `worldgen-events`, `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `container-server-clicks`, `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
+
 ## World `server-lifecycle-host`
 
 The game's side of capability `world`'s save opt-in (imports only).
@@ -158,6 +165,13 @@ The game's additive container imports and optional exports.
 
 - Imports (what the game offers): `game`, `container`
 - Exports (what the mod provides): `container-events`, `container-clicks`
+
+## World `container-server-host`
+
+The game's optional server-side container click decision.
+
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `container-server-clicks`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `chat-host`
 
@@ -634,6 +648,16 @@ API level 56: optional container click veto for capability `container`. A missin
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `veto` | `func(slot: u32, button: u32, shift: bool) -> bool` | Asked when the player presses a mouse button on a slot, before vanilla handles the press. True cancels that press (vanilla does not start the click or drag). Left/right presses only: releases, number-key swaps and Q-drop are not asked. A veto also prevents double-click collect on that press. Any true cancels; all mods are asked. |
+
+## `container-server-clicks`
+
+Access: exported by the mod: the game calls it.
+
+API level 73: optional server-side container click veto for capability `container`.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `veto` | `func(player: string, container-id: u32, slot: u32, button: u32, mode: s32) -> bool` | Cancel refuses the click; the server resends the menu so client prediction rolls back. Missing export, trap or budget overrun allows. |
 
 ## `render`
 

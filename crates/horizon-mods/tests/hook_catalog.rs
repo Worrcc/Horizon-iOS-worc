@@ -46,7 +46,7 @@ struct Row {
 #[derive(Deserialize)]
 struct Test {
     /// `verified`: a behavioural test calls the symbol and asserts an outcome; `partial`: some symbols
-    /// only; `none`.
+    /// only; `unverified`: no behavioural evidence for this row; `none`: no test exists.
     state: String,
     /// `path::name` of tests that really run (path from the repo root).
     refs: Vec<String>,
@@ -204,8 +204,8 @@ fn the_hook_catalog_is_well_formed() {
         if let Some(f) = &r.fixture {
             assert!(root().join(f).exists(), "{id}: fixture {f} doesn't exist");
         }
-        assert!(["verified", "partial", "none"].contains(&r.test.state.as_str()), "{id}: test state");
-        assert_eq!(r.test.state == "none", r.test.refs.is_empty(), "{id}: test refs and state disagree");
+        assert!(["verified", "partial", "unverified", "none"].contains(&r.test.state.as_str()), "{id}: test state");
+        assert_eq!(matches!(r.test.state.as_str(), "none" | "unverified"), r.test.refs.is_empty(), "{id}: test refs and state disagree");
         for t in &r.test.refs {
             let (path, name) = t.split_once("::").unwrap_or_else(|| panic!("{id}: test ref {t} isn't path::name"));
             let source = std::fs::read_to_string(root().join(path)).unwrap_or_else(|_| panic!("{id}: test file {path} doesn't exist"));
@@ -222,13 +222,14 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 72);
+    assert_eq!(c.reviewed_api_level, 73);
     assert_eq!(
-        LEVEL, 72,
+        LEVEL, 73,
         "API level moved: review the next batch's catalog scope"
     );
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
     assert_eq!(level_of("browser-ext.set-layout"), Some(72));
+    assert_eq!(level_of("container-server-clicks.veto"), Some(73));
     assert_eq!(
         EVENT_EXPORTS
             .iter()
@@ -243,9 +244,19 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-commands", 65),
         ("server-lifecycle", 69),
         ("server-worldgen", 71),
+        ("client-containers", 73),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }
+}
+
+#[test]
+fn server_container_veto_stays_partial_without_game_path_coverage() {
+    let c = catalog();
+    let row = c.rows.iter().find(|r| r.id == "client-containers").unwrap();
+    assert_eq!(row.status, "partial");
+    assert_eq!(row.test.state, "unverified");
+    assert!(row.residual.contains("LAN ContainerClick"));
 }
 
 

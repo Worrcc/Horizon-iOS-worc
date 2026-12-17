@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 72,
+ "reviewed_api_level": 73,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -173,10 +173,11 @@
     "container.title",
     "container-events.opened",
     "container-events.closed",
-    "container-clicks.veto"
+    "container-clicks.veto",
+    "container-server-clicks.veto"
    ],
-   "side": "client",
-   "phase": "read / before veto",
+   "side": "client + server",
+   "phase": "read / before client and server veto",
    "powers": [
     "observe",
     "cancel"
@@ -184,18 +185,15 @@
    "gates": [
     "container"
    ],
-   "api_floor": 56,
+   "api_floor": 73,
    "status": "partial",
-   "limitations": "Veto targets a supported vanilla slot click, not server-side permission.",
-   "residual": "Server-side permission needs a server hook.",
+   "limitations": "Server veto callback and client veto are covered independently; server click routing is not covered end to end.",
+   "residual": "LAN ContainerClick integration must assert the inventory/container is unchanged and the authoritative menu is resent.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::container_calls_read_live_updates_and_events_are_optional",
-     "crates/horizon-mods/tests/sandbox.rs::api56_title_clock_and_container_veto_are_optional"
-    ]
+    "state": "unverified",
+    "refs": []
    }
   },
   {

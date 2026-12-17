@@ -502,6 +502,10 @@ impl Hub {
         let Some(i) = self.guests.iter().position(|g| g.conn == conn) else {
             return;
         };
+        if window == 0 {
+            self.send_inventory(i);
+            return;
+        }
         let g = &self.guests[i];
         let Some(items) = g
             .menu

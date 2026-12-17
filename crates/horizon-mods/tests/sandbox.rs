@@ -151,8 +151,8 @@ name = "API20 Server"
 version = "0.1.0"
 api = "0.3"
 side = "server"
-capabilities = ["players", "world", "channel", "energy", "lookup", "attachments", "net", "worldgen", "bossbars", "scoreboard", "teams", "advancements", "registries-read"]
-experimental = ["players", "world", "channel", "energy", "lookup", "attachments", "net", "worldgen", "bossbars", "scoreboard", "teams", "advancements", "registries-read"]
+capabilities = ["players", "world", "container", "channel", "energy", "lookup", "attachments", "net", "worldgen", "bossbars", "scoreboard", "teams", "advancements", "registries-read"]
+experimental = ["players", "world", "container", "channel", "energy", "lookup", "attachments", "net", "worldgen", "bossbars", "scoreboard", "teams", "advancements", "registries-read"]
 "#
                 .into(),
             ),
@@ -355,6 +355,30 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
                     .replace("API20 Server", "API20 Other");
                 let package = Package::write(&other, &componentize(&core).unwrap()).unwrap();
                 std::fs::write(dir.join("api20_other.hmod"), package).unwrap();
+                let no_container = manifest.replace(", \"container\"", "");
+                let package = Package::write(&no_container, &componentize(&core).unwrap()).unwrap();
+                std::fs::write(dir.join("api20_server_no_container.hmod"), package).unwrap();
+                let (stripped, mut metadata) = wit_component::metadata::decode(&core).unwrap();
+                let interfaces = &metadata.resolve.interfaces;
+                metadata.resolve.worlds[metadata.world]
+                    .exports
+                    .retain(|_, item| {
+                        !matches!(item, wit_parser::WorldItem::Interface { id, .. }
+                        if interfaces[*id].name.as_deref() == Some("container-server-clicks"))
+                    });
+                let mut legacy = stripped.unwrap();
+                wit_component::embed_component_metadata(
+                    &mut legacy,
+                    &metadata.resolve,
+                    metadata.world,
+                    wit_component::StringEncoding::UTF8,
+                )
+                .unwrap();
+                std::fs::write(
+                    dir.join("legacy_no_container_server_clicks.hmod"),
+                    Package::write(&manifest, &componentize(&legacy).unwrap()).unwrap(),
+                )
+                .unwrap();
             }
             if name == "horizon_mods_test_ui_guest" {
                 let (stripped, mut metadata) = wit_component::metadata::decode(&core).unwrap();
@@ -3588,6 +3612,46 @@ fn api56_title_clock_and_container_veto_are_optional() {
     assert_eq!(old.entries()[0].status, Status::Running);
     assert!(old.command("container_veto on"));
     assert!(!old.container_click_veto(3, 0, false));
+    assert!(old.drain().is_empty(), "the optional export may be absent");
+}
+
+#[test]
+fn server_container_veto_refuses_and_old_mods_click() {
+    let mut mods = load("horizon_mods_test_api20_server_guest.hmod");
+    let player = alex();
+    assert!(
+        !mods.wants_container(),
+        "server capability has no client bridge"
+    );
+    assert!(mods.server_command(&player, "container_veto on"));
+    assert!(mods.container_server_click_veto("Alex", 4, 2, 0, 0));
+    assert!(mods.drain().is_empty());
+
+    assert!(!mods.container_server_click_veto("trap", 4, 2, 0, 0));
+    assert!(
+        !mods.drain().iter().any(|output| matches!(output, Output::Tell { text, .. } if text == "container output must be discarded")),
+        "trapped callback output is discarded"
+    );
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+
+    let mut overrun = load("horizon_mods_test_api20_server_guest.hmod");
+    assert!(overrun.server_command(&player, "container_veto on"));
+    assert!(!overrun.container_server_click_veto("overrun", 4, 2, 0, 0));
+    assert!(
+        !overrun.drain().iter().any(|output| matches!(output, Output::Tell { text, .. } if text == "overrun output must be discarded")),
+        "overrun callback output is discarded"
+    );
+    assert!(matches!(overrun.entries()[0].status, Status::Failed(_)));
+
+    let mut ungated = load("api20_server_no_container.hmod");
+    assert!(ungated.server_command(&player, "container_veto on"));
+    assert!(!ungated.container_server_click_veto("Alex", 4, 2, 0, 0));
+    assert!(ungated.drain().is_empty());
+
+    let mut old = load("legacy_no_container_server_clicks.hmod");
+    assert_eq!(old.entries()[0].status, Status::Running);
+    assert!(old.server_command(&player, "container_veto on"));
+    assert!(!old.container_server_click_veto("Alex", 4, 2, 0, 0));
     assert!(old.drain().is_empty(), "the optional export may be absent");
 }
 

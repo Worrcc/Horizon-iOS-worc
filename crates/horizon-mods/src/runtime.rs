@@ -2050,7 +2050,7 @@ impl Mods {
         let instance = linker
             .instantiate(&mut store, &component)
             .map_err(|e| reason(&e))?;
-        let container = if !server && m.capabilities.contains(&crate::Capability::Container) {
+        let container = if m.capabilities.contains(&crate::Capability::Container) {
             ContainerCallbacks::new(&mut store, &instance)
         } else {
             ContainerCallbacks::default()
