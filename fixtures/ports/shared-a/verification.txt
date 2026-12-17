@@ -1,3 +1,11 @@
+C1 verification: 2026-12-16, API 61/62, branch claude/hook-batch-c.
+cwd: /home/worc/Projects/horizon-hook-batch-a
+$ CARGO_TARGET_DIR="$HOME/Projects/target-hook-catalog" cargo test --offline -p horizon-mods --features runtime,pack --test fixture_shared
+11 passed; 0 failed. The full suite also passes these 11 tests.
+Both guests build independently; requests, optional exports, isolation, grouped queue cancellation and shared fluid commit rules are exercised.
+Live inventory rollback requires prepared resources; live chunk save/reopen and two-client consistency remain untested.
+
+Historical pre-C1 verification follows (API 53; its target path and claims do not describe C1):
 Verification: 2026-12-16
 All commands offline; no JARs, Gradle, game, commits, pushes or network.
 

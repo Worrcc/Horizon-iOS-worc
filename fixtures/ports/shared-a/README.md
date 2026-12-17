@@ -81,3 +81,10 @@ error: package(s) `cargo-horizon-mod` not found in workspace `/home/worc/Project
 
 Source generation also failed with `KeyError: 'storage, server'`. Both were
 corrected before that run's successful builds. Neither occurred in the latest verification.
+
+API 61/62 probes: `quote`, `decline`, `nested`, `provider-trap`, `provider-spin`,
+`provider-fluid-trap`, `oversize`, `request-bounds`, `batch`, `batch-invalid`,
+`batch-empty`, `fluids`, `fluid-drain`, `fluid-budget`. Run through
+`cargo test --offline -p horizon-mods --features runtime,pack --test fixture_shared`
+with the shared `CARGO_TARGET_DIR`; these are runtime commit tests, not a live
+server/client save-and-reopen test.
