@@ -360,6 +360,10 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
                 format!("queued {} machine slot write(s)", plan.changes.len())
             }
             Output::TellRich { player, .. } => format!("queued a rich message for {player}"),
+            Output::TransferGroup(legs) => {
+                format!("queued atomic group of {} item transfers", legs.len())
+            }
+            Output::FluidChange(plan) => format!("queued fluid operation {:?}", plan.action),
             Output::ItemTransfer(plan) => {
                 format!("queued a transfer of up to {} item(s)", plan.amount)
             }

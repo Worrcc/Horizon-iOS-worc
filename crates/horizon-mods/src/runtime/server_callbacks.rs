@@ -67,6 +67,7 @@ pub(super) struct ServerCallbacks {
     pub before_save: Option<TypedFunc<(), ()>>,
     pub after_save: Option<TypedFunc<(bool,), ()>>,
     /// API 42: from the separate `net-events` export interface.
+    pub request: Option<TypedFunc<(String, String, Vec<u8>), (Option<Vec<u8>>,)>>,
     pub net_message: Option<TypedFunc<(String, String, Vec<u8>), ()>>,
     pub menu_clicked: Option<TypedFunc<(ServerPlayer, i32, i32, i32), ()>>,
     pub menu_closed: Option<TypedFunc<(ServerPlayer,), ()>>,
@@ -137,6 +138,10 @@ impl ServerCallbacks {
             player_respawned: get!("player-respawned"),
             before_save: get!("before-save"),
             after_save: get!("after-save"),
+            request: instance
+                .get_export_index(&mut *store, None, "horizon:mods/net-events@0.1.0")
+                .and_then(|net| instance.get_export_index(&mut *store, Some(&net), "request"))
+                .and_then(|i| instance.get_typed_func(&mut *store, i).ok()),
             net_message,
             channel: get!("channel-message"),
             menu_clicked: get!("menu-clicked"),

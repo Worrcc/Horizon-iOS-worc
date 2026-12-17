@@ -277,6 +277,7 @@ pub(super) mod run {
         containers: super::super::server_mod_world::ContainerSnapshot,
         machine_stacks: super::super::server_mod_world::MachineStackSnapshot,
         energy: super::super::server_mod_world::EnergySnapshot,
+        fluids: super::super::server_mod_fluids::FluidSnapshot,
         storage: horizon_mods::StorageView,
         block_data: std::collections::HashMap<
             (String, (i32, i32, i32), String),
@@ -344,6 +345,15 @@ pub(super) mod run {
             self.machine_stacks
                 .get(&(dimension.to_owned(), (pos.x, pos.y, pos.z)))
                 .cloned()
+        }
+        fn fluid_store(
+            &self,
+            dimension: &str,
+            x: i32,
+            y: i32,
+            z: i32,
+        ) -> Option<horizon_mods::FluidStats> {
+            self.fluids.get(&(dimension.to_owned(), x, y, z)).cloned()
         }
         fn energy_side(
             &self,
@@ -1194,6 +1204,11 @@ pub(super) mod run {
             } else {
                 Default::default()
             };
+            let fluids = if self.mods.mods.wants_fluids() {
+                self.mod_fluid_snapshot()
+            } else {
+                Default::default()
+            };
             let energy = if self.mods.mods.wants_energy() {
                 self.mod_energy_snapshot()
             } else {
@@ -1245,6 +1260,7 @@ pub(super) mod run {
                 containers,
                 machine_stacks,
                 energy,
+                fluids,
                 storage,
                 items,
                 resources: self.options.resources.clone(),
@@ -2229,7 +2245,9 @@ pub(super) mod run {
                     Output::BlockEntityWrite(plan) => plan.dimension == dim,
                     Output::MachineStackWrite(plan) => plan.dimension == dim,
                     Output::ItemTransfer(plan) => plan.dimension == dim,
+                    Output::TransferGroup(legs) => legs.iter().all(|p| p.dimension == dim),
                     Output::EnergyChange(plan) => plan.dimension == dim,
+                    Output::FluidChange(plan) => plan.from.0 == dim,
                     Output::BreakProgress { dimension, .. }
                     | Output::SetContainer { dimension, .. }
                     | Output::PlaceStructure { dimension, .. }
@@ -2319,6 +2337,15 @@ pub(super) mod run {
                     }
                     Output::BlockDataWrite(plan) => self.apply_mod_block_data(plan),
                     Output::BlockEntityWrite(plan) => self.apply_mod_block_entity(plan),
+                    Output::TransferGroup(legs) => {
+                        let result = self.move_item_group(&legs);
+                        if result.is_ok()
+                            && let Some(host) = host.as_deref_mut().or(self.lan.as_mut())
+                        {
+                            host.hub.sync_containers(&self.world);
+                        }
+                        result
+                    }
                     Output::ItemTransfer(plan) => {
                         self.apply_mod_item_transfer(plan, host.as_deref_mut())
                     }
@@ -2326,6 +2353,7 @@ pub(super) mod run {
                         self.apply_mod_machine_stacks(plan, host.as_deref_mut())
                     }
                     Output::EnergyChange(plan) => self.apply_mod_energy(plan),
+                    Output::FluidChange(plan) => self.apply_mod_fluid(plan),
                     Output::NetMessage(message) => {
                         self.mods.mods.receive_net(message);
                         Ok(())
@@ -2847,7 +2875,9 @@ pub(super) mod run {
                 | Output::BlockEntityWrite(_)
                 | Output::MachineStackWrite(_)
                 | Output::ItemTransfer(_)
+                | Output::TransferGroup(_)
                 | Output::EnergyChange(_)
+                | Output::FluidChange(_)
                 | Output::BreakProgress { .. }
                 | Output::GiveItemWithData { .. }
                 | Output::GiveItemWithComponents { .. }

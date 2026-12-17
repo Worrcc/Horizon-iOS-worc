@@ -100,6 +100,7 @@ pub(super) struct MachineState {
     pub fake_use_budget: (Option<u64>, usize),
     pub machine_write_budget: (Option<u64>, usize),
     /// API 53: transfer calls per tick, and the items they may move per tick.
+    pub transfer_group_budget: (Option<u64>, usize),
     pub item_transfer_budget: (Option<u64>, usize),
     pub item_slot_budget: (Option<u64>, usize),
     pub progress_budget: (Option<u64>, usize),
@@ -178,6 +179,55 @@ fn charge_items(budget: &mut (Option<u64>, usize), tick: u64, n: usize, limit: u
     true
 }
 impl State {
+    pub(super) fn item_transfer_batch(
+        &mut self,
+        dimension: String,
+        legs: Vec<mod_world::TransferSpec>,
+    ) -> Result<u32, String> {
+        if !channel_host::allowance(
+            &mut self.machines.transfer_group_budget,
+            self.snapshot.tick,
+            8,
+        ) {
+            return Err("at most 8 transfer groups per mod per tick".into());
+        }
+        if !(1..=8).contains(&legs.len()) {
+            return Err("a transfer group has 1..8 legs".into());
+        }
+        let start = self.out.len();
+        let result = (|| {
+            let mut total = 0;
+            for leg in legs {
+                let moved = self.item_transfer(
+                    dimension.clone(),
+                    leg.source,
+                    leg.source_face,
+                    leg.target,
+                    leg.target_face,
+                    leg.item,
+                    leg.amount,
+                )?;
+                if moved == 0 {
+                    return Err("empty transfer leg".into());
+                }
+                total += moved;
+            }
+            Ok(total)
+        })();
+        let plans = self
+            .out
+            .drain(start..)
+            .filter_map(|o| match o {
+                Output::ItemTransfer(p) => Some(p),
+                _ => None,
+            })
+            .collect();
+        if result.is_ok() {
+            self.out.push(Output::TransferGroup(plans));
+        }
+        result
+    }
+
     /// API 53: check a `world.transfer-items` call now and queue its move for
     /// after hooks. Returns the most that can move (what the source holds of
     /// `item`, capped by `amount`), 0 queueing nothing.

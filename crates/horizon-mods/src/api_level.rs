@@ -7,13 +7,21 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 60;
+pub const LEVEL: u32 = 62;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 287] = [
+pub const FUNCTIONS: [(&str, u32); 295] = [
+    ("fluids.fluid-side", 62),
+    ("fluids.set-fluid-capacity", 62),
+    ("fluids.insert-fluid", 62),
+    ("fluids.extract-fluid", 62),
+    ("fluids.transfer-fluid", 62),
+    ("fluids.stored-fluid", 62),
+    ("net.call-mod", 61),
+    ("world.transfer-items-batch", 61),
     ("server-hooks.set-world-hooks", 60),
     ("game.set-tooltip-hook", 58),
     ("http.get", 57),
@@ -304,7 +312,8 @@ pub const FUNCTIONS: [(&str, u32); 287] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 26] = [
+pub const EVENT_EXPORTS: [(&str, u32); 27] = [
+    ("net-events.request", 61),
     ("server-events.player-logging-in", 60),
     ("server-events.player-changed-dimension", 60),
     ("server-events.chunk-loaded", 60),

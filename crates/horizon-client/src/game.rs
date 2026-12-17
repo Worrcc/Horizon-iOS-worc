@@ -357,6 +357,8 @@ mod server_mod_energy;
 #[cfg(any(feature = "mods", test))]
 mod server_mod_events;
 #[cfg(feature = "mods")]
+mod server_mod_fluids;
+#[cfg(feature = "mods")]
 mod server_mod_machines;
 #[cfg(any(feature = "mods", test))]
 mod server_mod_registries;

@@ -13,7 +13,156 @@ fn name_ok(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b))
 }
 
+#[derive(Default)]
+pub(super) struct ProviderPool {
+    runs: HashMap<String, (usize, Running)>,
+    failed: Vec<(usize, String)>,
+}
+pub(super) type Providers = Arc<Mutex<ProviderPool>>;
+
+impl Mods {
+    pub(super) fn lend_providers(&mut self, caller: usize) {
+        let mut pool = self.net_calls.lock().unwrap();
+        for (i, entry) in self.entries.iter_mut().enumerate() {
+            if i != caller
+                && let Some(mut run) = entry.run.take()
+            {
+                run.store.data_mut().snapshot = self.snapshot.clone();
+                pool.runs.insert(run.store.data().id.clone(), (i, run));
+            }
+        }
+    }
+    pub(super) fn restore_providers(&mut self) {
+        let mut pool = self.net_calls.lock().unwrap();
+        for (_, (i, run)) in pool.runs.drain() {
+            self.entries[i].run = Some(run);
+        }
+        for (i, error) in pool.failed.drain(..) {
+            let entry = &mut self.entries[i];
+            let m = entry.manifest.as_ref().unwrap();
+            self.lookup
+                .lock()
+                .unwrap()
+                .retain(|_, (owner, _)| owner != &m.id);
+            self.out.push(Output::Stopped {
+                name: m.name.clone(),
+                reason: error.clone(),
+            });
+            entry.status = Status::Failed(error);
+            self.generation += 1;
+        }
+    }
+}
+
 impl net::Host for State {
+    fn call_mod(
+        &mut self,
+        to: String,
+        method: String,
+        data: Vec<u8>,
+    ) -> Result<Option<Vec<u8>>, String> {
+        if !self.server || !self.net_allowed {
+            return Err("net capability required on server".into());
+        }
+        if !channel_host::allowance(&mut self.request_budget, self.snapshot.tick, 16) {
+            return Err("at most 16 provider requests per mod per tick".into());
+        }
+        if self.in_request {
+            return Err("nested provider requests are forbidden".into());
+        }
+        if !name_ok(&method) || data.len() > 4096 {
+            return Err("invalid provider method or payload exceeds 4096 bytes".into());
+        }
+        let (i, mut run) = self
+            .net_calls
+            .lock()
+            .map_err(|_| "providers unavailable")?
+            .runs
+            .remove(&to)
+            .ok_or("provider stopped, busy, or unavailable during init")?;
+        let callback = match &run.hooks {
+            Hooks::Server(m, _) if run.store.data().net_allowed => m.request,
+            _ => None,
+        };
+        let energy_before = self
+            .energy_ledger
+            .lock()
+            .map_err(|_| "energy reservations unavailable")?
+            .clone();
+        let fluids_before = self
+            .fluid_ledger
+            .lock()
+            .map_err(|_| "fluid reservations unavailable")?
+            .clone();
+        let result = if let Some(f) = callback {
+            if !channel_host::allowance(
+                &mut run.store.data_mut().incoming_budget,
+                self.snapshot.tick,
+                16,
+            ) {
+                Ok(Err(
+                    "at most 16 incoming provider requests per mod per tick".into(),
+                ))
+            } else {
+                run.store.data_mut().in_request = true;
+                run.store.data_mut().storage_budget = STORAGE_WRITE_BUDGET;
+                run.store.data_mut().container.reset_budget();
+                let mode = run.store.data().call_budget.mode;
+                mode.start(&mut run.store, FUEL_EVENT).and_then(|()| {
+                    let (reply,) = f.call(&mut run.store, (self.id.clone(), method, data))?;
+                    Ok(if reply.as_ref().is_some_and(|r| r.len() > 4096) {
+                        Err("provider reply exceeds 4096 bytes".into())
+                    } else {
+                        Ok(reply)
+                    })
+                })
+            }
+        } else {
+            Ok(Ok(None))
+        };
+        run.store.data_mut().in_request = false;
+        match result {
+            Ok(reply) => {
+                if reply.is_ok() {
+                    self.out.append(&mut run.store.data_mut().out);
+                } else {
+                    run.store.data_mut().out.clear();
+                    *self
+                        .energy_ledger
+                        .lock()
+                        .map_err(|_| "energy reservations unavailable")? = energy_before;
+                    *self
+                        .fluid_ledger
+                        .lock()
+                        .map_err(|_| "fluid reservations unavailable")? = fluids_before;
+                }
+                self.net_calls
+                    .lock()
+                    .map_err(|_| "providers unavailable")?
+                    .runs
+                    .insert(to, (i, run));
+                reply
+            }
+            Err(error) => {
+                *self
+                    .energy_ledger
+                    .lock()
+                    .map_err(|_| "energy reservations unavailable")? = energy_before;
+                *self
+                    .fluid_ledger
+                    .lock()
+                    .map_err(|_| "fluid reservations unavailable")? = fluids_before;
+                let error = reason(&error);
+                self.net_calls
+                    .lock()
+                    .map_err(|_| "providers unavailable")?
+                    .failed
+                    .push((i, error.clone()));
+                Err(error)
+            }
+        }
+    }
+
     fn register(&mut self, name: String) -> Result<(), String> {
         if !name_ok(&name) {
             return Err("net payload name must be [a-z0-9_.-]{1,64}".into());

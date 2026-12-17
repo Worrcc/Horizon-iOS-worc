@@ -133,6 +133,8 @@ pub enum Capability {
     /// Shared energy storage on content blocks (server mods; interface
     /// `energy`, API level 39, experimental).
     Energy,
+    /// API 62: shared fluid tanks on server content blocks (experimental).
+    Fluids,
     /// A directory of which mod provides an API for a block, item or entity
     /// (server mods; interface `lookup`, API level 39, experimental).
     Lookup,
@@ -165,7 +167,7 @@ pub enum Capability {
     Http,
 }
 impl Capability {
-    pub const ALL: [Capability; 32] = [
+    pub const ALL: [Capability; 33] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -184,6 +186,7 @@ impl Capability {
         Capability::Channel,
         Capability::Atmosphere,
         Capability::Energy,
+        Capability::Fluids,
         Capability::Lookup,
         Capability::Attachments,
         Capability::Net,
@@ -208,6 +211,7 @@ impl Capability {
                 | Capability::World
                 | Capability::Entities
                 | Capability::Channel
+                | Capability::Fluids
                 | Capability::Energy
                 | Capability::Lookup
                 | Capability::Attachments
@@ -245,6 +249,7 @@ impl Capability {
             Capability::Channel => "channel",
             Capability::Atmosphere => "atmosphere",
             Capability::Energy => "energy",
+            Capability::Fluids => "fluids",
             Capability::Lookup => "lookup",
             Capability::Attachments => "attachments",
             Capability::Net => "net",
@@ -275,6 +280,7 @@ impl Capability {
                 | Capability::Container
                 | Capability::Channel
                 | Capability::Atmosphere
+                | Capability::Fluids
                 | Capability::Energy
                 | Capability::Lookup
                 | Capability::Attachments
@@ -325,6 +331,7 @@ impl Capability {
                 "see the blocks, biomes and light your game has loaded around you"
             }
             Capability::Energy => "read and transfer energy in machines that store it",
+            Capability::Fluids => "read and transfer fluids in shared tanks",
             Capability::Bossbars => "show its own boss bars to players",
             Capability::Scoreboard => "create and display its own objectives and scores",
             Capability::Teams => "manage its own teams and their player rules",
@@ -414,6 +421,7 @@ impl fmt::Display for Capability {
             Capability::Channel => "channel",
             Capability::Atmosphere => "atmosphere",
             Capability::Energy => "energy",
+            Capability::Fluids => "fluids",
             Capability::Lookup => "lookup",
             Capability::Attachments => "attachments",
             Capability::Net => "net",

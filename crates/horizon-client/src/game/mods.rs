@@ -1601,6 +1601,8 @@ impl Game<'_> {
                 | Output::Menu(_)
                 | Output::MachineStackWrite(_)
                 | Output::ItemTransfer(_)
+                | Output::TransferGroup(_)
+                | Output::FluidChange(_)
                 | Output::EnergyChange(_)
                 | Output::NetMessage(_)
                 | Output::BlockDataWrite(_)

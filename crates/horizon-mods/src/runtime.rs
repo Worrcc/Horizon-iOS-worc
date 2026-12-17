@@ -135,6 +135,9 @@ pub use displays_host::{
     MOD_SCORES, MOD_TEAMS, SCORE_HOLDER_CHARS, ServerDisplayLoan, ServerDisplays, TEAM_MEMBERS,
 };
 mod energy_host;
+mod fluids_host;
+pub use fluids_host::{FluidAction, FluidChange, FluidKey};
+pub use server_bindings::horizon::mods::fluids::FluidStats;
 mod lookup_host;
 use lookup_host::LookupDirectory;
 mod behaviour;
@@ -337,7 +340,7 @@ pub struct EnergyChange {
 
 /// API 44: per-tick reservations so multiple queued energy operations on the
 /// same store cannot be promised twice before they are applied.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct EnergyReservations {
     tick: u64,
     /// Signed change already promised to each store this tick.
@@ -640,10 +643,12 @@ pub enum Output {
     MachineStackWrite(MachineStackWrite),
     /// API 53: a hopper-style item move between two containers, applied after hooks.
     ItemTransfer(ItemTransfer),
+    TransferGroup(Vec<ItemTransfer>),
     /// API 42: a queued cross-mod message.
     NetMessage(NetMessage),
     /// API 39: a preimage-checked energy change, applied after hooks.
     EnergyChange(EnergyChange),
+    FluidChange(FluidChange),
     BlockDataWrite(BlockDataWrite),
     /// API 49: a block entity attachment change, applied after hooks.
     BlockEntityWrite(BlockEntityWrite),
@@ -908,6 +913,10 @@ pub trait WorldView: std::any::Any + Send {
         None
     }
     /// API 39: a loaded block's (amount, capacity), when it stores energy.
+    /// API 62: loaded content block tank, including uninitialized (0,0).
+    fn fluid_store(&self, _dimension: &str, _x: i32, _y: i32, _z: i32) -> Option<FluidStats> {
+        None
+    }
     fn energy_side(
         &self,
         _dimension: &str,
@@ -1068,6 +1077,8 @@ struct Running {
     machine_stack_api: bool,
     /// It imports an API 39 energy function.
     energy_api: bool,
+    fluids_api: bool,
+    calls_mods: bool,
 }
 
 /// A running mod's exports and the hooks its `init` asked for.
@@ -1299,6 +1310,11 @@ struct State {
     /// API 44: where the fair 32-per-tick rotation resumes.
     machine_cursor: usize,
     /// API 42: payload names this mod registered.
+    net_calls: net_host::Providers,
+    net_allowed: bool,
+    in_request: bool,
+    request_budget: (Option<u64>, usize),
+    incoming_budget: (Option<u64>, usize),
     net_names: Vec<String>,
     /// API 42: net messages allowed this tick (64).
     net_budget: (Option<u64>, usize),
@@ -1308,6 +1324,8 @@ struct State {
     features: HashMap<String, WorldFeature>,
     /// API 39: energy operations allowed this tick (64).
     energy_budget: (Option<u64>, usize),
+    fluid_budget: (Option<u64>, usize),
+    fluid_ledger: fluids_host::Ledger,
     /// API 39: the shared provider directory.
     lookup: LookupDirectory,
     displays: displays_host::DisplaySlot,
@@ -1354,7 +1372,9 @@ pub struct Mods {
     registries: registries_host::RegistrySlot,
     /// API 44: shared energy reservations for this tick.
     energy_ledger: EnergyLedger,
+    fluid_ledger: fluids_host::Ledger,
     /// API 42: messages to deliver on the next server tick.
+    net_calls: net_host::Providers,
     net_inbox: VecDeque<NetMessage>,
     container_shift: ContainerShift,
     entries: Vec<Entry>,
@@ -1943,10 +1963,17 @@ impl Mods {
             attachments: AttachmentStore::load(&attachment_path),
             machine_watches: Vec::new(),
             machine_cursor: 0,
+            net_calls: self.net_calls.clone(),
+            net_allowed: m.capabilities.contains(&crate::Capability::Net),
+            in_request: false,
+            request_budget: (None, 0),
+            incoming_budget: (None, 0),
             net_names: Vec::new(),
             net_budget: (None, 0),
             features: HashMap::new(),
             energy_budget: (None, 0),
+            fluid_budget: (None, 0),
+            fluid_ledger: self.fluid_ledger.clone(),
             lookup: self.lookup.clone(),
             displays: self.displays.clone(),
             registries: self.registries.clone(),
@@ -2083,9 +2110,14 @@ impl Mods {
             machine_stack_api: functions.iter().any(|f| {
                 matches!(
                     f.as_str(),
-                    "world.machine-stacks" | "world.set-machine-stacks" | "world.transfer-items"
+                    "world.machine-stacks"
+                        | "world.set-machine-stacks"
+                        | "world.transfer-items"
+                        | "world.transfer-items-batch"
                 )
             }),
+            calls_mods: functions.iter().any(|f| f == "net.call-mod"),
+            fluids_api: functions.iter().any(|f| f.starts_with("fluids.")),
             energy_api: functions.iter().any(|f| f.starts_with("energy.")),
             canvas: functions.iter().any(|f| f.starts_with("canvas.")),
             reads_client_world: functions
@@ -2202,6 +2234,10 @@ impl Mods {
         fuel: u64,
         f: impl FnOnce(&mut Running) -> wasmtime::Result<R>,
     ) -> Option<R> {
+        let providers = self.entries[i].run.as_ref()?.calls_mods;
+        if providers {
+            self.lend_providers(i);
+        }
         let entry = &mut self.entries[i];
         let run = entry.run.as_mut()?;
         run.store.data_mut().snapshot = self.snapshot.clone();
@@ -2258,7 +2294,7 @@ impl Mods {
         let data = run.store.data_mut();
         self.out.append(&mut data.out);
         data.ui.drain(i, &mut self.out);
-        match result {
+        let result = match result {
             Ok(r) => Some(r),
             Err(e) => {
                 let reason = reason(&e);
@@ -2279,7 +2315,11 @@ impl Mods {
                 self.generation += 1;
                 None
             }
+        };
+        if providers {
+            self.restore_providers();
         }
+        result
     }
 
     /// A game tick.
@@ -3066,6 +3106,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
         .map_err(|e| e.to_string())?;
     entities::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::fluids::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::energy::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
         |s| s,
@@ -3615,6 +3660,14 @@ impl chat::Host for State {
     }
 }
 impl mod_world::Host for State {
+    fn transfer_items_batch(
+        &mut self,
+        dimension: String,
+        legs: Vec<mod_world::TransferSpec>,
+    ) -> Result<u32, String> {
+        self.item_transfer_batch(dimension, legs)
+    }
+
     fn recipes_for_item(
         &mut self,
         item: String,
@@ -6060,10 +6113,17 @@ mod entity_tests {
             attachments: AttachmentStore::default(),
             machine_watches: Vec::new(),
             machine_cursor: 0,
+            net_calls: Default::default(),
+            net_allowed: false,
+            in_request: false,
+            request_budget: (None, 0),
+            incoming_budget: (None, 0),
             net_names: Vec::new(),
             net_budget: (None, 0),
             features: HashMap::new(),
             energy_budget: (None, 0),
+            fluid_budget: (None, 0),
+            fluid_ledger: Default::default(),
             lookup: Default::default(),
             displays: Default::default(),
             registries: Default::default(),

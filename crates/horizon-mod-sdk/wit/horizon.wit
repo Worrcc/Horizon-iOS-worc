@@ -1648,6 +1648,16 @@ interface %world {
     /// untouched. At most 64 calls and 256 changed slots per mod per tick;
     /// `ok` means queued, not applied. Capability `world`, server mods only.
     set-machine-stacks: func(dimension: string, pos: block-change-pos, changes: list<machine-slot-change>) -> result<_, string>;
+    /// API 61: one leg of an inventory transfer group.
+    record transfer-spec { source: block-change-pos, source-face: s32, target: block-change-pos, target-face: s32, item: option<string>, amount: u32 }
+    /// API 61: inventory-only all-or-nothing transfer group, 1..8 legs,
+    /// 8 groups/mod/tick, sharing transfer-items' 64-call/256-item budgets.
+    /// Checks every leg now; any error queues nothing. Apply runs legs in
+    /// list order against earlier outputs, rolling back all legs if one moves
+    /// zero. Each successful leg moves 1..its quoted amount. Composters are
+    /// excluded. Failed attempts consume budget; cancellation is dropping
+    /// the group, with no container notifications. No new listener export.
+    transfer-items-batch: func(dimension: string, legs: list<transfer-spec>) -> result<u32, string>;
     /// API 53: queue a hopper-style move of up to `amount` (1..64) items from
     /// the container at `source`, through its side `source-face`, into the one at
     /// `target`, through its side `target-face` (vanilla 0..5: down, up, north,
@@ -1932,6 +1942,13 @@ interface worldgen {
 /// name receive it. Messages are delivered on the next server tick, so a mod
 /// never re-enters another mod's call.
 interface net {
+    /// API 61: synchronous provider request, capability `net`. After init,
+    /// at most 16 outgoing and 16 incoming attempts/mod/tick, 4096 bytes each
+    /// way, method [a-z0-9_.-]{1,64}. No nested requests (including self).
+    /// Missing optional export or a declined request returns none silently.
+    /// A trap stops only the provider and returns an error; its outputs are
+    /// discarded. Calls run in caller order, before later caller outputs.
+    call-mod: func(to: string, method: string, data: list<u8>) -> result<option<list<u8>>, string>;
     /// Register a payload name for this mod, at most 16 names.
     register: func(name: string) -> result<_, string>;
     /// Send to one running mod, by its manifest id. The target must have
@@ -1963,6 +1980,37 @@ interface attachments {
     /// This mod's value, or none. Host-managed: the guest never sees it in
     /// the object's saved NBT.
     attachment: func(target: attachment-target, key: string) -> option<list<u8>>;
+}
+
+/// API 62: shared saved tanks on loaded content block entities only,
+/// capability `fluids` (experimental), server only. Millibuckets, one kind
+/// per store, independent of native multi-tank storage and vanilla flow.
+/// Water/lava or a valid non-minecraft namespaced id (no custom-fluid
+/// registry exists). All calls, including invalid calls and reads, share
+/// 64 attempts/mod/tick. Writes queue in call/load order after hook outputs;
+/// shared tick reservations provide read-your-write across mods. Apply
+/// rechecks live state and can reduce amounts. Unknown/unloaded endpoints,
+/// kind conflicts or capacity conflicts fail without changing either end.
+/// No listener or cancellation export: omit the write to cancel. A trapped
+/// request discards its outputs; unrelated mods keep running.
+interface fluids {
+    record fluid-pos { x: s32, y: s32, z: s32 }
+    record fluid-stats { fluid: option<string>, amount: u32, capacity: u32 }
+    /// Any face reads the single whole store; none for unloaded/vanilla or
+    /// malformed saved data. An uninitialized content block reads (none,0,0).
+    fluid-side: func(dimension: string, pos: fluid-pos, face: s32) -> option<fluid-stats>;
+    /// Initialize 1..1,000,000 capacity. Same-capacity repeats are harmless;
+    /// a different capacity errors, including pending writes this tick.
+    set-fluid-capacity: func(dimension: string, pos: fluid-pos, capacity: u32) -> result<_, string>;
+    /// Queue at most amount; a different held kind errors. Id <=256 bytes.
+    insert-fluid: func(dimension: string, pos: fluid-pos, fluid: string, amount: u32) -> result<u32, string>;
+    /// None matches the currently held kind; returns amount queued.
+    extract-fluid: func(dimension: string, pos: fluid-pos, fluid: option<string>, amount: u32) -> result<u32, string>;
+    /// Atomic two-endpoint move. Same store errors. Both endpoints must be
+    /// on the same loaded dimension; cross-dimension transfers error.
+    transfer-fluid: func(%from-dimension: string, %from: fluid-pos, to-dimension: string, to: fluid-pos, amount: u32) -> result<u32, string>;
+    /// Companion read to world.fluid-flow; none for empty or absent tanks.
+    stored-fluid: func(dimension: string, pos: fluid-pos) -> option<string>;
 }
 
 /// API 39: shared energy storage, capability `energy`, server mods only.
@@ -2513,6 +2561,10 @@ interface server-events {
 
 /// API 42: optional export for capability `net`: messages from other mods.
 interface net-events {
+    /// API 61: optional synchronous request from the authenticated manifest
+    /// id, capability `net` at both ends. None declines the request.
+    /// Bounded like other hooks; requests cannot call another provider.
+    request: func(%from: string, method: string, data: list<u8>) -> option<list<u8>>;
     /// The sending mod's id, the registered payload name and its bytes.
     net-message: func(%from: string, name: string, data: list<u8>);
 }
@@ -3362,6 +3414,7 @@ world horizon-server-mod {
     import menus;
     import entities;
     import energy;
+    import fluids;
     import lookup;
     import attachments;
     import net;

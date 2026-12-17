@@ -654,6 +654,7 @@ pub mod server {
         LoginDecision, LootDecision, LootEdit, Registration, ServerCommand,
     };
     pub use exports::horizon::mods::server_reload_events::Guest as __ReloadEventsGuest;
+    pub use fluids::FluidPos;
     pub use horizon::mods::entities::{
         self, Area, AttributeChange, Death, EffectChange, Entity, HurtEvent, Mount, Order,
         Particles, Point, Rider, Sound, StrikeHit, Target, Walk,
@@ -670,8 +671,8 @@ pub mod server {
     };
     pub use horizon::mods::{
         advancements, attachments, block_entities, bossbars, channel, energy, entity_attributes,
-        fake_player, lookup, loot_tables, menus, net, registries_read, scoreboard, server_hooks,
-        teams, text, worldgen,
+        fake_player, fluids, lookup, loot_tables, menus, net, registries_read, scoreboard,
+        server_hooks, teams, text, worldgen,
     };
     pub use lookup::TargetKind;
     pub use menus::MenuItem;
@@ -941,6 +942,10 @@ pub mod server {
             false
         }
         /// API 42: a message from another server mod.
+        /// API 61: decline a synchronous provider request by default.
+        fn request(&mut self, _from: &str, _method: &str, _data: &[u8]) -> Option<Vec<u8>> {
+            None
+        }
         fn net_message(&mut self, _from: &str, _name: &str, _data: &[u8]) {}
         /// API 41: a watched content block with a container was ticked.
         fn machine_ticked(&mut self, _dimension: &str, _pos: BlockPos, _state: &str) {}
@@ -1137,6 +1142,11 @@ macro_rules! export_server_mod {
                 }
             }
             impl $crate::server::__NetGuest for Export {
+                fn request(from: String, method: String, data: Vec<u8>) -> Option<Vec<u8>> {
+                    let mut result = None;
+                    with(|m| result = m.request(&from, &method, &data));
+                    result
+                }
                 fn net_message(from: String, name: String, data: Vec<u8>) {
                     with(|m| m.net_message(&from, &name, &data));
                 }
