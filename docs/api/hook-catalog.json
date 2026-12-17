@@ -1161,7 +1161,11 @@
     "world.transfer-items",
     "world.machine-stacks",
     "energy.energy-side",
-    "energy.transfer-energy"
+    "energy.transfer-energy",
+    "lookup.find",
+    "net.call-mod",
+    "net-events.request",
+    "world.transfer-items-batch"
    ],
    "side": "server",
    "phase": "state / transaction",
@@ -1170,23 +1174,29 @@
    ],
    "gates": [
     "world",
-    "energy"
+    "energy",
+    "lookup",
+    "net"
    ],
-   "api_floor": 53,
-   "status": "partial",
-   "limitations": "Shared contracts; lookup is not a callable provider; test two independent mods.",
-   "residual": "Host prerequisite: a callable provider lookup so two mods can negotiate a transfer; verified with two separately built mods only once such a fixture lands. Measured by fixture: a failed second transfer does not roll back the first queued one, so cross-mod rollback is not provided; two-client consistency is untested.",
+   "api_floor": 61,
+   "status": "supported",
+   "limitations": "Optional synchronous provider calls; no nested calls; inventory-only groups (no composters), same dimension. Budgets are charged on failed attempts. Runtime fixtures verify grouping and cancellation; live container rollback requires prepared resources and remains unrun. Two-client consistency is untested.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/shared-a",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api37_machine_stacks_read_components_and_queue_checked_writes",
      "crates/horizon-mods/tests/afterlight36/mod.rs::api39_energy_reads_and_queues_checked_changes",
      "crates/horizon-mods/tests/afterlight36/mod.rs::api44_transfer_is_one_atomic_operation",
      "crates/horizon-mods/tests/fixture_shared.rs::items_queue_across_independent_mods_and_read_supplied_before_after_views",
      "crates/horizon-mods/tests/fixture_shared.rs::energy_reservations_are_shared_across_both_mods",
-     "crates/horizon-mods/tests/fixture_shared.rs::invalid_second_transfer_does_not_roll_back_first_queued_transfer"
+     "crates/horizon-mods/tests/fixture_shared.rs::invalid_second_transfer_does_not_roll_back_first_queued_transfer",
+     "crates/horizon-mods/tests/fixture_shared.rs::api61_provider_lookup_reply_decline_and_call_order_across_two_builds",
+     "crates/horizon-mods/tests/fixture_shared.rs::api61_groups_queue_in_leg_order_or_cancel_every_leg",
+     "crates/horizon-mods/tests/fixture_shared.rs::api61_provider_failure_isolated_and_reservations_rolled_back",
+     "crates/horizon-mods/tests/fixture_shared.rs::api61_missing_optional_request_export_is_silent_and_capabilities_are_required"
     ]
    }
   },
@@ -1199,26 +1209,34 @@
     "NeoForge fluid capabilities"
    ],
    "symbols": [
-    "world.fluid-flow"
+    "fluids.fluid-side",
+    "fluids.set-fluid-capacity",
+    "fluids.insert-fluid",
+    "fluids.extract-fluid",
+    "fluids.transfer-fluid",
+    "fluids.stored-fluid"
    ],
    "side": "server",
-   "phase": "read only",
+   "phase": "state / transaction",
    "powers": [
-    "observe"
+    "observe",
+    "modify"
    ],
    "gates": [
-    "world"
+    "fluids"
    ],
-   "api_floor": 31,
-   "status": "missing",
-   "limitations": "Reading flow gives no shared tank storage or insert/extract/commit.",
-   "residual": "Host prerequisite: fluid storage contract with transactions.",
+   "api_floor": 62,
+   "status": "supported",
+   "limitations": "Experimental saved content-block tanks, one kind, millibuckets, same-dimension transfers. Separate from native multi-tank storage; custom ids follow native tank identifier rules (no custom-fluid registry). Live save/reopen and two-client consistency are untested.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/gap-services",
+   "fixture": "fixtures/ports/shared-a",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
-     "crates/horizon-mods/tests/gap_services.rs::fluid_flow_returns_supplied_current_and_none_for_unmatched_position"
+     "crates/horizon-mods/tests/fixture_shared.rs::api62_all_fluid_symbols_share_reservations_and_apply_atomically",
+     "crates/horizon-mods/tests/fixture_shared.rs::api62_invalid_attempts_consume_budget_and_reset_next_tick",
+     "crates/horizon-mods/tests/fixture_shared.rs::api61_missing_optional_request_export_is_silent_and_capabilities_are_required"
     ]
    }
   },

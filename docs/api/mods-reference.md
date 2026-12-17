@@ -25,6 +25,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `channel` | [`channel`](#channel) | exchange mod messages with the server and its players |
 | `atmosphere` | [`atmosphere`](#atmosphere) | change the colours and distance of fog and the sky, and show particle effects and sky sprites |
 | `energy` | [`energy`](#energy) | read and transfer energy in machines that store it |
+| `fluids` | [`fluids`](#fluids) | read and transfer fluids in shared tanks |
 | `lookup` | [`lookup`](#lookup) | see which mod provides an API for a block, item or creature |
 | `attachments` | [`attachments`](#attachments) | save its own data on blocks, chunks, worlds and creatures |
 | `net` | [`net`](#net) | exchange messages with other server mods |
@@ -72,7 +73,7 @@ A client mod: runs in the player's game.
 
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
 
-- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
 - Exports (what the mod provides): `server-events`, `net-events`, `server-reload-events`
 
 ## World `horizon-ui-mod`
@@ -1725,6 +1726,19 @@ API level 28: one slot, including the identity of all saved components.
 | `y` | `s32` |  |
 | `z` | `s32` |  |
 
+### record `transfer-spec`
+
+API 61: one leg of an inventory transfer group.
+
+| Field | Type | |
+| --- | --- | --- |
+| `source` | `block-change-pos` |  |
+| `source-face` | `s32` |  |
+| `target` | `block-change-pos` |  |
+| `target-face` | `s32` |  |
+| `item` | `option<string>` |  |
+| `amount` | `u32` |  |
+
 ### record `point`
 
 A vector or position in blocks, with finite components.
@@ -1800,6 +1814,7 @@ A plain item stack; components are not carried by this API.
 | `recipes-for-item` | `func(item: string, start: u32, count: u32) -> result<list<machine-recipe>, string>` | API 36: at most `count` (<= 128) crafting recipes whose result is `item`, from index `start` in a stable order; fewer at the end, none past it. Capability `world`, server mods only. An unknown item id is an error. |
 | `machine-stacks` | `func(dimension: string, pos: block-change-pos) -> option<list<option<stack>>>` | API 37: read a loaded block's real slots, including their full saved component patches (lossless network NBT bytes, as API 30's collected drops). None when the block has no container or is unloaded; at most 256 slots. |
 | `set-machine-stacks` | `func(dimension: string, pos: block-change-pos, changes: list<machine-slot-change>) -> result<_, string>` | API 37: queue a preimage-checked slot write to a loaded machine, applied after this hook batch. Unrelated slots and their components are left untouched. At most 64 calls and 256 changed slots per mod per tick; `ok` means queued, not applied. Capability `world`, server mods only. |
+| `transfer-items-batch` | `func(dimension: string, legs: list<transfer-spec>) -> result<u32, string>` | API 61: inventory-only all-or-nothing transfer group, 1..8 legs, 8 groups/mod/tick, sharing transfer-items' 64-call/256-item budgets. Checks every leg now; any error queues nothing. Apply runs legs in list order against earlier outputs, rolling back all legs if one moves zero. Each successful leg moves 1..its quoted amount. Composters are excluded. Failed attempts consume budget; cancellation is dropping the group, with no container notifications. No new listener export. |
 | `transfer-items` | `func(dimension: string, source: block-change-pos, source-face: s32, target: block-change-pos, target-face: s32, item: option<string>, amount: u32) -> result<u32, string>` | API 53: queue a hopper-style move of up to `amount` (1..64) items from the container at `source`, through its side `source-face`, into the one at `target`, through its side `target-face` (vanilla 0..5: down, up, north, south, west, east). `item` (a registry id) moves only that item. One item at a time as a hopper does: an item the destination refuses stays in its slot, so nothing is lost or duplicated. Applied after this hook batch and rechecked then; the amount returned is the most that can move, and less moves when either container changed. Both containers must be loaded, in this dimension, and differ. At most 64 calls and 256 moved items per mod per tick. Capability `world`, server mods only. |
 | `spawn-particles` | `func(dimension: string, particles: particle-burst) -> result<_, string>` | API 31: 64 calls and 4096 particles/mod/tick, sent to players near `at`. Deferred. |
 | `explode` | `func(dimension: string, center: point, radius: f32, fire: bool, blast: blast-kind) -> result<_, string>` | API 31: Level.explode with no source, 0 < radius <= 8, 4/mod/tick; mob_griefing off keeps blocks and fire. Deferred. |
@@ -1879,6 +1894,7 @@ API 42: cross-mod messages on a Horizon server, capability `net`. Payload names 
 
 | Function | Signature | What it does |
 | --- | --- | --- |
+| `call-mod` | `func(to: string, method: string, data: list<u8>) -> result<option<list<u8>>, string>` | API 61: synchronous provider request, capability `net`. After init, at most 16 outgoing and 16 incoming attempts/mod/tick, 4096 bytes each way, method [a-z0-9_.-]{1,64}. No nested requests (including self). Missing optional export or a declined request returns none silently. A trap stops only the provider and returns an error; its outputs are discarded. Calls run in caller order, before later caller outputs. |
 | `register` | `func(name: string) -> result<_, string>` | Register a payload name for this mod, at most 16 names. |
 | `send-to-mod` | `func(to: string, name: string, data: list<u8>) -> result<_, string>` | Send to one running mod, by its manifest id. The target must have registered `name`; otherwise the message is dropped. |
 | `send-to-all` | `func(name: string, data: list<u8>) -> result<_, string>` | Send to every running mod that registered `name`, except this one. |
@@ -1925,6 +1941,37 @@ Which object a value hangs from. Entities are the content mobs' runtime ids, as 
 | --- | --- | --- |
 | `set-attachment` | `func(target: attachment-target, key: string, value: option<list<u8>>) -> result<_, string>` | Set or remove (`none`) this mod's value under `key`, at most 4096 bytes. At most 4096 keys and 4 MiB per mod in total. |
 | `attachment` | `func(target: attachment-target, key: string) -> option<list<u8>>` | This mod's value, or none. Host-managed: the guest never sees it in the object's saved NBT. |
+
+## `fluids`
+
+Access: capability `fluids`.
+
+API 62: shared saved tanks on loaded content block entities only, capability `fluids` (experimental), server only. Millibuckets, one kind per store, independent of native multi-tank storage and vanilla flow. Water/lava or a valid non-minecraft namespaced id (no custom-fluid registry exists). All calls, including invalid calls and reads, share 64 attempts/mod/tick. Writes queue in call/load order after hook outputs; shared tick reservations provide read-your-write across mods. Apply rechecks live state and can reduce amounts. Unknown/unloaded endpoints, kind conflicts or capacity conflicts fail without changing either end. No listener or cancellation export: omit the write to cancel. A trapped request discards its outputs; unrelated mods keep running.
+
+### record `fluid-pos`
+
+| Field | Type | |
+| --- | --- | --- |
+| `x` | `s32` |  |
+| `y` | `s32` |  |
+| `z` | `s32` |  |
+
+### record `fluid-stats`
+
+| Field | Type | |
+| --- | --- | --- |
+| `fluid` | `option<string>` |  |
+| `amount` | `u32` |  |
+| `capacity` | `u32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `fluid-side` | `func(dimension: string, pos: fluid-pos, face: s32) -> option<fluid-stats>` | Any face reads the single whole store; none for unloaded/vanilla or malformed saved data. An uninitialized content block reads (none,0,0). |
+| `set-fluid-capacity` | `func(dimension: string, pos: fluid-pos, capacity: u32) -> result<_, string>` | Initialize 1..1,000,000 capacity. Same-capacity repeats are harmless; a different capacity errors, including pending writes this tick. |
+| `insert-fluid` | `func(dimension: string, pos: fluid-pos, fluid: string, amount: u32) -> result<u32, string>` | Queue at most amount; a different held kind errors. Id <=256 bytes. |
+| `extract-fluid` | `func(dimension: string, pos: fluid-pos, fluid: option<string>, amount: u32) -> result<u32, string>` | None matches the currently held kind; returns amount queued. |
+| `transfer-fluid` | `func(from-dimension: string, from: fluid-pos, to-dimension: string, to: fluid-pos, amount: u32) -> result<u32, string>` | Atomic two-endpoint move. Same store errors. Both endpoints must be on the same loaded dimension; cross-dimension transfers error. |
+| `stored-fluid` | `func(dimension: string, pos: fluid-pos) -> option<string>` | Companion read to world.fluid-flow; none for empty or absent tanks. |
 
 ## `energy`
 
@@ -2440,6 +2487,7 @@ API 42: optional export for capability `net`: messages from other mods.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
+| `request` | `func(from: string, method: string, data: list<u8>) -> option<list<u8>>` | API 61: optional synchronous request from the authenticated manifest id, capability `net` at both ends. None declines the request. Bounded like other hooks; requests cannot call another provider. |
 | `net-message` | `func(from: string, name: string, data: list<u8>)` | The sending mod's id, the registered payload name and its bytes. |
 
 ## `server-hooks`

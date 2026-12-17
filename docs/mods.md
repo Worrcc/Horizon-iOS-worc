@@ -1990,3 +1990,77 @@ symbols with two independent mods, a pre-60 export surface, opt-ins, budgets,
 invalid replies, cancellation, composition and trap/fuel isolation. The entity
 catalog row stays partial because custom entity classes/arbitrary AI goals need
 separate engine support.
+
+
+### Shared provider transfers (API 61)
+
+A server mod with experimental `lookup` and `net` capabilities can negotiate
+with another independently built mod: `lookup.find(block, id, "horizon:transfer")`
+returns its manifest id and label; `net.call-mod(owner, "quote", bytes)` calls
+its optional `net-events.request` export synchronously. The SDK callback is
+`ServerMod::request`; its default returns `None`. Old packages need no new
+exports. Missing exports return `None` silently; stopped, busy or unknown
+providers return an error. Calls are available after initialization. The
+provider sees the caller's authenticated manifest id; payload formats belong
+to the two mods. Both endpoints need `net`. Method names use `[a-z0-9_.-]{1,64}`;
+requests and replies have a 4096-byte limit. Each mod gets 16 outgoing and 16
+incoming attempts per tick, including invalid attempts. Nested requests,
+including calls to self, are refused. Provider callbacks use the ordinary
+bounded event work allowance. A trap or work overrun stops only the provider,
+discards its queued outputs and restores energy/fluid reservations; the caller
+receives an error. Other host calls keep their existing immediate semantics.
+An oversized reply errors and discards queued outputs without stopping the provider.
+
+Requests execute in caller order. Successful provider outputs precede the
+caller's subsequent outputs. `None` declines the quote; the caller cancels its
+transfer by queueing nothing. There is no broadcast request listener or new
+listener priority. The optional request export does not change existing
+next-tick `net-message` delivery or block listener ordering.
+
+`world.transfer-items-batch(dimension, legs)` queues 1..8 inventory transfers
+as one group. It requires `world`, permits 8 group attempts/mod/tick and shares
+`transfer-items`' 64-call/256-item budgets. Per-leg validation and charging
+follow `transfer-items`; a rejected group keeps charges already incurred.
+Any queue-time error queues no legs. After earlier outputs,
+the server runs legs in list order; each may move fewer items than quoted.
+If any leg moves zero, it restores every inventory and hopper cooldown touched
+by the group and sends no container notifications. On success, notifications
+(in coordinate order) and container synchronization happen after all legs. Double chests are one
+inventory; composters are excluded because they change block state. All legs
+name one loaded dimension. Existing individual transfers keep their per-move
+semantics; a later failed individual call does not roll back an earlier one.
+
+### Shared fluid tanks (API 62)
+
+Experimental server capability `fluids` exposes `fluid-side`, `stored-fluid`,
+`set-fluid-capacity`, `insert-fluid`, `extract-fluid`, and `transfer-fluid`
+through SDK `server::fluids`. A loaded content block entity starts with an
+uninitialized tank; vanilla blocks have no tank. Capacity is initialized once
+at 1..1,000,000 millibuckets; repeats of the same capacity succeed, changes
+error. Each store holds one fluid kind. Water and lava use `minecraft:water`
+and `minecraft:lava`; custom fluids use valid non-`minecraft` resource ids of
+at most 256 bytes, matching native tank identifier rules. There is no custom
+fluid registry. This storage is independent of native multi-tank storage and
+`world.fluid-flow`, which continues to observe vanilla currents.
+
+All calls, including reads and invalid attempts, share 64 attempts/mod/tick.
+Reads of any side return the whole tank; absent, unloaded or malformed stores
+return `None`. Writes reserve amounts across all mods in the tick, so later
+reads and writes see earlier promises. Outputs commit in existing hook/load
+order after earlier outputs. Inserts/extracts return the queued amount; live
+commit rechecks capacity and kind and can reduce it. Emptying a tank clears
+its kind. Transfers validate both stores before changing either and preserve
+fluid quantity; same-store or cross-dimension transfers error. Loaded
+positions, matching kinds and initialized capacities are required. No new
+listener export is needed: omit a write to cancel it. Failures leave both
+endpoints unchanged; successful transfers notify source then destination. A
+failing guest does not stop unrelated guests.
+
+Tanks persist in block-entity NBT under `horizon:fluids` (`amount`, `capacity`,
+optional `fluid`), through the ordinary chunk save/load path. Malformed data
+is refused and preserved. The independently packaged `fixtures/ports/shared-a`
+and `shared-b` exercise negotiation, declines, optional exports, failure
+isolation, groups, shared reservations and fluid commit conflicts. Live-game
+rollback coverage requires prepared resources; live save/reopen and two-client
+consistency have not been exercised by those runtime fixtures. The catalog's
+full-review baseline stays API 60; only these two rows are reviewed by C1.

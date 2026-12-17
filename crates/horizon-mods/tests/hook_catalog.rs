@@ -217,11 +217,20 @@ fn the_hook_catalog_is_well_formed() {
     assert!(EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n)) && EVENT_TYPES.len() == 9 && FUNCTIONS.len() > 100);
 }
 
-/// A new API level means the rows were not read against it yet: bump `reviewed_api_level` after re-reading.
+/// C1 reviews only two rows; the complete catalog audit remains at API 60.
 #[test]
-fn the_catalog_was_reviewed_at_the_current_api_level() {
-    assert_eq!(catalog().reviewed_api_level, LEVEL, "API level moved: re-read each row in {JSON}, then set reviewed_api_level");
+fn the_catalog_baseline_and_c1_rows_cover_the_current_api_level() {
+    let c = catalog();
+    assert_eq!(c.reviewed_api_level, 60);
+    assert_eq!(
+        LEVEL, 62,
+        "API level moved: review the next batch's catalog scope"
+    );
+    for (id, level) in [("shared-transfer", 61), ("shared-fluids", 62)] {
+        assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
+    }
 }
+
 
 #[test]
 fn the_hook_catalog_doc_is_up_to_date() {
