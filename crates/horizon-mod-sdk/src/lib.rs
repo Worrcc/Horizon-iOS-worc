@@ -85,6 +85,8 @@
 //! Level 64 adds an opt-in crafting-result hook ([`server::ServerMod::craft_executing`],
 //! flag [`server::EventConfig::craft_executing`]) and
 //! [`server::loot_tables::set_table_order`] for the order of several mods' loot edits.
+//! Level 71 adds [`server::worldgen_events::new_chunks`], the first-generated
+//! chunk columns since the prior server tick, nearest online player first.
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
 //! column, read from the blocks; [`server::surface_block`] is its whole-column shorthand.
@@ -638,7 +640,7 @@ macro_rules! export_mod {
 pub mod server {
     wit_bindgen::generate!({
         path: "wit",
-        world: "server-lifecycle-mod",
+        world: "worldgen-mod",
         pub_export_macro: true,
         export_macro_name: "__export_horizon_server_mod",
         default_bindings_module: "horizon_mod_sdk::server",
@@ -683,6 +685,7 @@ pub mod server {
         channel, energy, entity_attributes, fake_player, fluids, lookup, loot_tables, menus, net,
         registries_read, scoreboard, server_hooks, server_lifecycle, shared_attachments, teams,
         text, worldgen,
+        worldgen_events,
     };
     pub use lookup::TargetKind;
     pub use menus::MenuItem;

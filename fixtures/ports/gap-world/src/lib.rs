@@ -1,6 +1,6 @@
 use horizon_mod_sdk::server::{
     Args, BehaviourConfig, BlockChangePos, BlockPos, Decision, Player, Registration, ServerMod,
-    block_watch_ext, players, server_hooks, world,
+    block_watch_ext, players, server_hooks, world, worldgen_events,
 };
 
 const DIM: &str = "minecraft:overworld";
@@ -76,6 +76,30 @@ impl ServerMod for Port {
                 assert_eq!(queued, 256, "at most 256 pending ticks per mod");
                 assert!(world::schedule_tick(DIM, pos(0), 72000).is_err());
                 Ok(Some(format!("{ID} full {queued}")))
+            }
+            "new-chunks" => {
+                let chunks = worldgen_events::new_chunks();
+                let chunks = if chunks.is_empty() {
+                    "none".into()
+                } else {
+                    chunks
+                        .iter()
+                        .map(|chunk| format!("{}:{}:{}", chunk.dimension, chunk.x, chunk.z))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                };
+                Ok(Some(format!("{ID} {chunks}")))
+            }
+            "new-chunks-count" => Ok(Some(format!(
+                "{ID} {}",
+                worldgen_events::new_chunks().len()
+            ))),
+            "trap-after-output" => {
+                let _ = worldgen_events::new_chunks();
+                players::broadcast("discard this trapped output");
+                loop {
+                    std::hint::spin_loop();
+                }
             }
             _ => Err("unknown fixture command".into()),
         }

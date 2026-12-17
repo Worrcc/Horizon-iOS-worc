@@ -40,7 +40,7 @@ mod bindings {
 mod server_bindings {
     wasmtime::component::bindgen!({
         path: "../horizon-mod-sdk/wit",
-        world: "horizon-server-mod",
+        world: "worldgen-mod",
         additional_derives: [PartialEq, serde::Deserialize],
         with: {
             "horizon:mods/log": super::bindings::horizon::mods::log,
@@ -282,6 +282,8 @@ const FUEL_FRAME: u64 = 10_000_000;
 const FUEL_EVENT: u64 = 100_000_000;
 /// `world.generated-chunks` lists at most this many chunks.
 pub const GENERATED_CHUNKS: usize = 256;
+/// `worldgen-events.new-chunks` lists at most this many chunks.
+pub const NEW_GENERATED_CHUNKS: usize = 4096;
 /// Item uses and landed melee attacks retained per tick.
 pub const PLAYER_ACTIONS: usize = 256;
 /// Largest block container accepted by the plain-slot API.
@@ -2320,7 +2322,11 @@ impl Mods {
             }
         }
         let data = run.store.data_mut();
-        self.out.append(&mut data.out);
+        if result.is_ok() {
+            self.out.append(&mut data.out);
+        } else {
+            data.out.clear();
+        }
         if !data.shared_events.is_empty() {
             self.shared_events.append(&mut data.shared_events);
         }
@@ -3220,6 +3226,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     server_bindings::horizon::mods::net::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::worldgen::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::worldgen_events::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
         |s| s,
     )

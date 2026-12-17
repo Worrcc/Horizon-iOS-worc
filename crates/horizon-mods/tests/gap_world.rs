@@ -3,7 +3,7 @@
 //! (after a placing that is cancelled sends none) and
 //! `server-events.item-use-finished`.
 use horizon_mods::{
-    BlockPos, GameMode, Mods, Output, Runs, ServerPlayer, Snapshot, Status, WorldView,
+    BlockPos, ChunkPos, GameMode, Mods, Output, Runs, ServerPlayer, Snapshot, Status, WorldView,
 };
 use std::{
     path::{Path, PathBuf},
@@ -155,6 +155,66 @@ fn get_biome_and_heightmap_read_the_lent_world_view() {
     );
     assert!(mods.drain().is_empty());
     running(&mods);
+}
+
+#[test]
+fn new_chunks_lists_the_tick_and_site_for_chunk_answers_only_for_it() {
+    let mut mods = load();
+    let mut tick = snapshot(2);
+    tick.generated_chunks = vec![
+        ChunkPos {
+            dimension: DIM.into(),
+            x: 4,
+            z: 0,
+        },
+        ChunkPos {
+            dimension: DIM.into(),
+            x: 1,
+            z: 0,
+        },
+    ]
+    .into();
+    mods.set_snapshot(tick);
+    command(
+        &mut mods,
+        "gap_world new-chunks",
+        "gap_world minecraft:overworld:1:0,minecraft:overworld:4:0",
+    );
+    mods.set_snapshot(snapshot(3));
+    command(&mut mods, "gap_world new-chunks", "gap_world none");
+}
+
+#[test]
+fn new_chunks_caps_the_returned_snapshot_at_4096() {
+    let mut mods = load();
+    let mut tick = snapshot(2);
+    tick.generated_chunks = (0..=4096)
+        .map(|x| ChunkPos {
+            dimension: DIM.into(),
+            x,
+            z: 0,
+        })
+        .collect::<Vec<_>>()
+        .into();
+    mods.set_snapshot(tick);
+    command(&mut mods, "gap_world new-chunks-count", "gap_world 4096");
+}
+
+#[test]
+fn a_trap_stops_the_mod_and_discards_its_pending_output() {
+    let mut mods = load();
+    assert!(mods.server_command(&player(), "gap_world trap-after-output"));
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+    let outputs = mods.drain();
+    assert!(
+        outputs
+            .iter()
+            .any(|out| matches!(out, Output::Stopped { .. }))
+    );
+    assert!(!outputs.iter().any(|out| matches!(
+        out,
+        Output::Broadcast { text, .. } if text == "discard this trapped output"
+    )));
 }
 
 #[test]

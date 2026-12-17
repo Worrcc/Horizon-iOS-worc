@@ -30,7 +30,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `attachments` | [`attachments`](#attachments) | save its own data on blocks, chunks, worlds and creatures |
 | `shared-attachments` | [`shared-attachments`](#shared-attachments) | read and write shared data on blocks, chunks, worlds and creatures with other server mods |
 | `net` | [`net`](#net) | exchange messages with other server mods |
-| `worldgen` | [`worldgen`](#worldgen) | place registered structures in newly generated chunks |
+| `worldgen` | [`worldgen`](#worldgen) | query newly generated chunks and place registered structures |
 | `bossbars` | [`bossbars`](#bossbars) | show its own boss bars to players |
 | `scoreboard` | [`scoreboard`](#scoreboard) | create and display its own objectives and scores |
 | `teams` | [`teams`](#teams) | manage its own teams and their player rules |
@@ -89,6 +89,13 @@ A mod with widgets (capability `ui`): the SDK builds every mod against this worl
 API 69: `horizon-server-mod` with the optional save observation. Older packages use `horizon-server-mod` alone and stay loadable.
 
 - Imports (what the game offers): `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `worldgen-mod`
+
+API 71: adds the optional new-chunk query. Older packages use `server-lifecycle-mod` and keep instantiating without this import.
+
+- Imports (what the game offers): `worldgen-events`, `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-lifecycle-host`
@@ -1900,6 +1907,26 @@ A deterministic site inside a chunk column, in block coordinates.
 | `register-feature` | `func(id: string, structure: string, spacing: u32, salt: u32) -> result<_, string>` | Register `structure` (a loaded `data/<ns>/structure/*.nbt` template) as feature `id`: one deterministically chosen chunk in each `spacing` by `spacing` region, with a different deterministic site per `salt`. Spacing is 1..1024 chunks. Up to 64 features per mod; re-registering an id replaces it. |
 | `unregister-feature` | `func(id: string) -> result<_, string>` | Forget this mod's feature, if it has one. |
 | `site-for-chunk` | `func(dimension: string, chunk-x: s32, chunk-z: s32, feature: string) -> option<feature-site>` | The site for a registered feature in one of this tick's generated chunk columns, or none when it is not the selected chunk for its region, the chunk was not newly generated this tick, or the id is unknown. The same world seed, feature id/salt and chunk always give the same site, on every reload and every server. At most one feature per call. Use world.heightmap and world.place-structure to place it. |
+
+## `worldgen-events`
+
+Access: capability `worldgen`.
+
+API level 71: chunks first generated since the previous server tick, nearest to an online player in the same dimension first, capped at 4096. Server only; capability `worldgen`.
+
+### record `chunk-coord`
+
+One chunk column, by dimension and chunk coordinates.
+
+| Field | Type | |
+| --- | --- | --- |
+| `dimension` | `string` |  |
+| `x` | `s32` |  |
+| `z` | `s32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `new-chunks` | `func() -> list<chunk-coord>` | Newly generated columns, nearest first. Empty when none have been generated since the previous server tick. |
 
 ## `net`
 

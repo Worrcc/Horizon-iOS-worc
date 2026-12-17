@@ -928,7 +928,7 @@ impl Game<'_> {
             #[cfg(feature = "mods")]
             if self.mods.server {
                 let list = &mut self.mods.generated_chunks;
-                if list.len() >= horizon_mods::GENERATED_CHUNKS * 4 {
+                if list.len() >= horizon_mods::NEW_GENERATED_CHUNKS {
                     list.remove(0);
                 }
                 list.push(horizon_mods::ChunkPos {

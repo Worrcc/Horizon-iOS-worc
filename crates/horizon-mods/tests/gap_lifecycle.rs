@@ -460,6 +460,12 @@ fn old_server_mod_without_save_begin_export_stays_running_and_silent() {
     // The world no longer exports `server-lifecycle-events`, so the
     // component gets no lifted `save-begin`; the host skips it silently.
     let wasm = componentize(&core).unwrap();
+    assert!(
+        !horizon_mods::api_level::imports(&wasm)
+            .unwrap()
+            .iter()
+            .any(|name| name == "worldgen-events.new-chunks")
+    );
     fs::write(path.join("mod.wasm"), wasm).unwrap();
     let mut mods = lifecycle_mods(&[path]);
     assert_eq!(mods.entries()[0].status, Status::Running);

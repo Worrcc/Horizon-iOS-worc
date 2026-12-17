@@ -147,8 +147,8 @@ pub enum Capability {
     /// Cross-mod messages between running server mods (capability `net`,
     /// API level 42, experimental).
     Net,
-    /// Deterministic feature sites for worldgen mods (capability `worldgen`,
-    /// API level 43, experimental).
+    /// Deterministic feature sites and newly generated chunks (capability
+    /// `worldgen`, API level 43/71, experimental).
     Worldgen,
     /// API 46: mod-owned server displays; experimental and opt-in.
     Bossbars,
@@ -359,7 +359,7 @@ impl Capability {
                 "read and write shared data on blocks, chunks, worlds and creatures with other server mods"
             }
             Capability::Net => "exchange messages with other server mods",
-            Capability::Worldgen => "place registered structures in newly generated chunks",
+            Capability::Worldgen => "query newly generated chunks and place registered structures",
         }
     }
     /// What the player reads, including a mod's declared disk quota.
@@ -400,6 +400,9 @@ impl Capability {
         }
         if interface == "canvas" {
             return Ok(Some(Capability::Render));
+        }
+        if interface == "worldgen-events" {
+            return Ok(Some(Capability::Worldgen));
         }
         if matches!(
             interface,

@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 70,
+ "reviewed_api_level": 71,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -975,6 +975,7 @@
    "symbols": [
     "worldgen.register-feature",
     "worldgen.site-for-chunk",
+    "worldgen-events.new-chunks",
     "world.place-structure"
    ],
    "side": "server",
@@ -986,17 +987,17 @@
     "worldgen",
     "world"
    ],
-   "api_floor": 43,
+   "api_floor": 71,
    "status": "partial",
-   "limitations": "Structure sites in new chunks; not biome, feature or dimension registration.",
-   "residual": "Host prerequisite: deterministic registry/lifecycle and save behaviour for general worldgen.",
+   "limitations": "Structure sites and first-generated chunk queries; not biome, feature or dimension registration.",
+   "residual": "Vanilla worldgen registries and general registration lifecycle remain engine-bound.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
     "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_sites_are_seeded_and_only_for_new_chunks",
-     "crates/horizon-mods/src/runtime.rs::container_and_template_validation_queues_only_valid_changes"
+     "crates/horizon-mods/tests/gap_world.rs::new_chunks_lists_the_tick_and_site_for_chunk_answers_only_for_it"
     ]
    }
   },
