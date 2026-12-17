@@ -361,7 +361,12 @@
       "symbols": [
         "world.play-sound",
         "world.spawn-particles",
-        "atmosphere.define-effect"
+        "atmosphere.define-effect",
+        "client-fx.register-particle",
+        "client-fx.spawn-particle",
+        "client-fx.register-sound",
+        "client-fx.play-sound",
+        "client-fx.set-ambient"
       ],
       "side": "both",
       "phase": "actions",
@@ -370,20 +375,26 @@
       ],
       "gates": [
         "world",
-        "atmosphere"
+        "atmosphere",
+        "client-fx"
       ],
-      "api_floor": 33,
+      "api_floor": 66,
       "status": "partial",
-      "limitations": "Existing sound/particle actions and scoped effects; no audio mixer or custom particle renderer.",
-      "residual": "Host prerequisite: audio mixer, custom particle renderer.",
+      "limitations": "World sound/particle actions and scoped effects plus client-fx registrations using only the mod's own loaded sprite sets and sound events; one ambient loop per mod, with bounded registration and per-tick budgets. No gameplay effects from client-fx, audio mixer replacement or custom particle renderer.",
+      "residual": "Host prerequisite: arbitrary particle renderers and a general audio mixer; a hook alone cannot provide them.",
       "contract": "docs/api/mods-reference.md",
-      "fixture": null,
+      "fixture": "fixtures/ports/client-fx66",
       "test": {
         "state": "verified",
         "refs": [
           "crates/horizon-mods/src/runtime.rs::api15_sound_checks_registry_dimension_and_finite_values",
           "crates/horizon-mods/tests/player_world/mod.rs::api31_queue_has_the_exact_outputs",
-          "crates/horizon-mods/tests/sandbox.rs::api33_atmosphere_effects_need_a_loaded_sprite_set_of_the_mods_own_and_are_capped"
+          "crates/horizon-mods/tests/sandbox.rs::api33_atmosphere_effects_need_a_loaded_sprite_set_of_the_mods_own_and_are_capped",
+          "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx",
+          "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_kind_spawns_the_mods_own_sprite_set",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::sounds_play_where_asked_and_among_the_loaded_events",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::ambient_loops_a_registered_sound_and_none_stops_it"
         ]
       }
     },
