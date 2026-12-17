@@ -679,9 +679,10 @@ pub mod server {
         WorldTime,
     };
     pub use horizon::mods::{
-        advancements, attachment_types, attachments, block_entities, bossbars, channel, energy,
-        entity_attributes, fake_player, fluids, lookup, loot_tables, menus, net, registries_read,
-        scoreboard, server_hooks, server_lifecycle, shared_attachments, teams, text, worldgen,
+        advancements, attachment_types, attachments, block_entities, block_watch_ext, bossbars,
+        channel, energy, entity_attributes, fake_player, fluids, lookup, loot_tables, menus, net,
+        registries_read, scoreboard, server_hooks, server_lifecycle, shared_attachments, teams,
+        text, worldgen,
     };
     pub use lookup::TargetKind;
     pub use menus::MenuItem;

@@ -188,6 +188,7 @@ impl ServerMod for Guest {
         _: BlockPos,
         state: &str,
     ) -> horizon_mod_sdk::server::Decision {
+        players::tell("alice", "should be discarded");
         if state == "test:trap" {
             panic!("broken behaviour guest");
         }

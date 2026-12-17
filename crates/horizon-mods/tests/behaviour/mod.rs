@@ -70,12 +70,16 @@ fn api29_broken_guests_allow_the_action_and_stop_once() {
         m.drain();
         assert!(!m.block_breaking(&p, BlockPos { x: 0, y: 64, z: 0 }, state));
         assert!(matches!(m.entries()[0].status, Status::Failed(_)));
+        let out = m.drain();
         assert_eq!(
-            m.drain()
-                .iter()
+            out.iter()
                 .filter(|o| matches!(o, Output::Stopped { .. }))
                 .count(),
             1
+        );
+        assert!(
+            !out.iter()
+                .any(|o| matches!(o, Output::Tell { text, .. } if text == "should be discarded"))
         );
         assert!(!m.block_breaking(&p, BlockPos { x: 0, y: 64, z: 0 }, state));
         assert!(m.drain().is_empty());

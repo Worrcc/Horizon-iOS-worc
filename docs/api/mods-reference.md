@@ -74,7 +74,7 @@ A client mod: runs in the player's game.
 
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
 
-- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-events`, `net-events`, `server-reload-events`
 
 ## World `horizon-ui-mod`
@@ -88,7 +88,7 @@ A mod with widgets (capability `ui`): the SDK builds every mod against this worl
 
 API 69: `horizon-server-mod` with the optional save observation. Older packages use `horizon-server-mod` alone and stay loadable.
 
-- Imports (what the game offers): `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
+- Imports (what the game offers): `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-lifecycle-host`
@@ -2685,6 +2685,16 @@ API 48: independent general-event flags; all false by default.
 | `watch-shared` | `func(prefixes: list<string>) -> result<_, string>` | API 63: watch other mods' shared-attachment writes under these `<api>:` prefixes: mod ids, at most 16, each 1..64 bytes of [a-z0-9_.-]. Replaces the list atomically; invalid input leaves the previous list intact. May be set during init. |
 | `watch-blocks` | `func(ids: list<string>) -> result<_, string>` | Exact resource ids or namespace:*, at most 64. No global wildcard. Replaces the list atomically; invalid input leaves the previous list intact. |
 | `watch-items` | `func(ids: list<string>) -> result<_, string>` | Replace item id filters atomically, with the same bounds as watch-blocks. |
+
+## `block-watch-ext`
+
+Access: capability `world`.
+
+API level 70: opt-in to server block hooks for every block id. Separate from `server-hooks` so existing exports remain instantiable.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `watch-all-blocks` | `func(on: bool)` | Enable or disable all-block interception. The existing 32 calls/mod/tick budget applies. |
 
 ## `atmosphere`
 

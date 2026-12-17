@@ -3224,6 +3224,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
         |s| s,
     )
     .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::block_watch_ext::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
     // Orders are imported by mods. Their variant grows over time, but
     // Wasmtime's typed bindings require an identical case list. Decode
     // by case name so components built against earlier subsets keep

@@ -255,6 +255,34 @@ fn cancelled_placing_sends_no_block_placed_but_allowed_does() {
 }
 
 #[test]
+fn watch_all_blocks_vetoes_an_unlisted_block() {
+    let mut mods = load();
+    command(&mut mods, "gap_world all-on", "gap_world all on");
+    let pos = BlockPos { x: 0, y: 64, z: 0 };
+    assert!(mods.block_breaking(&player(), pos, "minecraft:dirt"));
+    assert_eq!(messages(&mut mods), ["gap_world breaking minecraft:dirt"]);
+    assert!(mods.block_placing(
+        &player(),
+        pos,
+        "minecraft:dirt",
+        "minecraft:barrier"
+    ));
+    assert_eq!(messages(&mut mods), ["gap_world placing minecraft:barrier"]);
+    assert!(mods.block_interacted(
+        &player(),
+        pos,
+        "minecraft:dirt",
+        1,
+        [0.25, 0.5, 0.75],
+        horizon_mods::BehaviourHand::Main,
+        "minecraft:stick",
+        false,
+    ));
+    assert_eq!(messages(&mut mods), ["gap_world interacted minecraft:dirt"]);
+    running(&mods);
+}
+
+#[test]
 fn item_use_finished_fires_for_watched_items_only() {
     let mut mods = load();
     mods.item_use_finished(&player(), "minecraft:apple");

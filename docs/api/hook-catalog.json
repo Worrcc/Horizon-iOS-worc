@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 69,
+ "reviewed_api_level": 70,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -559,6 +559,7 @@
    ],
    "symbols": [
     "server-hooks.watch-blocks",
+    "block-watch-ext.watch-all-blocks",
     "server-events.block-breaking",
     "server-events.block-placing",
     "server-events.block-broken",
@@ -573,19 +574,20 @@
    "gates": [
     "world"
    ],
-   "api_floor": 29,
-   "status": "partial",
-   "limitations": "Pre-hooks target watched blocks; test cancel before consuming items or spawning drops.",
-   "residual": "Host prerequisite: unwatched-block interception.",
+   "api_floor": 70,
+   "status": "supported",
+   "limitations": "Pre-hooks target watched blocks unless block-watch-ext.watch-all-blocks is enabled; test cancel before consuming items or spawning drops.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/shared-a",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets",
      "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does",
      "crates/horizon-mods/tests/fixture_shared.rs::listener_order_follows_load_order_and_cancel_shortcircuits",
-     "crates/horizon-mods/tests/gap_world.rs::cancelled_placing_sends_no_block_placed_but_allowed_does"
+     "crates/horizon-mods/tests/gap_world.rs::cancelled_placing_sends_no_block_placed_but_allowed_does",
+     "crates/horizon-mods/tests/gap_world.rs::watch_all_blocks_vetoes_an_unlisted_block"
     ]
    }
   },

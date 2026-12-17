@@ -1,6 +1,6 @@
 use horizon_mod_sdk::server::{
     Args, BehaviourConfig, BlockChangePos, BlockPos, Decision, Player, Registration, ServerMod,
-    players, server_hooks, world,
+    block_watch_ext, players, server_hooks, world,
 };
 
 const DIM: &str = "minecraft:overworld";
@@ -17,7 +17,9 @@ impl ServerMod for Port {
         server_hooks::watch_blocks(&["minecraft:stone".into()])?;
         server_hooks::watch_items(&["minecraft:apple".into()])?;
         server_hooks::set_behaviour_hooks(BehaviourConfig {
+            block_breaking: true,
             block_placing: true,
+            block_interacted: true,
             block_scheduled_tick: true,
             item_use_finished: true,
             ..Default::default()
@@ -27,6 +29,10 @@ impl ServerMod for Port {
 
     fn command(&mut self, _: &Player, _: &str, args: &Args) -> Result<Option<String>, String> {
         match args.text().trim() {
+            "all-on" => {
+                block_watch_ext::watch_all_blocks(true);
+                Ok(Some(format!("{ID} all on")))
+            }
             "read" => {
                 let biome = world::get_biome(DIM, 1, 64, 2);
                 let wrong_layer = world::get_biome(DIM, 1, 65, 2);
@@ -82,6 +88,28 @@ impl ServerMod for Port {
         } else {
             Decision::Allow
         }
+    }
+
+    fn block_breaking(&mut self, _: &Player, _: BlockPos, state: &str) -> Decision {
+        players::broadcast(&format!("{ID} breaking {state}"));
+        Decision::Cancel
+    }
+
+    fn block_interacted(
+        &mut self,
+        _: &Player,
+        _: BlockPos,
+        state: &str,
+        _: i32,
+        _: f64,
+        _: f64,
+        _: f64,
+        _: horizon_mod_sdk::server::BehaviourHand,
+        _: &str,
+        _: bool,
+    ) -> Decision {
+        players::broadcast(&format!("{ID} interacted {state}"));
+        Decision::Cancel
     }
 
     fn block_placed(&mut self, _: &Player, p: BlockPos, state: &str) {

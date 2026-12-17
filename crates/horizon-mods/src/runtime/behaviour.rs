@@ -30,6 +30,7 @@ pub(super) struct Behaviour {
     /// API 63: `<api>:` prefixes whose shared-attachment writes this mod hears.
     pub shared_watches: Vec<String>,
     pub blocks: Vec<String>,
+    pub all_blocks: bool,
     pub items: Vec<String>,
     budgets: RefCell<[(Option<u64>, usize); 28]>,
     warned: Cell<u32>,
@@ -101,6 +102,9 @@ pub enum BehaviourFamily {
 }
 impl BehaviourFamily {
     fn watches(self, b: &Behaviour, id: &str) -> bool {
+        if matches!(self, Self::Breaking | Self::Placing | Self::Interacted) && b.all_blocks {
+            return true;
+        }
         if matches!(
             self,
             Self::Pickup
@@ -201,6 +205,14 @@ impl BehaviourFamily {
             Self::EntityLoot => b.world.entity_loot,
             Self::SharedChanged => !b.shared_watches.is_empty(),
             Self::CommandDispatch => b.events.command_dispatching,
+        }
+    }
+}
+
+impl server_bindings::horizon::mods::block_watch_ext::Host for State {
+    fn watch_all_blocks(&mut self, on: bool) {
+        if self.server {
+            self.behaviour.all_blocks = on;
         }
     }
 }
@@ -422,7 +434,17 @@ impl Mods {
             if !b.allowance(family, self.snapshot.tick, &r.store.data().id) {
                 continue;
             }
-            if self.call(i, FUEL_EVENT, &mut call) == Some(true) {
+            let output_start = self.out.len();
+            let result = self.call(i, FUEL_EVENT, &mut call);
+            if result.is_none() {
+                let stopped = self
+                    .out
+                    .drain(output_start..)
+                    .filter(|o| matches!(o, Output::Stopped { .. }))
+                    .collect::<Vec<_>>();
+                self.out.extend(stopped);
+            }
+            if result == Some(true) {
                 return true;
             }
         }

@@ -2752,6 +2752,13 @@ interface server-hooks {
     watch-items: func(ids: list<string>) -> result<_, string>;
 }
 
+/// API level 70: opt-in to server block hooks for every block id.
+/// Separate from `server-hooks` so existing exports remain instantiable.
+interface block-watch-ext {
+    /// Enable or disable all-block interception. The existing 32 calls/mod/tick budget applies.
+    watch-all-blocks: func(on: bool);
+}
+
 /// API level 33: experimental capability `atmosphere` (client mods). The mod defines fog and sky
 /// (and from level 34 post effect) profiles keyed by time of day once, then picks a weighted mix
 /// of them a few times a second; the
@@ -3542,6 +3549,7 @@ world horizon-server-mod {
     import net;
     import worldgen;
     import server-hooks;
+    import block-watch-ext;
     import channel;
     import text;
     export server-events;
