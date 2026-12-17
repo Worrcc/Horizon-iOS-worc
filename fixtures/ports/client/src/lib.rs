@@ -1,4 +1,4 @@
-use horizon_mod_sdk::{Mod, Registration, chat, game, input};
+use horizon_mod_sdk::{HttpEventOutcome, Mod, Registration, chat, game, http, input};
 
 struct Client;
 
@@ -12,7 +12,8 @@ impl Mod for Client {
                 .command("client_context")
                 .command("client_button")
                 .command("client_remove")
-                .command("client_poll"),
+                .command("client_poll")
+                .command("client_http"),
         ))
     }
 
@@ -50,6 +51,9 @@ impl Mod for Client {
                     }
                 }
             }
+            "client_http" => {
+                http::get("https://example.com/result", 0).map_err(|e| format!("{e:?}"))?;
+            }
             _ => {}
         }
         Ok(None)
@@ -61,6 +65,15 @@ impl Mod for Client {
             // Deliberately exceed both host limits, including multibyte text.
             "minecraft:book" => (0..10).map(|i| format!("{i}{}", "é".repeat(300))).collect(),
             _ => vec![],
+        }
+    }
+
+    fn http_response(&mut self, id: u32, outcome: HttpEventOutcome) {
+        if let HttpEventOutcome::Ok(response) = outcome {
+            chat::show(&format!(
+                "http {id} {}",
+                String::from_utf8_lossy(&response.body)
+            ));
         }
     }
 }

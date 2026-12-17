@@ -1,10 +1,14 @@
 //! Client port contract checks; no reload callback exists to exercise.
-use horizon_mods::{ItemInfo, Mods, Output, Package, Status, manifest::componentize};
+use horizon_mods::{
+    ItemInfo, Mods, Output, Package, RawResponse, Status, manifest::componentize, set_http_fetcher,
+};
 use std::{
     path::{Path, PathBuf},
     process::Command,
-    sync::OnceLock,
+    sync::{Mutex, OnceLock},
 };
+
+static HTTP_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 fn fixture() -> &'static Path {
     static HMOD: OnceLock<PathBuf> = OnceLock::new();
@@ -172,6 +176,70 @@ fn no_tooltip_export_is_optional() {
     assert!(!mods.wants_tooltips());
     assert!(mods.tooltip_lines(&item("minecraft:diamond")).is_empty());
     assert!(chat(&mut mods, "client_poll").is_empty());
+    assert_eq!(mods.entries()[0].status, Status::Running);
+}
+
+fn fixture_http_response(url: &str) -> Option<RawResponse> {
+    (url == "https://example.com/result").then(|| RawResponse {
+        status: 200,
+        gzip: false,
+        wire: b"fixture body".to_vec(),
+    })
+}
+
+#[test]
+fn http_response_export_receives_async_fixture_result() {
+    let _guard = HTTP_TEST_LOCK.lock().unwrap();
+    set_http_fetcher(Some(fixture_http_response));
+    let mut mods = load(fixture());
+    assert!(mods.command("client_http"));
+    assert!(mods.drain().is_empty());
+    let response = (0..200).find_map(|tick| {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        mods.tick(tick);
+        let output = mods.drain();
+        output.into_iter().find_map(|item| match item {
+            Output::Chat { text, .. } => Some(text),
+            other => panic!("unexpected HTTP output: {other:?}"),
+        })
+    });
+    set_http_fetcher(None);
+    assert_eq!(response.as_deref(), Some("http 1 fixture body"));
+    assert_eq!(mods.entries()[0].status, Status::Running);
+}
+
+#[test]
+fn http_response_export_is_optional() {
+    let _guard = HTTP_TEST_LOCK.lock().unwrap();
+    fixture();
+    let core = std::fs::read(target().join("wasm32-unknown-unknown/release/client.wasm")).unwrap();
+    let (stripped, mut metadata) = wit_component::metadata::decode(&core).unwrap();
+    let interfaces = &metadata.resolve.interfaces;
+    let exports = &mut metadata.resolve.worlds[metadata.world].exports;
+    let before = exports.len();
+    exports.retain(|_, item| {
+        !matches!(item, wit_parser::WorldItem::Interface {id, ..}
+        if interfaces[*id].name.as_deref() == Some("http-events"))
+    });
+    assert_eq!(exports.len(), before - 1);
+    let mut core = stripped.unwrap();
+    wit_component::embed_component_metadata(
+        &mut core,
+        &metadata.resolve,
+        metadata.world,
+        wit_component::StringEncoding::UTF8,
+    )
+    .unwrap();
+    set_http_fetcher(Some(fixture_http_response));
+    let mut mods = load(&variant("client-no-http-listener", &core));
+    assert!(mods.command("client_http"));
+    assert!(mods.drain().is_empty());
+    for tick in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        mods.tick(tick);
+        assert!(mods.drain().is_empty());
+    }
+    set_http_fetcher(None);
     assert_eq!(mods.entries()[0].status, Status::Running);
 }
 

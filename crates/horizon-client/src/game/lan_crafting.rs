@@ -1062,14 +1062,14 @@ mod tests {
     fn a_cancelled_take_leaves_no_result_on_the_cursor() {
         assert!(
             with_table(|env, mut menu| {
-                let cursor = menu.carried().cloned();
+                let cursor = menu.carried.clone();
                 let (before, changed) = take(env, &mut menu);
                 assert_eq!(changed, [0, 1, 4], "the result and both planks");
                 assert_eq!(menu.slot(0), None);
-                assert_eq!(menu.carried().map(|s| s.count), Some(4));
+                assert_eq!(menu.carried.as_ref().map(|s| s.count), Some(4));
                 // lan_inventory_click / lan_crafting_click on a mod's cancel.
                 put_back_take(&mut menu, env, &before, cursor);
-                assert_eq!(menu.carried(), None, "the cursor is as it was");
+                assert_eq!(menu.carried, None, "the cursor is as it was");
                 assert!(
                     same(menu.slot(0), sticks(4)),
                     "the grid still makes the result"
@@ -1092,9 +1092,9 @@ mod tests {
             with_table(|env, mut menu| {
                 let (before, _) = take(env, &mut menu);
                 put_back_take(&mut menu, env, &before, sticks(4));
-                assert!(same(menu.carried(), sticks(4)));
+                assert!(same(menu.carried.as_ref(), sticks(4)));
                 put_back_take(&mut menu, env, &before, None);
-                assert_eq!(menu.carried(), None);
+                assert_eq!(menu.carried, None);
                 assert!(same(menu.slot(0), sticks(4)));
             }),
             "needs .local/horizon-client data"

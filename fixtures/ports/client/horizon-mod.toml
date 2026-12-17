@@ -5,5 +5,6 @@ description = "Client hook port fixture"
 api = "0.1"
 side = "client"
 # The touch button's anchor imports render.corner through the WIT input type.
-capabilities = ["game-read", "chat", "input", "render"]
-experimental = ["input", "render"]
+capabilities = ["game-read", "chat", "input", "render", "http"]
+experimental = ["input", "render", "http"]
+http-hosts = ["example.com"]
