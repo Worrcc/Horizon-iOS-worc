@@ -84,6 +84,13 @@ A mod with widgets (capability `ui`): the SDK builds every mod against this worl
 - Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
 
+## World `horizon-browser-mod`
+
+API 72 adds the optional recipe-panel notification; older UI components still instantiate.
+
+- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Exports (what the mod provides): `browser-events`, `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
+
 ## World `server-lifecycle-mod`
 
 API 69: `horizon-server-mod` with the optional save observation. Older packages use `horizon-server-mod` alone and stay loadable.
@@ -116,6 +123,13 @@ The game's side of `horizon-ui-mod` beyond `horizon-mod`.
 
 - Imports (what the game offers): `ui`
 - Exports (what the mod provides): `ui-events`
+
+## World `browser-events-host`
+
+The game's optional recipe browser notification export.
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `browser-events`
 
 ## World `render-host`
 
@@ -1342,6 +1356,18 @@ API level 19: browser extensions. Data queries need capability `recipes`; all ot
 
 `type recipe-view = recipe-view`
 
+### record `recipe-layout`
+
+A reusable custom recipe layout. Position values are grid-cell indexes; `inputs[n]` positions input slot n; the single result uses `results[0]`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `width` | `u32` |  |
+| `height` | `u32` |  |
+| `inputs` | `list<u32>` |  |
+| `results` | `list<u32>` |  |
+| `note` | `option<string>` |  |
+
 ### record `item-fact`
 
 What the game knows of an item beyond `recipes.items`: from its components, the same for vanilla and content-mod items.
@@ -1432,6 +1458,7 @@ Extra tooltip lines for some of a panel's items.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
+| `set-layout` | `func(layout: recipe-layout) -> result<_, string>` | API level 72: layout for subsequent `set-recipes` calls. Grid dimensions are 1..6 cells, positions must fit the grid, and errors leave the previous layout unchanged. |
 | `item-facts` | `func() -> list<item-fact>` | Capability `recipes`. One entry per item with any fact; others are left out. |
 | `other-recipes` | `func() -> list<other-recipe>` | Capability `recipes`. The world's recipes of types `recipes.all` can't express, from its data and content mods. Empty on servers that are not Horizon (a client is sent no recipe files). At most 4096, each file at most 16 KiB. |
 | `recipe-count` | `func() -> u32` | Capability `recipes`. How many recipes `recipes.all` holds. |
@@ -1442,6 +1469,16 @@ Extra tooltip lines for some of a panel's items.
 | `set-item-lines` | `func(bookmarks: bool, lines: list<item-lines>)` | Extra tooltip lines under these items' names, for the main panel (`bookmarks` false) or the bookmark panel. Replaces earlier ones for that panel. At most 8 lines of 128 characters per item, 8192 items. Dropped when that panel's items change (`set-items` / `set-bookmarks`). |
 | `keep-empty` | `func(keep: bool)` | With true, an empty `browser.set-items` keeps the panel and its search box up. |
 | `poll` | `func() -> list<event>` | What the player did on the bookmark panel since the last poll, at most 256 kept. |
+
+## `browser-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 72: optional notification for capability `ui`.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `panel-opened` | `func()` | The recipe panel became visible; refresh items or recipes if needed. |
 
 ## `players`
 

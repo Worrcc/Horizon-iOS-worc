@@ -87,6 +87,8 @@
 //! [`server::loot_tables::set_table_order`] for the order of several mods' loot edits.
 //! Level 71 adds [`server::worldgen_events::new_chunks`], the first-generated
 //! chunk columns since the prior server tick, nearest online player first.
+//! Level 72 adds reusable [`browser_ext::RecipeLayout`] registration for later
+//! recipe pages and [`Mod::browser_panel_opened`] when the UI panel appears.
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
 //! column, read from the blocks; [`server::surface_block`] is its whole-column shorthand.
@@ -100,12 +102,13 @@
 
 wit_bindgen::generate!({
     path: "wit",
-    world: "horizon-ui-mod",
+    world: "horizon-browser-mod",
     pub_export_macro: true,
     export_macro_name: "__export_horizon_mod",
     default_bindings_module: "horizon_mod_sdk",
 });
 
+pub use exports::horizon::mods::browser_events::Guest as __BrowserEventsGuest;
 pub use exports::horizon::mods::channel_events::Guest as __ChannelEventsGuest;
 pub use exports::horizon::mods::chat_events::{
     Decision as IncomingChatDecision, Guest as __ChatEventsGuest, Incoming as IncomingChat,
@@ -430,6 +433,8 @@ pub trait Mod: Sized + 'static {
     /// The player opened the mod's settings page (capability `ui`): call
     /// [`ui::set_settings`] for fresh widgets.
     fn ui_settings_opened(&mut self) {}
+    /// API 72: the capability `ui` recipe panel became visible.
+    fn browser_panel_opened(&mut self) {}
 }
 
 impl Registration {
@@ -584,6 +589,11 @@ macro_rules! export_mod {
                     with(|m| $crate::Mod::ui_settings_opened(m))
                 }
             }
+            impl $crate::__BrowserEventsGuest for Export {
+                fn panel_opened() {
+                    with(|m| $crate::Mod::browser_panel_opened(m))
+                }
+            }
             impl $crate::__ContainerEventsGuest for Export {
                 fn pointer(
                     kind: $crate::ContainerPointerKind,
@@ -628,6 +638,7 @@ macro_rules! export_mod {
                 <Export as $crate::__UiEventsGuest>::select,
                 <Export as $crate::__ChatEventsGuest>::filter,
                 <Export as $crate::__ContainerClicksGuest>::veto,
+                <Export as $crate::__BrowserEventsGuest>::panel_opened,
             );
         };
     };

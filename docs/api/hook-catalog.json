@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 71,
+ "reviewed_api_level": 72,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -1101,6 +1101,8 @@
    "symbols": [
     "browser.set-recipes",
     "browser-ext.set-recipes",
+    "browser-ext.set-layout",
+    "browser-events.panel-opened",
     "recipes.place",
     "game.raycast"
    ],
@@ -1114,16 +1116,18 @@
     "recipes",
     "game"
    ],
-   "api_floor": 19,
-   "status": "partial",
-   "limitations": "Custom layouts or vanilla autofill; availability depends on server.",
-   "residual": "Host prerequisite: recipe-viewer layout registration beyond mod-supplied recipe lists.",
+   "api_floor": 72,
+   "status": "supported",
+   "limitations": "Layouts are grid-position maps for mod-supplied recipes; vanilla autofill remains limited to recipes the server accepts.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::browser_custom_recipes_clip_geometry_and_mix_with_standard_pages",
+     "crates/horizon-mods/tests/sandbox.rs::browser_registered_layout_is_validated_and_applied",
+     "crates/horizon-mods/tests/sandbox.rs::browser_opened_callback_is_optional_and_discards_trap_outputs",
      "crates/horizon-mods/tests/sandbox.rs::recipes_reads_the_tables",
      "crates/horizon-mods/tests/sandbox.rs::game_raycast_sees_the_view_hit_within_its_distance"
     ]

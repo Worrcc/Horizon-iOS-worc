@@ -86,6 +86,9 @@ pub(super) struct Panel {
 }
 
 impl Panel {
+    fn hidden(&mut self) {
+        self.of = None;
+    }
     fn search(&mut self, layout: &Layout) -> &mut EditBox {
         let search = self.search.get_or_insert_with(|| {
             let mut edit = EditBox::new(0.0, 0.0, 0.0, 0.0);
@@ -212,6 +215,7 @@ impl Game<'_> {
     /// change; none while no mod shows one or no container screen is up.
     fn browser_sync(&mut self) -> Option<Owner> {
         if self.screen != Screen::Inventory || self.title.is_some() {
+            self.panel.hidden();
             return None;
         }
         self.panel_wasm_sync();
@@ -221,6 +225,12 @@ impl Game<'_> {
             self.panel.stacks.clear();
             return None;
         };
+        #[cfg(feature = "mods")]
+        let opened = self
+            .panel
+            .of
+            .as_ref()
+            .is_none_or(|(old, _)| old != &shown.owner);
         let of = (shown.owner.clone(), shown.version);
         if self.panel.of.as_ref() != Some(&of) {
             let items = world_items!(self);
@@ -247,6 +257,10 @@ impl Game<'_> {
         }
         #[cfg(feature = "mods")]
         self.bookmarks_wasm_sync(&of.0);
+        #[cfg(feature = "mods")]
+        if opened && let Owner::Wasm(index) = &of.0 {
+            self.mods.mods.browser_panel_opened(*index);
+        }
         Some(of.0)
     }
     /// What the panel shows now.
@@ -762,6 +776,21 @@ mod tests {
         let search = panel.search.as_ref().unwrap();
         assert!(!search.focused);
         assert_eq!(search.value, "coal");
+    }
+
+    #[test]
+    fn hiding_panel_resets_owner_for_reopen() {
+        let mut panel = Panel::default();
+        panel.of = Some((Owner::Native("recipes".into()), 1));
+        panel.hidden();
+        assert!(panel.of.is_none());
+        // Returning to the same owner is a fresh open because `of` was reset.
+        assert!(
+            panel
+                .of
+                .as_ref()
+                .is_none_or(|(old, _)| old != &Owner::Native("recipes".into()))
+        );
     }
 
     /// A native mod's items and recipe page are what the panel holds, and

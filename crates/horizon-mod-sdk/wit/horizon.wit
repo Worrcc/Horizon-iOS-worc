@@ -1307,6 +1307,12 @@ interface browser {
 /// API level 19: browser extensions. Data queries need capability `recipes`; all other
 /// functions need capability `ui` (experimental).
 interface browser-ext {
+    /// A reusable custom recipe layout. Position values are grid-cell indexes;
+    /// `inputs[n]` positions input slot n; the single result uses `results[0]`.
+    record recipe-layout { width: u32, height: u32, inputs: list<u32>, results: list<u32>, note: option<string> }
+    /// API level 72: layout for subsequent `set-recipes` calls. Grid dimensions are 1..6 cells,
+    /// positions must fit the grid, and errors leave the previous layout unchanged.
+    set-layout: func(layout: recipe-layout) -> result<_, string>;
     /// What the game knows of an item beyond `recipes.items`: from its components, the same for
     /// vanilla and content-mod items.
     record item-fact {
@@ -1381,6 +1387,12 @@ interface browser-ext {
     keep-empty: func(keep: bool);
     /// What the player did on the bookmark panel since the last poll, at most 256 kept.
     poll: func() -> list<event>;
+}
+
+/// API level 72: optional notification for capability `ui`.
+interface browser-events {
+    /// The recipe panel became visible; refresh items or recipes if needed.
+    panel-opened: func();
 }
 
 /// Capability `players`, server mods only (manifest `api = "0.3"`,
@@ -3598,6 +3610,12 @@ world horizon-ui-mod {
     export reload-events;
 }
 
+/// API 72 adds the optional recipe-panel notification; older UI components still instantiate.
+world horizon-browser-mod {
+    include horizon-ui-mod;
+    export browser-events;
+}
+
 /// API 59: optional client observations, capability `game-read`.
 /// Namespace `horizon:mods/client-events@0.1.0`. Listeners run in mod load
 /// order with an independent event budget. A trap disables only that mod;
@@ -3688,6 +3706,9 @@ world ui-host {
     import ui;
     export ui-events;
 }
+
+/// The game's optional recipe browser notification export.
+world browser-events-host { export browser-events; }
 
 /// The game's side of capability `render` (imports only).
 world render-host {

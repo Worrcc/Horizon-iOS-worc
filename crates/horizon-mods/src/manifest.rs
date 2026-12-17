@@ -99,8 +99,8 @@ pub enum Capability {
     /// New blocks, items and mob effects from the mod's `data/` (API 0.2): no WIT
     /// interface, the game reads them before the world loads.
     Registries,
-    /// A screen the mod owns and a settings page in Options > Mods, drawn
-    /// with the menus' own widgets (interface `ui`, calls `ui-events`).
+    /// A screen, settings page and recipe browser panel (interfaces `ui`,
+    /// `browser` and `browser-events`; API 72 adds reusable recipe layouts).
     Ui,
     /// Shapes on the HUD and the camera's shake, drawn by the game's own
     /// renderer (interface `render`).

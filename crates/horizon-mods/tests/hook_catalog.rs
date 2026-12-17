@@ -222,12 +222,19 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 71);
+    assert_eq!(c.reviewed_api_level, 72);
     assert_eq!(
-        LEVEL, 71,
+        LEVEL, 72,
         "API level moved: review the next batch's catalog scope"
     );
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
+    assert_eq!(level_of("browser-ext.set-layout"), Some(72));
+    assert_eq!(
+        EVENT_EXPORTS
+            .iter()
+            .find(|(name, _)| *name == "browser-events.panel-opened"),
+        Some(&("browser-events.panel-opened", 72))
+    );
     for (id, level) in [
         ("shared-transfer", 61),
         ("shared-fluids", 62),

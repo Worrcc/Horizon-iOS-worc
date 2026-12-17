@@ -262,6 +262,28 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
                     Package::write(&manifest, &componentize(&legacy).unwrap()).unwrap(),
                 )
                 .unwrap();
+                // API 72: a UI component built before browser-events existed.
+                let (stripped, mut metadata) = wit_component::metadata::decode(&core).unwrap();
+                let interfaces = &metadata.resolve.interfaces;
+                metadata.resolve.worlds[metadata.world]
+                    .exports
+                    .retain(|_, item| {
+                        !matches!(item, wit_parser::WorldItem::Interface {id, ..}
+                        if interfaces[*id].name.as_deref() == Some("browser-events"))
+                    });
+                let mut legacy = stripped.unwrap();
+                wit_component::embed_component_metadata(
+                    &mut legacy,
+                    &metadata.resolve,
+                    metadata.world,
+                    wit_component::StringEncoding::UTF8,
+                )
+                .unwrap();
+                std::fs::write(
+                    dir.join("legacy_no_browser_events.hmod"),
+                    Package::write(&manifest, &componentize(&legacy).unwrap()).unwrap(),
+                )
+                .unwrap();
             }
             if name == "horizon_mods_test_api20_server_guest" {
                 let (stripped28, mut metadata28) = wit_component::metadata::decode(&core).unwrap();
@@ -1856,6 +1878,51 @@ fn browser_item_lines_are_bounded_replaced_and_cleared_per_panel() {
     let untouched = load("horizon_mods_test_guest.hmod");
     assert!(untouched.browser_item_lines(0).is_none());
     assert!(untouched.browser_bookmark_lines(0).is_none());
+}
+
+#[test]
+fn browser_registered_layout_is_validated_and_applied() {
+    let mut mods = load("horizon_mods_test_ui_guest.hmod");
+    assert!(mods.command("browser_layout invalid"));
+    mods.drain();
+    let (owner, _, _) = mods.browser_items().unwrap();
+    let page = mods.browser_recipes(owner).unwrap();
+    assert_eq!(page.recipes[0].note, "registered");
+    assert_eq!(page.custom[0].as_ref().unwrap().width, 54);
+    assert_eq!(page.custom[0].as_ref().unwrap().height, 36);
+    assert_eq!(page.custom[0].as_ref().unwrap().slots, [(0, 0), (18, 18)]);
+    assert_eq!(page.custom[0].as_ref().unwrap().result, Some((36, 18)));
+}
+
+#[test]
+fn browser_opened_callback_is_optional_and_discards_trap_outputs() {
+    let mut old = load("legacy_no_browser_events.hmod");
+    old.browser_panel_opened(0);
+    assert!(old.drain().is_empty());
+    assert!(matches!(&old.entries()[0].status, Status::Running));
+    let mut without_ui = load("horizon_mods_test_guest.hmod");
+    without_ui.browser_panel_opened(0);
+    assert!(without_ui.drain().is_empty());
+    assert!(matches!(&without_ui.entries()[0].status, Status::Running));
+
+    let mut mods = load("horizon_mods_test_ui_guest.hmod");
+    mods.browser_panel_opened(0);
+    let first_open: Vec<_> = mods
+        .drain()
+        .into_iter()
+        .filter_map(|o| match o {
+            Output::Chat { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(first_open, ["panel opened output", "panel opened"]);
+    assert!(mods.command("browser_trap"));
+    mods.drain();
+    mods.browser_panel_opened(0);
+    let out = mods.drain();
+    assert_eq!(out.len(), 1);
+    assert!(matches!(&out[0], Output::Stopped { .. }));
+    assert!(matches!(&mods.entries()[0].status, Status::Failed(_)));
 }
 
 #[test]

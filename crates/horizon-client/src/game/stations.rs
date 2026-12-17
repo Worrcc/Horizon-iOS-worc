@@ -2794,7 +2794,11 @@ impl Game<'_> {
         if self.mods.mods.wants_tooltips() {
             let info = self.mod_item_info(stack);
             let extra = self.mods.mods.tooltip_lines(&info);
-            lines.extend(extra.into_iter().map(|line| (Text::literal(line), u32::MAX)));
+            lines.extend(
+                extra
+                    .into_iter()
+                    .map(|line| (Text::literal(line), u32::MAX)),
+            );
         }
         // The component's height does not depend on where it is drawn, so a
         // probe at the origin gives the box its extra height.

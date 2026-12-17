@@ -1666,7 +1666,10 @@ pub(super) mod run {
                 let by_table: std::collections::HashMap<_, Vec<_>> = edits
                     .into_iter()
                     .map(|(table, edits)| {
-                        (table, (edits.into_iter()).map(|e| loot_edit(e.edit)).collect())
+                        (
+                            table,
+                            (edits.into_iter()).map(|e| loot_edit(e.edit)).collect(),
+                        )
                     })
                     .collect();
                 horizon_world::loot::set_mod_loot_edits(by_table);

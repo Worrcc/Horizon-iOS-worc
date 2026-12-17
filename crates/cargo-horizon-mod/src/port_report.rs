@@ -17,7 +17,8 @@ pub fn main(args: &[String]) -> Result<(), String> {
         "cargo horizon-mod port-report <file.hmod|.hnmod> [--intake <intake.json>] [--out <report.json>]",
     )?;
     let path = Path::new(file);
-    let kind = check::kind_of(path).ok_or("port-report takes a .hmod or .hnmod: the extension doesn't say")?;
+    let kind = check::kind_of(path)
+        .ok_or("port-report takes a .hmod or .hnmod: the extension doesn't say")?;
     let report = check::check(path, kind, None, None)?;
     let mut out = json!({
         "schema": 1,
@@ -26,8 +27,8 @@ pub fn main(args: &[String]) -> Result<(), String> {
     match flag(args, "--intake") {
         Some(p) => {
             let text = std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?;
-            let intake = serde_json::from_str::<Value>(&text)
-                .map_err(|e| format!("{p}: not JSON: {e}"))?;
+            let intake =
+                serde_json::from_str::<Value>(&text).map_err(|e| format!("{p}: not JSON: {e}"))?;
             out["unmapped"] = unmapped(&intake);
             out["intake"] = intake;
         }
@@ -208,7 +209,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("horizon-mod-report-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = provenance(&dir.join("x.hmod"), &report);
-        assert_eq!(p["sdk"], json!({"spec": "unknown", "rev_or_path": "unknown"}));
+        assert_eq!(
+            p["sdk"],
+            json!({"spec": "unknown", "rev_or_path": "unknown"})
+        );
         std::fs::remove_dir_all(&dir).unwrap();
         // No panic in a folder no git repo holds, and explicit unknowns.
         let (rev, dirty) = git_provenance(&std::env::temp_dir());
@@ -257,34 +261,43 @@ mod tests {
             "[dependencies]\nhorizon-mod-sdk = { git = \"https://github.com/Worrcc/Horizon-iOS-worc\", rev = \"aaaabbbb\" }\n",
         )
         .unwrap();
-        let p = provenance(&dir.join("mod/target/w.hmod"), &crate::check::Report {
-            kind: horizon_mods::index::Kind::Modpack,
-            facts: Default::default(),
-            sha256: String::new(),
-            size: 0,
-            signed: false,
-            code: false,
-            datapacks: vec![],
-            imports: vec![],
-            commands: vec![],
-            output: vec![],
-        });
-        assert_eq!(p["sdk"]["spec"], "{ git = \"https://github.com/Worrcc/Horizon-iOS-worc\", rev = \"aaaabbbb\" }");
+        let p = provenance(
+            &dir.join("mod/target/w.hmod"),
+            &crate::check::Report {
+                kind: horizon_mods::index::Kind::Modpack,
+                facts: Default::default(),
+                sha256: String::new(),
+                size: 0,
+                signed: false,
+                code: false,
+                datapacks: vec![],
+                imports: vec![],
+                commands: vec![],
+                output: vec![],
+            },
+        );
+        assert_eq!(
+            p["sdk"]["spec"],
+            "{ git = \"https://github.com/Worrcc/Horizon-iOS-worc\", rev = \"aaaabbbb\" }"
+        );
         assert_eq!(p["sdk"]["rev_or_path"], "aaaabbbb");
         // The pin comment alone also reads.
         std::fs::write(dir.join("mod/Cargo.toml"), "# horizon-sdk-pin: ccccdddd\n").unwrap();
-        let p = provenance(&dir.join("mod/target/w.hmod"), &crate::check::Report {
-            kind: horizon_mods::index::Kind::Modpack,
-            facts: Default::default(),
-            sha256: String::new(),
-            size: 0,
-            signed: false,
-            code: false,
-            datapacks: vec![],
-            imports: vec![],
-            commands: vec![],
-            output: vec![],
-        });
+        let p = provenance(
+            &dir.join("mod/target/w.hmod"),
+            &crate::check::Report {
+                kind: horizon_mods::index::Kind::Modpack,
+                facts: Default::default(),
+                sha256: String::new(),
+                size: 0,
+                signed: false,
+                code: false,
+                datapacks: vec![],
+                imports: vec![],
+                commands: vec![],
+                output: vec![],
+            },
+        );
         assert_eq!(p["sdk"]["rev_or_path"], "ccccdddd");
         std::fs::remove_dir_all(&dir).unwrap();
     }

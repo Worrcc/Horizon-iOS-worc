@@ -146,6 +146,7 @@ pub use server_bindings::horizon::mods::fluids::FluidStats;
 mod lookup_host;
 use lookup_host::LookupDirectory;
 mod behaviour;
+mod browser_events_host;
 mod events;
 mod net_host;
 mod player_world;
@@ -1064,6 +1065,7 @@ struct Running {
     /// API 58: the mod's `tooltip-events.lines` export.
     tooltip: tooltip_host::TooltipCallbacks,
     lifecycle: lifecycle_host::Callbacks,
+    browser_events: browser_events_host::Callbacks,
     hooks: Hooks,
     /// It imports `game.raycast`.
     raycasts: bool,
@@ -1242,6 +1244,7 @@ struct BrowserExtState {
     item_lines: HashMap<u32, Vec<String>>,
     bookmark_lines: HashMap<u32, Vec<String>>,
     keep_empty: bool,
+    recipe_layout: Option<browser_ext::RecipeLayout>,
     version: u64,
     events: std::collections::VecDeque<BrowserExtEvent>,
 }
@@ -2068,6 +2071,11 @@ impl Mods {
             tooltip_host::TooltipCallbacks::default()
         };
         let lifecycle = lifecycle_host::Callbacks::new(&mut store, &instance, m, server);
+        let browser_events = browser_events_host::Callbacks::new(
+            &mut store,
+            &instance,
+            !server && m.capabilities.contains(&crate::Capability::Ui),
+        );
         let channel_callback = channel_host::callback(&mut store, &instance);
         store.data_mut().channel_callback = channel_callback;
         let (mut hooks, ui) = if server {
@@ -2121,6 +2129,7 @@ impl Mods {
             http,
             tooltip,
             lifecycle,
+            browser_events,
             hooks,
             raycasts: functions
                 .iter()
@@ -3519,6 +3528,25 @@ impl browser::Host for State {
     }
 }
 impl browser_ext::Host for State {
+    fn set_layout(&mut self, layout: browser_ext::RecipeLayout) -> Result<(), String> {
+        let cells = layout.width.saturating_mul(layout.height);
+        if !(1..=6).contains(&layout.width)
+            || !(1..=6).contains(&layout.height)
+            || !(1..=9).contains(&layout.inputs.len())
+            || layout.results.len() != 1
+            || layout
+                .inputs
+                .iter()
+                .chain(&layout.results)
+                .any(|&p| p >= cells)
+        {
+            return Err(
+                "layout needs a 1..6 grid, 1..9 input positions, and one in-grid result".into(),
+            );
+        }
+        self.browser_ext.recipe_layout = Some(layout);
+        Ok(())
+    }
     fn recipe_count(&mut self) -> u32 {
         self.snapshot
             .recipes
@@ -3567,6 +3595,7 @@ impl browser_ext::Host for State {
         tab: u32,
         recipes: Vec<browser_ext::RecipeEntry>,
     ) {
+        let layout = self.browser_ext.recipe_layout.clone();
         self.browser.set_recipes(
             title,
             tabs,
@@ -3574,7 +3603,26 @@ impl browser_ext::Host for State {
             recipes.into_iter().map(|entry| {
                 let c = match entry {
                     browser_ext::RecipeEntry::Custom(c) => c,
-                    browser_ext::RecipeEntry::Standard(r) => return (r, None),
+                    browser_ext::RecipeEntry::Standard(mut r) => {
+                        let Some(layout) = &layout else {
+                            return (r, None);
+                        };
+                        let pos = |p: u32| {
+                            ((p % layout.width * 18) as i32, (p / layout.width * 18) as i32)
+                        };
+                        let geometry = CustomGeometry {
+                            width: layout.width * 18,
+                            height: layout.height * 18,
+                            slots: layout.inputs.iter().map(|&p| pos(p)).collect(),
+                            result: layout.results.first().copied().map(pos),
+                            texts: Vec::new(),
+                            sprites: Vec::new(),
+                        };
+                        if let Some(note) = &layout.note {
+                            r.note = note.clone();
+                        }
+                        return (r, Some(geometry));
+                    }
                 };
                 let (width, height) = (c.width.clamp(1, 160), c.height.clamp(1, 120));
                 let pos =
