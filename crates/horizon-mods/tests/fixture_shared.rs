@@ -104,6 +104,14 @@ impl WorldView for View {
             None,
         ])
     }
+    fn fluid_store(&self, dim: &str, x: i32, y: i32, z: i32) -> Option<horizon_mods::FluidStats> {
+        self.block(dim, x, y, z)?;
+        Some(horizon_mods::FluidStats {
+            fluid: None,
+            amount: 0,
+            capacity: 0,
+        })
+    }
     fn energy_side(&self, dim: &str, x: i32, y: i32, z: i32, _: i32) -> Option<(u64, u64)> {
         self.block(dim, x, y, z)?;
         Some((if x == 0 { 10 } else { 0 }, 20))
@@ -323,5 +331,233 @@ fn saved_storage_and_attachments_restore_in_fresh_runtime_from_bytes() {
             &format!("shared_{id} restored"),
             &format!("shared_{id} ok"),
         );
+    }
+}
+
+#[test]
+fn api61_provider_lookup_reply_decline_and_call_order_across_two_builds() {
+    let fixture = Fixture::new();
+    for reverse in [false, true] {
+        let mut mods = fixture.load(reverse);
+        for (caller, provider) in [("shared_a", "shared_b"), ("shared_b", "shared_a")] {
+            for method in ["quote", "nested"] {
+                let out = command(
+                    &mut mods,
+                    &format!("{caller} {method}"),
+                    &format!("{caller} ok"),
+                );
+                let messages: Vec<_> = out
+                    .iter()
+                    .filter_map(|o| match o {
+                        Output::Broadcast { text, .. } => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(
+                    messages,
+                    [
+                        format!("{provider} quote {caller}"),
+                        format!("{caller} returned")
+                    ]
+                );
+            }
+            let out = command(
+                &mut mods,
+                &format!("{caller} decline"),
+                &format!("{caller} ok"),
+            );
+            assert_eq!(
+                out.iter()
+                    .filter(|o| matches!(o, Output::Broadcast { .. }))
+                    .count(),
+                1
+            );
+            assert!(!out.iter().any(|o| matches!(o, Output::TransferGroup(_))));
+        }
+    }
+}
+
+#[test]
+fn api61_groups_queue_in_leg_order_or_cancel_every_leg() {
+    let fixture = Fixture::new();
+    let mut mods = fixture.load(false);
+    for mode in ["batch-invalid", "batch-empty"] {
+        let out = command(&mut mods, &format!("shared_a {mode}"), "shared_a ok");
+        assert!(
+            !out.iter()
+                .any(|o| matches!(o, Output::TransferGroup(_) | Output::ItemTransfer(_)))
+        );
+    }
+    let out = command(&mut mods, "shared_a batch", "shared_a ok");
+    let plans: Vec<_> = out
+        .iter()
+        .filter_map(|o| match o {
+            Output::TransferGroup(legs) => Some(legs),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(plans.len(), 1);
+    assert_eq!(
+        plans[0]
+            .iter()
+            .map(|p| (p.from.x, p.to.x, p.amount))
+            .collect::<Vec<_>>(),
+        [(0, 2, 2), (0, 4, 2)]
+    );
+}
+
+#[test]
+fn api61_provider_failure_isolated_and_reservations_rolled_back() {
+    let fixture = Fixture::new();
+    for method in ["provider-trap", "provider-spin", "provider-fluid-trap"] {
+        let mut mods = fixture.load(false);
+        assert!(mods.server_command(&player(), &format!("shared_a {method}")));
+        let out = mods.drain();
+        assert_eq!(mods.entries()[0].status, Status::Running);
+        assert!(matches!(mods.entries()[1].status, Status::Failed(_)));
+        assert!(out.iter().any(
+            |o| matches!(o, Output::Reply { text, error: false, .. } if text == "shared_a ok")
+        ));
+        assert!(!out.iter().any(|o| matches!(o, Output::FluidChange(_))));
+        // The failed provider's pending capacity=999 must not leak into A.
+        assert!(mods.server_command(&player(), "shared_a fluids"));
+        assert_eq!(mods.entries()[0].status, Status::Running);
+        assert!(
+            mods.drain()
+                .iter()
+                .any(|o| matches!(o, Output::FluidChange(_)))
+        );
+    }
+    let mut mods = fixture.load(false);
+    command(&mut mods, "shared_a oversize", "shared_a ok");
+    command(&mut mods, "shared_a request-bounds", "shared_a ok");
+}
+
+#[test]
+fn api62_all_fluid_symbols_share_reservations_and_apply_atomically() {
+    use horizon_mods::{FluidAction, FluidStats};
+    let fixture = Fixture::new();
+    for reverse in [false, true] {
+        let mut mods = fixture.load(reverse);
+        let first = if reverse { "shared_b" } else { "shared_a" };
+        let second = if reverse { "shared_a" } else { "shared_b" };
+        let mut out = command(
+            &mut mods,
+            &format!("{first} fluids"),
+            &format!("{first} ok"),
+        );
+        out.extend(command(
+            &mut mods,
+            &format!("{second} fluid-drain"),
+            &format!("{second} ok"),
+        ));
+        let empty = || FluidStats {
+            fluid: None,
+            amount: 0,
+            capacity: 0,
+        };
+        let mut stores = [empty(), empty()];
+        let mut owners = vec![];
+        for op in out {
+            let Output::FluidChange(plan) = op else {
+                continue;
+            };
+            owners.push(plan.mod_id.clone());
+            let index = plan.from.1 as usize / 2;
+            if matches!(plan.action, FluidAction::Transfer(..)) {
+                let [source, target] = &mut stores;
+                assert_eq!(plan.apply(source, Some(target)).unwrap(), 500);
+                // Changed target kind fails atomically, including the source.
+                let mut wrong = FluidStats {
+                    fluid: Some("minecraft:lava".into()),
+                    amount: 1,
+                    capacity: 1000,
+                };
+                let before = (source.clone(), wrong.clone());
+                assert!(plan.apply(source, Some(&mut wrong)).is_err());
+                assert_eq!((source.clone(), wrong), before);
+            } else {
+                plan.apply(&mut stores[index], None).unwrap();
+            }
+        }
+        assert_eq!(owners, [first, first, first, first, first, second]);
+        assert_eq!(
+            (stores[0].amount, stores[1].amount, stores[1].fluid.clone()),
+            (250, 0, None)
+        );
+    }
+}
+
+#[test]
+fn api62_invalid_attempts_consume_budget_and_reset_next_tick() {
+    let fixture = Fixture::new();
+    let mut mods = fixture.load(false);
+    command(&mut mods, "shared_a fluid-budget", "shared_a ok");
+    mods.set_snapshot(Snapshot {
+        tick: 2,
+        players: vec![player()],
+        ..Default::default()
+    });
+    command(&mut mods, "shared_a fluids", "shared_a ok");
+}
+
+#[test]
+fn api61_missing_optional_request_export_is_silent_and_capabilities_are_required() {
+    use horizon_mods::manifest::{Package, componentize};
+    let fixture = Fixture::new();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let target = PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").unwrap());
+    let core = fs::read(target.join("wasm32-unknown-unknown/release/port_shared_b.wasm")).unwrap();
+    let manifest =
+        fs::read_to_string(root.join("fixtures/ports/shared-b/horizon-mod.toml")).unwrap();
+    for remove_interface in [false, true] {
+        let (stripped, mut metadata) = wit_component::metadata::decode(&core).unwrap();
+        for (_, interface) in metadata.resolve.interfaces.iter_mut() {
+            if interface.name.as_deref() == Some("net-events") {
+                if remove_interface {
+                    interface.functions.clear();
+                } else {
+                    interface.functions.shift_remove("request");
+                }
+            }
+        }
+        let mut legacy = stripped.unwrap();
+        wit_component::embed_component_metadata(
+            &mut legacy,
+            &metadata.resolve,
+            metadata.world,
+            wit_component::StringEncoding::UTF8,
+        )
+        .unwrap();
+        let component = componentize(&legacy).unwrap();
+        fs::write(
+            fixture.0.join("shared_b.hmod"),
+            Package::write(&manifest, &component).unwrap(),
+        )
+        .unwrap();
+        let mut mods = fixture.load(false);
+        let out = command(&mut mods, "shared_a silent", "shared_a ok");
+        assert_eq!(
+            out.iter()
+                .filter(|o| matches!(o, Output::Broadcast { .. }))
+                .count(),
+            1
+        );
+    }
+    let component = Package::read(&packages()[1]).unwrap().wasm.unwrap();
+    for cap in ["net", "fluids"] {
+        let denied = manifest.replace(&format!(", \"{cap}\""), "");
+        fs::write(
+            fixture.0.join("shared_b.hmod"),
+            Package::write(&denied, &component).unwrap(),
+        )
+        .unwrap();
+        let mods = Mods::load_for(
+            Runs::Server,
+            &[fixture.0.join("shared_b.hmod")],
+            |_| true,
+            |_| false,
+        );
+        assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
     }
 }
