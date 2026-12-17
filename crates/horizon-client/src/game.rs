@@ -8936,6 +8936,13 @@ impl Game<'_> {
         } else {
             self.hud_layers(size)
         };
+        // API 66: the screen stage draws over whatever screen the layers
+        // pass drew (dialogs and prompts still come later).
+        #[cfg(feature = "mods")]
+        {
+            use horizon_mods::HudStage;
+            self.mod_hud_stage(&mut batch, HudStage::Screen);
+        }
         // Vanilla's confirmation replaces the dialog as the screen.
         if self.command_prompt.is_none() {
             self.draw_dialog(&mut batch);
@@ -8947,6 +8954,13 @@ impl Game<'_> {
         // The ToastManager draws over every screen, the title and the
         // options included: the narrator's toast follows the player there.
         self.draw_narrator_toast(&mut batch);
+        // API 66: the overlay stage, over the toasts; the debug overlay
+        // (below) stays topmost, as vanilla draws it.
+        #[cfg(feature = "mods")]
+        {
+            use horizon_mods::HudStage;
+            self.mod_hud_stage(&mut batch, HudStage::Overlay);
+        }
         // Gui.extractRenderState: the debug overlay comes after the screen
         // and the toasts, so it is over everything, menus included.
         self.draw_debug_overlay(&mut batch, size);
@@ -9054,12 +9068,26 @@ impl Game<'_> {
         let show_hud = !self.ui.hide_gui;
         #[cfg(feature = "mods")]
         {
+            use horizon_mods::HudStage;
+            // API 66: the two world stages draw first, whatever F1 says:
+            // they belong to the scene, not the HUD.
+            self.mod_hud_stage(&mut batch, HudStage::UnderWorld);
+            self.mod_hud_stage(&mut batch, HudStage::World);
+        }
+        #[cfg(feature = "mods")]
+        {
             self.mods.hud_bars = Some((self.gui_size(), Vec::new()));
         }
         // max(Hud.leftHeight, Hud.rightHeight) after the bars: the item name and
         // the action bar sit above it.
         let mut bar_height = 39;
         if show_hud {
+            #[cfg(feature = "mods")]
+            {
+                use horizon_mods::HudStage;
+                // API 66: under the vanilla HUD elements.
+                self.mod_hud_stage(&mut batch, HudStage::UnderHud);
+            }
             self.draw_spyglass(&mut batch);
             // Hud.extractCrosshair / extractItemHotbar / extractPlayerHealth /
             // extractVehicleHealth and the experience bar, laid out by hud_layout.
@@ -9133,6 +9161,12 @@ impl Game<'_> {
             });
             self.draw_extras(&mut batch);
             self.draw_mod_shapes(&mut batch);
+            #[cfg(feature = "mods")]
+            {
+                use horizon_mods::HudStage;
+                // API 66: over the vanilla HUD, under chat and screens.
+                self.mod_hud_stage(&mut batch, HudStage::Hud);
+            }
         }
         if show_hud {
             // Hud.nextContextualInfoState: the jump bar, the experience bar or

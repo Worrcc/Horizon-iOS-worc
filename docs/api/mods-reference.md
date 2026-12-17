@@ -41,6 +41,15 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `loot-tables` | [`loot-tables`](#loot-tables) | add, remove and replace items in loot tables' rolls |
 | `entity-attributes` | [`entity-attributes`](#entity-attributes) | read creatures' attributes and change them with its own modifiers |
 | `http` | [`http`](#http) | fetch web pages from the hosts it lists |
+| `client-chat` | [`client-chat`](#client-chat) | send chat and commands as you, and read, hide or rewrite the messages you receive |
+| `client-hud` | [`client-hud`](#client-hud) | draw under, over and around your game's heads-up display, chat and screens |
+
+## World `hud-host`
+
+The game's client-hud imports and the mod's per-stage frame export.
+
+- Imports (what the game offers): `client-hud`
+- Exports (what the mod provides): `client-hud-events`
 
 ## World `http-host`
 
@@ -130,6 +139,13 @@ The game's incoming-chat import and optional pre-display export.
 
 - Imports (what the game offers): `chat`
 - Exports (what the mod provides): `chat-events`
+
+## World `client-chat-host`
+
+API 66: the game's client-chat imports and the mod's incoming-decision export.
+
+- Imports (what the game offers): `client-chat`
+- Exports (what the mod provides): `client-chat-events`
 
 ## World `atmosphere-host`
 
@@ -354,6 +370,170 @@ A server chat message after vanilla decoration but before it is displayed.
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `filter` | `func(message: incoming) -> decision` | Called only while this mod's incoming filter is enabled. Mods run in load order. |
+
+## `client-chat`
+
+Access: capability `client-chat`.
+
+API level 66, experimental. Requires capability and experimental opt-in `client-chat`. The player's own chat, as the mod: send chat lines and commands with the player's voice and permissions, and decide the messages the player receives after the API-55 filters (capability `chat`) have run. Runs in the player's game only; it never touches the secure-chat signing chain or the session: sent lines are signed exactly as if the player had typed them, and `mark-processed` still runs for a line this mod hides.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `send` | `func(text: string) -> result<_, string>` | Sends `text` as the player's own chat line, as if they had typed it: trimmed and cut to the 256 UTF-16 units the packet holds, then signed with the chat session. Refused (an `Err`, nothing is sent) when it is empty, over 256 UTF-16 units, or the mod is over its rate: at most 4 messages per second with a burst of 8 (one second's credit to start, refilled at 4 per second up to 8 while the mod is idle). |
+| `send-command` | `func(line: string) -> result<_, string>` | Sends `line` as a command with the player's permissions, without its slash: a leading `/` is refused, and so is an empty or over-256-UTF-16-unit line. The game runs it even when a client mod owns the name (the mod asked for this deliberately). At most 1 command per second with a burst of 8, on the same refill terms as `send`. |
+
+## `client-chat-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 66: optional incoming-chat decisions for capability `client-chat`.
+
+### record `chat-message`
+
+A chat line the player is about to see, after the API-55 filters and earlier mods' `incoming` decisions.
+
+| Field | Type | |
+| --- | --- | --- |
+| `sender` | `string` | Canonical sender UUID, or the nil UUID for system or disguised chat. |
+| `kind` | `string` | Registry name of the bound chat type, or empty for system or inline types. |
+| `signed` | `bool` | Whether the game verified the line's signature. |
+| `plain` | `string` | Current plain text, including earlier mods' replacements. |
+| `component` | `string` | Current vanilla JSON text component, including earlier mods' replacements. |
+| `narration` | `string` | The narration line vanilla would say for the message. |
+| `secure` | `option<string>` | How the game trusts the line: `secure` (a verified signature), `modified` (verified against modified content) or `not-secure` (unsigned); none never occurs in this hook. |
+
+### variant `chat-decision`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  | Keep the current message and continue to the next mod. |
+| `cancel` |  | Hide the message; later mods are not called. Final for this line. |
+| `replace` | `string` | Replace with plain literal text; later mods receive that replacement. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `incoming` | `func(message: chat-message) -> chat-decision` | A line before it is displayed. Mods run in load order, after the API-55 filters; `cancel` is final. A trap or work overrun lets the message show as if allowed and stops only this mod (its queued outputs are discarded). Hidden lines stay marked processed, so the secure chat never re-queues them. |
+
+## `client-hud`
+
+Access: capability `client-hud`.
+
+API level 66, experimental. Requires capability and experimental opt-in `client-hud`. Layers of shapes the mod keeps on the game's heads-up display, drawn by the game's own HUD renderer in six stages. The mod subscribes to the stages it wants `client-hud-events.frame` for and stores shapes per stage and layer; the game draws every stage's layers, each layer in layer order and each mod's in load order, clipped to the GUI rect. Vanilla's HUD stays in control: nothing here replaces or hides it, and `hud`'s and `render`'s drawings continue unchanged. Runs in the player's game only, and the hooks fire while a world is open.
+
+### enum `stage`
+
+Where in the frame's draw order the game puts the mod's layers. All stages draw in the HUD pass, so every layer sits over the 3D world: `under-world` first, at the bottom of the pass, `world` after it (over the scene, under everything vanilla draws), `under-hud` under the vanilla HUD elements, `hud` over them (under chat and open screens), `screen` over whatever screen is open, `overlay` over the toasts. The HUD's visibility (F1) hides `under-hud` and `hud`; the other stages draw whatever it says. The same enum as `client-hud-events`'s, repeated so importing this interface never makes a mod export `client-hud-events` and exporting it never makes one import `client-hud`.
+
+| Case | |
+| --- | --- |
+| `under-world` |  |
+| `world` |  |
+| `under-hud` |  |
+| `hud` |  |
+| `screen` |  |
+| `overlay` |  |
+
+### record `rect`
+
+A rectangle in GUI pixels: the top left corner and the size.
+
+| Field | Type | |
+| --- | --- | --- |
+| `x` | `f32` |  |
+| `y` | `f32` |  |
+| `w` | `f32` |  |
+| `h` | `f32` |  |
+
+### record `point`
+
+A point in GUI pixels from the screen's top left.
+
+| Field | Type | |
+| --- | --- | --- |
+| `x` | `f32` |  |
+| `y` | `f32` |  |
+
+### record `fill-shape`
+
+| Field | Type | |
+| --- | --- | --- |
+| `rect` | `rect` |  |
+| `color` | `u32` | 0xAARRGGBB. |
+
+### record `quad-shape`
+
+Any four-cornered shape (a wheel's segment, an arrow): the corners in order round it.
+
+| Field | Type | |
+| --- | --- | --- |
+| `corners` | `tuple<point, point, point, point>` |  |
+| `color` | `u32` | 0xAARRGGBB. |
+
+### record `sprite-shape`
+
+| Field | Type | |
+| --- | --- | --- |
+| `sprite` | `string` | One of the game's GUI sprites, as `gui/sprites/` names them (`hud/heart/full`, `widget/button`), the resource packs' versions included, drawn over `rect` as vanilla draws it: nine-sliced when its `gui.scaling` says so, stretched otherwise. An unknown one draws nothing. |
+| `rect` | `rect` |  |
+| `color` | `u32` | A tint, 0xAARRGGBB: 0xFFFFFFFF draws it as it is. |
+
+### record `item-shape`
+
+| Field | Type | |
+| --- | --- | --- |
+| `item` | `string` | `minecraft:diamond`, `<mod>:<path>`; an unknown one draws nothing. |
+| `at` | `point` | The icon's top left. |
+| `scale` | `f32` | 1.0 is the hotbar's 16 × 16. |
+
+### record `text-shape`
+
+| Field | Type | |
+| --- | --- | --- |
+| `text` | `string` | Up to 256 characters, one line. |
+| `at` | `point` |  |
+| `color` | `u32` | 0xRRGGBB, as `hud`'s lines. |
+| `centered` | `bool` | Centred on `at.x` instead of starting there. |
+| `shadow` | `bool` |  |
+
+### variant `shape`
+
+One drawable shape. The same records as `render`'s, repeated so this interface never makes a mod import `render`.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `fill` | `fill-shape` |  |
+| `quad` | `quad-shape` |  |
+| `sprite` | `sprite-shape` |  |
+| `item` | `item-shape` |  |
+| `text` | `text-shape` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(stages: list<stage>) -> result<_, string>` | Replaces which stages the mod hears `frame` for (all six at most; the list may repeat stages harmlessly). A stage newly subscribed is dirty: the next frame's draw calls `frame` for it once. |
+| `set-layer` | `func(stage: stage, layer: u32, shapes: list<shape>) -> result<_, string>` | Replaces one layer of this mod's shapes for `stage`; an empty list removes the layer. At most 16 layers per stage, 64 shapes per layer, and 64 shapes per stage and mod: a call past a budget refuses (an `Err`) and drops this mod's whole stage — its other stages and the other mods keep theirs. Non-finite coordinates are clamped, sprite and item names cut to 256 characters as `render.set-hud`'s are, and a draw that shows nothing (an unknown sprite or item) is skipped. The stage is dirty again: the game calls `frame` for it before its next draw of the stage. |
+
+## `client-hud-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 66: the mod's per-stage frame callback for capability `client-hud`. Its own world, so a mod built before API 66 (or one that never asks for `client-hud`) loads unchanged. It owns the `stage` enum (rather than `client-hud`) so exporting it never makes a mod import `client-hud`, as `http-events` repeats `http`'s types.
+
+### enum `stage`
+
+Where in the frame's draw order the game puts the mod's layers. The same enum as `client-hud`'s, repeated so importing one interface never drags the other in (see `http-events`).
+
+| Case | |
+| --- | --- |
+| `under-world` |  |
+| `world` |  |
+| `under-hud` |  |
+| `hud` |  |
+| `screen` |  |
+| `overlay` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `frame` | `func(stage: stage)` | Called once per frame for each subscribed, dirty stage, before the game draws that stage's layers: the mod refreshes them with `client-hud.set-layer` here (a `set-layer` during the call makes the stage dirty again for the next frame). At most one call per mod and stage per frame, within the frame hook's own work limit; a trap or a work overrun lets the frame draw without this mod and stops it (its layers go with it). A mod whose `init` failed hears nothing. |
 
 ## `hud`
 

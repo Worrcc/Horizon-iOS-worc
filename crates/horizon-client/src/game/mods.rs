@@ -1535,6 +1535,17 @@ impl Game<'_> {
         self.return_client_world();
         decision
     }
+    /// API 66: the client-chat hook, after the API-55 filters; the caller
+    /// drains output on its way out, including a stopped guest.
+    pub(super) fn mods_client_incoming_chat(
+        &mut self,
+        message: horizon_mods::ClientChatMessage,
+    ) -> horizon_mods::ClientChatDecision {
+        self.lend_client_world(false);
+        let decision = self.with_mod_container(|mods| mods.client_incoming_chat(message));
+        self.return_client_world();
+        decision
+    }
     /// What mods showed: client mods' lines into the chat, server mods'
     /// to their players.
     pub(super) fn show_mod_output(&mut self) {
@@ -1658,6 +1669,23 @@ impl Game<'_> {
                 }
                 Output::OpenChat { owner, text } => {
                     self.open_mod_chat(owner, &text);
+                    continue;
+                }
+                // API 66: the mod speaks as the player, through the player's
+                // own send path: the Chat option's restrictions and Chat Delay
+                // refuse it, exactly as a line the player typed.
+                Output::ClientChatSend { text, .. } => {
+                    if self.chat_delay_ms() == 0 && self.chat_abilities().allows(&text) {
+                        self.send_signed_chat(text.trim());
+                    }
+                    continue;
+                }
+                Output::ClientChatSendCommand { line, .. } => {
+                    if self.chat_delay_ms() == 0
+                        && self.chat_abilities().allows(&format!("/{line}"))
+                    {
+                        self.send_mod_command(&line);
+                    }
                     continue;
                 }
                 Output::Shake { strength, seconds } => {

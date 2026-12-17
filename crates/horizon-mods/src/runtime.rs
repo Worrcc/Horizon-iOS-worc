@@ -17,8 +17,10 @@ use wasmtime::{
 
 mod budget;
 mod chat_host;
+mod client_chat_host;
 mod container_host;
 mod http_host;
+mod hud_host;
 mod lifecycle_host;
 mod tooltip_host;
 pub use http_host::{Fetcher, RawResponse, set_http_fetcher};
@@ -70,6 +72,8 @@ use bindings::{
     horizon::mods::{chat, command, game, hud, log as mod_log, storage},
 };
 pub use chat_host::{IncomingChat, IncomingChatDecision};
+pub use client_chat_host::{ClientChatDecision, ClientChatMessage};
+pub use hud_host::HudStage;
 pub use server_bindings::{
     exports::horizon::mods::server_events::{
         Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, ChunkCoord, CommandDecision,
@@ -564,6 +568,18 @@ pub enum Output {
         owner: usize,
         text: String,
     },
+    /// API 66: `client-chat.send`: a chat line to send as the player.
+    /// Refused on apply when the Chat option restricts chat or Chat Delay is on.
+    ClientChatSend {
+        mod_id: String,
+        text: String,
+    },
+    /// API 66: `client-chat.send-command`: a command line, without its slash,
+    /// to run with the player's permissions. Same refusals as `ClientChatSend`.
+    ClientChatSendCommand {
+        mod_id: String,
+        line: String,
+    },
     /// A mod command's feedback, red when `error`.
     Feedback {
         text: String,
@@ -1057,6 +1073,10 @@ struct Running {
     ui: UiCallbacks,
     container: ContainerCallbacks,
     chat: chat_host::ChatCallbacks,
+    /// API 66: the mod's `client-chat-events.incoming` export.
+    client_chat: client_chat_host::ClientChatCallbacks,
+    /// API 66: the mod's `client-hud-events.frame` export.
+    hud: hud_host::HudCallbacks,
     /// API 57: the mod's `http-events.response` export.
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
@@ -1264,6 +1284,15 @@ struct State {
     container: ContainerData,
     /// API 55: this client mod opted into pre-display incoming chat decisions.
     incoming_filter: bool,
+    /// API 66: capability `client-chat`'s gate for its `send` calls.
+    client_chat_allowed: bool,
+    /// API 66: capability `client-hud`'s gate for its subscribe/layer calls.
+    client_hud_allowed: bool,
+    /// API 66: the mod's subscribed HUD stages, dirty flags and layers.
+    hud: hud_host::HudState,
+    /// API 66: send budgets (4 messages and 1 command per second, burst 8).
+    client_chat_sends: client_chat_host::ChatRate,
+    client_chat_commands: client_chat_host::ChatRate,
     /// API 58: this client mod opted into `tooltip-events.lines` (step C calls it).
     tooltip_hook: bool,
     /// API 57: the mod's http allowlist, requests in flight, cache and budgets.
@@ -1953,6 +1982,11 @@ impl Mods {
             ui: UiState::default(),
             container: ContainerData::new(container_bridge, &container_shift),
             incoming_filter: false,
+            client_chat_allowed: m.capabilities.contains(&crate::Capability::ClientChat),
+            client_chat_sends: client_chat_host::ChatRate::new(4.0),
+            client_chat_commands: client_chat_host::ChatRate::new(1.0),
+            client_hud_allowed: m.capabilities.contains(&crate::Capability::ClientHud),
+            hud: Default::default(),
             tooltip_hook: false,
             http: http_host::HttpState::new(m.http_hosts.clone()),
             shapes: Vec::new(),
@@ -2055,6 +2089,16 @@ impl Mods {
         } else {
             chat_host::ChatCallbacks::default()
         };
+        let client_chat = if !server && m.capabilities.contains(&crate::Capability::ClientChat) {
+            client_chat_host::ClientChatCallbacks::new(&mut store, &instance)
+        } else {
+            client_chat_host::ClientChatCallbacks::default()
+        };
+        let hud = if !server && m.capabilities.contains(&crate::Capability::ClientHud) {
+            hud_host::HudCallbacks::new(&mut store, &instance)
+        } else {
+            hud_host::HudCallbacks::default()
+        };
         let http = if !server && m.capabilities.contains(&crate::Capability::Http) {
             http_host::HttpCallbacks::new(&mut store, &instance)
         } else {
@@ -2116,6 +2160,8 @@ impl Mods {
             ui,
             container,
             chat,
+            client_chat,
+            hud,
             http,
             tooltip,
             lifecycle,
@@ -2320,14 +2366,20 @@ impl Mods {
             }
         }
         let data = run.store.data_mut();
-        self.out.append(&mut data.out);
-        if !data.shared_events.is_empty() {
-            self.shared_events.append(&mut data.shared_events);
-        }
-        data.ui.drain(i, &mut self.out);
         let result = match result {
-            Ok(r) => Some(r),
+            Ok(r) => {
+                self.out.append(&mut data.out);
+                if !data.shared_events.is_empty() {
+                    self.shared_events.append(&mut data.shared_events);
+                }
+                data.ui.drain(i, &mut self.out);
+                Some(r)
+            }
             Err(e) => {
+                // A stopped mod's outputs are discarded with it: nothing it
+                // did in the failing call takes effect (net_host's rule).
+                data.out.clear();
+                data.shared_events.clear();
                 let reason = reason(&e);
                 log::warn!("Horizon: mod {} stopped: {reason}", run.store.data().id);
                 log::warn!(
@@ -3180,6 +3232,10 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     )
     .map_err(|e| e.to_string())?;
     atmosphere_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    client_chat_host::client_chat::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
+        .map_err(|e| e.to_string())?;
+    hud_host::client_hud::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
+        .map_err(|e| e.to_string())?;
     players::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::text::add_to_linker::<State, HasSelf<State>>(
@@ -6172,6 +6228,11 @@ mod entity_tests {
             ui: UiState::default(),
             container: ContainerData::default(),
             incoming_filter: false,
+            client_chat_allowed: false,
+            client_chat_sends: client_chat_host::ChatRate::new(4.0),
+            client_chat_commands: client_chat_host::ChatRate::new(1.0),
+            client_hud_allowed: false,
+            hud: Default::default(),
             tooltip_hook: false,
             http: http_host::HttpState::new(Vec::new()),
             shapes: Vec::new(),

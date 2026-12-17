@@ -251,6 +251,7 @@ impl Game<'_> {
     /// signature list is empty, as in vanilla); any other command goes as the
     /// unsigned packet.
     pub(super) fn send_command(&mut self, command: &str) {
+        let command = command.trim_start_matches('/');
         let Some(r) = self.remote.as_mut() else {
             return;
         };
@@ -291,6 +292,24 @@ impl Game<'_> {
             arguments: signatures,
             last_seen: seen.update,
         }));
+    }
+
+    /// A mod's unattended command may use the player's permissions, but it
+    /// must not make the player sign arguments they did not enter. Require
+    /// the server's dispatcher and accept only a fully valid unsigned parse.
+    pub(super) fn send_mod_command(&mut self, command: &str) {
+        let command = command.trim().trim_start_matches('/');
+        if command.is_empty() || !self.chat_abilities().allows(&format!("/{command}")) {
+            return;
+        }
+        let Some(r) = self.remote.as_ref() else {
+            return;
+        };
+        if r.chat_tree_received
+            && verify_command(&r.chat_tree, &self.ui.registries, command) == CommandCheck::NoIssues
+        {
+            self.send_command(command);
+        }
     }
 
     /// ClientPacketListener.sendUnattendedCommand: a command the player

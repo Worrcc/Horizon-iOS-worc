@@ -1677,6 +1677,45 @@ impl Game<'_> {
         if !error && !self.chat_received(false, false, sender, Some(chat_type), &mut line) {
             return false;
         }
+        // API 66: the client-chat hook, after the API-55 filters, in load
+        // order. A cancel hides the line (accept_chat still marks it
+        // processed); a replace shows literal text; a trapped or overrunning
+        // mod lets the line show and only stops that mod.
+        #[cfg(feature = "mods")]
+        if !error && self.mods.mods.wants_client_chat() {
+            let registries = self.remote.as_ref().map(|r| Arc::clone(&r.registries));
+            let kind = registries
+                .as_deref()
+                .and_then(|registries| registries.name("minecraft:chat_type", chat_type))
+                .map_or_else(String::new, str::to_owned);
+            let secure = match &trust {
+                ChatTrust::Secure => "secure",
+                ChatTrust::Modified(_) => "modified",
+                ChatTrust::NotSecure => "not-secure",
+                ChatTrust::Error => unreachable!("error lines never reach this hook"),
+            };
+            let message = horizon_mods::ClientChatMessage {
+                sender: horizon_client::save::uuid_text(
+                    horizon_client::lan::playerdata::uuid_ints(sender),
+                ),
+                kind,
+                signed: signature.is_some(),
+                plain: line.plain(),
+                component: line.component().to_string(),
+                narration: narration.clone(),
+                secure: Some(secure.to_owned()),
+            };
+            let decision = self.mods_client_incoming_chat(message);
+            // What the mods said about this line (`send` and `send-command`
+            // queued beside the decision go out at the next output pass).
+            match decision {
+                horizon_mods::ClientChatDecision::Allow => {}
+                horizon_mods::ClientChatDecision::Cancel => return false,
+                horizon_mods::ClientChatDecision::Replace(text) => {
+                    line = horizon_client::text::Text::literal(text);
+                }
+            }
+        }
         let source = horizon_client::chat::ChatSource::Player;
         let shown = self.signed_chat_line(line, source, signature, trust);
         if shown && error {
@@ -1741,7 +1780,7 @@ impl Game<'_> {
 
     /// `ChatListener.messageDelay`: Chat Delay in milliseconds, as Java
     /// truncates it.
-    fn chat_delay_ms(&self) -> i64 {
+    pub(super) fn chat_delay_ms(&self) -> i64 {
         (self.settings.chat_delay * 1000.0) as i64
     }
 

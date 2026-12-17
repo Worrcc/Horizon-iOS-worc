@@ -123,6 +123,10 @@ pub use exports::horizon::mods::tooltip_events::{
     Guest as __TooltipEventsGuest, TooltipItem as __TooltipItem,
 };
 pub use exports::horizon::mods::ui_events::{Guest as __UiEventsGuest, PointerKind};
+pub use client_chat::{
+    ClientChatDecision, ClientChatMessage, __ClientChatEventsGuest,
+};
+pub use client_hud::__ClientHudEventsGuest;
 pub use horizon::mods::{
     atmosphere, browser, browser_ext, canvas, channel, chat, client_world, command, container,
     game, http, hud, input, log, recipes, render, storage, ui,
@@ -384,6 +388,25 @@ pub trait Mod: Sized + 'static {
     fn incoming_chat(&mut self, _message: IncomingChat) -> IncomingChatDecision {
         IncomingChatDecision::Allow
     }
+    /// API 66, capability `client-chat`: a chat line the player is about to
+    /// see, after the API-55 filters, in mod load order. [`Mod::init`] must
+    /// not fail for the hook to run; the game finds the callback by name, so
+    /// leaving this default (or not using the capability at all) costs
+    /// nothing. A trap or work overrun lets the line show and stops the mod.
+    fn incoming_client_chat(
+        &mut self,
+        _message: &ClientChatMessage,
+    ) -> ClientChatDecision {
+        ClientChatDecision::Allow
+    }
+    /// API 66, capability `client-hud`: one subscribed, dirty HUD stage's
+    /// frame callback, before the game draws that stage's layers. Refresh
+    /// them with [`client_hud::set_layer`] (it makes the stage dirty again
+    /// for the next frame). The game finds the callback by name, so leaving
+    /// this default (or not using the capability at all) costs nothing. A
+    /// trap or work overrun lets the frame draw without this mod and stops
+    /// it, layers and all.
+    fn hud_frame(&mut self, _stage: client_hud::Stage) {}
     /// API 57: the answer to `http::get` (capability `http`).
     fn http_response(&mut self, _id: u32, _outcome: HttpEventOutcome) {}
     /// API 58: extra tooltip lines under a hovered item. Called only after
@@ -524,6 +547,22 @@ macro_rules! export_mod {
                     decision
                 }
             }
+            impl $crate::__ClientChatEventsGuest for Export {
+                fn incoming(
+                    message: $crate::ClientChatMessage,
+                ) -> $crate::ClientChatDecision {
+                    let mut decision = $crate::ClientChatDecision::Allow;
+                    with(|m| decision = $crate::Mod::incoming_client_chat(m, &message));
+                    decision
+                }
+            }
+            impl $crate::__ClientHudEventsGuest for Export {
+                fn frame(stage: $crate::client_hud::exports::horizon::mods::client_hud_events::Stage) {
+                    with(|m| {
+                        $crate::Mod::hud_frame(m, $crate::client_hud::of_raw(stage))
+                    })
+                }
+            }
             impl $crate::__ClientEventsGuest for Export {
                 fn start_tick(tick: u64) {
                     with(|m| $crate::Mod::start_tick(m, tick))
@@ -620,15 +659,132 @@ macro_rules! export_mod {
             // couldn't link (its exported-symbols list cuts names at the `#`).
             #[cfg(target_arch = "wasm32")]
             $crate::__export_horizon_mod!(Export);
+            #[cfg(target_arch = "wasm32")]
+            $crate::client_chat::__export_client_chat_host!(Export);
+            #[cfg(target_arch = "wasm32")]
+            $crate::client_hud::__export_hud_host!(Export);
             #[cfg(not(target_arch = "wasm32"))]
             let _ = (
                 <Export as $crate::__Guest>::init,
                 <Export as $crate::__UiEventsGuest>::select,
                 <Export as $crate::__ChatEventsGuest>::filter,
                 <Export as $crate::__ContainerClicksGuest>::veto,
+                <Export as $crate::__ClientChatEventsGuest>::incoming,
+                <Export as $crate::__ClientHudEventsGuest>::frame,
             );
         };
     };
+}
+
+/// Capability `client-chat` (API level 66, experimental): the player's own
+/// chat. A client mod imports `client-chat` for [`send`] and [`send_command`]
+/// and may export the optional `client-chat-events` callback through
+/// [`Mod::incoming_client_chat`]. The component exports both worlds' pieces:
+/// the game finds the callback by name, so mods built before API 66 load
+/// unchanged.
+pub mod client_chat {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "client-chat-host",
+        pub_export_macro: true,
+        export_macro_name: "__export_client_chat_host",
+        default_bindings_module: "horizon_mod_sdk::client_chat",
+    });
+
+    pub use exports::horizon::mods::client_chat_events::{
+        ChatDecision as ClientChatDecision, ChatMessage as ClientChatMessage,
+        Guest as __ClientChatEventsGuest,
+    };
+    // The generated import interface; called through the shims below.
+    use horizon::mods::client_chat as raw;
+
+    /// Sends `text` as the player's own chat line, as if they had typed it:
+    /// signed with the chat session, cut to the packet's 256 UTF-16 units.
+    /// At most 4 messages per second per mod, with a burst of 8.
+    pub fn send(text: &str) -> Result<(), String> {
+        raw::send(text)
+    }
+    /// Sends `line` as a command with the player's permissions, without its
+    /// slash. At most 1 command per second per mod, with a burst of 8.
+    pub fn send_command(line: &str) -> Result<(), String> {
+        raw::send_command(line)
+    }
+}
+
+/// Capability `client-hud` (API level 66, experimental): layers of shapes on
+/// the game's heads-up display, in six draw stages. A client mod imports
+/// `client-hud` for [`subscribe`] and [`set_layer`] and may export the
+/// optional `client-hud-events` callback through [`Mod::hud_frame`]. The
+/// component exports both worlds' pieces: the game finds the callback by
+/// name, so mods built before API 66 load unchanged.
+pub mod client_hud {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "hud-host",
+        pub_export_macro: true,
+        export_macro_name: "__export_hud_host",
+        default_bindings_module: "horizon_mod_sdk::client_hud",
+    });
+
+    pub use exports::horizon::mods::client_hud_events::Guest as __ClientHudEventsGuest;
+    pub use horizon::mods::client_hud::{
+        FillShape, ItemShape, Point, QuadShape, Rect, Shape, SpriteShape, TextShape,
+    };
+    // The generated import interface; called through the shims below.
+    use horizon::mods::client_hud as raw;
+
+    /// The HUD draw stage, in the game's draw order: `UnderWorld` first,
+    /// then `World`, `UnderHud`, `Hud`, `Screen` and `Overlay`.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Stage {
+        UnderWorld,
+        World,
+        UnderHud,
+        Hud,
+        Screen,
+        Overlay,
+    }
+
+    /// The WIT import's stage into the SDK's own, and back for the frame
+    /// callback (the two interfaces repeat the enum, as `http-events`
+    /// repeats `http`'s types). Internal: the `export_mod!` macro uses it.
+    #[doc(hidden)]
+    pub fn into_raw(stage: Stage) -> raw::Stage {
+        match stage {
+            Stage::UnderWorld => raw::Stage::UnderWorld,
+            Stage::World => raw::Stage::World,
+            Stage::UnderHud => raw::Stage::UnderHud,
+            Stage::Hud => raw::Stage::Hud,
+            Stage::Screen => raw::Stage::Screen,
+            Stage::Overlay => raw::Stage::Overlay,
+        }
+    }
+    #[doc(hidden)]
+    pub fn of_raw(stage: exports::horizon::mods::client_hud_events::Stage) -> Stage {
+        match stage {
+            exports::horizon::mods::client_hud_events::Stage::UnderWorld => Stage::UnderWorld,
+            exports::horizon::mods::client_hud_events::Stage::World => Stage::World,
+            exports::horizon::mods::client_hud_events::Stage::UnderHud => Stage::UnderHud,
+            exports::horizon::mods::client_hud_events::Stage::Hud => Stage::Hud,
+            exports::horizon::mods::client_hud_events::Stage::Screen => Stage::Screen,
+            exports::horizon::mods::client_hud_events::Stage::Overlay => Stage::Overlay,
+        }
+    }
+
+    /// Replaces which stages the mod hears [`Mod::hud_frame`] for. A stage
+    /// newly subscribed is dirty: the next frame's draw calls the callback
+    /// for it once. Errors without the `client-hud` capability.
+    pub fn subscribe(stages: &[Stage]) -> Result<(), String> {
+        raw::subscribe(&stages.iter().map(|s| into_raw(*s)).collect::<Vec<_>>())
+    }
+    /// Replaces one layer of the mod's shapes for `stage` (an empty list
+    /// removes the layer): at most 16 layers per stage and 64 shapes per
+    /// stage and mod; a call past a budget drops the mod's whole stage and
+    /// errs. The stage is dirty again, so [`Mod::hud_frame`] runs before the
+    /// game's next draw of it. Errors without the `client-hud` capability.
+    pub fn set_layer(stage: Stage, layer: u32, shapes: &[Shape]) -> Result<(), String> {
+        raw::set_layer(into_raw(stage), layer, shapes)
+    }
 }
 
 /// Server mods (manifest `side = "server"`, `api = "0.3"`, experimental): a

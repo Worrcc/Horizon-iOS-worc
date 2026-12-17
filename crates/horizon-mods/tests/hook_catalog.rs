@@ -214,16 +214,16 @@ fn the_hook_catalog_is_well_formed() {
     }
     // The registry's own bookkeeping the catalog depends on.
     assert!(c.reviewed_api_level <= LEVEL);
-    assert!(EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n)) && EVENT_TYPES.len() == 12 && FUNCTIONS.len() > 100);
+    assert!(EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n)) && EVENT_TYPES.len() == 13 && FUNCTIONS.len() > 100);
 }
 
-/// C1 reviews the shared rows; the API 64/65 batch reviews the server rows.
+/// C1 reviews the shared rows; each API batch reviews its own rows.
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 65);
+    assert_eq!(c.reviewed_api_level, 66);
     assert_eq!(
-        LEVEL, 65,
+        LEVEL, 66,
         "API level moved: review the next batch's catalog scope"
     );
     for (id, level) in [
@@ -232,6 +232,8 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("shared-attachments", 63),
         ("server-recipes-loot", 64),
         ("server-commands", 65),
+        ("client-chat", 66),
+        ("client-hud", 66),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }

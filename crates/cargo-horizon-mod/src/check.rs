@@ -401,6 +401,10 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
                 format!("set {} block(s) in {dimension}", blocks.len())
             }
             Output::OpenChat { text, .. } => format!("opened chat with: {text}"),
+            Output::ClientChatSend { text, .. } => format!("sent chat as the player: {text}"),
+            Output::ClientChatSendCommand { line, .. } => {
+                format!("sent a command as the player: /{line}")
+            }
             Output::BreakBlocksAs { player, blocks, .. } => {
                 format!("broke {} block(s) as {player}", blocks.len())
             }

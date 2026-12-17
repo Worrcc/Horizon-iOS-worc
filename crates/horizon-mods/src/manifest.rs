@@ -168,9 +168,17 @@ pub enum Capability {
     /// API 58: HTTPS requests to the hosts listed in `http-hosts` (client
     /// mods; interface `http`, experimental).
     Http,
+    /// API 66: the player's own chat: send lines and commands as the player
+    /// and decide the messages they receive (client mods; interface
+    /// `client-chat`, experimental).
+    ClientChat,
+    /// API 66: layered shapes on the game's heads-up display, in six draw
+    /// stages the mod hears per frame (client mods; interface `client-hud`,
+    /// experimental).
+    ClientHud,
 }
 impl Capability {
-    pub const ALL: [Capability; 34] = [
+    pub const ALL: [Capability; 36] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -205,6 +213,8 @@ impl Capability {
         Capability::LootTables,
         Capability::EntityAttributes,
         Capability::Http,
+        Capability::ClientChat,
+        Capability::ClientHud,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -270,6 +280,8 @@ impl Capability {
             Capability::LootTables => "loot-tables",
             Capability::EntityAttributes => "entity-attributes",
             Capability::Http => "http",
+            Capability::ClientChat => "client-chat",
+            Capability::ClientHud => "client-hud",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -303,6 +315,8 @@ impl Capability {
                 | Capability::LootTables
                 | Capability::EntityAttributes
                 | Capability::Http
+                | Capability::ClientChat
+                | Capability::ClientHud
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -353,6 +367,12 @@ impl Capability {
                 "read creatures' attributes and change them with its own modifiers"
             }
             Capability::Http => "fetch web pages from the hosts it lists",
+            Capability::ClientChat => {
+                "send chat and commands as you, and read, hide or rewrite the messages you receive"
+            }
+            Capability::ClientHud => {
+                "draw under, over and around your game's heads-up display, chat and screens"
+            }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::SharedAttachments => {
@@ -449,6 +469,8 @@ impl fmt::Display for Capability {
             Capability::LootTables => "loot-tables",
             Capability::EntityAttributes => "entity-attributes",
             Capability::Http => "http",
+            Capability::ClientChat => "client-chat",
+            Capability::ClientHud => "client-hud",
         };
         f.write_str(name)
     }

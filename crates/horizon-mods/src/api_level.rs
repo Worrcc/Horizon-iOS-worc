@@ -7,13 +7,17 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 65;
+pub const LEVEL: u32 = 66;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 300] = [
+pub const FUNCTIONS: [(&str, u32); 304] = [
+    ("client-chat.send", 66),
+    ("client-chat.send-command", 66),
+    ("client-hud.set-layer", 66),
+    ("client-hud.subscribe", 66),
     ("loot-tables.set-table-order", 64),
     ("shared-attachments.set-shared", 63),
     ("shared-attachments.shared", 63),
@@ -317,7 +321,9 @@ pub const FUNCTIONS: [(&str, u32); 300] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 30] = [
+pub const EVENT_EXPORTS: [(&str, u32); 32] = [
+    ("client-chat-events.incoming", 66),
+    ("client-hud-events.frame", 66),
     ("server-events.command-dispatching", 65),
     ("server-events.craft-executing", 64),
     ("server-events.shared-changed", 63),
@@ -349,7 +355,8 @@ pub const EVENT_EXPORTS: [(&str, u32); 30] = [
     ("server-events.item-dropped", 48),
     ("server-events.entity-died", 48),
 ];
-pub const EVENT_TYPES: [(&str, u32); 12] = [
+pub const EVENT_TYPES: [(&str, u32); 13] = [
+    ("client-chat-events.chat-decision", 66),
     ("server-events.command-dispatch", 65),
     ("server-events.command-source", 65),
     ("server-events.dispatch-decision", 65),
@@ -479,6 +486,19 @@ mod tests {
                 .chain(EVENT_EXPORTS.iter())
                 .any(|&(_, level)| level == LEVEL)
         );
+    }
+
+    #[test]
+    fn api66_client_chat_has_an_additive_level() {
+        for name in ["client-chat.send", "client-chat.send-command"] {
+            assert_eq!(needed(["game.world-id", name]), (66, Some(name)));
+        }
+        assert_eq!(
+            needed(["client-chat-events.incoming"]),
+            (66, Some("client-chat-events.incoming"))
+        );
+        // The API-55 filter keeps its shape and level.
+        assert_eq!(needed(["chat.set-incoming-filter"]), (55, Some("chat.set-incoming-filter")));
     }
 
     #[test]
