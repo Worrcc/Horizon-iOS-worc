@@ -578,8 +578,10 @@ interface input {
         /// It came up again, or the item left the hand, or a screen opened.
         use-stop(item-use),
         /// A key `register-key` named went down or up while playing (no
-        /// screen open). The game's own mapping on that key still runs. A
-        /// screen opening lets every held key up.
+        /// screen open). The game's own mapping on that key still runs.
+        /// `key-down` is sent once per press however many devices (keyboard,
+        /// touch, controller) hold the key; `key-up` once when the last lets
+        /// go or a screen opens.
         key-down(string),
         key-up(string),
         /// Mouse wheel steps while the mod holds the wheel (`claim-wheel`):
@@ -2476,9 +2478,11 @@ interface server-events {
     server-tick-end: func(tick: u64);
     /// API 40: a player was placed by a respawn, in their respawn level.
     player-respawned: func(player: player, dimension: string, at: death-point);
-    /// API 40: the server is about to write its save.
+    /// API 40: a level save is about to write its data. API 69: each level
+    /// save, including an idle level's eviction, is preceded by
+    /// `server-lifecycle-events.save-begin`.
     before-save: func();
-    /// API 40: the save finished; `saved` is false when it failed.
+    /// API 40: the level save finished; `saved` is false when it failed.
     after-save: func(saved: bool);
     /// API 30: optional exports, routed only to the menu's owner; 64 clicks/tick.
     menu-clicked: func(player: player, slot: s32, button: s32, mode: s32);
@@ -3614,6 +3618,37 @@ interface reload-events {
 interface server-reload-events {
     /// After a successful datapack reload; version is monotonic within this runtime.
     reloaded: func(version: u64);
+}
+
+/// API 69: opt in to the save pass observation below, capability `world`.
+/// A new interface, so a package built against `horizon-server-mod` keeps
+/// instantiating without it.
+interface server-lifecycle {
+    /// API 69: receive `server-lifecycle-events.save-begin` at the start of
+    /// every level save. Off by default; may be set during init or a command.
+    set-save-begin: func(enabled: bool);
+}
+
+/// API 69: optional server save observation, capability `world`.
+/// Missing or wrongly typed exports are silent. A trap stops only that mod
+/// after its output for the call is discarded; saving carries on.
+interface server-lifecycle-events {
+    /// API 69: a level save pass started, before the level's data is written.
+    /// At most once per level save; `server-events.before-save` follows.
+    save-begin: func();
+}
+
+/// API 69: `horizon-server-mod` with the optional save observation. Older
+/// packages use `horizon-server-mod` alone and stay loadable.
+world server-lifecycle-mod {
+    include horizon-server-mod;
+    import server-lifecycle;
+    export server-lifecycle-events;
+}
+
+/// The game's side of capability `world`'s save opt-in (imports only).
+world server-lifecycle-host {
+    import server-lifecycle;
 }
 
 world lifecycle-host {

@@ -638,7 +638,7 @@ macro_rules! export_mod {
 pub mod server {
     wit_bindgen::generate!({
         path: "wit",
-        world: "horizon-server-mod",
+        world: "server-lifecycle-mod",
         pub_export_macro: true,
         export_macro_name: "__export_horizon_server_mod",
         default_bindings_module: "horizon_mod_sdk::server",
@@ -661,6 +661,7 @@ pub mod server {
         DispatchDecision, Guest as __Guest, Hand as BehaviourHand, LoginDecision, LootDecision,
         LootEdit, Registration, ServerCommand,
     };
+    pub use exports::horizon::mods::server_lifecycle_events::Guest as __ServerLifecycleGuest;
     pub use exports::horizon::mods::server_reload_events::Guest as __ReloadEventsGuest;
     pub use fluids::FluidPos;
     pub use horizon::mods::entities::{
@@ -680,7 +681,7 @@ pub mod server {
     pub use horizon::mods::{
         advancements, attachment_types, attachments, block_entities, bossbars, channel, energy,
         entity_attributes, fake_player, fluids, lookup, loot_tables, menus, net, registries_read,
-        scoreboard, server_hooks, shared_attachments, teams, text, worldgen,
+        scoreboard, server_hooks, server_lifecycle, shared_attachments, teams, text, worldgen,
     };
     pub use lookup::TargetKind;
     pub use menus::MenuItem;
@@ -999,6 +1000,10 @@ pub mod server {
         fn before_save(&mut self) {}
         /// API 40: the save finished.
         fn after_save(&mut self, _saved: bool) {}
+        /// API 69: a level save pass is starting, before its data is written.
+        /// Opt in with [`server_lifecycle::set_save_begin`]. It also fires for
+        /// an idle level's eviction save; `before_save` follows.
+        fn save_begin(&mut self) {}
         fn channel_message(&mut self, _player: &Player, _name: &str, _data: &[u8]) {}
     }
 
@@ -1174,6 +1179,11 @@ macro_rules! export_server_mod {
                 })
             }
             struct Export;
+            impl $crate::server::__ServerLifecycleGuest for Export {
+                fn save_begin() {
+                    with(|m| m.save_begin())
+                }
+            }
             impl $crate::server::__ReloadEventsGuest for Export {
                 fn reloaded(version: u64) {
                     with(|m| m.reloaded(version))

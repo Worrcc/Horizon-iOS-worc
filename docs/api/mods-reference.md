@@ -84,6 +84,20 @@ A mod with widgets (capability `ui`): the SDK builds every mod against this worl
 - Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
 
+## World `server-lifecycle-mod`
+
+API 69: `horizon-server-mod` with the optional save observation. Older packages use `horizon-server-mod` alone and stay loadable.
+
+- Imports (what the game offers): `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
+- Exports (what the mod provides): `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `server-lifecycle-host`
+
+The game's side of capability `world`'s save opt-in (imports only).
+
+- Imports (what the game offers): `server-lifecycle`
+- Exports (what the mod provides): none
+
 ## World `lifecycle-host`
 
 - Imports (what the game offers): none
@@ -849,7 +863,7 @@ The main hand's stack.
 | --- | --- | --- |
 | `use-start` | `item-use` | The use button went down with a claimed item in the main hand. The game does nothing else with the click: no placing, no eating, no swing. |
 | `use-stop` | `item-use` | It came up again, or the item left the hand, or a screen opened. |
-| `key-down` | `string` | A key `register-key` named went down or up while playing (no screen open). The game's own mapping on that key still runs. A screen opening lets every held key up. |
+| `key-down` | `string` | A key `register-key` named went down or up while playing (no screen open). The game's own mapping on that key still runs. `key-down` is sent once per press however many devices (keyboard, touch, controller) hold the key; `key-up` once when the last lets go or a screen opens. |
 | `key-up` | `string` |  |
 | `wheel` | `f32` | Mouse wheel steps while the mod holds the wheel (`claim-wheel`): positive away from the player, as the hotbar reads them. |
 
@@ -2552,8 +2566,8 @@ API 65: `cancel` keeps the command from running at all; `reply` answers the sour
 | `server-tick-start` | `func(tick: u64)` | API 40: the server tick is about to run its levels. Opt in with `server-hooks.set-lifecycle-hooks`. At most one call per tick. |
 | `server-tick-end` | `func(tick: u64)` | API 40: the server tick's levels and mod work are done. |
 | `player-respawned` | `func(player: player, dimension: string, at: death-point)` | API 40: a player was placed by a respawn, in their respawn level. |
-| `before-save` | `func()` | API 40: the server is about to write its save. |
-| `after-save` | `func(saved: bool)` | API 40: the save finished; `saved` is false when it failed. |
+| `before-save` | `func()` | API 40: a level save is about to write its data. API 69: each level save, including an idle level's eviction, is preceded by `server-lifecycle-events.save-begin`. |
+| `after-save` | `func(saved: bool)` | API 40: the level save finished; `saved` is false when it failed. |
 | `menu-clicked` | `func(player: player, slot: s32, button: s32, mode: s32)` | API 30: optional exports, routed only to the menu's owner; 64 clicks/tick. |
 | `menu-closed` | `func(player: player)` | The owned display menu closed, including replacement, death or leave. |
 | `init` | `func() -> result<registration, string>` | Once, after loading. An error keeps the mod off and is logged. |
@@ -3402,3 +3416,23 @@ API 59: server counterpart of reload-events, capability `world`. Namespace `hori
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `reloaded` | `func(version: u64)` | After a successful datapack reload; version is monotonic within this runtime. |
+
+## `server-lifecycle`
+
+Access: capability `world`.
+
+API 69: opt in to the save pass observation below, capability `world`. A new interface, so a package built against `horizon-server-mod` keeps instantiating without it.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `set-save-begin` | `func(enabled: bool)` | API 69: receive `server-lifecycle-events.save-begin` at the start of every level save. Off by default; may be set during init or a command. |
+
+## `server-lifecycle-events`
+
+Access: exported by the mod: the game calls it.
+
+API 69: optional server save observation, capability `world`. Missing or wrongly typed exports are silent. A trap stops only that mod after its output for the call is discarded; saving carries on.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `save-begin` | `func()` | API 69: a level save pass started, before the level's data is written. At most once per level save; `server-events.before-save` follows. |

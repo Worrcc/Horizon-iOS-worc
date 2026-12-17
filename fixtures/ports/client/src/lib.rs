@@ -12,7 +12,8 @@ impl Mod for Client {
                 .command("client_context")
                 .command("client_button")
                 .command("client_remove")
-                .command("client_poll"),
+                .command("client_poll")
+                .command("client_touch_active"),
         ))
     }
 
@@ -40,6 +41,9 @@ impl Mod for Client {
             "client_remove" => {
                 input::set_touch_button("focus", None)?;
                 input::set_touch_button_context("focus", None)?;
+            }
+            "client_touch_active" => {
+                chat::show(&format!("touch-active {}", input::touch_active()));
             }
             "client_poll" => {
                 for event in input::poll() {

@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 65,
+ "reviewed_api_level": 69,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -106,9 +106,9 @@
     "input"
    ],
    "api_floor": 25,
-   "status": "partial",
-   "limitations": "Use actions, not raw keycodes; controller bindings and touch focus checked separately.",
-   "residual": "Host prerequisite: focus-aware input routing proof on touch and controller.",
+   "status": "supported",
+   "limitations": "Use actions, not raw keycodes; a key fires once per press however many devices hold it, and a screen opening lets it up. Controller bindings and touch focus checked separately.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/client",
    "test": {
@@ -435,7 +435,9 @@
     "server-events.server-tick-start",
     "server-events.server-tick-end",
     "server-events.before-save",
-    "server-events.after-save"
+    "server-events.after-save",
+    "server-lifecycle.set-save-begin",
+    "server-lifecycle-events.save-begin"
    ],
    "side": "server",
    "phase": "before / after observe",
@@ -445,17 +447,20 @@
    "gates": [
     "world"
    ],
-   "api_floor": 40,
+   "api_floor": 69,
    "status": "partial",
-   "limitations": "Save outcome after save; these callbacks do not cancel saving.",
-   "residual": "Downgraded from supported: not every symbol has a behavioural test yet.",
+   "limitations": "Save outcome after save; these callbacks do not cancel saving. save-begin precedes every level save, including an idle level eviction.",
+   "residual": "No behavioural test calls Game::tick_server and Game::save_level to prove game-loop ordering and idle-level eviction wiring; current lifecycle tests invoke Mods callbacks directly.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/gap-lifecycle",
+   "fixture": "fixtures/ports/lifecycle69",
    "test": {
     "state": "partial",
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api40_lifecycle_hooks_are_opt_in_and_routed",
-     "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_hooks_fire_only_after_opt_in_in_tick_and_save_order"
+     "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_hooks_fire_only_after_opt_in_in_tick_and_save_order",
+     "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_callbacks_follow_tick_and_save_order",
+     "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_traps_and_fuel_overruns_are_isolated_and_discard_output",
+     "crates/horizon-mods/tests/gap_lifecycle.rs::old_server_mod_without_save_begin_export_stays_running_and_silent"
     ]
    }
   },

@@ -221,9 +221,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 65);
+    assert_eq!(c.reviewed_api_level, 69);
     assert_eq!(
-        LEVEL, 65,
+        LEVEL, 69,
         "API level moved: review the next batch's catalog scope"
     );
     for (id, level) in [
@@ -232,6 +232,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("shared-attachments", 63),
         ("server-recipes-loot", 64),
         ("server-commands", 65),
+        ("server-lifecycle", 69),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }

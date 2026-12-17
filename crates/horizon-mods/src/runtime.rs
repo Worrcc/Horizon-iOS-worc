@@ -1306,8 +1306,8 @@ struct State {
     server: bool,
     /// API 38: this server mod opted in to claiming player death drops.
     death_drops: bool,
-    /// API 40: (tick, respawn, save) lifecycle opt-ins.
-    lifecycle: (bool, bool, bool),
+    /// API 40: (tick, respawn, save) lifecycle opt-ins; API 69: save-begin.
+    lifecycle: (bool, bool, bool, bool),
     /// API 41: this mod's host-managed persistent values.
     attachments: AttachmentStore,
     /// API 63: the engine-wide shared entries and this mod's budgets and
@@ -1980,7 +1980,7 @@ impl Mods {
             atmosphere: atmosphere_host::AtmosphereState::new(m.namespaces.clone()),
             server,
             death_drops: false,
-            lifecycle: (false, false, false),
+            lifecycle: (false, false, false, false),
             attachments: AttachmentStore::load(&attachment_path),
             shared_attachments: self.shared.clone(),
             shared_budget: (None, 0),
@@ -3134,6 +3134,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     )
     .map_err(|e| e.to_string())?;
     channel_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    lifecycle_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::fake_player::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
         |s| s,
@@ -6199,7 +6200,7 @@ mod entity_tests {
             atmosphere: Default::default(),
             server: false,
             death_drops: false,
-            lifecycle: (false, false, false),
+            lifecycle: (false, false, false, false),
             attachments: AttachmentStore::default(),
             shared_attachments: Default::default(),
             shared_budget: (None, 0),

@@ -1,0 +1,8 @@
+id = "lifecycle69"
+name = "Lifecycle 69 server fixture"
+version = "0.1.0"
+description = "Save-begin lifecycle hook"
+api = "0.3"
+side = "server"
+capabilities = ["players", "world"]
+experimental = ["players", "world"]

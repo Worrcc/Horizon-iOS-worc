@@ -401,7 +401,7 @@ impl Capability {
         if interface == "canvas" {
             return Ok(Some(Capability::Render));
         }
-        if matches!(interface, "server-hooks" | "menus") {
+        if matches!(interface, "server-hooks" | "server-lifecycle" | "menus") {
             return Ok(Some(Capability::World));
         }
         Capability::ALL

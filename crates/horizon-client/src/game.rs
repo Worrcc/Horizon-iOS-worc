@@ -16142,8 +16142,6 @@ impl Game<'_> {
         if dedicated {
             dedicated::events::record_server("saving", serde_json::json!({}));
         }
-        #[cfg(feature = "mods")]
-        self.with_mod_displays(|mods| mods.server_save(true, false));
         let result = (|| {
             self.save_level(wait)?;
             self.save_parked_levels(wait)?;
@@ -16152,8 +16150,6 @@ impl Game<'_> {
             self.native_world_saved(wait);
             Ok(())
         })();
-        #[cfg(feature = "mods")]
-        self.with_mod_displays(|mods| mods.server_save(false, result.is_ok()));
         #[cfg(feature = "mods")]
         self.mods.mods.save_attachments();
         if result.is_ok() && dedicated {
@@ -16219,11 +16215,20 @@ impl Game<'_> {
         Ok(())
     }
     /// Save the level in place: its changed chunks, its entities and its raids.
+    /// API 40/69: the save callbacks bracket every level save, including an
+    /// idle level's eviction (`close_idle_levels`).
     fn save_level(&mut self, wait: bool) -> Result<()> {
+        #[cfg(feature = "mods")]
+        self.with_mod_displays(|mods| {
+            mods.server_save_begin();
+            mods.server_save(true, false);
+        });
         // Open Lootr containers save their loot table, not a player's loot.
         self.lootr_settle();
         let saved = self.save_level_settled(wait);
         self.lootr_reopen();
+        #[cfg(feature = "mods")]
+        self.with_mod_displays(|mods| mods.server_save(false, saved.is_ok()));
         saved
     }
     fn save_level_settled(&mut self, wait: bool) -> Result<()> {

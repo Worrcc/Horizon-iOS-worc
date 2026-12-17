@@ -7,13 +7,14 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 65;
+pub const LEVEL: u32 = 69;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 300] = [
+pub const FUNCTIONS: [(&str, u32); 301] = [
+    ("server-lifecycle.set-save-begin", 69),
     ("loot-tables.set-table-order", 64),
     ("shared-attachments.set-shared", 63),
     ("shared-attachments.shared", 63),
@@ -317,7 +318,8 @@ pub const FUNCTIONS: [(&str, u32); 300] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 30] = [
+pub const EVENT_EXPORTS: [(&str, u32); 31] = [
+    ("server-lifecycle-events.save-begin", 69),
     ("server-events.command-dispatching", 65),
     ("server-events.craft-executing", 64),
     ("server-events.shared-changed", 63),
@@ -482,6 +484,25 @@ mod tests {
     }
 
     #[test]
+    fn api69_save_begin_has_an_additive_level() {
+        for name in [
+            "server-lifecycle.set-save-begin",
+            "server-lifecycle-events.save-begin",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (69, Some(name)));
+        }
+        // API 40's record and function keep their shape and level.
+        assert_eq!(
+            needed(["server-hooks.set-lifecycle-hooks"]),
+            (40, Some("server-hooks.set-lifecycle-hooks"))
+        );
+        assert_eq!(
+            needed(["server-events.before-save"]),
+            (40, Some("server-events.before-save"))
+        );
+    }
+
+    #[test]
     fn api65_server_commands_have_an_additive_level() {
         for name in [
             "server-events.command-dispatching",
@@ -497,7 +518,10 @@ mod tests {
             (48, Some("server-events.command-executing"))
         );
         assert_eq!(level_of("server-events.command-decision"), Some(48));
-        assert_eq!(needed(["server-events.craft-executing"]), (64, Some("server-events.craft-executing")));
+        assert_eq!(
+            needed(["server-events.craft-executing"]),
+            (64, Some("server-events.craft-executing"))
+        );
     }
 
     #[test]
@@ -512,7 +536,10 @@ mod tests {
             needed(["loot-tables.set-table-edit"]),
             (50, Some("loot-tables.set-table-edit"))
         );
-        assert_eq!(needed(["server-events.command-executing"]), (48, Some("server-events.command-executing")));
+        assert_eq!(
+            needed(["server-events.command-executing"]),
+            (48, Some("server-events.command-executing"))
+        );
     }
 
     #[test]

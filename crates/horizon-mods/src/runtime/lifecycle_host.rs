@@ -1,6 +1,27 @@
 //! API 59 optional observations. Never add these to the required client exports.
 use super::*;
 
+mod bindings {
+    wasmtime::component::bindgen!({
+        path: "../horizon-mod-sdk/wit",
+        world: "server-lifecycle-host",
+    });
+}
+use bindings::horizon::mods::server_lifecycle;
+
+/// API 69: link the save-pass opt-in into every guest.
+pub(super) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> {
+    server_lifecycle::add_to_linker::<State, HasSelf<State>>(linker, |s| s)
+}
+
+impl server_lifecycle::Host for State {
+    fn set_save_begin(&mut self, enabled: bool) {
+        if self.server {
+            self.lifecycle.3 = enabled;
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Callbacks {
     start_tick: Option<TypedFunc<(u64,), ()>>,
@@ -117,6 +138,32 @@ impl Mods {
         if !std::mem::replace(&mut self.client_stopped, true) {
             self.client_disconnected();
             self.observation(|c| c.shutdown, ());
+        }
+    }
+    /// API 69: a level save pass started. A trap stops only this mod and its
+    /// output for the call is discarded, as for an over-budget call.
+    pub fn server_save_begin(&mut self) {
+        for i in 0..self.entries.len() {
+            let f = match self.entries[i].run.as_ref() {
+                Some(r) if r.store.data().lifecycle.3 => match &r.hooks {
+                    Hooks::Server(m, _) => m.save_begin,
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(f) = f {
+                let (outputs, shared) = (self.out.len(), self.shared_events.len());
+                if self
+                    .call(i, FUEL_EVENT, |r| {
+                        f.call(&mut r.store, ())?;
+                        Ok(())
+                    })
+                    .is_none()
+                {
+                    self.out.truncate(outputs);
+                    self.shared_events.truncate(shared);
+                }
+            }
         }
     }
     /// Call only after a resource/datapack reload was successfully applied.

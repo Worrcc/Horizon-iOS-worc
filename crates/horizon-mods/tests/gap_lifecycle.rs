@@ -3,9 +3,11 @@
 //! before-save/after-save in order) and `server-events.player-left` against
 //! `player-joined`.
 use horizon_mods::{
-    ClientDimension, ClientWorldView, GameMode, Mods, Output, Runs, ServerPlayer, Snapshot, Status,
+    ClientDimension, ClientWorldView, GameMode, Mods, Output, Package, Runs, ServerPlayer,
+    Snapshot, Status, manifest::componentize,
 };
 use std::{
+    fs,
     path::{Path, PathBuf},
     process::Command,
     sync::OnceLock,
@@ -157,7 +159,6 @@ fn running(mods: &Mods) {
 }
 
 fn broadcasts(mods: &mut Mods) -> Vec<String> {
-    running(mods);
     mods.drain()
         .into_iter()
         .map(|o| match o {
@@ -246,3 +247,232 @@ fn player_left_follows_player_joined_and_sees_membership() {
 
 #[path = "lifecycle59/mod.rs"]
 mod lifecycle59;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The fixture's `.hmod`, built by the same `cargo-horizon-mod build` a player
+/// runs; the tests below copy it into throwaway folders to edit them.
+fn save_begin_source() -> &'static PathBuf {
+    static PACKAGE: OnceLock<PathBuf> = OnceLock::new();
+    PACKAGE.get_or_init(|| {
+        let root = root();
+        let target =
+            PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").expect("set CARGO_TARGET_DIR"));
+        let result = Command::new(env!("CARGO"))
+            .current_dir(root.join("fixtures/ports/lifecycle69/server"))
+            .env("CARGO_NET_OFFLINE", "true")
+            .args(["run", "--offline", "--manifest-path"])
+            .arg(root.join("Cargo.toml"))
+            .args(["-p", "cargo-horizon-mod", "--", "horizon-mod", "build"])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let path = target.join("horizon-mod/lifecycle69.hmod");
+        assert!(path.is_file(), "{}", path.display());
+        path
+    })
+}
+
+/// A mod folder from `save_begin_source`, with `id` in its manifest.
+fn copy_package(dir: &Path, id: &str) -> PathBuf {
+    let source = save_begin_source();
+    let package = Package::read(source).unwrap();
+    let manifest = fs::read_to_string(root().join("fixtures/ports/lifecycle69/server/horizon-mod.toml"))
+        .unwrap()
+        .lines()
+        .map(|line| match line.split_once('=') {
+            Some(key) if key.0.trim() == "id" => format!("id = \"{id}\""),
+            _ => line.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    let path = dir.join(id);
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("horizon-mod.toml"), manifest).unwrap();
+    fs::write(path.join("mod.wasm"), package.wasm.unwrap()).unwrap();
+    path
+}
+
+fn temp_dir(prefix: &str) -> PathBuf {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "horizon-{prefix}-{}-{nonce}",
+        std::process::id()
+    ));
+    fs::create_dir(&dir).unwrap();
+    dir
+}
+
+fn lifecycle_mods(paths: &[PathBuf]) -> Mods {
+    let mut mods = Mods::load_for(Runs::Server, paths, |_| true, |_| false);
+    for entry in mods.entries() {
+        assert_eq!(entry.status, Status::Running);
+    }
+    mods.set_snapshot(Snapshot {
+        tick: 1,
+        players: vec![player("u1", "Alice")],
+        ..Default::default()
+    });
+    mods.drain();
+    mods
+}
+
+/// A command of the only running mod, as an op runs it; its reply names its own
+/// id, so tests that copy the package check the fixture's reply text too.
+fn opt_in(mods: &mut Mods, command: &str) {
+    assert!(mods.server_command(&player("u1", "Alice"), command));
+    let replies: Vec<String> = mods
+        .drain()
+        .into_iter()
+        .map(|o| match o {
+            Output::Reply { text, error: false, .. } => text,
+            other => panic!("unexpected output: {other:?}"),
+        })
+        .collect();
+    assert_eq!(replies.len(), 1, "{command}");
+    assert!(replies[0].ends_with(" ok"), "{command}: {}", replies[0]);
+}
+
+#[test]
+fn lifecycle_callbacks_follow_tick_and_save_order() {
+    let dir = temp_dir("lifecycle69-order");
+    let mut mods = lifecycle_mods(&[copy_package(&dir, "lifecycle69")]);
+    // Nothing fires before the opt-in, whatever the game calls.
+    mods.lifecycle_tick(true, 7);
+    mods.server_save_begin();
+    mods.server_save(true, false);
+    mods.server_save(false, true);
+    mods.lifecycle_tick(false, 7);
+    assert!(broadcasts(&mut mods).is_empty());
+    opt_in(&mut mods, "lifecycle69 on");
+    // The order `Game::tick_server` and `Game::save_level` use: the tick
+    // brackets the save's start, before-save and after-save.
+    mods.lifecycle_tick(true, 7);
+    mods.server_save_begin();
+    mods.server_save(true, false);
+    mods.server_save(false, true);
+    mods.lifecycle_tick(false, 7);
+    assert_eq!(
+        broadcasts(&mut mods),
+        [
+            "start 7",
+            "save-begin",
+            "before-save",
+            "after-save true",
+            "end 7"
+        ]
+    );
+    // An idle level's eviction saves through the same path, without a tick.
+    mods.server_save_begin();
+    mods.server_save(true, false);
+    mods.server_save(false, false);
+    assert_eq!(
+        broadcasts(&mut mods),
+        ["save-begin", "before-save", "after-save false"]
+    );
+    // Opting out silences the save pass again. It leaves the API 40 save
+    // callbacks as they were, so `before-save` alone also turns save-begin off.
+    opt_in(&mut mods, "lifecycle69 save-only");
+    mods.server_save_begin();
+    mods.server_save(true, false);
+    mods.server_save(false, true);
+    assert_eq!(broadcasts(&mut mods), ["before-save", "after-save true"]);
+    opt_in(&mut mods, "lifecycle69 off");
+    mods.server_save_begin();
+    mods.server_save(true, false);
+    mods.server_save(false, true);
+    assert!(broadcasts(&mut mods).is_empty());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn save_begin_traps_and_fuel_overruns_are_isolated_and_discard_output() {
+    for (mode, command) in [("trap", "trap-save-begin"), ("fuel", "spin-save-begin")] {
+        let dir = temp_dir(&format!("lifecycle69-{mode}"));
+        // The API 40 witness before the trapping copy: it opts in through its
+        // own command and has no `save-begin` export, so any "save-begin"
+        // line after this point could only come from the trapped mod.
+        let mut mods = lifecycle_mods(&[packages()[1].clone(), copy_package(&dir, "first")]);
+        opt_in(&mut mods, "gap_lifecycle on");
+        opt_in(&mut mods, "lifecycle69 on");
+        assert!(mods.server_command(&player("u1", "Alice"), &format!("lifecycle69 {command}")));
+        mods.drain();
+        mods.server_save_begin();
+        assert!(
+            matches!(mods.entries()[1].status, Status::Failed(_)),
+            "{mode}: the trapped mod stops"
+        );
+        assert_eq!(mods.entries()[0].status, Status::Running, "{mode}");
+        // The trapped mod's "save-begin" line never reaches the game.
+        assert!(broadcasts(&mut mods).is_empty(), "{mode}");
+        mods.server_save(true, false);
+        mods.server_save(false, true);
+        assert_eq!(
+            broadcasts(&mut mods),
+            ["before-save", "after-save true"],
+            "{mode}: saving carries on"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// The fixture's core module with `server-lifecycle-events` gone from its
+/// metadata, and its lifted `save-begin` export stripped: what a package built
+/// against the old `horizon-server-mod` world looks like. The core module still
+/// imports `server-lifecycle`, so the host links the opt-in and ignores it.
+#[test]
+fn old_server_mod_without_save_begin_export_stays_running_and_silent() {
+    let dir = temp_dir("lifecycle69-legacy");
+    let path = copy_package(&dir, "legacy");
+    // The `.hmod` holds the component; the metadata lives on the fixture's
+    // core module, which the fixture build leaves in the target directory.
+    let target =
+        PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").expect("set CARGO_TARGET_DIR"));
+    let (core, mut metadata) = wit_component::metadata::decode(
+        &fs::read(target.join("wasm32-unknown-unknown/release/port_lifecycle69.wasm")).unwrap(),
+    )
+    .unwrap();
+    let interfaces = &metadata.resolve.interfaces;
+    metadata.resolve.worlds[metadata.world]
+        .exports
+        .retain(|_, item| {
+            !matches!(item, wit_parser::WorldItem::Interface { id, .. }
+                if interfaces[*id].name.as_deref() == Some("server-lifecycle-events"))
+        });
+    let mut core = core.unwrap();
+    wit_component::embed_component_metadata(
+        &mut core,
+        &metadata.resolve,
+        metadata.world,
+        wit_component::StringEncoding::UTF8,
+    )
+    .unwrap();
+    // The world no longer exports `server-lifecycle-events`, so the
+    // component gets no lifted `save-begin`; the host skips it silently.
+    let wasm = componentize(&core).unwrap();
+    fs::write(path.join("mod.wasm"), wasm).unwrap();
+    let mut mods = lifecycle_mods(&[path]);
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    opt_in(&mut mods, "lifecycle69 on");
+    mods.lifecycle_tick(true, 3);
+    mods.server_save_begin();
+    mods.server_save(true, false);
+    mods.server_save(false, true);
+    mods.lifecycle_tick(false, 3);
+    assert_eq!(
+        broadcasts(&mut mods),
+        ["start 3", "before-save", "after-save true", "end 3"]
+    );
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    fs::remove_dir_all(&dir).unwrap();
+}
