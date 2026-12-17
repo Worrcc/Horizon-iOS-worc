@@ -1383,6 +1383,21 @@ pub mod server {
     }
 }
 
+/// API 68 declarative server-use callback contract. Runtime delivery is pending.
+#[cfg(feature = "server-use")]
+pub mod server_use {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "server-use-mod",
+        default_bindings_module: "horizon_mod_sdk::server_use",
+        with: {
+            "horizon:mods/log@0.1.0": crate::log,
+            "horizon:mods/storage@0.1.0": crate::storage,
+        },
+    });
+    pub use exports::horizon::mods::server_use_events::{Decision, Guest as __Guest, UseContext};
+}
+
 /// Exports a [`ServerMod`](server::ServerMod) as the component's
 /// `server-events` interface, as [`export_mod!`] does for a client mod.
 #[macro_export]

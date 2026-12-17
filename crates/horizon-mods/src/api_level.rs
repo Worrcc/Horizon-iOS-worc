@@ -13,7 +13,8 @@ pub const LEVEL: u32 = 68;
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 312] = [
+pub const FUNCTIONS: [(&str, u32); 313] = [
+    ("server-use.subscribe", 68),
     ("server-state.subscribe", 68),
     ("http.fetch", 67),
     ("http.read", 67),
@@ -329,7 +330,11 @@ pub const FUNCTIONS: [(&str, u32); 312] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 38] = [
+pub const EVENT_EXPORTS: [(&str, u32); 42] = [
+    ("server-use-events.after-interact", 68),
+    ("server-use-events.after-use", 68),
+    ("server-use-events.before-attack", 68),
+    ("server-use-events.before-use", 68),
     ("server-state-events.advancement-added", 68),
     ("server-state-events.team-changed", 68),
     ("server-state-events.score-changed", 68),
@@ -369,7 +374,9 @@ pub const EVENT_EXPORTS: [(&str, u32); 38] = [
     ("server-events.item-dropped", 48),
     ("server-events.entity-died", 48),
 ];
-pub const EVENT_TYPES: [(&str, u32); 16] = [
+pub const EVENT_TYPES: [(&str, u32); 18] = [
+    ("server-use-events.decision", 68),
+    ("server-use.use-context", 68),
     ("server-state.team", 68),
     ("http.method", 67),
     ("messaging.field-kind", 67),

@@ -181,9 +181,11 @@ pub enum Capability {
     SharedMessaging,
     /// API 68: veto its own advancement and team changes; observe scores.
     ServerState,
+    /// API 68: observe and refuse raw server use and attack actions.
+    ServerUse,
 }
 impl Capability {
-    pub const ALL: [Capability; 38] = [
+    pub const ALL: [Capability; 39] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -222,6 +224,7 @@ impl Capability {
         Capability::ClientHud,
         Capability::SharedMessaging,
         Capability::ServerState,
+        Capability::ServerUse,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -250,6 +253,7 @@ impl Capability {
                 | Capability::EntityAttributes
                 | Capability::SharedMessaging
                 | Capability::ServerState
+                | Capability::ServerUse
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -293,6 +297,7 @@ impl Capability {
             Capability::ClientHud => "client-hud",
             Capability::SharedMessaging => "messaging",
             Capability::ServerState => "server-state",
+            Capability::ServerUse => "server-use",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -330,6 +335,7 @@ impl Capability {
                 | Capability::ClientHud
                 | Capability::SharedMessaging
                 | Capability::ServerState
+                | Capability::ServerUse
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -392,6 +398,7 @@ impl Capability {
             Capability::ServerState => {
                 "hear and refuse its changes to advancements and teams, and observe scores"
             }
+            Capability::ServerUse => "hear use, interaction and attack actions, and refuse use or attack",
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::SharedAttachments => {
@@ -498,6 +505,7 @@ impl fmt::Display for Capability {
             Capability::ClientHud => "client-hud",
             Capability::SharedMessaging => "shared-messaging",
             Capability::ServerState => "server-state",
+            Capability::ServerUse => "server-use",
         };
         f.write_str(name)
     }

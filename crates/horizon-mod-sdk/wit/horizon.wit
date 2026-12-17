@@ -2588,6 +2588,25 @@ interface server-state {
     subscribe: func(advancements: bool, changes: bool, score-values: bool);
 }
 
+/// API 68 raw server actions; cancellation stops only the current action.
+interface server-use {
+    record use-context { hand: u8, sneaking: bool, hit: option<tuple<f64, f64, f64>>, face: s32 }
+    /// Select raw actions delivered to this mod; no item or block watch list applies.
+    subscribe: func(%use: bool, interact: bool, attack: bool);
+}
+interface server-use-events {
+    use server-use.{use-context};
+    enum decision { allow, cancel, finish }
+    /// Trap or budget overrun allows this action and stops the mod.
+    before-use: func(player: string, item: string, block: option<tuple<string, s32, s32, s32>>, entity: option<s32>, ctx: use-context) -> decision;
+    /// Observe the completed use after vanilla has applied its effects.
+    after-use: func(player: string, item: string, consumed: bool);
+    /// Trap or budget overrun allows this action and stops the mod.
+    before-attack: func(player: string, entity: s32, item: string) -> decision;
+    /// Observe a block interaction after vanilla has applied its effects.
+    after-interact: func(player: string, block: tuple<string, s32, s32, s32>, changed: bool);
+}
+
 interface server-state-events {
     use server-state.{team};
     /// Returning true refuses this mod's grant; a trap allows it and stops that mod.
@@ -3471,6 +3490,12 @@ world server-state-host {
     export server-state-events;
 }
 
+/// API 68 additive raw server-use callbacks; legacy components remain unchanged.
+world server-use-host {
+    import server-use;
+    export server-use-events;
+}
+
 /// A client mod: runs in the player's game.
 world horizon-mod {
     import log;
@@ -3824,6 +3849,13 @@ world server-state-mod {
     include horizon-server-mod;
     import server-state;
     export server-state-events;
+}
+
+/// API 68 opt-in server action hooks, separate from the legacy server world.
+world server-use-mod {
+    include horizon-server-mod;
+    import server-use;
+    export server-use-events;
 }
 
 /// A mod with widgets (capability `ui`): the SDK builds every mod against

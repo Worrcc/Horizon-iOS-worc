@@ -621,6 +621,11 @@
     "server-events.item-hit-entity",
     "server-events.item-use-finished",
     "server-events.block-interacted"
+    ,"server-use.subscribe",
+    "server-use-events.before-use",
+    "server-use-events.after-use",
+    "server-use-events.before-attack",
+    "server-use-events.after-interact"
    ],
    "side": "server",
    "phase": "before cancel / finish observe",
@@ -629,12 +634,13 @@
     "cancel"
    ],
    "gates": [
-    "world"
+    "world",
+    "server-use"
    ],
-   "api_floor": 29,
+   "api_floor": 68,
    "status": "partial",
-   "limitations": "Watched IDs, hand and vanilla fallback ordering; not every raw interaction.",
-   "residual": "Out of scope: every raw interaction.",
+   "limitations": "API 68 adds an additive raw-action contract; existing runtime hooks still use watched IDs.",
+   "residual": "Runtime callbacks, game action wiring, trap rollback and behavior tests remain to be implemented.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/gap-world",
    "test": {

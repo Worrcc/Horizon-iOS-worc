@@ -45,6 +45,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `client-hud` | [`client-hud`](#client-hud) | draw under, over and around your game's heads-up display, chat and screens |
 | `shared-messaging` | [`messaging`](#messaging) | send typed, size-limited messages to the server and its players |
 | `server-state` | [`server-state`](#server-state) | hear and refuse its changes to advancements and teams, and observe scores |
+| `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
 
 ## World `hud-host`
 
@@ -95,6 +96,13 @@ API 68: additive server state callbacks.
 - Imports (what the game offers): `server-state`
 - Exports (what the mod provides): `server-state-events`
 
+## World `server-use-host`
+
+API 68 additive raw server-use callbacks; legacy components remain unchanged.
+
+- Imports (what the game offers): `server-use`
+- Exports (what the mod provides): `server-use-events`
+
 ## World `horizon-mod`
 
 A client mod: runs in the player's game.
@@ -115,6 +123,13 @@ API 68 optional state callbacks; legacy server components keep using `horizon-se
 
 - Imports (what the game offers): `server-state`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
 - Exports (what the mod provides): `server-state-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `server-use-mod`
+
+API 68 opt-in server action hooks, separate from the legacy server world.
+
+- Imports (what the game offers): `server-use`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
+- Exports (what the mod provides): `server-use-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `horizon-ui-mod`
 
@@ -2556,6 +2571,48 @@ Access: capability `server-state`.
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `subscribe` | `func(advancements: bool, changes: bool, score-values: bool)` | Selects advancement, team and score-value callbacks for this mod. |
+
+## `server-use`
+
+Access: capability `server-use`.
+
+API 68 raw server actions; cancellation stops only the current action.
+
+### record `use-context`
+
+| Field | Type | |
+| --- | --- | --- |
+| `hand` | `u8` |  |
+| `sneaking` | `bool` |  |
+| `hit` | `option<tuple<f64, f64, f64>>` |  |
+| `face` | `s32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(use: bool, interact: bool, attack: bool)` | Select raw actions delivered to this mod; no item or block watch list applies. |
+
+## `server-use-events`
+
+Access: exported by the mod: the game calls it.
+
+### type `use-context`
+
+`type use-context = use-context`
+
+### enum `decision`
+
+| Case | |
+| --- | --- |
+| `allow` |  |
+| `cancel` |  |
+| `finish` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `before-use` | `func(player: string, item: string, block: option<tuple<string, s32, s32, s32>>, entity: option<s32>, ctx: use-context) -> decision` | Trap or budget overrun allows this action and stops the mod. |
+| `after-use` | `func(player: string, item: string, consumed: bool)` | Observe the completed use after vanilla has applied its effects. |
+| `before-attack` | `func(player: string, entity: s32, item: string) -> decision` | Trap or budget overrun allows this action and stops the mod. |
+| `after-interact` | `func(player: string, block: tuple<string, s32, s32, s32>, changed: bool)` | Observe a block interaction after vanilla has applied its effects. |
 
 ## `server-state-events`
 

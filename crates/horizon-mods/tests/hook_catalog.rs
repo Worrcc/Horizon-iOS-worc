@@ -287,7 +287,7 @@ fn the_hook_catalog_is_well_formed() {
     assert!(c.reviewed_api_level <= LEVEL);
     assert!(
         EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n))
-            && EVENT_TYPES.len() == 16
+        && EVENT_TYPES.len() == 18
             && FUNCTIONS.len() > 100
     );
 }
@@ -312,6 +312,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("shared-messaging", 67),
         ("shared-http", 67),
         ("server-state", 68),
+        ("server-use", 68),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }
@@ -356,6 +357,24 @@ fn server_state_world_keeps_legacy_shape_and_has_no_boss_bar_subscription() {
         .unwrap();
     assert!(!row.symbols.iter().any(|s| s.starts_with("bossbars.")));
     assert!(!row.gates.iter().any(|g| g == "bossbars"));
+}
+
+#[test]
+fn server_use_is_an_additive_world_for_legacy_components() {
+    let (all, _) = contract();
+    assert!(all.contains("server-use.subscribe"));
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve
+        .push_dir(root().join("crates/horizon-mod-sdk/wit"))
+        .unwrap();
+    let package = &resolve.packages[pkg];
+    let world = &resolve.worlds[package.worlds["server-use-mod"]];
+    assert!(world.imports.values().any(|item| matches!(item,
+        WorldItem::Interface { id, .. } if resolve.interfaces[*id].name.as_deref() == Some("server-use")
+    )));
+    assert!(world.exports.values().any(|item| matches!(item,
+        WorldItem::Interface { id, .. } if resolve.interfaces[*id].name.as_deref() == Some("server-use-events")
+    )));
 }
 
 #[test]
