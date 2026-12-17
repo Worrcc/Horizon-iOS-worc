@@ -752,6 +752,9 @@ pub mod server {
                 living_damage: false,
                 living_damaged: false,
                 entity_loot: false,
+                tnt: false,
+                falling_blocks: false,
+                projectiles: false,
             }
         }
     }

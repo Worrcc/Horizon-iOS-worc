@@ -222,9 +222,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 73);
+    assert_eq!(c.reviewed_api_level, 74);
     assert_eq!(
-        LEVEL, 73,
+        LEVEL, 74,
         "API level moved: review the next batch's catalog scope"
     );
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));

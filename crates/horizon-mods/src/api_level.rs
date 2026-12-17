@@ -7,7 +7,7 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 73;
+pub const LEVEL: u32 = 74;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
@@ -360,7 +360,7 @@ pub const EVENT_TYPES: [(&str, u32); 12] = [
     ("server-events.command-dispatch", 65),
     ("server-events.command-source", 65),
     ("server-events.dispatch-decision", 65),
-    ("server-hooks.world-event-config", 60),
+    ("server-hooks.world-event-config", 74),
     ("server-events.login-decision", 60),
     ("server-events.chunk-coord", 60),
     ("server-events.loot-edit", 60),
@@ -579,6 +579,7 @@ mod tests {
         }
         assert_eq!(level_of("server-events.player-damage"), Some(48));
         assert_eq!(level_of("server-reload-events.reloaded"), Some(59));
+        assert_eq!(level_of("server-hooks.world-event-config"), Some(74));
     }
 
     #[test]

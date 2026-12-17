@@ -2749,6 +2749,10 @@ interface server-hooks {
         living-damage: bool,
         living-damaged: bool,
         entity-loot: bool,
+        /// API 74: also report TNT, falling blocks, and fired projectiles on join/leave.
+        tnt: bool,
+        falling-blocks: bool,
+        projectiles: bool,
     }
     /// API 60: world capability, server only. Replace flags; 32 calls/mod/family/tick,
     /// bounded event fuel, load order, missing exports silent, failure isolated per mod.

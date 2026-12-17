@@ -1942,6 +1942,13 @@ API 60 adds optional `server-events` exports, enabled independently through
 Existing records, exports and packages stay compatible; missing exports are silent.
 All flags default to false. SDK `ServerMod` methods default to allow/no-op.
 
+API 74 adds `tnt`, `falling-blocks`, and `projectiles` flags to
+`WorldEventConfig`. Each flag opts that mod into `entity-spawned` and
+`entity-untracked` for that family; it does not enable events for other entity
+kinds. These cover primed TNT, falling blocks, and fired projectile entities
+tracked by the server. Existing `entity-spawned` and `entity-untracked` flags
+continue to cover all entity kinds.
+
 - `player-logging-in(name, address)` runs on the server thread before authentication,
   configuration or player creation. The name is unverified; address is the connection
   peer before proxy forwarding. First `deny` wins. Reasons are plain text, nonempty,

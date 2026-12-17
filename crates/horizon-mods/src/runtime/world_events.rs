@@ -14,11 +14,25 @@ impl Default for WorldEventConfig {
             living_damage: false,
             living_damaged: false,
             entity_loot: false,
+            tnt: false,
+            falling_blocks: false,
+            projectiles: false,
         }
     }
 }
 
 impl Mods {
+    fn entity_family_enabled(config: &WorldEventConfig, kind: &str, spawned: bool) -> bool {
+        if (spawned && config.entity_spawned) || (!spawned && config.entity_untracked) {
+            return true;
+        }
+        match kind {
+            "minecraft:tnt" => config.tnt,
+            "minecraft:falling_block" => config.falling_blocks,
+            k if k.contains("arrow") || matches!(k, "minecraft:snowball" | "minecraft:egg" | "minecraft:ender_pearl" | "minecraft:trident" | "minecraft:potion" | "minecraft:experience_bottle" | "minecraft:firework_rocket" | "minecraft:fireball" | "minecraft:small_fireball" | "minecraft:dragon_fireball" | "minecraft:wither_skull" | "minecraft:llama_spit" | "minecraft:shulker_bullet" | "minecraft:wind_charge" | "minecraft:breeze_wind_charge") => config.projectiles,
+            _ => false,
+        }
+    }
     /// Refresh the event clock before a borrowed living entity is damaged.
     pub fn set_event_tick(&mut self, tick: u64) {
         if self.snapshot.tick != tick {
@@ -113,7 +127,8 @@ impl Mods {
     #[allow(clippy::too_many_arguments)]
     pub fn entity_spawned(&mut self, dimension: &str, id: i32, kind: &str, loaded_from_disk: bool) {
         self.behaviour_decision(BehaviourFamily::EntitySpawned, "", |r| {
-            if let Hooks::Server(m, _) = &r.hooks
+            if Self::entity_family_enabled(&r.store.data().behaviour.world, kind, true)
+                && let Hooks::Server(m, _) = &r.hooks
                 && let Some(f) = m.entity_spawned
             {
                 f.call(
@@ -127,7 +142,8 @@ impl Mods {
     #[allow(clippy::too_many_arguments)]
     pub fn entity_untracked(&mut self, dimension: &str, id: i32, kind: &str) {
         self.behaviour_decision(BehaviourFamily::EntityUntracked, "", |r| {
-            if let Hooks::Server(m, _) = &r.hooks
+            if Self::entity_family_enabled(&r.store.data().behaviour.world, kind, false)
+                && let Hooks::Server(m, _) = &r.hooks
                 && let Some(f) = m.entity_untracked
             {
                 f.call(&mut r.store, (dimension.into(), id, kind.into()))?;
@@ -247,6 +263,24 @@ impl Mods {
             }
             Ok(false)
         });
+    }
+}
+
+#[cfg(test)]
+mod entity_family_tests {
+    use super::*;
+
+    #[test]
+    fn entity_families_require_their_own_opt_in_and_report_leave() {
+        let mut config = WorldEventConfig::default();
+        assert!(!Mods::entity_family_enabled(&config, "minecraft:tnt", true));
+        config.tnt = true;
+        assert!(Mods::entity_family_enabled(&config, "minecraft:tnt", true));
+        assert!(Mods::entity_family_enabled(&config, "minecraft:tnt", false));
+        assert!(!Mods::entity_family_enabled(&config, "minecraft:zombie", true));
+        config.projectiles = true;
+        assert!(Mods::entity_family_enabled(&config, "minecraft:arrow", true));
+        assert!(!Mods::entity_family_enabled(&config, "minecraft:zombie", true));
     }
 }
 

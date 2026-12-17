@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 73,
+ "reviewed_api_level": 74,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -832,7 +832,7 @@
    ],
    "api_floor": 60,
    "status": "partial",
-   "limitations": "Optional level-tracking join/leave bus, including disk loads and portal arrivals, not per-player pairing. Covers the host entity lists; unsimulated display/marker/interaction entities remain outside that bus.",
+   "limitations": "Opt-in level-tracking join/leave bus now includes TNT, falling blocks, and fired projectiles; no per-player pairing. Custom entity classes and arbitrary AI goals remain engine prerequisites.",
    "residual": "Engine prerequisite: custom entity classes and arbitrary AI goals.",
    "contract": "docs/mods.md#api-level-60-server-world-events",
    "fixture": "fixtures/ports/world-events60",

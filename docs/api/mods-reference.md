@@ -2747,6 +2747,9 @@ API 60: independent flags, false by default; existing config records are frozen.
 | `living-damage` | `bool` |  |
 | `living-damaged` | `bool` |  |
 | `entity-loot` | `bool` |  |
+| `tnt` | `bool` | API 74: also report TNT, falling blocks, and fired projectiles on join/leave. |
+| `falling-blocks` | `bool` |  |
+| `projectiles` | `bool` |  |
 
 ### record `event-config`
 
