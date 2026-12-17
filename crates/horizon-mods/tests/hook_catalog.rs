@@ -426,6 +426,14 @@ fn server_block_ticks_catalog_stays_partial_until_runtime_behaviour_exists() {
 }
 
 #[test]
+fn server_registries_catalog_includes_tag_contains() {
+    let c = catalog();
+    let row = c.rows.iter().find(|r| r.id == "server-registries").unwrap();
+    assert!(row.symbols.iter().any(|s| s == "registries-read.tag-contains"));
+    assert!(row.test.refs.iter().any(|t| t == "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains"));
+}
+
+#[test]
 fn the_hook_catalog_doc_is_up_to_date() {
     let path = root().join(DOC);
     let want = markdown(&catalog());

@@ -886,6 +886,7 @@
    ],
    "symbols": [
     "registries-read.list-ids",
+    "registries-read.tag-contains",
     "registries-read.tag-members",
     "world.give-item-with-components"
    ],
@@ -908,7 +909,8 @@
     "state": "partial",
     "refs": [
      "crates/horizon-mods/tests/advancements47/mod.rs::api47_registry_list_ids",
-     "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_members"
+     "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_members",
+     "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains"
     ]
    }
   },
