@@ -2798,6 +2798,20 @@ interface block-watch-ext {
 /// of them a few times a second; the
 /// game samples, blends and cross-fades them every frame, after vanilla fog and weather and before
 /// native mods' fog hooks. Nothing changes in lava, powder snow, blindness, darkness or on the title.
+/// API level 75, client, capability `game-read`: the local Music & Sound options.
+interface audio-mix {
+    record mix-state {
+        master: f32,
+        music: f32,
+        sound: f32,
+        ambient: f32,
+        weather: f32,
+    }
+    /// Current options volumes, each in 0..1. `sound` is the player sound category;
+    /// none on the title screen or server.
+    current: func() -> option<mix-state>;
+}
+
 interface atmosphere {
     /// Atmospheric fog at one time of day; keys wrap from the last back to the first.
     record fog-key {
@@ -3621,6 +3635,12 @@ world horizon-ui-mod {
     export reload-events;
 }
 
+/// API 75: adds the optional client audio mix import. Older UI components still instantiate.
+world audio-mod {
+    include horizon-browser-mod;
+    import audio-mix;
+}
+
 /// API 72 adds the optional recipe-panel notification; older UI components still instantiate.
 world horizon-browser-mod {
     include horizon-ui-mod;
@@ -3774,4 +3794,9 @@ world chat-host {
 /// The game's side of capability `atmosphere` (imports only).
 world atmosphere-host {
     import atmosphere;
+}
+
+/// The game's side of capability `game-read`'s client audio mix query.
+world audio-host {
+    import audio-mix;
 }

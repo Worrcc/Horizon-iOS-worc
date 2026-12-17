@@ -160,6 +160,7 @@ mod channel_host;
 mod text_host;
 pub use channel_host::{CHANNEL_DATA, CHANNEL_MESSAGES, ChannelPeers};
 mod atmosphere_host;
+mod audio_host;
 pub use atmosphere_host::{AtmosphereEmitter, AtmosphereMix, AtmosphereScene, EyeMedium};
 /// Canvas-screen pointer actions (API level 18).
 pub use ui_bindings::exports::horizon::mods::ui_events::PointerKind;
@@ -410,6 +411,8 @@ pub struct Snapshot {
     pub look_device: LookDeviceKind,
     /// API 33: what capability `atmosphere`'s `conditions` reads; none on the title.
     pub atmosphere: Option<AtmosphereScene>,
+    /// API 75: local Music & Sound options; none without a client player.
+    pub audio_mix: Option<AudioMix>,
     /// API 33: every sprite set the client's particle engine has, by name
     /// (`<namespace>:<name>`, vanilla types as `minecraft:<type>`), which
     /// `atmosphere.define-effect` checks a sprite against.
@@ -516,6 +519,16 @@ pub struct Snapshot {
     /// API 50: loaded mobs' attribute values and modifiers, filled only
     /// while a mod has capability `entity-attributes` ([`Mods::wants_attributes`]).
     pub mob_attributes: Arc<[MobAttributes]>,
+}
+
+/// API 75: the client's current sound-category volumes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AudioMix {
+    pub master: f32,
+    pub music: f32,
+    pub sound: f32,
+    pub ambient: f32,
+    pub weather: f32,
 }
 
 /// Capability `recipes`'s tables: `items` in the registry's order, which
@@ -3196,6 +3209,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     )
     .map_err(|e| e.to_string())?;
     atmosphere_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    audio_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     players::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::text::add_to_linker::<State, HasSelf<State>>(
@@ -6416,6 +6430,11 @@ mod entity_tests {
     }
 
     #[test]
+    fn api74_pre_audio_browser_mod_still_links() {
+        older_components_still_link(75);
+    }
+
+    #[test]
     fn api49_pre_level_49_components_still_link() {
         older_components_still_link(49);
     }
@@ -6448,6 +6467,29 @@ mod entity_tests {
             ("render-host", &["input", "render", "canvas", "game"][..]),
             ("world-read-host", &["client-world"][..]),
             ("horizon-mod", &["command"][..]),
+            (
+                "horizon-browser-mod",
+                &[
+                    "ui",
+                    "render",
+                    "game",
+                    "input",
+                    "recipes",
+                    "browser",
+                    "browser-ext",
+                    "canvas",
+                    "client-world",
+                    "container",
+                    "channel",
+                    "atmosphere",
+                    "http",
+                    "log",
+                    "chat",
+                    "hud",
+                    "storage",
+                    "command",
+                ][..],
+            ),
             ("horizon-server-mod", &["world"][..]),
         ] {
             let mut resolve = Resolve::default();

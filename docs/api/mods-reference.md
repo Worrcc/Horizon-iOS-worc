@@ -91,6 +91,13 @@ API 72 adds the optional recipe-panel notification; older UI components still in
 - Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `browser-events`, `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
 
+## World `audio-mod`
+
+API 75: adds the optional client audio mix import. Older UI components still instantiate.
+
+- Imports (what the game offers): `audio-mix`, `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Exports (what the mod provides): `browser-events`, `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
+
 ## World `server-lifecycle-mod`
 
 API 69: `horizon-server-mod` with the optional save observation. Older packages use `horizon-server-mod` alone and stay loadable.
@@ -185,6 +192,13 @@ The game's incoming-chat import and optional pre-display export.
 The game's side of capability `atmosphere` (imports only).
 
 - Imports (what the game offers): `atmosphere`
+- Exports (what the mod provides): none
+
+## World `audio-host`
+
+The game's side of capability `game-read`'s client audio mix query.
+
+- Imports (what the game offers): `audio-mix`
 - Exports (what the mod provides): none
 
 ## `log`
@@ -2787,11 +2801,29 @@ API level 70: opt-in to server block hooks for every block id. Separate from `se
 | --- | --- | --- |
 | `watch-all-blocks` | `func(on: bool)` | Enable or disable all-block interception. The existing 32 calls/mod/tick budget applies. |
 
+## `audio-mix`
+
+Access: capability `game-read`.
+
+API level 33: experimental capability `atmosphere` (client mods). The mod defines fog and sky (and from level 34 post effect) profiles keyed by time of day once, then picks a weighted mix of them a few times a second; the game samples, blends and cross-fades them every frame, after vanilla fog and weather and before native mods' fog hooks. Nothing changes in lava, powder snow, blindness, darkness or on the title. API level 75, client, capability `game-read`: the local Music & Sound options.
+
+### record `mix-state`
+
+| Field | Type | |
+| --- | --- | --- |
+| `master` | `f32` |  |
+| `music` | `f32` |  |
+| `sound` | `f32` |  |
+| `ambient` | `f32` |  |
+| `weather` | `f32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `current` | `func() -> option<mix-state>` | Current options volumes, each in 0..1. `sound` is the player sound category; none on the title screen or server. |
+
 ## `atmosphere`
 
 Access: capability `atmosphere`.
-
-API level 33: experimental capability `atmosphere` (client mods). The mod defines fog and sky (and from level 34 post effect) profiles keyed by time of day once, then picks a weighted mix of them a few times a second; the game samples, blends and cross-fades them every frame, after vanilla fog and weather and before native mods' fog hooks. Nothing changes in lava, powder snow, blindness, darkness or on the title.
 
 ### record `fog-key`
 

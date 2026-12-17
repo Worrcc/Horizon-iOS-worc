@@ -1197,6 +1197,29 @@ impl Game<'_> {
                 super::aim_assist::LookDevice::Touch => horizon_mods::LookDeviceKind::Touch,
             },
             atmosphere: self.atmosphere_scene(),
+            audio_mix: self.player.as_ref().map(|_| {
+                let bounded = |value: f32| {
+                    if value.is_finite() {
+                        value.clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    }
+                };
+                let volume = |name: &str| {
+                    let index = horizon_client::settings::SOUND_SOURCES
+                        .iter()
+                        .position(|source| *source == name)
+                        .expect("vanilla sound source");
+                    bounded(self.settings.volumes[index])
+                };
+                horizon_mods::AudioMix {
+                    master: bounded(self.settings.master_volume),
+                    music: volume("music"),
+                    sound: volume("player"),
+                    ambient: volume("ambient"),
+                    weather: volume("weather"),
+                }
+            }),
             particle_sets: if self.mods.mods.wants_atmosphere() {
                 self.mod_particle_sets()
             } else {

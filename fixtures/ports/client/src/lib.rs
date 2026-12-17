@@ -1,4 +1,4 @@
-use horizon_mod_sdk::{Mod, Registration, chat, game, input};
+use horizon_mod_sdk::{Mod, Registration, audio_mix, chat, game, input};
 
 struct Client;
 
@@ -13,7 +13,9 @@ impl Mod for Client {
                 .command("client_button")
                 .command("client_remove")
                 .command("client_poll")
-                .command("client_touch_active"),
+                .command("client_touch_active")
+                .command("client_audio_mix")
+                .command("client_audio_trap"),
         ))
     }
 
@@ -44,6 +46,20 @@ impl Mod for Client {
             }
             "client_touch_active" => {
                 chat::show(&format!("touch-active {}", input::touch_active()));
+            }
+            "client_audio_mix" => match audio_mix::current() {
+                Some(mix) => chat::show(&format!(
+                    "mix {:.2} {:.2} {:.2} {:.2} {:.2}",
+                    mix.master, mix.music, mix.sound, mix.ambient, mix.weather
+                )),
+                None => chat::show("mix none"),
+            },
+            "client_audio_trap" => {
+                let _ = audio_mix::current();
+                chat::show("discard trapped audio output");
+                loop {
+                    core::hint::spin_loop();
+                }
             }
             "client_poll" => {
                 for event in input::poll() {

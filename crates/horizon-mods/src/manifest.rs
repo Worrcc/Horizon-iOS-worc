@@ -406,6 +406,9 @@ impl Capability {
         if interface == "container-server-clicks" {
             return Ok(Some(Capability::Container));
         }
+        if interface == "audio-mix" {
+            return Ok(Some(Capability::GameRead));
+        }
         if interface == "worldgen-events" {
             return Ok(Some(Capability::Worldgen));
         }
@@ -867,6 +870,40 @@ experimental = ["ui", "recipes"]
             manifest("\"ui\"")
                 .check_code_imports(imports, &["browser-ext.poll".into()])
                 .is_ok()
+        );
+    }
+
+    #[test]
+    fn audio_mix_requires_game_read_capability() {
+        let manifest = Manifest::parse(
+            r#"
+id = "audio_reader"
+name = "Audio reader"
+version = "0.1.0"
+api = "0.1"
+side = "client"
+capabilities = ["game-read"]
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/audio-mix@0.1.0").unwrap(),
+            Some(Capability::GameRead)
+        );
+        assert!(manifest.check_imports(["horizon:mods/audio-mix@0.1.0"]).is_ok());
+        let without_game_read = Manifest::parse(
+            r#"
+id = "audio_reader"
+name = "Audio reader"
+version = "0.1.0"
+api = "0.1"
+side = "client"
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            without_game_read.check_imports(["horizon:mods/audio-mix@0.1.0"]),
+            Err("uses capability game-read, missing from horizon-mod.toml".into())
         );
     }
 

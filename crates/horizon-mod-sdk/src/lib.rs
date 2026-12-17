@@ -91,6 +91,9 @@
 //! recipe pages and [`Mod::browser_panel_opened`] when the UI panel appears.
 //! Level 73 adds [`server::ServerMod::container_click_veto`] for server-side
 //! container permissions.
+//! Level 75 adds [`audio_mix::current`] (capability `game-read`), the local sound
+//! options on clients; the optional import is in `audio-mod`, so older mods
+//! built against `horizon-browser-mod` keep instantiating.
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
 //! column, read from the blocks; [`server::surface_block`] is its whole-column shorthand.
@@ -134,6 +137,14 @@ pub use horizon::mods::{
     atmosphere, browser, browser_ext, canvas, channel, chat, client_world, command, container,
     game, http, hud, input, log, recipes, render, storage, ui,
 };
+
+mod audio_bindings {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "audio-host",
+    });
+}
+pub use audio_bindings::horizon::mods::audio_mix;
 
 // The tooltip export repeats `game.item-info` (it must not `use` the `game`
 // import; see horizon.wit), so this converts it for `Mod`.

@@ -7,13 +7,14 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 74;
+pub const LEVEL: u32 = 75;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 304] = [
+pub const FUNCTIONS: [(&str, u32); 305] = [
+    ("audio-mix.current", 75),
     ("browser-ext.set-layout", 72),
     ("worldgen-events.new-chunks", 71),
     ("block-watch-ext.watch-all-blocks", 70),
