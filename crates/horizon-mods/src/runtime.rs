@@ -50,6 +50,13 @@ mod server_bindings {
         },
     });
 }
+/// API 68 server-state imports, linked independently for legacy compatibility.
+mod server_state_bindings {
+    wasmtime::component::bindgen!({
+        path: "../horizon-mod-sdk/wit",
+        world: "server-state-host",
+    });
+}
 /// Capability `ui`'s world beyond `horizon-mod` (docs/mods.md): a second
 /// world, so mods built before it (no `ui-events` export) still instantiate
 /// as `horizon-mod` and simply hear nothing of their widgets.
@@ -154,6 +161,7 @@ mod events;
 mod messaging_host;
 mod net_host;
 mod player_world;
+mod state_host;
 mod world_events;
 mod worldgen_host;
 pub use behaviour::*;
@@ -1352,6 +1360,9 @@ struct State {
     shared_budget: (Option<u64>, usize),
     shared_events: Vec<SharedChange>,
     shared_allowed: bool,
+    /// API 68: server-state subscription and capability gate.
+    server_state_allowed: bool,
+    server_state_subscriptions: (bool, bool, bool),
     /// API 41: block ids whose machines get a tick callback.
     machine_watches: Vec<String>,
     /// API 44: where the fair 32-per-tick rotation resumes.
@@ -2035,6 +2046,8 @@ impl Mods {
             shared_allowed: m
                 .capabilities
                 .contains(&crate::Capability::SharedAttachments),
+            server_state_allowed: m.capabilities.contains(&crate::Capability::ServerState),
+            server_state_subscriptions: (false, false, false),
             machine_watches: Vec::new(),
             machine_cursor: 0,
             net_calls: self.net_calls.clone(),
@@ -3204,6 +3217,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     .map_err(|e| e.to_string())?;
     channel_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     messaging_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    state_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::fake_player::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
         |s| s,
@@ -6290,6 +6304,8 @@ mod entity_tests {
             shared_budget: (None, 0),
             shared_events: Vec::new(),
             shared_allowed: false,
+            server_state_allowed: false,
+            server_state_subscriptions: (false, false, false),
             machine_watches: Vec::new(),
             machine_cursor: 0,
             net_calls: Default::default(),
@@ -6433,6 +6449,46 @@ mod entity_tests {
     #[test]
     fn api50_pre_level_50_components_still_link() {
         older_components_still_link(50);
+    }
+
+    #[test]
+    fn legacy_and_server_state_server_worlds_instantiate() {
+        use wit_parser::{ManglingAndAbi, Resolve};
+
+        for world_name in ["horizon-server-mod", "server-state-mod"] {
+            let mut resolve = Resolve::default();
+            let package = resolve
+                .push_str(
+                    "horizon.wit",
+                    include_str!("../../horizon-mod-sdk/wit/horizon.wit"),
+                )
+                .unwrap();
+            let world = resolve.select_world(&[package], Some(world_name)).unwrap();
+            let mut module =
+                wit_component::dummy_module(&resolve, world, ManglingAndAbi::Standard32);
+            wit_component::embed_component_metadata(
+                &mut module,
+                &resolve,
+                world,
+                wit_component::StringEncoding::UTF8,
+            )
+            .unwrap();
+            let wasm = wit_component::ComponentEncoder::default()
+                .module(&module)
+                .unwrap()
+                .encode()
+                .unwrap();
+            let cache = engine::Cache::new(LimitMode::Fuel);
+            let engine::Compiled {
+                engine,
+                linker,
+                component,
+            } = cache.compile_env(&wasm).unwrap();
+            let mut store = Store::new(engine, state());
+            LimitMode::Fuel.start(&mut store, FUEL_INIT).unwrap();
+            let instance = linker.instantiate(&mut store, &component).unwrap();
+            HorizonServerMod::new(&mut store, &instance).unwrap();
+        }
     }
 
     #[test]

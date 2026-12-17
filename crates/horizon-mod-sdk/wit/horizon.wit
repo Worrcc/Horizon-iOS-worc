@@ -2576,6 +2576,28 @@ interface menus {
     inventory-slot: func(rows: u32, slot: s32) -> option<u32>;
 }
 
+interface server-state {
+    record team {
+        name: string,
+        members: list<string>,
+        color: string,
+        friendly-fire: bool,
+        name-tag: u8,
+    }
+    /// Selects advancement, team and score-value callbacks for this mod.
+    subscribe: func(advancements: bool, changes: bool, score-values: bool);
+}
+
+interface server-state-events {
+    use server-state.{team};
+    /// Returning true refuses this mod's grant; a trap allows it and stops that mod.
+    advancement-added: func(player: string, advancement: string, criteria: list<string>) -> bool;
+    /// Returning false refuses this mod's team mutation; a trap allows it and stops that mod.
+    team-changed: func(team: team, action: string, members: list<string>, state-changed: bool) -> bool;
+    /// Observe-only; delivery is batched by tick.
+    score-changed: func(objective: string, holder: string, owner: option<string>, value: option<s32>);
+}
+
 interface server-events {
     use attachment-types.{attachment-target};
 
@@ -3443,6 +3465,12 @@ world messaging-host {
     export messaging-events;
 }
 
+/// API 68: additive server state callbacks.
+world server-state-host {
+    import server-state;
+    export server-state-events;
+}
+
 /// A client mod: runs in the player's game.
 world horizon-mod {
     import log;
@@ -3788,6 +3816,14 @@ world horizon-server-mod {
     export server-events;
     export net-events;
     export server-reload-events;
+}
+
+/// API 68 optional state callbacks; legacy server components keep using
+/// `horizon-server-mod` without the additional import or export.
+world server-state-mod {
+    include horizon-server-mod;
+    import server-state;
+    export server-state-events;
 }
 
 /// A mod with widgets (capability `ui`): the SDK builds every mod against

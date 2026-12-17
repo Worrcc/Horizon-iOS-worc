@@ -44,6 +44,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `client-chat` | [`client-chat`](#client-chat) | send chat and commands as you, and read, hide or rewrite the messages you receive |
 | `client-hud` | [`client-hud`](#client-hud) | draw under, over and around your game's heads-up display, chat and screens |
 | `shared-messaging` | [`messaging`](#messaging) | send typed, size-limited messages to the server and its players |
+| `server-state` | [`server-state`](#server-state) | hear and refuse its changes to advancements and teams, and observe scores |
 
 ## World `hud-host`
 
@@ -87,6 +88,13 @@ The game's additive shared-messaging imports and optional export.
 - Imports (what the game offers): `messaging`
 - Exports (what the mod provides): `messaging-events`
 
+## World `server-state-host`
+
+API 68: additive server state callbacks.
+
+- Imports (what the game offers): `server-state`
+- Exports (what the mod provides): `server-state-events`
+
 ## World `horizon-mod`
 
 A client mod: runs in the player's game.
@@ -100,6 +108,13 @@ A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs whe
 
 - Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
 - Exports (what the mod provides): `server-events`, `net-events`, `server-reload-events`
+
+## World `server-state-mod`
+
+API 68 optional state callbacks; legacy server components keep using `horizon-server-mod` without the additional import or export.
+
+- Imports (what the game offers): `server-state`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
+- Exports (what the mod provides): `server-state-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `horizon-ui-mod`
 
@@ -2523,6 +2538,38 @@ What the server calls in a server mod (manifest `api = "0.3"`, experimental). On
 | `set-menu-items` | `func(player: string, items: list<option<menu-item>>) -> result<_, string>` | Replace the calling mod's open display menu copies; 64 writes/mod/tick. |
 | `close-menu` | `func(player: string) -> result<_, string>` | Close only a menu owned by the calling mod. |
 | `inventory-slot` | `func(rows: u32, slot: s32) -> option<u32>` | Map the player's portion of a chest menu to inventory 0..35. |
+
+## `server-state`
+
+Access: capability `server-state`.
+
+### record `team`
+
+| Field | Type | |
+| --- | --- | --- |
+| `name` | `string` |  |
+| `members` | `list<string>` |  |
+| `color` | `string` |  |
+| `friendly-fire` | `bool` |  |
+| `name-tag` | `u8` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(advancements: bool, changes: bool, score-values: bool)` | Selects advancement, team and score-value callbacks for this mod. |
+
+## `server-state-events`
+
+Access: exported by the mod: the game calls it.
+
+### type `team`
+
+`type team = team`
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `advancement-added` | `func(player: string, advancement: string, criteria: list<string>) -> bool` | Returning true refuses this mod's grant; a trap allows it and stops that mod. |
+| `team-changed` | `func(team: team, action: string, members: list<string>, state-changed: bool) -> bool` | Returning false refuses this mod's team mutation; a trap allows it and stops that mod. |
+| `score-changed` | `func(objective: string, holder: string, owner: option<string>, value: option<s32>)` | Observe-only; delivery is batched by tick. |
 
 ## `server-events`
 

@@ -7,13 +7,14 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 67;
+pub const LEVEL: u32 = 68;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 311] = [
+pub const FUNCTIONS: [(&str, u32); 312] = [
+    ("server-state.subscribe", 68),
     ("http.fetch", 67),
     ("http.read", 67),
     ("messaging.cancel", 67),
@@ -328,7 +329,10 @@ pub const FUNCTIONS: [(&str, u32); 311] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 35] = [
+pub const EVENT_EXPORTS: [(&str, u32); 38] = [
+    ("server-state-events.advancement-added", 68),
+    ("server-state-events.team-changed", 68),
+    ("server-state-events.score-changed", 68),
     ("http-chunk-events.chunk", 67),
     ("messaging-events.message", 67),
     ("messaging-events.outgoing", 67),
@@ -365,7 +369,8 @@ pub const EVENT_EXPORTS: [(&str, u32); 35] = [
     ("server-events.item-dropped", 48),
     ("server-events.entity-died", 48),
 ];
-pub const EVENT_TYPES: [(&str, u32); 15] = [
+pub const EVENT_TYPES: [(&str, u32); 16] = [
+    ("server-state.team", 68),
     ("http.method", 67),
     ("messaging.field-kind", 67),
     ("client-chat-events.chat-decision", 66),

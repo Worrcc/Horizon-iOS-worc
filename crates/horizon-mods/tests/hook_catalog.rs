@@ -287,7 +287,7 @@ fn the_hook_catalog_is_well_formed() {
     assert!(c.reviewed_api_level <= LEVEL);
     assert!(
         EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n))
-            && EVENT_TYPES.len() == 15
+            && EVENT_TYPES.len() == 16
             && FUNCTIONS.len() > 100
     );
 }
@@ -296,9 +296,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 67);
+    assert_eq!(c.reviewed_api_level, 68);
     assert_eq!(
-        LEVEL, 67,
+        LEVEL, 68,
         "API level moved: review the next batch's catalog scope"
     );
     for (id, level) in [
@@ -311,9 +311,51 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("client-hud", 66),
         ("shared-messaging", 67),
         ("shared-http", 67),
+        ("server-state", 68),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }
+}
+
+#[test]
+fn server_state_world_keeps_legacy_shape_and_has_no_boss_bar_subscription() {
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve
+        .push_dir(root().join("crates/horizon-mod-sdk/wit"))
+        .unwrap();
+    let package = &resolve.packages[pkg];
+    let has = |world: &wit_parser::World, name: &str, imports: bool| {
+        let items = if imports {
+            &world.imports
+        } else {
+            &world.exports
+        };
+        items.values().any(|item| match item {
+            WorldItem::Interface { id, .. } => {
+                resolve.interfaces[*id].name.as_deref() == Some(name)
+            }
+            _ => false,
+        })
+    };
+    let legacy = &resolve.worlds[package.worlds["horizon-server-mod"]];
+    let extended = &resolve.worlds[package.worlds["server-state-mod"]];
+    assert!(!has(legacy, "server-state", true));
+    assert!(!has(legacy, "server-state-events", false));
+    assert!(has(extended, "server-state", true));
+    assert!(has(extended, "server-state-events", false));
+    assert_eq!(
+        resolve.interfaces[package.interfaces["server-state"]].functions["subscribe"]
+            .params
+            .len(),
+        3
+    );
+    let row = catalog()
+        .rows
+        .into_iter()
+        .find(|r| r.id == "server-state")
+        .unwrap();
+    assert!(!row.symbols.iter().any(|s| s.starts_with("bossbars.")));
+    assert!(!row.gates.iter().any(|g| g == "bossbars"));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 67,
+ "reviewed_api_level": 68,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -1063,15 +1063,18 @@
   {
    "id": "server-state",
    "group": "server",
-   "family": "Advancements, teams and boss bars",
+   "family": "Advancements, teams and scores",
    "java": [
     "Vanilla systems plus loader events"
    ],
    "symbols": [
+    "server-state.subscribe",
+    "server-state-events.advancement-added",
+    "server-state-events.team-changed",
+    "server-state-events.score-changed",
     "advancements.award-criterion",
     "teams.create",
-    "scoreboard.set-score",
-    "bossbars.create"
+    "scoreboard.set-score"
    ],
    "side": "server",
    "phase": "state / actions",
@@ -1081,23 +1084,17 @@
    "gates": [
     "advancements",
     "teams",
-    "scoreboard",
-    "bossbars"
+    "scoreboard"
    ],
-   "api_floor": 47,
+   "api_floor": 68,
    "status": "partial",
-   "limitations": "Operations only; no arbitrary callbacks or cross-namespace modification rights.",
-   "residual": "Out of scope: guest callbacks for advancements, teams, scoreboards and boss bars; operations only.",
-   "contract": "docs/api/mods-reference.md",
+   "limitations": "The API 68 contract and server-only capability gate are present. Advancement, team and score event delivery is not yet wired to the game; the older operation APIs remain available.",
+   "residual": "API 68 callbacks have no behavioural coverage yet.",
+   "contract": "docs/mods.md#api-level-68-server-state-observations",
    "fixture": null,
    "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/advancements47/mod.rs::api47_award_criterion",
-     "crates/horizon-mods/tests/displays/mod.rs::api46_team_create",
-     "crates/horizon-mods/tests/displays/mod.rs::api46_score_set_score",
-     "crates/horizon-mods/tests/displays/mod.rs::api46_boss_create"
-    ]
+    "state": "none",
+    "refs": []
    }
   },
   {

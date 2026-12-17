@@ -179,9 +179,11 @@ pub enum Capability {
     ClientHud,
     /// API 67: typed messages over the negotiated channel transport.
     SharedMessaging,
+    /// API 68: veto its own advancement and team changes; observe scores.
+    ServerState,
 }
 impl Capability {
-    pub const ALL: [Capability; 37] = [
+    pub const ALL: [Capability; 38] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -219,6 +221,7 @@ impl Capability {
         Capability::ClientChat,
         Capability::ClientHud,
         Capability::SharedMessaging,
+        Capability::ServerState,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -246,6 +249,7 @@ impl Capability {
                 | Capability::LootTables
                 | Capability::EntityAttributes
                 | Capability::SharedMessaging
+                | Capability::ServerState
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -288,6 +292,7 @@ impl Capability {
             Capability::ClientChat => "client-chat",
             Capability::ClientHud => "client-hud",
             Capability::SharedMessaging => "messaging",
+            Capability::ServerState => "server-state",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -324,6 +329,7 @@ impl Capability {
                 | Capability::ClientChat
                 | Capability::ClientHud
                 | Capability::SharedMessaging
+                | Capability::ServerState
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -382,6 +388,9 @@ impl Capability {
             }
             Capability::SharedMessaging => {
                 "send typed, size-limited messages to the server and its players"
+            }
+            Capability::ServerState => {
+                "hear and refuse its changes to advancements and teams, and observe scores"
             }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
@@ -488,6 +497,7 @@ impl fmt::Display for Capability {
             Capability::ClientChat => "client-chat",
             Capability::ClientHud => "client-hud",
             Capability::SharedMessaging => "shared-messaging",
+            Capability::ServerState => "server-state",
         };
         f.write_str(name)
     }

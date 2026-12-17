@@ -125,6 +125,17 @@ pub mod http_chunk_api {
         default_bindings_module: "horizon_mod_sdk::http_chunk_api",
     });
 }
+
+/// API 68 server-state imports and callbacks, isolated from legacy server worlds.
+pub mod server_state_api {
+    wit_bindgen::generate!({
+        path: "wit", world: "server-state-host", pub_export_macro: true,
+        export_macro_name: "__export_server_state_host",
+        default_bindings_module: "horizon_mod_sdk::server_state_api",
+    });
+}
+pub use server_state_api::horizon::mods::server_state;
+pub use server_state_api::exports::horizon::mods::server_state_events::Guest as __ServerStateEventsGuest;
 pub use http_chunk_api::exports::horizon::mods::http_chunk_events::Guest as __HttpChunkEventsGuest;
 pub use messaging_api::exports::horizon::mods::messaging_events::Guest as __MessagingEventsGuest;
 pub use messaging_api::horizon::mods::messaging;

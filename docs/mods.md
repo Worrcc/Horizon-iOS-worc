@@ -2064,3 +2064,13 @@ isolation, groups, shared reservations and fluid commit conflicts. Live-game
 rollback coverage requires prepared resources; live save/reopen and two-client
 consistency have not been exercised by those runtime fixtures. The catalog's
 full-review baseline stays API 60; only these two rows are reviewed by C1.
+
+### API level 68: server state callbacks
+
+Experimental server capability `server-state` is an additive import and
+optional `server-state-events` export in the SDK's `server-state-mod` world.
+It is separate from `horizon-server-mod`, so existing server components keep
+their import and export lists. `server-state.subscribe` selects advancement,
+team and score-value event families. The current runtime accepts
+the import and subscription, but does not yet dispatch these callbacks; do
+not depend on callback behavior in this release.
