@@ -59,6 +59,13 @@ The game's http imports and the mod's response export.
 - Imports (what the game offers): `http`
 - Exports (what the mod provides): `http-events`
 
+## World `http-chunk-host`
+
+Optional chunk callback world for mods that use `http.fetch`.
+
+- Imports (what the game offers): `http`
+- Exports (what the mod provides): `http-chunk-events`
+
 ## World `tooltip-host`
 
 The game's tooltip imports and the mod's tooltip export.
@@ -3276,7 +3283,26 @@ API 52: text helpers that need no capability.
 
 Access: capability `http`.
 
-API level 57, capability `http`: GET a URL whose host the mod declared in `http-hosts` in its manifest. The answer arrives later through `http-events.response`, keyed by the id `get` returns.
+Capability `http`: HTTPS requests to the public DNS hosts declared in `http-hosts`. Responses are limited to 8 MiB; each mod may have 8 requests pending and make 10 requests per minute, with a 16 MiB rolling-hour wire budget. API 57's `get` answers through `http-events.response`; API 67's `fetch` streams successful bodies through `http-chunk-events`.
+
+### enum `method`
+
+HTTP methods supported by the capability. Requests are HTTPS only.
+
+| Case | |
+| --- | --- |
+| `get` |  |
+| `post` |  |
+| `put` |  |
+
+### record `request`
+
+| Field | Type | |
+| --- | --- | --- |
+| `method` | `method` |  |
+| `url` | `string` |  |
+| `headers` | `list<tuple<string, string>>` |  |
+| `body` | `option<list<u8>>` |  |
 
 ### variant `http-error`
 
@@ -3314,7 +3340,19 @@ Why a fetch failed. `bad-status` carries the HTTP status.
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `get` | `func(url: string, max-age-seconds: u32) -> result<u32, http-error>` | Start a GET, or reuse a cached body no older than `max-age-seconds`. Returns the request id; errors are reported before any request is sent. |
+| `fetch` | `func(request: request, max-age-seconds: u32) -> result<u32, http-error>` | Start a bounded GET, POST or PUT request. At most 32 headers and a 1 MiB request body are accepted. Successful responses arrive in chunks through the optional `http-chunk-events` export; callbacks run only between hooks. |
+| `read` | `func(id: u32, offset: u32, len: u32) -> option<list<u8>>` | Read from a response while its chunk callback is running. `len` is capped at 65536 bytes; `none` means absent or complete. |
 | `cancel` | `func(id: u32) -> bool` | Cancel a pending request. True if it was still pending. |
+
+## `http-chunk-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 67: bounded response stream callback. Separate from `http-events` so components built before this interface keep instantiating.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `chunk` | `func(id: u32, from: u32, data: list<u8>, done: bool)` | A contiguous response slice. Chunks are at most 64 KiB, with at most 1 MiB delivered per frame. |
 
 ## `http-events`
 
@@ -3361,7 +3399,7 @@ Same as `http.http-outcome`.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
-| `response` | `func(id: u32, outcome: http-outcome)` | The answer to `http.get` call `id`, delivered once: `ok` with the body, or `failed`. |
+| `response` | `func(id: u32, outcome: http-outcome)` | The answer to `http.get`, or a failed `http.fetch`, delivered once. Successful `fetch` bodies use `http-chunk-events.chunk` instead. |
 
 ## `tooltip-events`
 

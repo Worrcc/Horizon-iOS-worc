@@ -3,7 +3,7 @@
 //! `client-hud-events` export is stripped, and a mod from before API 66.
 #![cfg(all(feature = "runtime", feature = "pack"))]
 use horizon_mods::{
-    HudStage as S, Mods, Output, Package, Runs, Shape, Status, manifest::componentize,
+    HudStage as S, Mods, Output, Runs, Shape, Status, manifest::componentize,
 };
 use std::{
     fs,

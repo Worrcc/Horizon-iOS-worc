@@ -165,8 +165,9 @@ pub enum Capability {
     LootTables,
     /// API 50: mob attribute values and the mod's own modifiers.
     EntityAttributes,
-    /// API 58: HTTPS requests to the hosts listed in `http-hosts` (client
-    /// mods; interface `http`, experimental).
+    /// API 58 and 67: bounded HTTPS requests to the public hosts listed in
+    /// `http-hosts`, with asynchronous GET/POST/PUT and optional chunk delivery
+    /// (client mods; interface `http`, experimental).
     Http,
     /// API 66: the player's own chat: send lines and commands as the player
     /// and decide the messages they receive (client mods; interface
@@ -598,7 +599,7 @@ impl Manifest {
         }
         Ok(m)
     }
-    /// `http-hosts` and capability `http` come as a pair: 1..=8 public DNS
+    /// `http-hosts` and capability `http` come as a pair: 1..=16 public DNS
     /// names (lowercase, two or more labels, no IP literal, no `.local` or
     /// `.internal`), each listed once.
     fn check_http_hosts(&self) -> Result<(), String> {
@@ -607,8 +608,8 @@ impl Manifest {
                 "{MANIFEST}: capability http and http-hosts come together"
             ));
         }
-        if self.http_hosts.len() > 8 {
-            return Err(format!("{MANIFEST}: at most 8 http-hosts"));
+        if self.http_hosts.len() > 16 {
+            return Err(format!("{MANIFEST}: at most 16 http-hosts"));
         }
         for (i, host) in self.http_hosts.iter().enumerate() {
             let labels: Vec<&str> = host.split('.').collect();
@@ -979,6 +980,22 @@ experimental = ["ui", "recipes"]
             let e = Manifest::parse(&format!("{EXAMPLE}storage-mb = {invalid}\n")).unwrap_err();
             assert!(e.contains("storage-mb"), "{e}");
         }
+    }
+
+    #[test]
+    fn http_allowlist_accepts_sixteen_and_rejects_seventeen_hosts() {
+        let host_list = |count: usize| {
+            (0..count)
+                .map(|i| format!("\"h{i}.example.com\""))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let manifest = |count| format!(
+            "id = \"http_test\"\nname = \"HTTP\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = [\"http\"]\nexperimental = [\"http\"]\nhttp-hosts = [{}]\n",
+            host_list(count)
+        );
+        assert_eq!(Manifest::parse(&manifest(16)).unwrap().http_hosts.len(), 16);
+        assert!(Manifest::parse(&manifest(17)).unwrap_err().contains("at most 16 http-hosts"));
     }
 
     #[test]

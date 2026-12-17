@@ -13,7 +13,9 @@ pub const LEVEL: u32 = 67;
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 309] = [
+pub const FUNCTIONS: [(&str, u32); 311] = [
+    ("http.fetch", 67),
+    ("http.read", 67),
     ("messaging.cancel", 67),
     ("messaging.define-packet", 67),
     ("messaging.send", 67),
@@ -326,7 +328,8 @@ pub const FUNCTIONS: [(&str, u32); 309] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 34] = [
+pub const EVENT_EXPORTS: [(&str, u32); 35] = [
+    ("http-chunk-events.chunk", 67),
     ("messaging-events.message", 67),
     ("messaging-events.outgoing", 67),
     ("client-chat-events.incoming", 66),
@@ -362,7 +365,8 @@ pub const EVENT_EXPORTS: [(&str, u32); 34] = [
     ("server-events.item-dropped", 48),
     ("server-events.entity-died", 48),
 ];
-pub const EVENT_TYPES: [(&str, u32); 14] = [
+pub const EVENT_TYPES: [(&str, u32); 15] = [
+    ("http.method", 67),
     ("messaging.field-kind", 67),
     ("client-chat-events.chat-decision", 66),
     ("server-events.command-dispatch", 65),

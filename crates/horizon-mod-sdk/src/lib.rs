@@ -85,6 +85,8 @@
 //! Level 64 adds an opt-in crafting-result hook ([`server::ServerMod::craft_executing`],
 //! flag [`server::EventConfig::craft_executing`]) and
 //! [`server::loot_tables::set_table_order`] for the order of several mods' loot edits.
+//! Level 67 extends [`http`] with bounded GET/POST/PUT and chunked responses through
+//! [`Mod::http_chunk`]; the existing [`Mod::http_response`] remains the error and API-57 path.
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
 //! column, read from the blocks; [`server::surface_block`] is its whole-column shorthand.
@@ -113,6 +115,17 @@ pub mod messaging_api {
         default_bindings_module: "horizon_mod_sdk::messaging_api",
     });
 }
+
+/// Optional API 67 chunked HTTP response export, kept separate from the
+/// original `http-events` interface for component compatibility.
+pub mod http_chunk_api {
+    wit_bindgen::generate!({
+        path: "wit", world: "http-chunk-host", pub_export_macro: true,
+        export_macro_name: "__export_http_chunk_host",
+        default_bindings_module: "horizon_mod_sdk::http_chunk_api",
+    });
+}
+pub use http_chunk_api::exports::horizon::mods::http_chunk_events::Guest as __HttpChunkEventsGuest;
 pub use messaging_api::exports::horizon::mods::messaging_events::Guest as __MessagingEventsGuest;
 pub use messaging_api::horizon::mods::messaging;
 
@@ -426,6 +439,9 @@ pub trait Mod: Sized + 'static {
     fn messaging_outgoing(&mut self, _name: &str) -> bool {
         false
     }
+    /// API 67, capability `http`: a response slice, at most 64 KiB. At most
+    /// 1 MiB is delivered per frame; `done` marks the final slice.
+    fn http_chunk(&mut self, _id: u32, _from: u32, _data: &[u8], _done: bool) {}
     /// API 57: the answer to `http::get` (capability `http`).
     fn http_response(&mut self, _id: u32, _outcome: HttpEventOutcome) {}
     /// API 58: extra tooltip lines under a hovered item. Called only after
@@ -592,6 +608,11 @@ macro_rules! export_mod {
                     cancel
                 }
             }
+            impl $crate::__HttpChunkEventsGuest for Export {
+                fn chunk(id: u32, from: u32, data: Vec<u8>, done: bool) {
+                    with(|m| $crate::Mod::http_chunk(m, id, from, &data, done))
+                }
+            }
             impl $crate::__ClientEventsGuest for Export {
                 fn start_tick(tick: u64) {
                     with(|m| $crate::Mod::start_tick(m, tick))
@@ -694,6 +715,8 @@ macro_rules! export_mod {
             $crate::client_hud::__export_hud_host!(Export);
             #[cfg(target_arch = "wasm32")]
             $crate::messaging_api::__export_messaging_host!(Export);
+            #[cfg(target_arch = "wasm32")]
+            $crate::http_chunk_api::__export_http_chunk_host!(Export);
             #[cfg(not(target_arch = "wasm32"))]
             let _ = (
                 <Export as $crate::__Guest>::init,
@@ -702,6 +725,7 @@ macro_rules! export_mod {
                 <Export as $crate::__ContainerClicksGuest>::veto,
                 <Export as $crate::__ClientChatEventsGuest>::incoming,
                 <Export as $crate::__ClientHudEventsGuest>::frame,
+                <Export as $crate::__HttpChunkEventsGuest>::chunk,
                 <Export as $crate::__MessagingEventsGuest>::message,
             );
         };

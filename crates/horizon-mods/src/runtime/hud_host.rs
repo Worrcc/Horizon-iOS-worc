@@ -249,7 +249,7 @@ impl Mods {
 mod tests {
     use super::*;
     use bindings::horizon::mods::client_hud::{
-        FillShape as HudFill, ItemShape as HudItem, QuadShape as HudQuad, SpriteShape as HudSprite,
+        FillShape as HudFill, ItemShape as HudItem, SpriteShape as HudSprite,
         TextShape as HudText,
     };
 

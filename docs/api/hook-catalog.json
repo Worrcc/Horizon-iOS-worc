@@ -1371,7 +1371,10 @@
    ],
    "symbols": [
     "http.get",
-    "http-events.response"
+    "http.fetch",
+    "http.read",
+    "http-events.response",
+    "http-chunk-events.chunk"
    ],
    "side": "client",
    "phase": "asynchronous",
@@ -1381,15 +1384,20 @@
    "gates": [
     "http"
    ],
-   "api_floor": 57,
+   "api_floor": 67,
    "status": "partial",
-   "limitations": "Declared, bounded host HTTP only; never block a frame or tooltip on networking.",
-   "residual": "Out of scope: undeclared hosts, streaming bodies and blocking calls.",
+   "limitations": "Declared HTTPS hosts only; GET, POST and PUT requests are bounded, asynchronous and streamed in 64 KiB chunks, at most 1 MiB per frame.",
+   "residual": "Redirects are refused; guest TLS, arbitrary methods, and headers that can override transport security are out of scope.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
-    "state": "none",
-    "refs": []
+    "state": "partial",
+    "refs": [
+     "crates/horizon-mods/src/runtime/http_host.rs::fetch_methods_and_chunk_reads_are_bounded",
+     "crates/horizon-mods/tests/hook_catalog.rs::http_chunks_use_a_new_optional_export_world",
+     "crates/horizon-mods/src/runtime/http_host.rs::successful_fetch_without_chunk_export_does_not_retain_response",
+     "crates/horizon-mods/tests/sandbox.rs::api57_http_to_an_unlisted_host_is_denied_by_the_guest_call"
+    ]
    }
   }
  ]
