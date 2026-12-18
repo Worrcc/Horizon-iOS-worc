@@ -8,7 +8,7 @@
 
 /// The newest level this Horizon serves.
 
-pub const LEVEL: u32 = 76;
+pub const LEVEL: u32 = 77;
 
 
 /// Every function the game offers mods, as `interface.function`, with its
@@ -16,7 +16,7 @@ pub const LEVEL: u32 = 76;
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
 
-pub const FUNCTIONS: [(&str, u32); 326] = [
+pub const FUNCTIONS: [(&str, u32); 327] = [
 
 
     ("server-block-ticks.reschedule", 68),
@@ -24,6 +24,7 @@ pub const FUNCTIONS: [(&str, u32); 326] = [
     ("server-block-ticks.watch", 68),
     ("server-use.subscribe", 68),
     ("server-state.subscribe", 68),
+    ("http.send", 77),
     ("http.fetch", 67),
     ("http.read", 67),
     ("messaging.cancel", 67),
@@ -569,9 +570,18 @@ mod tests {
         }
         assert_eq!(needed(["world.spawn-particles"]), (31, Some("world.spawn-particles")));
         assert_eq!(needed(["atmosphere.define-effect"]), (33, Some("atmosphere.define-effect")));
-        assert_eq!(LEVEL, 76);
-        assert_eq!(too_new(76, None), None);
+        assert_eq!(LEVEL, 77);
+        assert_eq!(too_new(77, None), None);
         assert_eq!(needed(["game.world-id"]), (17, Some("game.world-id")));
+    }
+
+    #[test]
+    fn api77_http_send_has_an_additive_level() {
+        assert_eq!(needed(["game.world-id", "http.send"]), (77, Some("http.send")));
+        assert_eq!(needed(["http.fetch"]), (67, Some("http.fetch")));
+        assert_eq!(needed(["http.get"]), (57, Some("http.get")));
+        assert_eq!(level_of("http.send"), Some(77));
+        assert_eq!(LEVEL, 77);
     }
 
     #[test]

@@ -40,7 +40,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `fake-player` | [`fake-player`](#fake-player) | let its machines break blocks and use their items as a player would |
 | `loot-tables` | [`loot-tables`](#loot-tables) | add, remove and replace items in loot tables' rolls |
 | `entity-attributes` | [`entity-attributes`](#entity-attributes) | read creatures' attributes and change them with its own modifiers |
-| `http` | [`http`](#http) | fetch web pages from the hosts it lists |
+| `http` | [`http`](#http) | fetch web pages from the hosts it lists, with its own request headers and TLS options |
 | `client-chat` | [`client-chat`](#client-chat) | send chat and commands as you, and read, hide or rewrite the messages you receive |
 | `client-hud` | [`client-hud`](#client-hud) | draw under, over and around your game's heads-up display, chat and screens |
 | `shared-messaging` | [`messaging`](#messaging) | send typed, size-limited messages to the server and its players |
@@ -3580,7 +3580,7 @@ API 52: text helpers that need no capability.
 
 Access: capability `http`.
 
-Capability `http`: HTTPS requests to the public DNS hosts declared in `http-hosts`. Responses are limited to 8 MiB; each mod may have 8 requests pending and make 10 requests per minute, with a 16 MiB rolling-hour wire budget. API 57's `get` answers through `http-events.response`; API 67's `fetch` streams successful bodies through `http-chunk-events`.
+Capability `http`: HTTPS requests to the public DNS hosts declared in `http-hosts`. Responses are limited to 8 MiB; each mod may have 8 requests pending and make 10 requests per minute, with a 16 MiB rolling-hour wire budget. API 57's `get` answers through `http-events.response`; API 67's `fetch` streams successful bodies through `http-chunk-events`. API 77's `send` adds arbitrary methods, validated request headers, bounded redirects and host-controlled TLS options.
 
 ### enum `method`
 
@@ -3634,10 +3634,54 @@ Why a fetch failed. `bad-status` carries the HTTP status.
 | `ok` | `http-response` |  |
 | `failed` | `http-error` |  |
 
+### enum `redirect-policy`
+
+API 77: how `send` treats 3xx responses.
+
+| Case | |
+| --- | --- |
+| `none` | Refuse a redirect and return its status as `bad-status`. |
+| `listed-hosts` | Follow up to `max-redirects` hops only to HTTPS URLs on declared hosts. |
+
+### enum `tls-version`
+
+API 77: minimum TLS protocol version for `send`.
+
+| Case | |
+| --- | --- |
+| `tls12` |  |
+| `tls13` |  |
+
+### record `tls-options`
+
+API 77: optional extra TLS settings for the host's rustls client. Built-in public roots stay trusted and certificate verification cannot be disabled.
+
+| Field | Type | |
+| --- | --- | --- |
+| `extra-roots` | `list<list<u8>>` | DER-encoded trust anchors added to the built-in public roots (at most 16, 64 KiB each). |
+| `client-certificate` | `list<list<u8>>` | DER-encoded client certificate chain, leaf first (at most 8, 64 KiB each). |
+| `client-key` | `option<list<u8>>` | DER-encoded PKCS#8, PKCS#1 or SEC1 private key for `client-certificate`. |
+| `min-version` | `option<tls-version>` | Minimum TLS version; absent allows TLS 1.2 and 1.3. |
+
+### record `send-request`
+
+API 77: a full request for `send`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `method` | `string` | Any HTTP token except CONNECT, at most 32 characters. |
+| `url` | `string` |  |
+| `headers` | `list<tuple<string, string>>` | At most 64 headers, 16 KiB total. Host, Content-Length and Accept-Encoding are checked against the URL and body; hop-by-hop headers (Connection, Transfer-Encoding, Upgrade, TE, Trailer and Proxy-*) are refused. Authorization, Cookie and User-Agent are sent. |
+| `body` | `option<list<u8>>` |  |
+| `redirects` | `redirect-policy` |  |
+| `max-redirects` | `u32` | At most 10 redirect hops; 0 refuses redirects like `none`. |
+| `tls` | `option<tls-options>` |  |
+
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `get` | `func(url: string, max-age-seconds: u32) -> result<u32, http-error>` | Start a GET, or reuse a cached body no older than `max-age-seconds`. Returns the request id; errors are reported before any request is sent. |
 | `fetch` | `func(request: request, max-age-seconds: u32) -> result<u32, http-error>` | Start a bounded GET, POST or PUT request. At most 32 headers and a 1 MiB request body are accepted. Successful responses arrive in chunks through the optional `http-chunk-events` export; callbacks run only between hooks. |
+| `send` | `func(request: send-request, max-age-seconds: u32) -> result<u32, http-error>` | API 77: start a bounded request with any HTTP method, validated headers, optional redirects and TLS options. At most a 1 MiB request body and 64 headers are accepted. Successful responses stream through `http-chunk-events.chunk`; failures arrive through `http-events.response`. |
 | `read` | `func(id: u32, offset: u32, len: u32) -> option<list<u8>>` | Read from a response while its chunk callback is running. `len` is capped at 65536 bytes; `none` means absent or complete. |
 | `cancel` | `func(id: u32) -> bool` | Cancel a pending request. True if it was still pending. |
 

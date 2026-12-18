@@ -23,7 +23,9 @@ mod http_host;
 mod hud_host;
 mod lifecycle_host;
 mod tooltip_host;
-pub use http_host::{Fetcher, RawResponse, set_http_fetcher};
+pub use http_host::{
+    Fetcher, HttpRequest, RawResponse, RequestFetcher, set_http_fetcher, set_http_request_fetcher,
+};
 mod engine;
 pub use budget::LimitMode;
 pub use container_host::{
@@ -6652,6 +6654,11 @@ mod entity_tests {
     fn api74_pre_audio_browser_mod_still_links() {
         older_components_still_link(75);
 
+    }
+
+    #[test]
+    fn api77_pre_http_send_components_still_link() {
+        older_components_still_link(77);
     }
 
     #[test]

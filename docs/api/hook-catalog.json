@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 76,
+ "reviewed_api_level": 77,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -1408,6 +1408,7 @@
     "http.get",
     "http.fetch",
     "http.read",
+    "http.send",
     "http-events.response",
     "http-chunk-events.chunk"
    ],
@@ -1419,14 +1420,14 @@
    "gates": [
     "http"
    ],
-   "api_floor": 67,
-   "status": "partial",
-   "limitations": "Declared HTTPS hosts only; GET, POST and PUT requests are bounded, asynchronous and streamed in 64 KiB chunks, at most 1 MiB per frame.",
-   "residual": "Redirects are refused; guest TLS, arbitrary methods, and headers that can override transport security are out of scope.",
+   "api_floor": 77,
+   "status": "supported",
+   "limitations": "Declared HTTPS hosts only (exact host match; redirects stay on the list). Requests are asynchronous, bounded to 8 MiB responses, 1 MiB request bodies, 8 pending, 10 per minute and 16 MiB per rolling hour; chunked responses are 64 KiB slices with at most 1 MiB per frame. API 77 `send` allows any HTTP token method except CONNECT, up to 64 validated headers, up to 10 redirect hops with credential stripping across hosts, and host-controlled rustls options (extra roots, client certificate and minimum TLS version).",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/client",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/src/runtime/http_host.rs::fetch_methods_and_chunk_reads_are_bounded",
      "crates/horizon-mods/tests/hook_catalog.rs::http_chunks_use_a_new_optional_export_world",
@@ -1434,7 +1435,18 @@
      "crates/horizon-mods/tests/sandbox.rs::api57_http_to_an_unlisted_host_is_denied_by_the_guest_call",
      "crates/horizon-mods/tests/fixture_client.rs::http_response_export_receives_async_fixture_result",
      "crates/horizon-mods/tests/fixture_client.rs::http_response_export_is_optional",
-     "crates/horizon-mods/tests/fixture_client.rs::http_response_trap_stops_mod_and_discards_callback_output"
+     "crates/horizon-mods/tests/fixture_client.rs::http_response_trap_stops_mod_and_discards_callback_output",
+     "crates/horizon-mods/src/runtime/http_host.rs::redirects_stay_on_listed_https_hosts_and_keep_or_strip_request_parts",
+     "crates/horizon-mods/src/runtime/http_host.rs::method_and_checked_header_rules_are_bounded",
+     "crates/horizon-mods/src/runtime/http_host.rs::extended_requests_send_checked_headers_and_reject_bad_config_before_work",
+     "crates/horizon-mods/src/runtime/http_host.rs::tls_options_add_roots_and_client_auth_without_disabling_verification",
+     "crates/horizon-mods/tests/fixture_client.rs::http_chunk_fetch_streams_and_read_returns_the_slice",
+     "crates/horizon-mods/tests/fixture_client.rs::http_chunk_trap_stops_mod_and_discards_chunk_output",
+     "crates/horizon-mods/tests/fixture_client.rs::http_send_applies_method_headers_redirects_and_tls_options",
+     "crates/horizon-mods/tests/fixture_client.rs::http_send_invalid_tls_options_fail_without_network",
+     "crates/horizon-mods/tests/fixture_client.rs::http_capability_is_required_for_guest_calls",
+     "crates/horizon-mods/src/runtime.rs::api77_pre_http_send_components_still_link",
+     "crates/horizon-mods/src/api_level.rs::api77_http_send_has_an_additive_level"
     ]
    }
   },

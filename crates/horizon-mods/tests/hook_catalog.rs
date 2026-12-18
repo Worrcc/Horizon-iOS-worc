@@ -290,15 +290,20 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 76);
-    assert_eq!(LEVEL, 76, "API level moved: review the next batch's catalog scope");
+    assert_eq!(c.reviewed_api_level, 77);
+    assert_eq!(LEVEL, 77, "API level moved: review the next batch's catalog scope");
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
     assert_eq!(level_of("browser-ext.set-layout"), Some(72));
     assert_eq!(level_of("container-server-clicks.veto"), Some(73));
     assert_eq!(level_of("client-fx.spawn-particle"), Some(76));
+    assert_eq!(level_of("http.send"), Some(77));
     let fx = c.rows.iter().find(|r| r.id == "client-fx").unwrap();
     assert_eq!(fx.api_floor, 76);
     assert_eq!(fx.status, "partial");
+    let http = c.rows.iter().find(|r| r.id == "shared-http").unwrap();
+    assert_eq!(http.api_floor, 77);
+    assert_eq!(http.status, "supported");
+    assert_eq!(http.test.state, "verified");
     let render = c.rows.iter().find(|r| r.id == "client-render-engines").unwrap();
     assert_eq!(render.api_floor, 54);
     assert_eq!(render.status, "partial");
@@ -314,7 +319,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("client-chat", 66),
         ("client-hud", 66),
         ("shared-messaging", 67),
-        ("shared-http", 67),
+        ("shared-http", 77),
         ("server-state", 68),
         ("server-use", 68),
         ("server-block-ticks", 68),

@@ -3426,7 +3426,9 @@ interface text {
 /// `http-hosts`. Responses are limited to 8 MiB; each mod may have 8 requests
 /// pending and make 10 requests per minute, with a 16 MiB rolling-hour wire
 /// budget. API 57's `get` answers through `http-events.response`; API 67's
-/// `fetch` streams successful bodies through `http-chunk-events`.
+/// `fetch` streams successful bodies through `http-chunk-events`. API 77's
+/// `send` adds arbitrary methods, validated request headers, bounded redirects
+/// and host-controlled TLS options.
 interface http {
     /// HTTP methods supported by the capability. Requests are HTTPS only.
     enum method { get, post, put }
@@ -3457,6 +3459,47 @@ interface http {
         failed(http-error),
     }
 
+    /// API 77: how `send` treats 3xx responses.
+    enum redirect-policy {
+        /// Refuse a redirect and return its status as `bad-status`.
+        none,
+        /// Follow up to `max-redirects` hops only to HTTPS URLs on declared hosts.
+        listed-hosts,
+    }
+
+    /// API 77: minimum TLS protocol version for `send`.
+    enum tls-version { tls12, tls13 }
+
+    /// API 77: optional extra TLS settings for the host's rustls client. Built-in
+    /// public roots stay trusted and certificate verification cannot be disabled.
+    record tls-options {
+        /// DER-encoded trust anchors added to the built-in public roots (at most 16, 64 KiB each).
+        extra-roots: list<list<u8>>,
+        /// DER-encoded client certificate chain, leaf first (at most 8, 64 KiB each).
+        client-certificate: list<list<u8>>,
+        /// DER-encoded PKCS#8, PKCS#1 or SEC1 private key for `client-certificate`.
+        client-key: option<list<u8>>,
+        /// Minimum TLS version; absent allows TLS 1.2 and 1.3.
+        min-version: option<tls-version>,
+    }
+
+    /// API 77: a full request for `send`.
+    record send-request {
+        /// Any HTTP token except CONNECT, at most 32 characters.
+        method: string,
+        url: string,
+        /// At most 64 headers, 16 KiB total. Host, Content-Length and
+        /// Accept-Encoding are checked against the URL and body; hop-by-hop
+        /// headers (Connection, Transfer-Encoding, Upgrade, TE, Trailer and
+        /// Proxy-*) are refused. Authorization, Cookie and User-Agent are sent.
+        headers: list<tuple<string, string>>,
+        body: option<list<u8>>,
+        redirects: redirect-policy,
+        /// At most 10 redirect hops; 0 refuses redirects like `none`.
+        max-redirects: u32,
+        tls: option<tls-options>,
+    }
+
     /// Start a GET, or reuse a cached body no older than `max-age-seconds`.
     /// Returns the request id; errors are reported before any request is sent.
     get: func(url: string, max-age-seconds: u32) -> result<u32, http-error>;
@@ -3464,6 +3507,11 @@ interface http {
     /// request body are accepted. Successful responses arrive in chunks through
     /// the optional `http-chunk-events` export; callbacks run only between hooks.
     fetch: func(request: request, max-age-seconds: u32) -> result<u32, http-error>;
+    /// API 77: start a bounded request with any HTTP method, validated headers,
+    /// optional redirects and TLS options. At most a 1 MiB request body and 64
+    /// headers are accepted. Successful responses stream through
+    /// `http-chunk-events.chunk`; failures arrive through `http-events.response`.
+    send: func(request: send-request, max-age-seconds: u32) -> result<u32, http-error>;
     /// Read from a response while its chunk callback is running. `len` is capped
     /// at 65536 bytes; `none` means absent or complete.
     read: func(id: u32, offset: u32, len: u32) -> option<list<u8>>;

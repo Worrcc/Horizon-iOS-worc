@@ -1988,6 +1988,7 @@ dependencies = [
  "wasmprinter",
  "wasmtime",
  "wat",
+ "webpki-roots 0.26.11",
  "wit-component",
  "wit-parser",
  "zip",

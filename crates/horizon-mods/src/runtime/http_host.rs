@@ -4,7 +4,7 @@
 //! on its own event thread, from [`Mods::deliver_http`].
 use super::*;
 use bindings::horizon::mods::http::{HttpError, HttpOutcome, HttpResponse};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::error::Error as _;
 use std::io::{self, Read};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
@@ -12,6 +12,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use ureq::rustls::{
+    self, ClientConfig,
+    pki_types::{CertificateDer, PrivateKeyDer},
+};
 
 mod bindings {
     wasmtime::component::bindgen!({
@@ -36,6 +40,18 @@ const CACHE_BYTES: usize = 16 << 20;
 const MAX_AGE: std::ops::RangeInclusive<u32> = 30..=3600;
 const CONNECT: Duration = Duration::from_secs(5);
 const TOTAL: Duration = Duration::from_secs(20);
+/// Legacy `fetch` header cap; API 77 `send` allows twice as many.
+const MAX_HEADERS_FETCH: usize = 32;
+const MAX_HEADERS_SEND: usize = 64;
+const MAX_HEADER_BYTES: usize = 16 << 10;
+const MAX_BODY: usize = 1 << 20;
+const MAX_METHOD: usize = 32;
+const MAX_REDIRECTS: u32 = 10;
+const DEFAULT_REDIRECTS: u32 = 5;
+const MAX_TLS_ROOTS: usize = 16;
+const MAX_TLS_CHAIN: usize = 8;
+const MAX_TLS_ITEM: usize = 64 << 10;
+const MAX_TLS_TOTAL: usize = 256 << 10;
 
 /// What the transport hands back before the body checks.
 pub struct RawResponse {
@@ -43,6 +59,8 @@ pub struct RawResponse {
     pub gzip: bool,
     /// Wire bytes, read up to one past `BODY_CAP` so an oversize body shows.
     pub wire: Vec<u8>,
+    /// A 3xx `Location` header, followed only by validated HTTPS targets.
+    pub location: Option<String>,
 }
 
 /// Test seam: replaces the network so caps and decoding still run. `None`
@@ -55,6 +73,60 @@ pub fn set_http_fetcher(fetcher: Option<Fetcher>) {
     *FETCHER.lock().unwrap_or_else(|e| e.into_inner()) = fetcher;
 }
 
+/// The validated request an API 77 seam sees: method, URL, checked headers and body.
+pub struct HttpRequest {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Option<Vec<u8>>,
+}
+
+/// A request-aware test seam (API 77) for methods, headers and redirects.
+pub type RequestFetcher = fn(&HttpRequest) -> Option<RawResponse>;
+static REQUEST_FETCHER: Mutex<Option<RequestFetcher>> = Mutex::new(None);
+
+#[doc(hidden)]
+pub fn set_http_request_fetcher(fetcher: Option<RequestFetcher>) {
+    *REQUEST_FETCHER.lock().unwrap_or_else(|e| e.into_inner()) = fetcher;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RedirectPolicy {
+    None,
+    ListedHosts,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TlsVersion {
+    Tls12,
+    Tls13,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct TlsOptions {
+    extra_roots: Vec<Vec<u8>>,
+    client_certificate: Vec<Vec<u8>>,
+    client_key: Option<Vec<u8>>,
+    min_version: Option<TlsVersion>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RequestOptions {
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: Option<Vec<u8>>,
+    redirects: RedirectPolicy,
+    max_redirects: u32,
+    tls: Option<TlsOptions>,
+    max_headers: usize,
+}
+
+struct ValidatedHeaders {
+    forward: Vec<(String, String)>,
+    accept_gzip: bool,
+}
+
 struct Job {
     id: u32,
     url: String,
@@ -62,6 +134,11 @@ struct Job {
     headers: Vec<(String, String)>,
     body: Option<Vec<u8>>,
     max_age: u32,
+    allow: Vec<String>,
+    redirects: RedirectPolicy,
+    max_redirects: u32,
+    tls: Option<Arc<ClientConfig>>,
+    accept_gzip: bool,
     cancel: Arc<AtomicBool>,
     budget: Arc<Budget>,
     reply: Sender<Done>,
@@ -143,6 +220,11 @@ fn worker() -> &'static Sender<Job> {
                                 &job.headers,
                                 job.body.as_deref(),
                                 allowance,
+                                &job.allow,
+                                job.redirects,
+                                job.max_redirects,
+                                job.tls.as_ref(),
+                                job.accept_gzip,
                             )
                         }))
                         .unwrap_or_else(|_| Fetched::failed(HttpError::Offline));
@@ -165,9 +247,22 @@ fn worker() -> &'static Sender<Job> {
 
 #[cfg(test)]
 fn fetch(url: &str, cancel: &AtomicBool, allowance: u64) -> Fetched {
-    fetch_request(url, cancel, "GET", &[], None, allowance)
+    fetch_request(
+        url,
+        cancel,
+        "GET",
+        &[],
+        None,
+        allowance,
+        &["example.com".to_owned()],
+        RedirectPolicy::ListedHosts,
+        DEFAULT_REDIRECTS,
+        None,
+        true,
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fetch_request(
     url: &str,
     cancel: &AtomicBool,
@@ -175,28 +270,168 @@ fn fetch_request(
     headers: &[(String, String)],
     body: Option<&[u8]>,
     allowance: u64,
+    allow: &[String],
+    redirects: RedirectPolicy,
+    max_redirects: u32,
+    tls: Option<&Arc<ClientConfig>>,
+    accept_gzip: bool,
 ) -> Fetched {
-    let seam = *FETCHER.lock().unwrap_or_else(|e| e.into_inner());
-    let raw = match seam {
-        Some(f) => match f(url) {
-            Some(raw) => raw,
-            None => return Fetched::failed(HttpError::Offline),
-        },
-        None => match fetch_net(url, cancel, method, headers, body, allowance) {
-            Ok(raw) => raw,
-            Err((e, wire)) => return Fetched { wire, body: Err(e) },
-        },
-    };
-    let wire = raw.wire.len() as u64;
-    if wire > allowance {
-        return Fetched {
-            wire: allowance + 1,
-            body: Err(HttpError::BudgetExhausted),
+    let mut url = url.to_owned();
+    let mut method = method.to_owned();
+    let mut headers = headers.to_vec();
+    let mut body = body.map(<[u8]>::to_vec);
+    let mut visited = HashSet::new();
+    visited.insert(url.clone());
+    let mut hops = 0u32;
+    let mut total_wire = 0u64;
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Fetched {
+                wire: total_wire,
+                body: Err(HttpError::Cancelled),
+            };
+        }
+        let request_seam = *REQUEST_FETCHER.lock().unwrap_or_else(|e| e.into_inner());
+        let legacy_seam = *FETCHER.lock().unwrap_or_else(|e| e.into_inner());
+        let raw = if let Some(f) = request_seam {
+            let request = HttpRequest {
+                method: method.clone(),
+                url: url.clone(),
+                headers: headers.clone(),
+                body: body.clone(),
+            };
+            match f(&request) {
+                Some(raw) => raw,
+                None => {
+                    return Fetched {
+                        wire: total_wire,
+                        body: Err(HttpError::Offline),
+                    };
+                }
+            }
+        } else if let Some(f) = legacy_seam {
+            match f(&url) {
+                Some(raw) => raw,
+                None => {
+                    return Fetched {
+                        wire: total_wire,
+                        body: Err(HttpError::Offline),
+                    };
+                }
+            }
+        } else {
+            let request = NetRequest {
+                url: &url,
+                method: &method,
+                headers: &headers,
+                body: body.as_deref(),
+                accept_gzip,
+                tls,
+            };
+            match fetch_net(&request, cancel, allowance.saturating_sub(total_wire)) {
+                Ok(raw) => raw,
+                Err((e, wire)) => {
+                    return Fetched {
+                        wire: total_wire + wire,
+                        body: Err(e),
+                    };
+                }
+            }
         };
-    }
-    Fetched {
-        wire,
-        body: decode(raw),
+        total_wire = total_wire.saturating_add(raw.wire.len() as u64);
+        if total_wire > allowance {
+            return Fetched {
+                wire: allowance + 1,
+                body: Err(HttpError::BudgetExhausted),
+            };
+        }
+        if matches!(raw.status, 301 | 302 | 303 | 307 | 308) {
+            let Some(location) = raw.location.as_deref() else {
+                return Fetched {
+                    wire: total_wire,
+                    body: decode(raw),
+                };
+            };
+            if redirects == RedirectPolicy::None
+                || max_redirects == 0
+                || hops >= max_redirects.min(MAX_REDIRECTS)
+            {
+                return Fetched {
+                    wire: total_wire,
+                    body: Err(bad_status(raw.status)),
+                };
+            }
+            let base = match url::Url::parse(&url) {
+                Ok(u) => u,
+                Err(_) => {
+                    return Fetched {
+                        wire: total_wire,
+                        body: Err(HttpError::InvalidUrl),
+                    };
+                }
+            };
+            let joined = match base.join(location.trim()) {
+                Ok(u) => u,
+                Err(_) => {
+                    return Fetched {
+                        wire: total_wire,
+                        body: Err(HttpError::InvalidUrl),
+                    };
+                }
+            };
+            let next = match check_url(joined.as_str(), allow) {
+                Ok(u) => u,
+                Err(e) => {
+                    return Fetched {
+                        wire: total_wire,
+                        body: Err(e),
+                    };
+                }
+            };
+            if !visited.insert(next.clone()) {
+                return Fetched {
+                    wire: total_wire,
+                    body: Err(bad_status(raw.status)),
+                };
+            }
+            let old_host = base.host_str().unwrap_or("").to_ascii_lowercase();
+            let new_host = url::Url::parse(&next)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+                .unwrap_or_default();
+            let drops_body = raw.status == 303
+                || matches!(raw.status, 301 | 302) && method.eq_ignore_ascii_case("POST");
+            if drops_body {
+                if !(raw.status == 303 && method.eq_ignore_ascii_case("HEAD")) {
+                    method = "GET".to_owned();
+                }
+                body = None;
+                headers.retain(|(name, _)| {
+                    !matches!(
+                        name.to_ascii_lowercase().as_str(),
+                        "content-type"
+                            | "content-length"
+                            | "content-encoding"
+                            | "transfer-encoding"
+                    )
+                });
+            }
+            if old_host != new_host {
+                headers.retain(|(name, _)| {
+                    !matches!(
+                        name.to_ascii_lowercase().as_str(),
+                        "authorization" | "cookie" | "proxy-authorization"
+                    )
+                });
+            }
+            url = next;
+            hops += 1;
+            continue;
+        }
+        return Fetched {
+            wire: total_wire,
+            body: decode(raw),
+        };
     }
 }
 
@@ -261,19 +496,219 @@ fn bad_status(code: u16) -> HttpError {
     }
 }
 
+fn is_tchar(b: u8) -> bool {
+    b.is_ascii_alphanumeric()
+        || matches!(
+            b,
+            b'!' | b'#'
+                | b'$'
+                | b'%'
+                | b'&'
+                | b'\''
+                | b'*'
+                | b'+'
+                | b'-'
+                | b'.'
+                | b'^'
+                | b'_'
+                | b'`'
+                | b'|'
+                | b'~'
+        )
+}
+
+fn check_method(method: &str) -> Result<(), HttpError> {
+    if method.is_empty()
+        || method.len() > MAX_METHOD
+        || !method.bytes().all(is_tchar)
+        || method.eq_ignore_ascii_case("CONNECT")
+    {
+        return Err(HttpError::InvalidUrl);
+    }
+    Ok(())
+}
+
+/// Applies the header policy for both legacy `fetch` (32) and API 77 `send` (64).
+/// Transport authority is never guest-controlled: Host must name the URL host,
+/// Content-Length must match the body, Accept-Encoding may only ask for gzip or
+/// identity, and framing/hop-by-hop headers are refused. Application headers
+/// such as Authorization, Cookie and User-Agent pass through; redirect handling
+/// strips credentials when the host changes.
+fn validate_headers(
+    url: &str,
+    body: Option<&[u8]>,
+    headers: Vec<(String, String)>,
+    max_headers: usize,
+) -> Result<ValidatedHeaders, HttpError> {
+    if headers.len() > max_headers {
+        return Err(HttpError::TooLarge);
+    }
+    let parsed = url::Url::parse(url).map_err(|_| HttpError::InvalidUrl)?;
+    let expected_host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    let expected_len = body.map_or(0, |b| b.len() as u64);
+    let mut forward = Vec::new();
+    let mut total = 0usize;
+    let mut accept_gzip = true;
+    let mut saw_accept_encoding = false;
+    let mut saw_host = false;
+    let mut saw_length = false;
+    for (name, value) in headers {
+        if name.is_empty()
+            || name.len() > 256
+            || !name.bytes().all(is_tchar)
+            || value.len() > 4096
+            || value.bytes().any(|b| (b < 0x20 && b != b'\t') || b == 0x7f)
+        {
+            return Err(HttpError::InvalidUrl);
+        }
+        total += name.len() + value.len();
+        if total > MAX_HEADER_BYTES {
+            return Err(HttpError::TooLarge);
+        }
+        let lower = name.to_ascii_lowercase();
+        match lower.as_str() {
+            "host" => {
+                if saw_host {
+                    return Err(HttpError::InvalidUrl);
+                }
+                saw_host = true;
+                let value = value.trim();
+                let ok = match value.rsplit_once(':') {
+                    Some((host, port)) => {
+                        port == "443" && host.eq_ignore_ascii_case(&expected_host)
+                    }
+                    None => value.eq_ignore_ascii_case(&expected_host),
+                };
+                if !ok {
+                    return Err(HttpError::InvalidUrl);
+                }
+            }
+            "content-length" => {
+                if saw_length {
+                    return Err(HttpError::InvalidUrl);
+                }
+                saw_length = true;
+                let declared: u64 = value.trim().parse().map_err(|_| HttpError::InvalidUrl)?;
+                if declared != expected_len {
+                    return Err(HttpError::InvalidUrl);
+                }
+            }
+            "accept-encoding" => {
+                let mut gzip = false;
+                for part in value.split(',') {
+                    let token = part
+                        .split(';')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_ascii_lowercase();
+                    match token.as_str() {
+                        "gzip" | "x-gzip" | "*" => gzip = true,
+                        "identity" => {}
+                        _ => return Err(HttpError::InvalidUrl),
+                    }
+                }
+                if saw_accept_encoding {
+                    accept_gzip &= gzip;
+                } else {
+                    accept_gzip = gzip;
+                    saw_accept_encoding = true;
+                }
+            }
+            "transfer-encoding"
+            | "connection"
+            | "keep-alive"
+            | "upgrade"
+            | "te"
+            | "trailer"
+            | "proxy-connection"
+            | "proxy-authorization" => return Err(HttpError::InvalidUrl),
+            _ => forward.push((name, value)),
+        }
+    }
+    Ok(ValidatedHeaders {
+        forward,
+        accept_gzip,
+    })
+}
+
+fn validate_tls(options: &TlsOptions) -> Result<Arc<ClientConfig>, HttpError> {
+    if options.extra_roots.len() > MAX_TLS_ROOTS || options.client_certificate.len() > MAX_TLS_CHAIN
+    {
+        return Err(HttpError::TooLarge);
+    }
+    let total = options
+        .extra_roots
+        .iter()
+        .chain(options.client_certificate.iter())
+        .map(Vec::len)
+        .sum::<usize>()
+        + options.client_key.as_ref().map_or(0, Vec::len);
+    if total > MAX_TLS_TOTAL
+        || options
+            .extra_roots
+            .iter()
+            .chain(options.client_certificate.iter())
+            .any(|c| c.len() > MAX_TLS_ITEM)
+        || options
+            .client_key
+            .as_ref()
+            .is_some_and(|k| k.len() > MAX_TLS_ITEM)
+    {
+        return Err(HttpError::TooLarge);
+    }
+    let mut roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    for root in &options.extra_roots {
+        roots
+            .add(CertificateDer::from(root.clone()))
+            .map_err(|_| HttpError::TlsFailed)?;
+    }
+    let versions: &[&'static rustls::SupportedProtocolVersion] = match options.min_version {
+        Some(TlsVersion::Tls13) => &[&rustls::version::TLS13],
+        Some(TlsVersion::Tls12) | None => &[&rustls::version::TLS12, &rustls::version::TLS13],
+    };
+    let builder =
+        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_protocol_versions(versions)
+            .map_err(|_| HttpError::TlsFailed)?
+            .with_root_certificates(roots);
+    let config = match (&options.client_certificate, &options.client_key) {
+        (certs, None) if certs.is_empty() => builder.with_no_client_auth(),
+        (certs, Some(key)) if !certs.is_empty() => {
+            let chain: Vec<CertificateDer<'static>> =
+                certs.iter().cloned().map(CertificateDer::from).collect();
+            let key = PrivateKeyDer::try_from(key.clone()).map_err(|_| HttpError::TlsFailed)?;
+            builder
+                .with_client_auth_cert(chain, key)
+                .map_err(|_| HttpError::TlsFailed)?
+        }
+        _ => return Err(HttpError::TlsFailed),
+    };
+    Ok(Arc::new(config))
+}
+
+struct NetRequest<'a> {
+    url: &'a str,
+    method: &'a str,
+    headers: &'a [(String, String)],
+    body: Option<&'a [u8]>,
+    accept_gzip: bool,
+    tls: Option<&'a Arc<ClientConfig>>,
+}
+
 /// The error side carries the wire bytes already read, so they still cost budget.
 fn fetch_net(
-    url: &str,
+    request: &NetRequest<'_>,
     cancel: &AtomicBool,
-    method: &str,
-    headers: &[(String, String)],
-    body: Option<&[u8]>,
     allowance: u64,
 ) -> Result<RawResponse, (HttpError, u64)> {
     let blocked = Arc::new(AtomicBool::new(false));
     let seen = blocked.clone();
-    let agent = ureq::AgentBuilder::new()
+    let mut builder = ureq::AgentBuilder::new()
         .redirects(0)
+        .https_only(true)
         .timeout_connect(CONNECT)
         .timeout(TOTAL)
         .resolver(move |netloc: &str| -> io::Result<Vec<SocketAddr>> {
@@ -287,19 +722,34 @@ fn fetch_net(
                 ));
             }
             Ok(addrs)
-        })
-        .build();
-    let mut request = agent
-        .request(method, url)
-        .set("Accept-Encoding", "gzip")
-        .set("User-Agent", "horizon-mods");
-    for (name, value) in headers {
-        request = request.set(name, value);
+        });
+    if let Some(tls) = request.tls {
+        builder = builder.tls_config(tls.clone());
     }
-    let resp = match if let Some(body) = body {
-        request.send_bytes(body)
+    let agent = builder.build();
+    let mut req = agent.request(request.method, request.url);
+    req = req.set(
+        "Accept-Encoding",
+        if request.accept_gzip {
+            "gzip"
+        } else {
+            "identity"
+        },
+    );
+    if !request
+        .headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
+    {
+        req = req.set("User-Agent", "horizon-mods");
+    }
+    for (name, value) in request.headers {
+        req = req.set(name, value);
+    }
+    let resp = match if let Some(body) = request.body {
+        req.send_bytes(body)
     } else {
-        request.call()
+        req.call()
     } {
         Ok(resp) => resp,
         Err(ureq::Error::Status(code, _)) => return Err((bad_status(code), 0)),
@@ -313,15 +763,17 @@ fn fetch_net(
         }
     };
     let status = resp.status();
+    let location = resp.header("Location").map(str::to_owned);
     let gzip = resp
         .header("Content-Encoding")
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("gzip"));
-    // A 3xx (redirects are off) or 1xx is a refusal: its body is never read.
+    // A 3xx (handled by fetch_request) or 1xx is a refusal: its body is never read.
     if !(200..300).contains(&status) {
         return Ok(RawResponse {
             status,
             gzip: false,
             wire: Vec::new(),
+            location,
         });
     }
     let mut wire = Vec::new();
@@ -332,7 +784,12 @@ fn fetch_net(
         HttpError::TooLarge
     };
     match read_capped(resp.into_reader(), cancel, &mut wire, cap, over_cap) {
-        Ok(()) => Ok(RawResponse { status, gzip, wire }),
+        Ok(()) => Ok(RawResponse {
+            status,
+            gzip,
+            wire,
+            location: None,
+        }),
         Err(e) => Err((e, wire.len() as u64)),
     }
 }
@@ -493,11 +950,49 @@ impl HttpState {
         headers: Vec<(String, String)>,
         body: Option<Vec<u8>>,
     ) -> Result<u32, HttpError> {
+        self.request_extended(
+            RequestOptions {
+                method: method.to_owned(),
+                url: url.to_owned(),
+                headers,
+                body,
+                redirects: RedirectPolicy::ListedHosts,
+                max_redirects: DEFAULT_REDIRECTS,
+                tls: None,
+                max_headers: MAX_HEADERS_FETCH,
+            },
+            max_age,
+        )
+    }
+
+    fn request_extended(
+        &mut self,
+        options: RequestOptions,
+        max_age: u32,
+    ) -> Result<u32, HttpError> {
         if self.pending.len() >= MAX_PENDING {
             return Err(HttpError::QueueFull);
         }
-        let url = check_url(url, &self.allow)?;
-        let url = url.as_str();
+        let url = check_url(&options.url, &self.allow)?;
+        check_method(&options.method)?;
+        if options.body.as_ref().is_some_and(|b| b.len() > MAX_BODY) {
+            return Err(HttpError::TooLarge);
+        }
+        if options.method.eq_ignore_ascii_case("GET")
+            && options.body.as_ref().is_some_and(|b| !b.is_empty())
+        {
+            return Err(HttpError::InvalidUrl);
+        }
+        let headers = validate_headers(
+            &url,
+            options.body.as_deref(),
+            options.headers,
+            options.max_headers,
+        )?;
+        let tls = match &options.tls {
+            Some(tls) => Some(validate_tls(tls)?),
+            None => None,
+        };
         let max_age = if max_age == 0 {
             0
         } else {
@@ -512,19 +1007,20 @@ impl HttpState {
         };
         let cancel = Arc::new(AtomicBool::new(false));
         let fresh = Duration::from_secs(u64::from(max_age));
-        let cacheable = method == "GET" && headers.is_empty() && body.is_none();
+        let cacheable =
+            options.method == "GET" && headers.forward.is_empty() && options.body.is_none();
         let hit = self
             .cache
             .iter()
             .find(|(u, at, _)| {
-                cacheable && max_age > 0 && u == url && now.duration_since(*at) < fresh
+                cacheable && max_age > 0 && u == &url && now.duration_since(*at) < fresh
             })
             .map(|(_, _, body)| body.clone());
         if let Some(body) = hit {
             // A cache hit costs no budget or rate; it answers on the next tick.
             let done = Done {
                 id,
-                url: url.to_owned(),
+                url: url.clone(),
                 max_age,
                 cached: true,
                 outcome: Ok(body),
@@ -543,11 +1039,16 @@ impl HttpState {
         worker()
             .send(Job {
                 id,
-                url: url.to_owned(),
-                method: method.to_owned(),
-                headers,
-                body,
+                url: url.clone(),
+                method: options.method,
+                headers: headers.forward,
+                body: options.body,
                 max_age,
+                allow: self.allow.clone(),
+                redirects: options.redirects,
+                max_redirects: options.max_redirects.min(MAX_REDIRECTS),
+                tls,
+                accept_gzip: headers.accept_gzip,
                 cancel: cancel.clone(),
                 budget: self.budget.clone(),
                 reply: self.tx.clone(),
@@ -701,40 +1202,49 @@ impl bindings::horizon::mods::http::Host for State {
             bindings::horizon::mods::http::Method::Post => "POST",
             bindings::horizon::mods::http::Method::Put => "PUT",
         };
-        if request.headers.len() > 32
-            || request.headers.iter().any(|(n, v)| {
-                n.is_empty()
-                    || n.len() > 256
-                    || v.len() > 4096
-                    || n.bytes().any(|b| !b.is_ascii_alphanumeric() && b != b'-')
-                    || v.bytes().any(|b| b.is_ascii_control())
-                    || matches!(
-                        n.to_ascii_lowercase().as_str(),
-                        "host"
-                            | "authorization"
-                            | "cookie"
-                            | "content-length"
-                            | "transfer-encoding"
-                            | "accept-encoding"
-                            | "connection"
-                            | "proxy-authorization"
-                            | "proxy-connection"
-                            | "user-agent"
-                    )
-            })
-            || request.body.as_ref().is_some_and(|b| b.len() > 1 << 20)
-        {
-            return Err(HttpError::TooLarge);
-        }
-        if method == "GET" && request.body.as_ref().is_some_and(|b| !b.is_empty()) {
-            return Err(HttpError::InvalidUrl);
-        }
         let id = self.http.request_full(
             &request.url,
             max_age_seconds,
             method,
             request.headers,
             request.body,
+        )?;
+        self.http.chunked.insert(id);
+        Ok(id)
+    }
+
+    fn send(
+        &mut self,
+        request: bindings::horizon::mods::http::SendRequest,
+        max_age_seconds: u32,
+    ) -> Result<u32, HttpError> {
+        let redirects = match request.redirects {
+            bindings::horizon::mods::http::RedirectPolicy::None => RedirectPolicy::None,
+            bindings::horizon::mods::http::RedirectPolicy::ListedHosts => {
+                RedirectPolicy::ListedHosts
+            }
+        };
+        let tls = request.tls.map(|tls| TlsOptions {
+            extra_roots: tls.extra_roots,
+            client_certificate: tls.client_certificate,
+            client_key: tls.client_key,
+            min_version: tls.min_version.map(|v| match v {
+                bindings::horizon::mods::http::TlsVersion::Tls12 => TlsVersion::Tls12,
+                bindings::horizon::mods::http::TlsVersion::Tls13 => TlsVersion::Tls13,
+            }),
+        });
+        let id = self.http.request_extended(
+            RequestOptions {
+                method: request.method,
+                url: request.url,
+                headers: request.headers,
+                body: request.body,
+                redirects,
+                max_redirects: request.max_redirects,
+                tls,
+                max_headers: MAX_HEADERS_SEND,
+            },
+            max_age_seconds,
         )?;
         self.http.chunked.insert(id);
         Ok(id)
@@ -754,6 +1264,9 @@ impl Mods {
                 None => continue,
             };
             for (id, outcome) in ready {
+                if self.entries[i].run.is_none() {
+                    break;
+                }
                 let (chunked, response) = {
                     let run = self.entries[i].run.as_mut().expect("run remains loaded");
                     (
@@ -828,7 +1341,7 @@ impl Mods {
                 self.call(i, FUEL_EVENT, |run| {
                     chunk.call(&mut run.store, (id, offset, data, done))
                 });
-                if delivered >= 1 << 20 {
+                if self.entries[i].run.is_none() || delivered >= 1 << 20 {
                     break;
                 }
             }
@@ -848,6 +1361,7 @@ mod tests {
             status: 200,
             gzip: false,
             wire: b"hi".to_vec(),
+            location: None,
         })
     }
 
@@ -860,6 +1374,7 @@ mod tests {
             status: 200,
             gzip: true,
             wire: GZ.get()?.clone(),
+            location: None,
         })
     }
 
@@ -1071,6 +1586,7 @@ mod tests {
                 status: 200,
                 gzip: false,
                 wire: vec![0; (BODY_CAP + 1) as usize],
+                location: None,
             })
         }));
         assert!(matches!(
@@ -1082,6 +1598,7 @@ mod tests {
                 status: 503,
                 gzip: false,
                 wire: Vec::new(),
+                location: None,
             })
         }));
         assert!(matches!(
@@ -1147,7 +1664,12 @@ mod tests {
     }
 
     fn raw(status: u16, gzip: bool, wire: Vec<u8>) -> RawResponse {
-        RawResponse { status, gzip, wire }
+        RawResponse {
+            status,
+            gzip,
+            wire,
+            location: None,
+        }
     }
 
     #[test]
@@ -1554,5 +2076,591 @@ mod tests {
         ));
         assert!(state.streams.is_empty());
         assert!(state.stream_offsets.is_empty());
+    }
+
+    struct SeamCleanup;
+    impl Drop for SeamCleanup {
+        fn drop(&mut self) {
+            set_http_fetcher(None);
+            set_http_request_fetcher(None);
+        }
+    }
+
+    fn fetch_with_seam(
+        url: &str,
+        method: &str,
+        headers: &[(String, String)],
+        body: Option<&[u8]>,
+        allow: &[String],
+        redirects: RedirectPolicy,
+        max_redirects: u32,
+        allowance: u64,
+    ) -> Fetched {
+        fetch_request(
+            url,
+            &NO,
+            method,
+            headers,
+            body,
+            allowance,
+            allow,
+            redirects,
+            max_redirects,
+            None,
+            true,
+        )
+    }
+
+    fn redirect(status: u16, location: &str) -> RawResponse {
+        RawResponse {
+            status,
+            gzip: false,
+            wire: Vec::new(),
+            location: Some(location.to_owned()),
+        }
+    }
+
+    fn ok_body(body: &str) -> RawResponse {
+        RawResponse {
+            status: 200,
+            gzip: false,
+            wire: body.as_bytes().to_vec(),
+            location: None,
+        }
+    }
+
+    fn same_host_redirect(req: &HttpRequest) -> Option<RawResponse> {
+        match req.url.as_str() {
+            "https://example.com/start" => Some(redirect(307, "/next")),
+            "https://example.com/next" => {
+                let auth = req
+                    .headers
+                    .iter()
+                    .find(|(n, _)| n.eq_ignore_ascii_case("authorization"))
+                    .map(|(_, v)| v.as_str())
+                    .unwrap_or("");
+                Some(ok_body(&format!(
+                    "{}|{}|{}",
+                    req.method,
+                    auth,
+                    req.body.as_ref().map_or(0, Vec::len)
+                )))
+            }
+            _ => None,
+        }
+    }
+
+    fn cross_host_redirect(req: &HttpRequest) -> Option<RawResponse> {
+        match req.url.as_str() {
+            "https://example.com/start" => Some(redirect(302, "https://other.com/next")),
+            "https://other.com/next" => {
+                let has = |wanted: &str| {
+                    req.headers
+                        .iter()
+                        .any(|(n, _)| n.eq_ignore_ascii_case(wanted))
+                };
+                Some(ok_body(&format!(
+                    "{}|{}|{}|{}",
+                    req.method,
+                    has("authorization"),
+                    has("cookie"),
+                    req.body.is_some()
+                )))
+            }
+            _ => None,
+        }
+    }
+
+    fn unlisted_redirect(req: &HttpRequest) -> Option<RawResponse> {
+        match req.url.as_str() {
+            "https://example.com/start" => Some(redirect(302, "https://evil.com/x")),
+            _ => Some(ok_body("unexpected")),
+        }
+    }
+
+    fn downgrade_redirect(req: &HttpRequest) -> Option<RawResponse> {
+        match req.url.as_str() {
+            "https://example.com/start" => Some(redirect(302, "http://example.com/x")),
+            _ => Some(ok_body("unexpected")),
+        }
+    }
+
+    fn loop_redirect(req: &HttpRequest) -> Option<RawResponse> {
+        match req.url.as_str() {
+            "https://example.com/a" => Some(redirect(302, "/b")),
+            "https://example.com/b" => Some(redirect(302, "/a")),
+            _ => None,
+        }
+    }
+
+    fn chain_redirect(req: &HttpRequest) -> Option<RawResponse> {
+        let n: u32 = req
+            .url
+            .rsplit('/')
+            .next()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(99);
+        if n < 5 {
+            Some(redirect(302, &format!("/{}", n + 1)))
+        } else {
+            Some(ok_body("end"))
+        }
+    }
+
+    fn wire_redirect(req: &HttpRequest) -> Option<RawResponse> {
+        match req.url.as_str() {
+            "https://example.com/start" => Some(RawResponse {
+                status: 307,
+                gzip: false,
+                wire: vec![0; 50],
+                location: Some("/next".to_owned()),
+            }),
+            "https://example.com/next" => Some(RawResponse {
+                status: 200,
+                gzip: false,
+                wire: vec![0; 50],
+                location: None,
+            }),
+            _ => None,
+        }
+    }
+
+    fn echo_request(req: &HttpRequest) -> Option<RawResponse> {
+        let headers = req
+            .headers
+            .iter()
+            .map(|(n, v)| format!("{n}={v}"))
+            .collect::<Vec<_>>()
+            .join(";");
+        Some(ok_body(&format!(
+            "{}|{}|{}",
+            req.method,
+            headers,
+            req.body.as_ref().map_or(0, Vec::len)
+        )))
+    }
+
+    #[test]
+    fn redirects_stay_on_listed_https_hosts_and_keep_or_strip_request_parts() {
+        let _g = SEAM.lock().unwrap_or_else(|e| e.into_inner());
+        let _clean = SeamCleanup;
+        set_http_fetcher(None);
+        set_http_request_fetcher(Some(same_host_redirect));
+        let headers = vec![("Authorization".to_owned(), "Bearer t".to_owned())];
+        let body = vec![1, 2, 3];
+        let f = fetch_with_seam(
+            "https://example.com/start",
+            "PATCH",
+            &headers,
+            Some(&body),
+            &allow(),
+            RedirectPolicy::ListedHosts,
+            5,
+            WIRE_BUDGET,
+        );
+        assert_eq!(f.body.unwrap(), b"PATCH|Bearer t|3");
+
+        set_http_request_fetcher(Some(cross_host_redirect));
+        let headers = vec![
+            ("Authorization".to_owned(), "Bearer t".to_owned()),
+            ("Cookie".to_owned(), "session=1".to_owned()),
+        ];
+        let other = vec!["example.com".to_owned(), "other.com".to_owned()];
+        let f = fetch_with_seam(
+            "https://example.com/start",
+            "POST",
+            &headers,
+            Some(&body),
+            &other,
+            RedirectPolicy::ListedHosts,
+            5,
+            WIRE_BUDGET,
+        );
+        assert_eq!(f.body.unwrap(), b"GET|false|false|false");
+
+        set_http_request_fetcher(Some(unlisted_redirect));
+        let f = fetch_with_seam(
+            "https://example.com/start",
+            "GET",
+            &[],
+            None,
+            &allow(),
+            RedirectPolicy::ListedHosts,
+            5,
+            WIRE_BUDGET,
+        );
+        assert!(matches!(f.body, Err(HttpError::HostNotListed)));
+
+        set_http_request_fetcher(Some(downgrade_redirect));
+        let f = fetch_with_seam(
+            "https://example.com/start",
+            "GET",
+            &[],
+            None,
+            &allow(),
+            RedirectPolicy::ListedHosts,
+            5,
+            WIRE_BUDGET,
+        );
+        assert!(matches!(f.body, Err(HttpError::InvalidUrl)));
+
+        set_http_request_fetcher(Some(options_redirect));
+        let f = fetch_with_seam(
+            "https://example.com/start",
+            "GET",
+            &[],
+            None,
+            &allow(),
+            RedirectPolicy::None,
+            5,
+            WIRE_BUDGET,
+        );
+        assert!(matches!(f.body, Err(HttpError::BadStatus(302))));
+
+        set_http_request_fetcher(Some(loop_redirect));
+        let f = fetch_with_seam(
+            "https://example.com/a",
+            "GET",
+            &[],
+            None,
+            &allow(),
+            RedirectPolicy::ListedHosts,
+            5,
+            WIRE_BUDGET,
+        );
+        assert!(matches!(f.body, Err(HttpError::BadStatus(302))));
+
+        set_http_request_fetcher(Some(chain_redirect));
+        let f = fetch_with_seam(
+            "https://example.com/0",
+            "GET",
+            &[],
+            None,
+            &allow(),
+            RedirectPolicy::ListedHosts,
+            2,
+            WIRE_BUDGET,
+        );
+        assert!(matches!(f.body, Err(HttpError::BadStatus(302))));
+        let f = fetch_with_seam(
+            "https://example.com/0",
+            "GET",
+            &[],
+            None,
+            &allow(),
+            RedirectPolicy::ListedHosts,
+            5,
+            WIRE_BUDGET,
+        );
+        assert_eq!(f.body.unwrap(), b"end");
+
+        set_http_request_fetcher(Some(wire_redirect));
+        let f = fetch_with_seam(
+            "https://example.com/start",
+            "GET",
+            &[],
+            None,
+            &allow(),
+            RedirectPolicy::ListedHosts,
+            5,
+            80,
+        );
+        assert!(matches!(f.body, Err(HttpError::BudgetExhausted)));
+        set_http_request_fetcher(None);
+    }
+
+    fn options_redirect(req: &HttpRequest) -> Option<RawResponse> {
+        if req.url == "https://example.com/start" {
+            Some(redirect(302, "/next"))
+        } else {
+            Some(ok_body("unexpected"))
+        }
+    }
+
+    #[test]
+    fn method_and_checked_header_rules_are_bounded() {
+        assert!(check_method("PATCH").is_ok());
+        assert!(check_method("DELETE").is_ok());
+        assert!(check_method("M-SEARCH").is_ok());
+        for bad in ["", "CONNECT", "connect", "GET ", "GE/T", "x\ny"] {
+            assert!(
+                matches!(check_method(bad), Err(HttpError::InvalidUrl)),
+                "{bad}"
+            );
+        }
+        assert!(check_method(&"A".repeat(33)).is_err());
+
+        let url = "https://example.com/x";
+        let body = b"abc";
+        let v = validate_headers(
+            url,
+            Some(body),
+            vec![
+                ("Host".into(), "example.com:443".into()),
+                ("Content-Length".into(), "3".into()),
+                ("Authorization".into(), "Bearer t".into()),
+                ("Cookie".into(), "a=b".into()),
+                ("User-Agent".into(), "mine".into()),
+                ("Accept-Encoding".into(), "identity".into()),
+            ],
+            MAX_HEADERS_SEND,
+        )
+        .unwrap();
+        assert!(!v.accept_gzip);
+        let names = v
+            .forward
+            .iter()
+            .map(|(n, _)| n.to_ascii_lowercase())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["authorization", "cookie", "user-agent"]);
+        let gzip = validate_headers(
+            url,
+            None,
+            vec![("Accept-Encoding".into(), "gzip, identity".into())],
+            1,
+        )
+        .unwrap();
+        assert!(gzip.accept_gzip);
+        let invalid = [
+            vec![("Host".into(), "evil.com".into())],
+            vec![
+                ("Host".into(), "example.com".into()),
+                ("Host".into(), "example.com".into()),
+            ],
+            vec![("Content-Length".into(), "2".into())],
+            vec![("Transfer-Encoding".into(), "chunked".into())],
+            vec![("Connection".into(), "close".into())],
+            vec![("Upgrade".into(), "websocket".into())],
+            vec![("Proxy-Authorization".into(), "x".into())],
+            vec![("Accept-Encoding".into(), "br".into())],
+            vec![("Bad Name".into(), "x".into())],
+            vec![("X-Test".into(), "a\r\nb".into())],
+        ];
+        for headers in invalid {
+            assert!(matches!(
+                validate_headers(url, Some(body), headers, MAX_HEADERS_SEND),
+                Err(HttpError::InvalidUrl)
+            ),);
+        }
+        let many = vec![("X-A".to_owned(), "v".to_owned()); MAX_HEADERS_SEND + 1];
+        assert!(matches!(
+            validate_headers(url, None, many, MAX_HEADERS_SEND),
+            Err(HttpError::TooLarge)
+        ));
+        let huge = vec![("X-Big".to_owned(), "v".repeat(4000)); 5];
+        assert!(matches!(
+            validate_headers(url, None, huge, MAX_HEADERS_SEND),
+            Err(HttpError::TooLarge)
+        ));
+    }
+
+    #[test]
+    fn extended_requests_send_checked_headers_and_reject_bad_config_before_work() {
+        let _g = SEAM.lock().unwrap_or_else(|e| e.into_inner());
+        let _clean = SeamCleanup;
+        set_http_fetcher(None);
+        set_http_request_fetcher(Some(echo_request));
+        let mut st = HttpState::new(allow());
+        let id = st
+            .request_extended(
+                RequestOptions {
+                    method: "PATCH".into(),
+                    url: "https://example.com/x".into(),
+                    headers: vec![
+                        ("Host".into(), "example.com".into()),
+                        ("Content-Length".into(), "3".into()),
+                        ("Authorization".into(), "Bearer t".into()),
+                        ("User-Agent".into(), "mine".into()),
+                        ("Accept-Encoding".into(), "identity".into()),
+                        ("Content-Type".into(), "text/plain".into()),
+                    ],
+                    body: Some(b"abc".to_vec()),
+                    redirects: RedirectPolicy::ListedHosts,
+                    max_redirects: 3,
+                    tls: None,
+                    max_headers: MAX_HEADERS_SEND,
+                },
+                0,
+            )
+            .unwrap();
+        let got = settle(&mut st);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].0, id);
+        assert_eq!(
+            got[0].1.clone().ok_body().unwrap(),
+            b"PATCH|Authorization=Bearer t;User-Agent=mine;Content-Type=text/plain|3"
+        );
+        assert!(st.rate.is_empty() || st.rate.len() == 1);
+        st.rate.clear();
+        st.pending.clear();
+
+        let bad = [
+            RequestOptions {
+                method: "CONNECT".into(),
+                url: "https://example.com/x".into(),
+                headers: vec![],
+                body: None,
+                redirects: RedirectPolicy::ListedHosts,
+                max_redirects: 3,
+                tls: None,
+                max_headers: MAX_HEADERS_SEND,
+            },
+            RequestOptions {
+                method: "GET".into(),
+                url: "https://example.com/x".into(),
+                headers: vec![("Host".into(), "evil.com".into())],
+                body: None,
+                redirects: RedirectPolicy::ListedHosts,
+                max_redirects: 3,
+                tls: None,
+                max_headers: MAX_HEADERS_SEND,
+            },
+            RequestOptions {
+                method: "GET".into(),
+                url: "https://example.com/x".into(),
+                headers: vec![],
+                body: None,
+                redirects: RedirectPolicy::ListedHosts,
+                max_redirects: 3,
+                tls: Some(TlsOptions {
+                    extra_roots: vec![vec![0; 32]],
+                    ..Default::default()
+                }),
+                max_headers: MAX_HEADERS_SEND,
+            },
+        ];
+        for options in bad {
+            assert!(st.request_extended(options, 0).is_err());
+        }
+        assert!(st.pending.is_empty());
+        assert!(st.rate.is_empty());
+        set_http_request_fetcher(None);
+    }
+
+    const TEST_TLS_CERT: &[u8] = &[
+        0x30, 0x82, 0x01, 0x94, 0x30, 0x82, 0x01, 0x39, 0xa0, 0x03, 0x02, 0x01, 0x02, 0x02, 0x14,
+        0x49, 0xba, 0x6b, 0xc7, 0xc7, 0xe1, 0x6b, 0x84, 0x68, 0xac, 0x59, 0x2d, 0xc8, 0xee, 0xd5,
+        0x19, 0xf2, 0x2d, 0xd2, 0x5f, 0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04,
+        0x03, 0x02, 0x30, 0x1f, 0x31, 0x1d, 0x30, 0x1b, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x14,
+        0x68, 0x6f, 0x72, 0x69, 0x7a, 0x6f, 0x6e, 0x2d, 0x74, 0x65, 0x73, 0x74, 0x2e, 0x65, 0x78,
+        0x61, 0x6d, 0x70, 0x6c, 0x65, 0x30, 0x1e, 0x17, 0x0d, 0x32, 0x36, 0x31, 0x32, 0x31, 0x38,
+        0x32, 0x32, 0x31, 0x32, 0x33, 0x34, 0x5a, 0x17, 0x0d, 0x33, 0x36, 0x31, 0x32, 0x31, 0x35,
+        0x32, 0x32, 0x31, 0x32, 0x33, 0x34, 0x5a, 0x30, 0x1f, 0x31, 0x1d, 0x30, 0x1b, 0x06, 0x03,
+        0x55, 0x04, 0x03, 0x0c, 0x14, 0x68, 0x6f, 0x72, 0x69, 0x7a, 0x6f, 0x6e, 0x2d, 0x74, 0x65,
+        0x73, 0x74, 0x2e, 0x65, 0x78, 0x61, 0x6d, 0x70, 0x6c, 0x65, 0x30, 0x59, 0x30, 0x13, 0x06,
+        0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d,
+        0x03, 0x01, 0x07, 0x03, 0x42, 0x00, 0x04, 0x90, 0x35, 0xef, 0x1e, 0x3a, 0xce, 0xb9, 0xb5,
+        0x17, 0x0e, 0x60, 0xb4, 0xa0, 0xed, 0x9e, 0x9a, 0x6e, 0x57, 0xa1, 0x47, 0x2d, 0x32, 0x5c,
+        0xaf, 0x10, 0xd0, 0x9d, 0xec, 0xa2, 0x1c, 0xe0, 0xe1, 0x79, 0x8a, 0x77, 0x57, 0x19, 0x0e,
+        0xb2, 0xc8, 0x00, 0x95, 0xb7, 0x02, 0x58, 0x34, 0x7e, 0xec, 0x37, 0x07, 0xa9, 0x44, 0x31,
+        0x49, 0x96, 0xc8, 0xc1, 0xa1, 0x2c, 0x6f, 0x3c, 0x2a, 0x92, 0x39, 0xa3, 0x53, 0x30, 0x51,
+        0x30, 0x1d, 0x06, 0x03, 0x55, 0x1d, 0x0e, 0x04, 0x16, 0x04, 0x14, 0x79, 0x98, 0xfc, 0x81,
+        0x41, 0x61, 0x12, 0xf8, 0xd5, 0x85, 0x7d, 0xde, 0xdc, 0x5f, 0xef, 0xfb, 0xc4, 0x1f, 0x6d,
+        0xa2, 0x30, 0x1f, 0x06, 0x03, 0x55, 0x1d, 0x23, 0x04, 0x18, 0x30, 0x16, 0x80, 0x14, 0x79,
+        0x98, 0xfc, 0x81, 0x41, 0x61, 0x12, 0xf8, 0xd5, 0x85, 0x7d, 0xde, 0xdc, 0x5f, 0xef, 0xfb,
+        0xc4, 0x1f, 0x6d, 0xa2, 0x30, 0x0f, 0x06, 0x03, 0x55, 0x1d, 0x13, 0x01, 0x01, 0xff, 0x04,
+        0x05, 0x30, 0x03, 0x01, 0x01, 0xff, 0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d,
+        0x04, 0x03, 0x02, 0x03, 0x49, 0x00, 0x30, 0x46, 0x02, 0x21, 0x00, 0xfc, 0xa1, 0x9c, 0x5d,
+        0xbf, 0x62, 0x02, 0x29, 0x8c, 0x7c, 0x9d, 0xcb, 0xce, 0xee, 0x2c, 0xc4, 0xfb, 0x3e, 0x3a,
+        0xe3, 0x1e, 0x1b, 0xc5, 0x75, 0x94, 0x2d, 0x1b, 0xf6, 0xd2, 0x55, 0xc5, 0x36, 0x02, 0x21,
+        0x00, 0x82, 0x8f, 0x74, 0xe8, 0xf2, 0x2d, 0x8b, 0x2f, 0x5a, 0xc9, 0xe2, 0x6f, 0x3a, 0x70,
+        0xfa, 0xac, 0xe4, 0xc5, 0x7f, 0x63, 0x6b, 0x4b, 0x81, 0x96, 0xce, 0xf4, 0xc5, 0x98, 0x61,
+        0xc6, 0x77, 0xcf,
+    ];
+    const TEST_TLS_KEY: &[u8] = &[
+        0x30, 0x81, 0x87, 0x02, 0x01, 0x00, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d,
+        0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x04, 0x6d, 0x30,
+        0x6b, 0x02, 0x01, 0x01, 0x04, 0x20, 0xe0, 0x55, 0xf3, 0xd8, 0xe6, 0x67, 0x4e, 0xe8, 0x42,
+        0xdc, 0xd4, 0x48, 0xeb, 0x22, 0x2e, 0xcd, 0xc9, 0x35, 0x0d, 0x0c, 0x39, 0x22, 0x5b, 0x5b,
+        0xd7, 0x00, 0xc6, 0x56, 0x84, 0x19, 0xee, 0x79, 0xa1, 0x44, 0x03, 0x42, 0x00, 0x04, 0x90,
+        0x35, 0xef, 0x1e, 0x3a, 0xce, 0xb9, 0xb5, 0x17, 0x0e, 0x60, 0xb4, 0xa0, 0xed, 0x9e, 0x9a,
+        0x6e, 0x57, 0xa1, 0x47, 0x2d, 0x32, 0x5c, 0xaf, 0x10, 0xd0, 0x9d, 0xec, 0xa2, 0x1c, 0xe0,
+        0xe1, 0x79, 0x8a, 0x77, 0x57, 0x19, 0x0e, 0xb2, 0xc8, 0x00, 0x95, 0xb7, 0x02, 0x58, 0x34,
+        0x7e, 0xec, 0x37, 0x07, 0xa9, 0x44, 0x31, 0x49, 0x96, 0xc8, 0xc1, 0xa1, 0x2c, 0x6f, 0x3c,
+        0x2a, 0x92, 0x39,
+    ];
+
+    fn tls_options(cert: Vec<Vec<u8>>, key: Option<Vec<u8>>, roots: Vec<Vec<u8>>) -> TlsOptions {
+        TlsOptions {
+            extra_roots: roots,
+            client_certificate: cert,
+            client_key: key,
+            min_version: None,
+        }
+    }
+
+    #[test]
+    fn tls_options_add_roots_and_client_auth_without_disabling_verification() {
+        assert!(validate_tls(&TlsOptions::default()).is_ok());
+        assert!(
+            validate_tls(&TlsOptions {
+                min_version: Some(TlsVersion::Tls13),
+                ..Default::default()
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_tls(&TlsOptions {
+                min_version: Some(TlsVersion::Tls12),
+                ..Default::default()
+            })
+            .is_ok()
+        );
+        // A DER root is parsed and added alongside the built-in public roots.
+        assert!(validate_tls(&tls_options(vec![], None, vec![TEST_TLS_CERT.to_vec()])).is_ok());
+        // A matching client certificate chain and key build a rustls client config.
+        assert!(
+            validate_tls(&tls_options(
+                vec![TEST_TLS_CERT.to_vec()],
+                Some(TEST_TLS_KEY.to_vec()),
+                vec![TEST_TLS_CERT.to_vec()]
+            ))
+            .is_ok()
+        );
+        // Invalid certificate bytes, a missing pair half or a malformed key fail closed.
+        assert!(matches!(
+            validate_tls(&tls_options(vec![], None, vec![vec![0; 32]])),
+            Err(HttpError::TlsFailed)
+        ));
+        assert!(matches!(
+            validate_tls(&tls_options(vec![TEST_TLS_CERT.to_vec()], None, vec![])),
+            Err(HttpError::TlsFailed)
+        ));
+        assert!(matches!(
+            validate_tls(&tls_options(vec![], Some(TEST_TLS_KEY.to_vec()), vec![])),
+            Err(HttpError::TlsFailed)
+        ));
+        assert!(matches!(
+            validate_tls(&tls_options(
+                vec![TEST_TLS_CERT.to_vec()],
+                Some(vec![0; 16]),
+                vec![]
+            )),
+            Err(HttpError::TlsFailed)
+        ));
+        assert!(matches!(
+            validate_tls(&tls_options(
+                vec![],
+                None,
+                vec![TEST_TLS_CERT.to_vec(); MAX_TLS_ROOTS + 1]
+            )),
+            Err(HttpError::TooLarge)
+        ));
+        assert!(matches!(
+            validate_tls(&tls_options(vec![], None, vec![vec![0; MAX_TLS_ITEM + 1]])),
+            Err(HttpError::TooLarge)
+        ));
+    }
+
+    trait OutcomeExt {
+        fn ok_body(self) -> Option<Vec<u8>>;
+    }
+    impl OutcomeExt for HttpOutcome {
+        fn ok_body(self) -> Option<Vec<u8>> {
+            match self {
+                HttpOutcome::Ok(r) => Some(r.body),
+                _ => None,
+            }
+        }
     }
 }

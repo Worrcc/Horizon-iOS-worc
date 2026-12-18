@@ -106,6 +106,10 @@
 //! [`client_fx::spawn_particle`], builders in [`client_fx_burst`]), and its mixer sounds
 //! ([`client_fx::register_sound`], [`client_fx::play_sound`], a looping
 //! [`client_fx::set_ambient`] layer).
+//! Level 77 adds [`http::send`] (capability `http`): arbitrary HTTP methods, validated
+//! request headers, bounded redirects on declared HTTPS hosts, and host-controlled TLS
+//! options (extra roots, client certificate and minimum version) without disabling
+//! certificate verification.
 
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded

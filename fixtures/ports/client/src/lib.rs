@@ -2,6 +2,7 @@ use horizon_mod_sdk::{HttpEventOutcome, Mod, Registration, audio_mix, chat, game
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static TRAP_HTTP_RESPONSE: AtomicBool = AtomicBool::new(false);
+static TRAP_HTTP_CHUNK: AtomicBool = AtomicBool::new(false);
 
 struct Client;
 
@@ -20,7 +21,11 @@ impl Mod for Client {
                 .command("client_audio_mix")
                 .command("client_audio_trap")
                 .command("client_http")
-                .command("client_http_trap"),
+                .command("client_http_trap")
+                .command("client_http_chunk")
+                .command("client_http_chunk_trap")
+                .command("client_http_send")
+                .command("client_http_send_bad_tls"),
         ))
     }
 
@@ -82,6 +87,78 @@ impl Mod for Client {
                 TRAP_HTTP_RESPONSE.store(true, Ordering::Relaxed);
                 http::get("https://example.com/result", 0).map_err(|e| format!("{e:?}"))?;
             }
+            "client_http_chunk" => {
+                http::fetch(
+                    &http::Request {
+                        method: http::Method::Post,
+                        url: "https://example.com/chunk".into(),
+                        headers: vec![("Content-Type".into(), "text/plain".into())],
+                        body: Some(b"abc".to_vec()),
+                    },
+                    0,
+                )
+                .map_err(|e| format!("{e:?}"))?;
+            }
+            "client_http_chunk_trap" => {
+                TRAP_HTTP_CHUNK.store(true, Ordering::Relaxed);
+                http::fetch(
+                    &http::Request {
+                        method: http::Method::Get,
+                        url: "https://example.com/chunk".into(),
+                        headers: vec![],
+                        body: None,
+                    },
+                    0,
+                )
+                .map_err(|e| format!("{e:?}"))?;
+            }
+            "client_http_send" => {
+                http::send(
+                    &http::SendRequest {
+                        method: "PATCH".into(),
+                        url: "https://example.com/method".into(),
+                        headers: vec![
+                            ("Authorization".into(), "Bearer guest".into()),
+                            ("User-Agent".into(), "guest-agent".into()),
+                            ("Content-Type".into(), "text/plain".into()),
+                        ],
+                        body: Some(b"payload".to_vec()),
+                        redirects: http::RedirectPolicy::ListedHosts,
+                        max_redirects: 3,
+                        tls: Some(http::TlsOptions {
+                            extra_roots: vec![],
+                            client_certificate: vec![],
+                            client_key: None,
+                            min_version: Some(http::TlsVersion::Tls13),
+                        }),
+                    },
+                    0,
+                )
+                .map_err(|e| format!("{e:?}"))?;
+            }
+            "client_http_send_bad_tls" => {
+                let outcome = http::send(
+                    &http::SendRequest {
+                        method: "GET".into(),
+                        url: "https://example.com/result".into(),
+                        headers: vec![],
+                        body: None,
+                        redirects: http::RedirectPolicy::None,
+                        max_redirects: 0,
+                        tls: Some(http::TlsOptions {
+                            extra_roots: vec![vec![0, 0, 0]],
+                            client_certificate: vec![],
+                            client_key: None,
+                            min_version: None,
+                        }),
+                    },
+                    0,
+                );
+                match outcome {
+                    Ok(_) => chat::show("send accepted bad tls"),
+                    Err(e) => chat::show(&format!("send error {e:?}")),
+                }
+            }
             _ => {}
         }
         Ok(None)
@@ -106,6 +183,19 @@ impl Mod for Client {
                 panic!("fixture HTTP callback trap");
             }
         }
+    }
+
+    fn http_chunk(&mut self, id: u32, from: u32, data: &[u8], done: bool) {
+        if TRAP_HTTP_CHUNK.swap(false, Ordering::Relaxed) {
+            panic!("fixture HTTP chunk callback trap");
+        }
+        let read = http::read(id, from, 64 * 1024).unwrap_or_default();
+        chat::show(&format!(
+            "chunk {id} {from} {} {done} {} {}",
+            data.len(),
+            String::from_utf8_lossy(&read),
+            String::from_utf8_lossy(data)
+        ));
     }
 }
 
