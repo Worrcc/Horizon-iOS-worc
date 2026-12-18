@@ -1326,6 +1326,23 @@ impl Game<'_> {
             r.session.send(packet);
         }
     }
+    fn send_cancellable(&mut self, name: &str, packet: S) {
+        #[cfg(feature = "mods")]
+        let cancelled = {
+            let snapshot = self.mod_snapshot_with(Vec::new());
+            self.mods.mods.set_snapshot(snapshot);
+            self.lend_client_world(false);
+            let cancelled = self.with_mod_container(|mods| mods.messaging_outgoing(name));
+            self.return_client_world();
+            self.show_mod_output();
+            cancelled
+        };
+        #[cfg(feature = "mods")]
+        if cancelled { return; }
+        self.send(packet);
+        #[cfg(feature = "mods")]
+        self.show_mod_output();
+    }
     fn next_sequence(&mut self) -> i32 {
         let r = self.remote.as_mut().expect("remote");
         r.sequence += 1;
@@ -1677,6 +1694,45 @@ impl Game<'_> {
         if !error && !self.chat_received(false, false, sender, Some(chat_type), &mut line) {
             return false;
         }
+        // API 66: the client-chat hook, after the API-55 filters, in load
+        // order. A cancel hides the line (accept_chat still marks it
+        // processed); a replace shows literal text; a trapped or overrunning
+        // mod lets the line show and only stops that mod.
+        #[cfg(feature = "mods")]
+        if !error && self.mods.mods.wants_client_chat() {
+            let registries = self.remote.as_ref().map(|r| Arc::clone(&r.registries));
+            let kind = registries
+                .as_deref()
+                .and_then(|registries| registries.name("minecraft:chat_type", chat_type))
+                .map_or_else(String::new, str::to_owned);
+            let secure = match &trust {
+                ChatTrust::Secure => "secure",
+                ChatTrust::Modified(_) => "modified",
+                ChatTrust::NotSecure => "not-secure",
+                ChatTrust::Error => unreachable!("error lines never reach this hook"),
+            };
+            let message = horizon_mods::ClientChatMessage {
+                sender: horizon_client::save::uuid_text(
+                    horizon_client::lan::playerdata::uuid_ints(sender),
+                ),
+                kind,
+                signed: signature.is_some(),
+                plain: line.plain(),
+                component: line.component().to_string(),
+                narration: narration.clone(),
+                secure: Some(secure.to_owned()),
+            };
+            let decision = self.mods_client_incoming_chat(message);
+            // What the mods said about this line (`send` and `send-command`
+            // queued beside the decision go out at the next output pass).
+            match decision {
+                horizon_mods::ClientChatDecision::Allow => {}
+                horizon_mods::ClientChatDecision::Cancel => return false,
+                horizon_mods::ClientChatDecision::Replace(text) => {
+                    line = horizon_client::text::Text::literal(text);
+                }
+            }
+        }
         let source = horizon_client::chat::ChatSource::Player;
         let shown = self.signed_chat_line(line, source, signature, trust);
         if shown && error {
@@ -1741,7 +1797,7 @@ impl Game<'_> {
 
     /// `ChatListener.messageDelay`: Chat Delay in milliseconds, as Java
     /// truncates it.
-    fn chat_delay_ms(&self) -> i64 {
+    pub(super) fn chat_delay_ms(&self) -> i64 {
         (self.settings.chat_delay * 1000.0) as i64
     }
 
@@ -7446,7 +7502,7 @@ impl Game<'_> {
         };
         let state = self.world.block(pos[0], pos[1], pos[2]);
         self.tutorial_destroy(state, -1.0);
-        self.send(S::PlayerAction(play::PlayerAction {
+        self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
             action: 2,
             pos,
             direction: 0,
@@ -7498,7 +7554,7 @@ impl Game<'_> {
             if !debug_stick {
                 self.predict_break(hit.pos, state, seq);
             }
-            self.send(S::PlayerAction(play::PlayerAction {
+            self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
                 action: 0,
                 pos: hit.pos,
                 direction: face,
@@ -7543,7 +7599,7 @@ impl Game<'_> {
             if let Some((old, _, _)) = aborted {
                 let old_state = self.world.block(old[0], old[1], old[2]);
                 self.tutorial_destroy(old_state, -1.0);
-                self.send(S::PlayerAction(play::PlayerAction {
+                self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
                     action: 2,
                     pos: old,
                     direction: face,
@@ -7551,7 +7607,7 @@ impl Game<'_> {
                 }));
             }
             let seq = self.next_sequence();
-            self.send(S::PlayerAction(play::PlayerAction {
+            self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
                 action: 0,
                 pos: hit.pos,
                 direction: face,
@@ -7596,7 +7652,7 @@ impl Game<'_> {
             if !debug_stick {
                 self.predict_break(pos, state, seq);
             }
-            self.send(S::PlayerAction(play::PlayerAction {
+            self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
                 action: 3,
                 pos,
                 direction: face,
@@ -7613,7 +7669,7 @@ impl Game<'_> {
             self.mining = None;
         } else {
             if last_face != face {
-                self.send(S::PlayerAction(play::PlayerAction {
+                self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
                     action: 1,
                     pos,
                     direction: face,
@@ -7772,7 +7828,7 @@ impl Game<'_> {
             if response.is_none() && hand == Hand::Off && !passes {
                 return false;
             }
-            self.send(S::Interact(play::Interact {
+            self.send_cancellable("interact", S::Interact(play::Interact {
                 id: hit.id,
                 hand: hand_id(hand),
                 location: hit.location,
@@ -7809,7 +7865,7 @@ impl Game<'_> {
             && self.before_block(distance)
         {
             let id = self.mobs[i].id as i32;
-            self.send(S::Interact(play::Interact {
+            self.send_cancellable("interact", S::Interact(play::Interact {
                 id,
                 hand: hand_id(hand),
                 location: [0.0, 1.0, 0.0],
@@ -7946,7 +8002,7 @@ impl Game<'_> {
                 (hit.point[1] - f64::from(hit.pos[1])) as f32,
                 (hit.point[2] - f64::from(hit.pos[2])) as f32,
             ];
-            self.send(S::UseItemOn(play::UseItemOn {
+            self.send_cancellable("use-item-on", S::UseItemOn(play::UseItemOn {
                 hand: hand_id(hand),
                 pos: hit.pos,
                 face: i32::from(face_direction(hit.face)),
@@ -8498,7 +8554,7 @@ impl Game<'_> {
             return false;
         }
         let seq = self.next_sequence();
-        self.send(S::UseItem(play::UseItem {
+        self.send_cancellable("use-item", S::UseItem(play::UseItem {
             hand: hand_id(hand),
             sequence: seq,
             yaw: self.yaw,
@@ -8839,7 +8895,7 @@ impl Game<'_> {
                 self.brush_dust(hit, slot == super::shield::OFFHAND_SLOT);
             }
             if hit.is_none() && in_hand {
-                self.send(S::PlayerAction(play::PlayerAction {
+                self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
                     action: 6,
                     pos: [0; 3],
                     direction: 0,
@@ -9091,7 +9147,7 @@ impl Game<'_> {
         // again.
         if let Some(kinetic) = spear {
             // ServerboundPlayerActionPacket.Action.STAB.
-            self.send(S::PlayerAction(play::PlayerAction {
+            self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
                 action: 8,
                 pos: [0; 3],
                 direction: 0,
@@ -9364,7 +9420,7 @@ impl Game<'_> {
     /// player itself). Vanilla reaches it both when the use key is let go and,
     /// in the same tick, when a keybind opens a screen.
     fn release_remote_use(&mut self) {
-        self.send(S::PlayerAction(play::PlayerAction {
+        self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
             action: 6,
             pos: [0; 3],
             direction: 0,
@@ -9409,7 +9465,7 @@ impl Game<'_> {
     pub(super) fn remote_drop(&mut self, all: bool) {
         let dropped =
             horizon_client::items::take_held_drop(&mut self.inventory[self.selected], all, false);
-        self.send(S::PlayerAction(play::PlayerAction {
+        self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
             action: if all { 4 } else { 5 },
             pos: [0; 3],
             direction: 0,
@@ -9423,7 +9479,7 @@ impl Game<'_> {
     /// (ServerboundPlayerActionPacket SWAP_ITEM_WITH_OFFHAND at BlockPos.ZERO, facing down) and
     /// sends both slots back; nothing is predicted.
     pub(super) fn remote_swap_hands(&mut self) {
-        self.send(S::PlayerAction(play::PlayerAction {
+        self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
             action: 7,
             pos: [0; 3],
             direction: 0,

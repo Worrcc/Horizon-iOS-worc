@@ -88,7 +88,11 @@ fn contract() -> (BTreeSet<String>, BTreeSet<String>) {
 }
 
 fn floor(symbols: &[String]) -> u32 {
-    symbols.iter().filter_map(|s| level_of(s)).max().unwrap_or(0)
+    symbols
+        .iter()
+        .filter_map(|s| level_of(s))
+        .max()
+        .unwrap_or(0)
 }
 
 fn markdown(c: &Catalog) -> String {
@@ -124,11 +128,23 @@ fn markdown(c: &Catalog) -> String {
         if !r.residual.is_empty() {
             write!(limits, " **Residual:** {}", r.residual.replace('|', "\\|")).unwrap();
         }
-        let fixture = r.fixture.as_deref().map_or("none".into(), |f| format!("`{f}`"));
+        let fixture = r
+            .fixture
+            .as_deref()
+            .map_or("none".into(), |f| format!("`{f}`"));
         let test = if r.test.refs.is_empty() {
             r.test.state.clone()
         } else {
-            format!("{}: {}", r.test.state, r.test.refs.iter().map(|t| format!("`{t}`")).collect::<Vec<_>>().join(", "))
+            format!(
+                "{}: {}",
+                r.test.state,
+                r.test
+                    .refs
+                    .iter()
+                    .map(|t| format!("`{t}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         };
         writeln!(
             out,
@@ -150,7 +166,11 @@ fn markdown(c: &Catalog) -> String {
         .unwrap();
     }
     // Contract symbols no row mentions: where to look for a new mapping.
-    let named: BTreeSet<_> = c.rows.iter().flat_map(|r| r.symbols.iter().cloned()).collect();
+    let named: BTreeSet<_> = c
+        .rows
+        .iter()
+        .flat_map(|r| r.symbols.iter().cloned())
+        .collect();
     let rest: Vec<_> = all.iter().filter(|s| !named.contains(*s)).collect();
     writeln!(out, "\n## Contract symbols in no row ({})\n", rest.len()).unwrap();
     out.push_str("Imports and callbacks the rows do not name; each is a candidate for a new row, not a gap by itself.\n\n");
@@ -160,7 +180,15 @@ fn markdown(c: &Catalog) -> String {
         by_interface.entry(i).or_default().push(f);
     }
     for (i, fs) in by_interface {
-        writeln!(out, "- `{i}`: {}", fs.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", ")).unwrap();
+        writeln!(
+            out,
+            "- `{i}`: {}",
+            fs.iter()
+                .map(|f| format!("`{f}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+        .unwrap();
     }
     out
 }
@@ -174,10 +202,26 @@ fn the_hook_catalog_is_well_formed() {
     assert_eq!(ids.len(), c.rows.len(), "duplicate row ids");
     for r in &c.rows {
         let id = &r.id;
-        assert!(STATUSES.contains(&r.status.as_str()), "{id}: status {}", r.status);
-        assert!(["client", "server", "shared"].contains(&r.group.as_str()), "{id}: group");
-        assert!(!r.family.is_empty() && !r.java.is_empty() && !r.side.is_empty() && !r.phase.is_empty(), "{id}: empty field");
-        assert!(!r.powers.is_empty() && r.powers.iter().all(|p| ["observe", "modify", "cancel"].contains(&p.as_str())), "{id}: powers");
+        assert!(
+            STATUSES.contains(&r.status.as_str()),
+            "{id}: status {}",
+            r.status
+        );
+        assert!(
+            ["client", "server", "shared"].contains(&r.group.as_str()),
+            "{id}: group"
+        );
+        assert!(
+            !r.family.is_empty() && !r.java.is_empty() && !r.side.is_empty() && !r.phase.is_empty(),
+            "{id}: empty field"
+        );
+        assert!(
+            !r.powers.is_empty()
+                && r.powers
+                    .iter()
+                    .all(|p| ["observe", "modify", "cancel"].contains(&p.as_str())),
+            "{id}: powers"
+        );
         assert!(!r.gates.is_empty(), "{id}: gates");
         assert!(!r.limitations.is_empty(), "{id}: limitations");
         for s in &r.symbols {
@@ -185,45 +229,76 @@ fn the_hook_catalog_is_well_formed() {
         }
         // A callback with its own level is checked against the registry; any other symbol must be one the registry knows or a callback.
         for s in &r.symbols {
-            assert!(level_of(s).is_some() || guest.contains(s), "{id}: {s} has no API level and isn't a guest callback");
+            assert!(
+                level_of(s).is_some() || guest.contains(s),
+                "{id}: {s} has no API level and isn't a guest callback"
+            );
         }
-        assert_eq!(r.api_floor, floor(&r.symbols), "{id}: api_floor must equal the newest registered symbol's level");
+        assert_eq!(
+            r.api_floor,
+            floor(&r.symbols),
+            "{id}: api_floor must equal the newest registered symbol's level"
+        );
         assert!(r.api_floor <= LEVEL, "{id}: floor above LEVEL");
         if r.status != "supported" {
-            assert!(!r.residual.is_empty(), "{id}: {} needs the exact host prerequisite or residual behaviour", r.status);
+            assert!(
+                !r.residual.is_empty(),
+                "{id}: {} needs the exact host prerequisite or residual behaviour",
+                r.status
+            );
         }
         if r.status == "missing" && r.symbols.is_empty() {
             assert!(r.test.state == "none", "{id}: a missing row has no test");
         }
         if r.status == "supported" {
             assert!(!r.symbols.is_empty(), "{id}: supported needs symbols");
-            assert_eq!(r.test.state, "verified", "{id}: supported needs a behavioural test");
+            assert_eq!(
+                r.test.state, "verified",
+                "{id}: supported needs a behavioural test"
+            );
         }
         let (doc, _) = r.contract.split_once('#').unwrap_or((&r.contract, ""));
-        assert!(root().join(doc).is_file() || r.status == "missing", "{id}: contract {doc} doesn't exist");
+        assert!(
+            root().join(doc).is_file() || r.status == "missing",
+            "{id}: contract {doc} doesn't exist"
+        );
         if let Some(f) = &r.fixture {
             assert!(root().join(f).exists(), "{id}: fixture {f} doesn't exist");
         }
-        assert!(["verified", "partial", "none"].contains(&r.test.state.as_str()), "{id}: test state");
-        assert_eq!(r.test.state == "none", r.test.refs.is_empty(), "{id}: test refs and state disagree");
+        assert!(
+            ["verified", "partial", "none"].contains(&r.test.state.as_str()),
+            "{id}: test state"
+        );
+        assert_eq!(
+            r.test.state == "none",
+            r.test.refs.is_empty(),
+            "{id}: test refs and state disagree"
+        );
         for t in &r.test.refs {
-            let (path, name) = t.split_once("::").unwrap_or_else(|| panic!("{id}: test ref {t} isn't path::name"));
-            let source = std::fs::read_to_string(root().join(path)).unwrap_or_else(|_| panic!("{id}: test file {path} doesn't exist"));
+            let (path, name) = t
+                .split_once("::")
+                .unwrap_or_else(|| panic!("{id}: test ref {t} isn't path::name"));
+            let source = std::fs::read_to_string(root().join(path))
+                .unwrap_or_else(|_| panic!("{id}: test file {path} doesn't exist"));
             assert!(source.contains(name), "{id}: {name} isn't in {path}");
         }
     }
     // The registry's own bookkeeping the catalog depends on.
     assert!(c.reviewed_api_level <= LEVEL);
-    assert!(EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n)) && EVENT_TYPES.len() == 12 && FUNCTIONS.len() > 100);
+    assert!(
+        EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n))
+            && EVENT_TYPES.len() == 18
+            && FUNCTIONS.len() > 100
+    );
 }
 
-/// C1 reviews the shared rows; the API 64/65 batch reviews the server rows.
+/// C1 reviews the shared rows; each API batch reviews its own rows.
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 65);
+    assert_eq!(c.reviewed_api_level, 68);
     assert_eq!(
-        LEVEL, 65,
+        LEVEL, 68,
         "API level moved: review the next batch's catalog scope"
     );
     for (id, level) in [
@@ -232,11 +307,131 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("shared-attachments", 63),
         ("server-recipes-loot", 64),
         ("server-commands", 65),
+        ("client-chat", 66),
+        ("client-hud", 66),
+        ("shared-messaging", 67),
+        ("shared-http", 67),
+        ("server-state", 68),
+        ("server-use", 68),
+        ("server-block-ticks", 68),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }
 }
 
+#[test]
+fn server_state_world_keeps_legacy_shape_and_has_no_boss_bar_subscription() {
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve
+        .push_dir(root().join("crates/horizon-mod-sdk/wit"))
+        .unwrap();
+    let package = &resolve.packages[pkg];
+    let has = |world: &wit_parser::World, name: &str, imports: bool| {
+        let items = if imports {
+            &world.imports
+        } else {
+            &world.exports
+        };
+        items.values().any(|item| match item {
+            WorldItem::Interface { id, .. } => {
+                resolve.interfaces[*id].name.as_deref() == Some(name)
+            }
+            _ => false,
+        })
+    };
+    let legacy = &resolve.worlds[package.worlds["horizon-server-mod"]];
+    let extended = &resolve.worlds[package.worlds["server-state-mod"]];
+    assert!(!has(legacy, "server-state", true));
+    assert!(!has(legacy, "server-state-events", false));
+    assert!(has(extended, "server-state", true));
+    assert!(has(extended, "server-state-events", false));
+    assert_eq!(
+        resolve.interfaces[package.interfaces["server-state"]].functions["subscribe"]
+            .params
+            .len(),
+        3
+    );
+    let row = catalog()
+        .rows
+        .into_iter()
+        .find(|r| r.id == "server-state")
+        .unwrap();
+    assert!(!row.symbols.iter().any(|s| s.starts_with("bossbars.")));
+    assert!(!row.gates.iter().any(|g| g == "bossbars"));
+}
+
+#[test]
+fn server_use_is_an_additive_world_for_legacy_components() {
+    let (all, _) = contract();
+    assert!(all.contains("server-use.subscribe"));
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve
+        .push_dir(root().join("crates/horizon-mod-sdk/wit"))
+        .unwrap();
+    let package = &resolve.packages[pkg];
+    let world = &resolve.worlds[package.worlds["server-use-mod"]];
+    assert!(world.imports.values().any(|item| matches!(item,
+        WorldItem::Interface { id, .. } if resolve.interfaces[*id].name.as_deref() == Some("server-use")
+    )));
+    assert!(world.exports.values().any(|item| matches!(item,
+        WorldItem::Interface { id, .. } if resolve.interfaces[*id].name.as_deref() == Some("server-use-events")
+    )));
+}
+
+#[test]
+fn server_block_ticks_are_an_additive_world_for_legacy_components() {
+    let (all, _) = contract();
+    for symbol in [
+        "server-block-ticks.watch",
+        "server-block-ticks.reschedule",
+        "server-block-ticks-events.scheduled",
+        "server-block-ticks-events.random",
+        "server-block-ticks-events.neighbour",
+        "server-block-ticks-events.ticked",
+    ] {
+        assert!(all.contains(symbol), "{symbol}");
+    }
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve
+        .push_dir(root().join("crates/horizon-mod-sdk/wit"))
+        .unwrap();
+    let package = &resolve.packages[pkg];
+    let legacy = &resolve.worlds[package.worlds["horizon-server-mod"]];
+    let additive = &resolve.worlds[package.worlds["server-block-ticks-mod"]];
+    let has = |world: &wit_parser::World, name: &str, imports: bool| {
+        let items = if imports {
+            &world.imports
+        } else {
+            &world.exports
+        };
+        items.values().any(|item| matches!(item,
+            WorldItem::Interface { id, .. } if resolve.interfaces[*id].name.as_deref() == Some(name)
+        ))
+    };
+    assert!(!has(legacy, "server-block-ticks", true));
+    assert!(!has(legacy, "server-block-ticks-events", false));
+    assert!(has(additive, "server-block-ticks", true));
+    assert!(has(additive, "server-block-ticks-events", false));
+}
+
+#[test]
+fn server_block_ticks_catalog_stays_partial_until_runtime_behaviour_exists() {
+    let c = catalog();
+    let row = c.rows.iter().find(|r| r.id == "server-block-ticks").unwrap();
+    assert_eq!(row.status, "partial");
+    assert!(row.residual.contains("event budgets"));
+    assert!(row.residual.contains("trap output rollback"));
+    assert!(row.residual.contains("scheduler integration"));
+    assert_eq!(row.test.state, "partial");
+}
+
+#[test]
+fn server_registries_catalog_includes_tag_contains() {
+    let c = catalog();
+    let row = c.rows.iter().find(|r| r.id == "server-registries").unwrap();
+    assert!(row.symbols.iter().any(|s| s == "registries-read.tag-contains"));
+    assert!(row.test.refs.iter().any(|t| t == "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains"));
+}
 
 #[test]
 fn the_hook_catalog_doc_is_up_to_date() {
@@ -245,6 +440,74 @@ fn the_hook_catalog_doc_is_up_to_date() {
     if std::env::var_os("HORIZON_WRITE_DOCS").is_some() {
         std::fs::write(&path, &want).unwrap();
     }
-    let have = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
-    assert!(have == want, "{DOC} is out of date: HORIZON_WRITE_DOCS=1 cargo test -p horizon-mods --features pack --test hook_catalog");
+    let have = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
+    assert!(
+        have == want,
+        "{DOC} is out of date: HORIZON_WRITE_DOCS=1 cargo test -p horizon-mods --features pack --test hook_catalog"
+    );
+}
+
+#[test]
+fn messaging_is_an_additive_world_for_legacy_components() {
+    let root = root();
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve
+        .push_dir(root.join("crates/horizon-mod-sdk/wit"))
+        .unwrap();
+    let package = &resolve.packages[pkg];
+    fn has_interface<'a>(
+        resolve: &Resolve,
+        items: impl IntoIterator<Item = (&'a wit_parser::WorldKey, &'a WorldItem)>,
+        name: &str,
+    ) -> bool {
+        items.into_iter().any(|(_, item)| match item {
+            WorldItem::Interface { id, .. } => resolve.interfaces[*id]
+                .name
+                .as_deref()
+                .is_some_and(|n| n == name || n.ends_with(&format!("/{name}"))),
+            _ => false,
+        })
+    }
+    for name in ["horizon-ui-mod", "horizon-server-mod"] {
+        let world = &resolve.worlds[package.worlds[name]];
+        assert!(!has_interface(&resolve, world.imports.iter(), "messaging"));
+        assert!(!has_interface(
+            &resolve,
+            world.exports.iter(),
+            "messaging-events"
+        ));
+    }
+    let world = &resolve.worlds[package.worlds["messaging-host"]];
+    assert!(has_interface(&resolve, world.imports.iter(), "messaging"));
+    assert!(has_interface(
+        &resolve,
+        world.exports.iter(),
+        "messaging-events"
+    ));
+}
+
+#[test]
+fn http_chunks_use_a_new_optional_export_world() {
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve
+        .push_dir(root().join("crates/horizon-mod-sdk/wit"))
+        .unwrap();
+    let package = &resolve.packages[pkg];
+    let old_events = &resolve.interfaces[package.interfaces["http-events"]];
+    assert_eq!(
+        old_events
+            .functions
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["response"]
+    );
+    let world = &resolve.worlds[package.worlds["http-chunk-host"]];
+    assert!(world.exports.values().any(|item| match item {
+        WorldItem::Interface { id, .. } =>
+            resolve.interfaces[*id].name.as_deref() == Some("http-chunk-events"),
+        _ => false,
+    }));
 }

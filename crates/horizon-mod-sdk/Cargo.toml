@@ -6,6 +6,9 @@ license.workspace = true
 rust-version = "1.85"
 description = "Write Horizon mods in Rust: WebAssembly components for the horizon:mod world (docs/mods.md)"
 
+[features]
+server-use = []
+
 [dependencies]
 wit-bindgen = { version = "0.60.0", default-features = false, features = ["macros", "realloc"] }
 

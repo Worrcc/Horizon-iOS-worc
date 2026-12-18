@@ -104,6 +104,10 @@ The chat box colours and Tab-completes a mod's commands like vanilla's, for
 every player whatever their permission level, and takes any text after the
 name (the mod reads it as `args`; API 0.1 has no way to declare argument types).
 
+### API 68 server block ticks (experimental)
+
+`server-block-ticks` is an additive, server-only experimental capability. A mod can configure up to 64 watched block ids and select scheduled, neighbour and random tick events, but callback delivery is unavailable. `reschedule` always returns an error because scheduler integration is unavailable. The planned limits are 256 pending requests, 64 reschedule calls and 32 delivered events per mod per tick; they are not enforced. Trap and budget-overrun handling is not implemented. Add `server-block-ticks` to both `capabilities` and `experimental`.
+
 ### Server APIs added for Afterlight ports (API 39–43)
 
 These experimental, capability-gated interfaces are available to server mods:
@@ -2064,3 +2068,15 @@ isolation, groups, shared reservations and fluid commit conflicts. Live-game
 rollback coverage requires prepared resources; live save/reopen and two-client
 consistency have not been exercised by those runtime fixtures. The catalog's
 full-review baseline stays API 60; only these two rows are reviewed by C1.
+
+### API level 68: server state callbacks
+
+Experimental server capability `server-state` is an additive import and
+optional `server-state-events` export in the SDK's `server-state-mod` world.
+It is separate from `horizon-server-mod`, so existing server components keep
+their import and export lists. `server-state.subscribe` selects advancement,
+team and score-value event families. The runtime currently starts server
+components through `horizon-server-mod` only, so it does not instantiate the
+`server-state-mod` world or deliver these callbacks. Do not depend on callback
+behavior in this release. Boss-bar observation is not part of this callback
+contract yet.

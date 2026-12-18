@@ -58,6 +58,9 @@ pub fn set_http_fetcher(fetcher: Option<Fetcher>) {
 struct Job {
     id: u32,
     url: String,
+    method: String,
+    headers: Vec<(String, String)>,
+    body: Option<Vec<u8>>,
     max_age: u32,
     cancel: Arc<AtomicBool>,
     budget: Arc<Budget>,
@@ -132,7 +135,13 @@ fn worker() -> &'static Sender<Job> {
                     } else {
                         // A panicking fetcher must not kill the one worker for every mod.
                         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            fetch(&job.url, &job.cancel)
+                            fetch_request(
+                                &job.url,
+                                &job.cancel,
+                                &job.method,
+                                &job.headers,
+                                job.body.as_deref(),
+                            )
                         }))
                         .unwrap_or_else(|_| Fetched::failed(HttpError::Offline));
                         job.budget.charge(Instant::now(), r.wire);
@@ -152,14 +161,25 @@ fn worker() -> &'static Sender<Job> {
     })
 }
 
+#[cfg(test)]
 fn fetch(url: &str, cancel: &AtomicBool) -> Fetched {
+    fetch_request(url, cancel, "GET", &[], None)
+}
+
+fn fetch_request(
+    url: &str,
+    cancel: &AtomicBool,
+    method: &str,
+    headers: &[(String, String)],
+    body: Option<&[u8]>,
+) -> Fetched {
     let seam = *FETCHER.lock().unwrap_or_else(|e| e.into_inner());
     let raw = match seam {
         Some(f) => match f(url) {
             Some(raw) => raw,
             None => return Fetched::failed(HttpError::Offline),
         },
-        None => match fetch_net(url, cancel) {
+        _ => match fetch_net(url, cancel, method, headers, body) {
             Ok(raw) => raw,
             Err((e, wire)) => return Fetched { wire, body: Err(e) },
         },
@@ -222,7 +242,13 @@ fn bad_status(code: u16) -> HttpError {
 }
 
 /// The error side carries the wire bytes already read, so they still cost budget.
-fn fetch_net(url: &str, cancel: &AtomicBool) -> Result<RawResponse, (HttpError, u64)> {
+fn fetch_net(
+    url: &str,
+    cancel: &AtomicBool,
+    method: &str,
+    headers: &[(String, String)],
+    body: Option<&[u8]>,
+) -> Result<RawResponse, (HttpError, u64)> {
     let blocked = Arc::new(AtomicBool::new(false));
     let seen = blocked.clone();
     let agent = ureq::AgentBuilder::new()
@@ -242,12 +268,18 @@ fn fetch_net(url: &str, cancel: &AtomicBool) -> Result<RawResponse, (HttpError, 
             Ok(addrs)
         })
         .build();
-    let resp = match agent
-        .get(url)
+    let mut request = agent
+        .request(method, url)
         .set("Accept-Encoding", "gzip")
-        .set("User-Agent", "horizon-mods")
-        .call()
-    {
+        .set("User-Agent", "horizon-mods");
+    for (name, value) in headers {
+        request = request.set(name, value);
+    }
+    let resp = match if let Some(body) = body {
+        request.send_bytes(body)
+    } else {
+        request.call()
+    } {
         Ok(resp) => resp,
         Err(ureq::Error::Status(code, _)) => return Err((bad_status(code), 0)),
         Err(ureq::Error::Transport(t)) => {
@@ -390,6 +422,9 @@ pub(super) struct HttpState {
     budget: Arc<Budget>,
     tx: Sender<Done>,
     rx: Receiver<Done>,
+    streams: HashMap<u32, Vec<u8>>,
+    chunked: std::collections::HashSet<u32>,
+    stream_offsets: HashMap<u32, usize>,
 }
 
 impl Drop for HttpState {
@@ -413,10 +448,24 @@ impl HttpState {
             budget: Arc::default(),
             tx,
             rx,
+            streams: HashMap::new(),
+            chunked: std::collections::HashSet::new(),
+            stream_offsets: HashMap::new(),
         }
     }
 
     fn request(&mut self, url: &str, max_age: u32) -> Result<u32, HttpError> {
+        self.request_full(url, max_age, "GET", Vec::new(), None)
+    }
+
+    fn request_full(
+        &mut self,
+        url: &str,
+        max_age: u32,
+        method: &str,
+        headers: Vec<(String, String)>,
+        body: Option<Vec<u8>>,
+    ) -> Result<u32, HttpError> {
         if self.pending.len() >= MAX_PENDING {
             return Err(HttpError::QueueFull);
         }
@@ -436,10 +485,13 @@ impl HttpState {
         };
         let cancel = Arc::new(AtomicBool::new(false));
         let fresh = Duration::from_secs(u64::from(max_age));
+        let cacheable = method == "GET" && headers.is_empty() && body.is_none();
         let hit = self
             .cache
             .iter()
-            .find(|(u, at, _)| max_age > 0 && u == url && now.duration_since(*at) < fresh)
+            .find(|(u, at, _)| {
+                cacheable && max_age > 0 && u == url && now.duration_since(*at) < fresh
+            })
             .map(|(_, _, body)| body.clone());
         if let Some(body) = hit {
             // A cache hit costs no budget or rate; it answers on the next tick.
@@ -465,6 +517,9 @@ impl HttpState {
             .send(Job {
                 id,
                 url: url.to_owned(),
+                method: method.to_owned(),
+                headers,
+                body,
                 max_age,
                 cancel: cancel.clone(),
                 budget: self.budget.clone(),
@@ -519,12 +574,25 @@ impl HttpState {
         }
         out
     }
+
+    fn read(&self, id: u32, offset: u32, len: u32) -> Option<Vec<u8>> {
+        let body = self.streams.get(&id)?;
+        let start = offset as usize;
+        if start >= body.len() || len == 0 {
+            return None;
+        }
+        let end = start
+            .saturating_add(len.min(64 << 10) as usize)
+            .min(body.len());
+        Some(body[start..end].to_vec())
+    }
 }
 
 /// The mod's `http-events.response` export, if it has one.
 #[derive(Default)]
 pub(super) struct HttpCallbacks {
     response: Option<TypedFunc<(u32, GuestOutcome), ()>>,
+    chunk: Option<TypedFunc<(u32, u32, Vec<u8>, bool), ()>>,
 }
 
 /// The export's copy of the `http` outcome types (see horizon.wit `http-events`).
@@ -559,6 +627,14 @@ fn to_guest(outcome: HttpOutcome) -> GuestOutcome {
     }
 }
 
+fn chunk_result(outcome: HttpOutcome, has_chunk: bool) -> Result<HttpResponse, HttpOutcome> {
+    match outcome {
+        HttpOutcome::Ok(response) if has_chunk => Ok(response),
+        HttpOutcome::Ok(_) => Err(HttpOutcome::Failed(HttpError::Offline)),
+        failed => Err(failed),
+    }
+}
+
 impl HttpCallbacks {
     pub fn new(store: &mut Store<State>, instance: &Instance) -> Self {
         let response = instance
@@ -567,7 +643,11 @@ impl HttpCallbacks {
                 instance.get_export_index(&mut *store, Some(&interface), "response")
             })
             .and_then(|index| instance.get_typed_func(&mut *store, index).ok());
-        Self { response }
+        let chunk = instance
+            .get_export_index(&mut *store, None, "horizon:mods/http-chunk-events@0.1.0")
+            .and_then(|interface| instance.get_export_index(&mut *store, Some(&interface), "chunk"))
+            .and_then(|index| instance.get_typed_func(&mut *store, index).ok());
+        Self { response, chunk }
     }
 }
 
@@ -583,26 +663,147 @@ impl bindings::horizon::mods::http::Host for State {
     fn cancel(&mut self, id: u32) -> bool {
         self.http.cancel(id)
     }
+
+    fn fetch(
+        &mut self,
+        request: bindings::horizon::mods::http::Request,
+        max_age_seconds: u32,
+    ) -> Result<u32, HttpError> {
+        let method = match request.method {
+            bindings::horizon::mods::http::Method::Get => "GET",
+            bindings::horizon::mods::http::Method::Post => "POST",
+            bindings::horizon::mods::http::Method::Put => "PUT",
+        };
+        if request.headers.len() > 32
+            || request.headers.iter().any(|(n, v)| {
+                n.is_empty()
+                    || n.len() > 256
+                    || v.len() > 4096
+                    || n.bytes().any(|b| !b.is_ascii_alphanumeric() && b != b'-')
+                    || v.bytes().any(|b| b.is_ascii_control())
+                    || matches!(
+                        n.to_ascii_lowercase().as_str(),
+                        "host"
+                            | "authorization"
+                            | "cookie"
+                            | "content-length"
+                            | "transfer-encoding"
+                            | "accept-encoding"
+                            | "connection"
+                            | "proxy-authorization"
+                            | "proxy-connection"
+                            | "user-agent"
+                    )
+            })
+            || request.body.as_ref().is_some_and(|b| b.len() > 1 << 20)
+        {
+            return Err(HttpError::TooLarge);
+        }
+        if method == "GET" && request.body.as_ref().is_some_and(|b| !b.is_empty()) {
+            return Err(HttpError::InvalidUrl);
+        }
+        let id = self.http.request_full(
+            &request.url,
+            max_age_seconds,
+            method,
+            request.headers,
+            request.body,
+        )?;
+        self.http.chunked.insert(id);
+        Ok(id)
+    }
+
+    fn read(&mut self, id: u32, offset: u32, len: u32) -> Option<Vec<u8>> {
+        self.http.read(id, offset, len)
+    }
 }
 
 impl Mods {
     /// Hands finished requests to their mods, in load order, on the game thread.
     pub(super) fn deliver_http(&mut self) {
         for i in 0..self.entries.len() {
-            let Some(run) = self.entries[i].run.as_mut() else {
-                continue;
-            };
-            let ready = run.store.data_mut().http.drain();
-            if ready.is_empty() {
-                continue;
-            }
-            let Some(response) = run.http.response else {
-                continue;
+            let ready = match self.entries[i].run.as_mut() {
+                Some(run) => run.store.data_mut().http.drain(),
+                None => continue,
             };
             for (id, outcome) in ready {
+                let (chunked, response) = {
+                    let run = self.entries[i].run.as_mut().expect("run remains loaded");
+                    (
+                        run.store.data_mut().http.chunked.remove(&id),
+                        run.http.response,
+                    )
+                };
+                if chunked {
+                    let has_chunk = self.entries[i]
+                        .run
+                        .as_ref()
+                        .is_some_and(|run| run.http.chunk.is_some());
+                    match chunk_result(outcome, has_chunk) {
+                        Ok(response_body) => {
+                            let run = self.entries[i].run.as_mut().expect("run remains loaded");
+                            run.store
+                                .data_mut()
+                                .http
+                                .streams
+                                .insert(id, response_body.body);
+                            run.store.data_mut().http.stream_offsets.insert(id, 0);
+                        }
+                        Err(failed) => {
+                            if let Some(response) = response {
+                                self.call(i, FUEL_EVENT, |run| {
+                                    response.call(&mut run.store, (id, to_guest(failed)))
+                                });
+                            }
+                        }
+                    }
+                } else if let Some(response) = response {
+                    self.call(i, FUEL_EVENT, |run| {
+                        response.call(&mut run.store, (id, to_guest(outcome)))
+                    });
+                }
+            }
+            let Some(chunk) = self.entries[i].run.as_ref().and_then(|r| r.http.chunk) else {
+                continue;
+            };
+            let mut delivered = 0usize;
+            loop {
+                let next = {
+                    let run = self.entries[i].run.as_mut().expect("run remains loaded");
+                    let http = &mut run.store.data_mut().http;
+                    let Some((&id, body)) = http.streams.iter().next() else {
+                        break;
+                    };
+                    let offset = *http.stream_offsets.get(&id).unwrap_or(&0);
+                    if offset >= body.len() && !body.is_empty() {
+                        http.streams.remove(&id);
+                        http.stream_offsets.remove(&id);
+                        continue;
+                    }
+                    if body.is_empty() {
+                        http.streams.remove(&id);
+                        http.stream_offsets.remove(&id);
+                        Some((id, 0, Vec::new(), true))
+                    } else {
+                        let count = (body.len() - offset)
+                            .min(64 << 10)
+                            .min((1 << 20) - delivered);
+                        let data = body[offset..offset + count].to_vec();
+                        let done = offset + count == body.len();
+                        http.stream_offsets.insert(id, offset + count);
+                        Some((id, offset as u32, data, done))
+                    }
+                };
+                let Some((id, offset, data, done)) = next else {
+                    break;
+                };
+                delivered += data.len();
                 self.call(i, FUEL_EVENT, |run| {
-                    response.call(&mut run.store, (id, to_guest(outcome)))
+                    chunk.call(&mut run.store, (id, offset, data, done))
                 });
+                if delivered >= 1 << 20 {
+                    break;
+                }
             }
         }
     }
@@ -1242,5 +1443,42 @@ mod tests {
             assert!(st.request(u, 0).is_err());
         }
         assert!(st.rate.is_empty() && st.pending.is_empty());
+    }
+
+    #[test]
+    fn fetch_methods_and_chunk_reads_are_bounded() {
+        let _g = SEAM.lock().unwrap_or_else(|e| e.into_inner());
+        set_http_fetcher(Some(ok));
+        let mut st = HttpState::new(allow());
+        let id = st
+            .request_full(
+                "https://example.com/post",
+                60,
+                "POST",
+                vec![("content-type".into(), "application/octet-stream".into())],
+                Some(vec![1, 2]),
+            )
+            .unwrap();
+        assert!(matches!(settle(&mut st).as_slice(), [(got, HttpOutcome::Ok(_))] if *got == id));
+        st.streams.insert(id, vec![7; (64 << 10) + 3]);
+        assert_eq!(st.read(id, 0, u32::MAX).unwrap().len(), 64 << 10);
+        assert_eq!(st.read(id, 64 << 10, 64).unwrap(), [7; 3]);
+        assert!(st.read(id, u32::MAX, 64).is_none());
+        set_http_fetcher(None);
+    }
+
+    #[test]
+    fn successful_fetch_without_chunk_export_does_not_retain_response() {
+        let state = HttpState::new(allow());
+        let outcome = HttpOutcome::Ok(HttpResponse {
+            body: b"response body".to_vec(),
+            from_cache: false,
+        });
+        assert!(matches!(
+            chunk_result(outcome, false),
+            Err(HttpOutcome::Failed(HttpError::Offline))
+        ));
+        assert!(state.streams.is_empty());
+        assert!(state.stream_offsets.is_empty());
     }
 }

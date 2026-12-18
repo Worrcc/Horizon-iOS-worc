@@ -17,8 +17,10 @@ use wasmtime::{
 
 mod budget;
 mod chat_host;
+mod client_chat_host;
 mod container_host;
 mod http_host;
+mod hud_host;
 mod lifecycle_host;
 mod tooltip_host;
 pub use http_host::{Fetcher, RawResponse, set_http_fetcher};
@@ -48,6 +50,16 @@ mod server_bindings {
         },
     });
 }
+/// API 68 server-state imports, linked independently for legacy compatibility.
+mod server_state_bindings {
+    wasmtime::component::bindgen!({
+        path: "../horizon-mod-sdk/wit",
+        world: "server-state-host",
+    });
+}
+mod server_block_ticks_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-block-ticks-host" });
+}
 /// Capability `ui`'s world beyond `horizon-mod` (docs/mods.md): a second
 /// world, so mods built before it (no `ui-events` export) still instantiate
 /// as `horizon-mod` and simply hear nothing of their widgets.
@@ -70,6 +82,8 @@ use bindings::{
     horizon::mods::{chat, command, game, hud, log as mod_log, storage},
 };
 pub use chat_host::{IncomingChat, IncomingChatDecision};
+pub use client_chat_host::{ClientChatDecision, ClientChatMessage};
+pub use hud_host::HudStage;
 pub use server_bindings::{
     exports::horizon::mods::server_events::{
         Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, ChunkCoord, CommandDecision,
@@ -146,9 +160,12 @@ pub use server_bindings::horizon::mods::fluids::FluidStats;
 mod lookup_host;
 use lookup_host::LookupDirectory;
 mod behaviour;
+mod block_ticks_host;
 mod events;
+mod messaging_host;
 mod net_host;
 mod player_world;
+mod state_host;
 mod world_events;
 mod worldgen_host;
 pub use behaviour::*;
@@ -563,6 +580,18 @@ pub enum Output {
     OpenChat {
         owner: usize,
         text: String,
+    },
+    /// API 66: `client-chat.send`: a chat line to send as the player.
+    /// Refused on apply when the Chat option restricts chat or Chat Delay is on.
+    ClientChatSend {
+        mod_id: String,
+        text: String,
+    },
+    /// API 66: `client-chat.send-command`: a command line, without its slash,
+    /// to run with the player's permissions. Same refusals as `ClientChatSend`.
+    ClientChatSendCommand {
+        mod_id: String,
+        line: String,
     },
     /// A mod command's feedback, red when `error`.
     Feedback {
@@ -1057,6 +1086,10 @@ struct Running {
     ui: UiCallbacks,
     container: ContainerCallbacks,
     chat: chat_host::ChatCallbacks,
+    /// API 66: the mod's `client-chat-events.incoming` export.
+    client_chat: client_chat_host::ClientChatCallbacks,
+    /// API 66: the mod's `client-hud-events.frame` export.
+    hud: hud_host::HudCallbacks,
     /// API 57: the mod's `http-events.response` export.
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
@@ -1264,6 +1297,15 @@ struct State {
     container: ContainerData,
     /// API 55: this client mod opted into pre-display incoming chat decisions.
     incoming_filter: bool,
+    /// API 66: capability `client-chat`'s gate for its `send` calls.
+    client_chat_allowed: bool,
+    /// API 66: capability `client-hud`'s gate for its subscribe/layer calls.
+    client_hud_allowed: bool,
+    /// API 66: the mod's subscribed HUD stages, dirty flags and layers.
+    hud: hud_host::HudState,
+    /// API 66: send budgets (4 messages and 1 command per second, burst 8).
+    client_chat_sends: client_chat_host::ChatRate,
+    client_chat_commands: client_chat_host::ChatRate,
     /// API 58: this client mod opted into `tooltip-events.lines` (step C calls it).
     tooltip_hook: bool,
     /// API 57: the mod's http allowlist, requests in flight, cache and budgets.
@@ -1299,6 +1341,12 @@ struct State {
     uses: (bool, bool),
     use_budget: (Option<u64>, usize),
     channel_budget: (Option<u64>, usize),
+    packet_names: std::collections::HashSet<String>,
+    packet_subscriptions: std::collections::HashSet<String>,
+    packet_schemas: HashMap<String, messaging_host::PacketDef>,
+    messaging_callback: Option<TypedFunc<(u64, String, Vec<u8>), ()>>,
+    messaging_outgoing: Option<TypedFunc<(String,), (bool,)>>,
+    messaging_outgoing_budget: (Option<u64>, usize),
     channel_receive_budget: (Option<u64>, usize),
     channel_callback: Option<TypedFunc<(String, Vec<u8>), ()>>,
     /// Capability `atmosphere`'s profiles and mix (API 33).
@@ -1316,6 +1364,12 @@ struct State {
     shared_budget: (Option<u64>, usize),
     shared_events: Vec<SharedChange>,
     shared_allowed: bool,
+    /// API 68: server-state subscription and capability gate.
+    server_state_allowed: bool,
+    server_state_subscriptions: (bool, bool, bool),
+    server_block_ticks_allowed: bool,
+    server_block_tick_watches: Vec<String>,
+    server_block_tick_subscriptions: (bool, bool, bool),
     /// API 41: block ids whose machines get a tick callback.
     machine_watches: Vec<String>,
     /// API 44: where the fair 32-per-tick rotation resumes.
@@ -1953,6 +2007,11 @@ impl Mods {
             ui: UiState::default(),
             container: ContainerData::new(container_bridge, &container_shift),
             incoming_filter: false,
+            client_chat_allowed: m.capabilities.contains(&crate::Capability::ClientChat),
+            client_chat_sends: client_chat_host::ChatRate::new(4.0),
+            client_chat_commands: client_chat_host::ChatRate::new(1.0),
+            client_hud_allowed: m.capabilities.contains(&crate::Capability::ClientHud),
+            hud: Default::default(),
             tooltip_hook: false,
             http: http_host::HttpState::new(m.http_hosts.clone()),
             shapes: Vec::new(),
@@ -1975,6 +2034,12 @@ impl Mods {
             uses: (false, false),
             use_budget: (None, 0),
             channel_budget: (None, 0),
+            packet_names: Default::default(),
+            packet_subscriptions: Default::default(),
+            packet_schemas: Default::default(),
+            messaging_callback: None,
+            messaging_outgoing: None,
+            messaging_outgoing_budget: (None, 0),
             channel_receive_budget: (None, 0),
             channel_callback: None,
             atmosphere: atmosphere_host::AtmosphereState::new(m.namespaces.clone()),
@@ -1988,6 +2053,13 @@ impl Mods {
             shared_allowed: m
                 .capabilities
                 .contains(&crate::Capability::SharedAttachments),
+            server_state_allowed: m.capabilities.contains(&crate::Capability::ServerState),
+            server_state_subscriptions: (false, false, false),
+            server_block_ticks_allowed: m
+                .capabilities
+                .contains(&crate::Capability::ServerBlockTicks),
+            server_block_tick_watches: Vec::new(),
+            server_block_tick_subscriptions: (false, false, false),
             machine_watches: Vec::new(),
             machine_cursor: 0,
             net_calls: self.net_calls.clone(),
@@ -2055,6 +2127,16 @@ impl Mods {
         } else {
             chat_host::ChatCallbacks::default()
         };
+        let client_chat = if !server && m.capabilities.contains(&crate::Capability::ClientChat) {
+            client_chat_host::ClientChatCallbacks::new(&mut store, &instance)
+        } else {
+            client_chat_host::ClientChatCallbacks::default()
+        };
+        let hud = if !server && m.capabilities.contains(&crate::Capability::ClientHud) {
+            hud_host::HudCallbacks::new(&mut store, &instance)
+        } else {
+            hud_host::HudCallbacks::default()
+        };
         let http = if !server && m.capabilities.contains(&crate::Capability::Http) {
             http_host::HttpCallbacks::new(&mut store, &instance)
         } else {
@@ -2068,6 +2150,10 @@ impl Mods {
         let lifecycle = lifecycle_host::Callbacks::new(&mut store, &instance, m, server);
         let channel_callback = channel_host::callback(&mut store, &instance);
         store.data_mut().channel_callback = channel_callback;
+        let messaging_callback = messaging_host::callback(&mut store, &instance);
+        let messaging_outgoing = messaging_host::outgoing_callback(&mut store, &instance);
+        store.data_mut().messaging_callback = messaging_callback;
+        store.data_mut().messaging_outgoing = messaging_outgoing;
         let (mut hooks, ui) = if server {
             let exports = HorizonServerMod::new(&mut store, &instance).map_err(|e| reason(&e))?;
             let r = exports
@@ -2116,6 +2202,8 @@ impl Mods {
             ui,
             container,
             chat,
+            client_chat,
+            hud,
             http,
             tooltip,
             lifecycle,
@@ -2320,14 +2408,20 @@ impl Mods {
             }
         }
         let data = run.store.data_mut();
-        self.out.append(&mut data.out);
-        if !data.shared_events.is_empty() {
-            self.shared_events.append(&mut data.shared_events);
-        }
-        data.ui.drain(i, &mut self.out);
         let result = match result {
-            Ok(r) => Some(r),
+            Ok(r) => {
+                self.out.append(&mut data.out);
+                if !data.shared_events.is_empty() {
+                    self.shared_events.append(&mut data.shared_events);
+                }
+                data.ui.drain(i, &mut self.out);
+                Some(r)
+            }
             Err(e) => {
+                // A stopped mod's outputs are discarded with it: nothing it
+                // did in the failing call takes effect (net_host's rule).
+                data.out.clear();
+                data.shared_events.clear();
                 let reason = reason(&e);
                 log::warn!("Horizon: mod {} stopped: {reason}", run.store.data().id);
                 log::warn!(
@@ -3134,6 +3228,9 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     )
     .map_err(|e| e.to_string())?;
     channel_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    messaging_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    state_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::fake_player::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
         |s| s,
@@ -3180,6 +3277,10 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     )
     .map_err(|e| e.to_string())?;
     atmosphere_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    client_chat_host::client_chat::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
+        .map_err(|e| e.to_string())?;
+    hud_host::client_hud::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
+        .map_err(|e| e.to_string())?;
     players::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::text::add_to_linker::<State, HasSelf<State>>(
@@ -6172,6 +6273,11 @@ mod entity_tests {
             ui: UiState::default(),
             container: ContainerData::default(),
             incoming_filter: false,
+            client_chat_allowed: false,
+            client_chat_sends: client_chat_host::ChatRate::new(4.0),
+            client_chat_commands: client_chat_host::ChatRate::new(1.0),
+            client_hud_allowed: false,
+            hud: Default::default(),
             tooltip_hook: false,
             http: http_host::HttpState::new(Vec::new()),
             shapes: Vec::new(),
@@ -6194,6 +6300,12 @@ mod entity_tests {
             uses: (false, false),
             use_budget: (None, 0),
             channel_budget: (None, 0),
+            packet_names: Default::default(),
+            packet_subscriptions: Default::default(),
+            packet_schemas: Default::default(),
+            messaging_callback: None,
+            messaging_outgoing: None,
+            messaging_outgoing_budget: (None, 0),
             channel_receive_budget: (None, 0),
             channel_callback: None,
             atmosphere: Default::default(),
@@ -6205,6 +6317,11 @@ mod entity_tests {
             shared_budget: (None, 0),
             shared_events: Vec::new(),
             shared_allowed: false,
+            server_state_allowed: false,
+            server_state_subscriptions: (false, false, false),
+            server_block_ticks_allowed: false,
+            server_block_tick_watches: Vec::new(),
+            server_block_tick_subscriptions: (false, false, false),
             machine_watches: Vec::new(),
             machine_cursor: 0,
             net_calls: Default::default(),
@@ -6348,6 +6465,46 @@ mod entity_tests {
     #[test]
     fn api50_pre_level_50_components_still_link() {
         older_components_still_link(50);
+    }
+
+    #[test]
+    fn legacy_and_server_state_server_worlds_instantiate() {
+        use wit_parser::{ManglingAndAbi, Resolve};
+
+        for world_name in ["horizon-server-mod", "server-state-mod"] {
+            let mut resolve = Resolve::default();
+            let package = resolve
+                .push_str(
+                    "horizon.wit",
+                    include_str!("../../horizon-mod-sdk/wit/horizon.wit"),
+                )
+                .unwrap();
+            let world = resolve.select_world(&[package], Some(world_name)).unwrap();
+            let mut module =
+                wit_component::dummy_module(&resolve, world, ManglingAndAbi::Standard32);
+            wit_component::embed_component_metadata(
+                &mut module,
+                &resolve,
+                world,
+                wit_component::StringEncoding::UTF8,
+            )
+            .unwrap();
+            let wasm = wit_component::ComponentEncoder::default()
+                .module(&module)
+                .unwrap()
+                .encode()
+                .unwrap();
+            let cache = engine::Cache::new(LimitMode::Fuel);
+            let engine::Compiled {
+                engine,
+                linker,
+                component,
+            } = cache.compile_env(&wasm).unwrap();
+            let mut store = Store::new(engine, state());
+            LimitMode::Fuel.start(&mut store, FUEL_INIT).unwrap();
+            let instance = linker.instantiate(&mut store, &component).unwrap();
+            HorizonServerMod::new(&mut store, &instance).unwrap();
+        }
     }
 
     #[test]

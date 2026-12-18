@@ -165,12 +165,29 @@ pub enum Capability {
     LootTables,
     /// API 50: mob attribute values and the mod's own modifiers.
     EntityAttributes,
-    /// API 58: HTTPS requests to the hosts listed in `http-hosts` (client
-    /// mods; interface `http`, experimental).
+    /// API 58 and 67: bounded HTTPS requests to the public hosts listed in
+    /// `http-hosts`, with asynchronous GET/POST/PUT and optional chunk delivery
+    /// (client mods; interface `http`, experimental).
     Http,
+    /// API 66: the player's own chat: send lines and commands as the player
+    /// and decide the messages they receive (client mods; interface
+    /// `client-chat`, experimental).
+    ClientChat,
+    /// API 66: layered shapes on the game's heads-up display, in six draw
+    /// stages the mod hears per frame (client mods; interface `client-hud`,
+    /// experimental).
+    ClientHud,
+    /// API 67: typed messages over the negotiated channel transport.
+    SharedMessaging,
+    /// API 68: veto its own advancement and team changes; observe scores.
+    ServerState,
+    /// API 68: observe and refuse raw server use and attack actions.
+    ServerUse,
+    /// API 68: observe watched block ticks and shorten their pending delays.
+    ServerBlockTicks,
 }
 impl Capability {
-    pub const ALL: [Capability; 34] = [
+    pub const ALL: [Capability; 40] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -205,6 +222,12 @@ impl Capability {
         Capability::LootTables,
         Capability::EntityAttributes,
         Capability::Http,
+        Capability::ClientChat,
+        Capability::ClientHud,
+        Capability::SharedMessaging,
+        Capability::ServerState,
+        Capability::ServerUse,
+        Capability::ServerBlockTicks,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -231,6 +254,10 @@ impl Capability {
                 | Capability::FakePlayer
                 | Capability::LootTables
                 | Capability::EntityAttributes
+                | Capability::SharedMessaging
+                | Capability::ServerState
+                | Capability::ServerUse
+                | Capability::ServerBlockTicks
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -270,6 +297,12 @@ impl Capability {
             Capability::LootTables => "loot-tables",
             Capability::EntityAttributes => "entity-attributes",
             Capability::Http => "http",
+            Capability::ClientChat => "client-chat",
+            Capability::ClientHud => "client-hud",
+            Capability::SharedMessaging => "messaging",
+            Capability::ServerState => "server-state",
+            Capability::ServerUse => "server-use",
+            Capability::ServerBlockTicks => "server-block-ticks",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -303,6 +336,12 @@ impl Capability {
                 | Capability::LootTables
                 | Capability::EntityAttributes
                 | Capability::Http
+                | Capability::ClientChat
+                | Capability::ClientHud
+                | Capability::SharedMessaging
+                | Capability::ServerState
+                | Capability::ServerUse
+                | Capability::ServerBlockTicks
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -353,6 +392,24 @@ impl Capability {
                 "read creatures' attributes and change them with its own modifiers"
             }
             Capability::Http => "fetch web pages from the hosts it lists",
+            Capability::ClientChat => {
+                "send chat and commands as you, and read, hide or rewrite the messages you receive"
+            }
+            Capability::ClientHud => {
+                "draw under, over and around your game's heads-up display, chat and screens"
+            }
+            Capability::SharedMessaging => {
+                "send typed, size-limited messages to the server and its players"
+            }
+            Capability::ServerState => {
+                "hear and refuse its changes to advancements and teams, and observe scores"
+            }
+            Capability::ServerUse => {
+                "hear use, interaction and attack actions, and refuse use or attack"
+            }
+            Capability::ServerBlockTicks => {
+                "configure block tick watches and subscriptions; rescheduling is unavailable"
+            }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::SharedAttachments => {
@@ -404,6 +461,15 @@ impl Capability {
         if matches!(interface, "server-hooks" | "menus") {
             return Ok(Some(Capability::World));
         }
+        if interface == "messaging" {
+            return Ok(Some(Capability::SharedMessaging));
+        }
+        if interface == "messaging-events" {
+            return Ok(Some(Capability::SharedMessaging));
+        }
+        if interface == "server-block-ticks-events" {
+            return Ok(Some(Capability::ServerBlockTicks));
+        }
         Capability::ALL
             .into_iter()
             .filter(|c| *c != Capability::Registries)
@@ -449,6 +515,12 @@ impl fmt::Display for Capability {
             Capability::LootTables => "loot-tables",
             Capability::EntityAttributes => "entity-attributes",
             Capability::Http => "http",
+            Capability::ClientChat => "client-chat",
+            Capability::ClientHud => "client-hud",
+            Capability::SharedMessaging => "shared-messaging",
+            Capability::ServerState => "server-state",
+            Capability::ServerUse => "server-use",
+            Capability::ServerBlockTicks => "server-block-ticks",
         };
         f.write_str(name)
     }
@@ -560,7 +632,7 @@ impl Manifest {
         }
         Ok(m)
     }
-    /// `http-hosts` and capability `http` come as a pair: 1..=8 public DNS
+    /// `http-hosts` and capability `http` come as a pair: 1..=16 public DNS
     /// names (lowercase, two or more labels, no IP literal, no `.local` or
     /// `.internal`), each listed once.
     fn check_http_hosts(&self) -> Result<(), String> {
@@ -569,8 +641,8 @@ impl Manifest {
                 "{MANIFEST}: capability http and http-hosts come together"
             ));
         }
-        if self.http_hosts.len() > 8 {
-            return Err(format!("{MANIFEST}: at most 8 http-hosts"));
+        if self.http_hosts.len() > 16 {
+            return Err(format!("{MANIFEST}: at most 16 http-hosts"));
         }
         for (i, host) in self.http_hosts.iter().enumerate() {
             let labels: Vec<&str> = host.split('.').collect();
@@ -641,6 +713,8 @@ impl Manifest {
         for name in imports {
             if let Some(c) = Capability::of_import(name)?
                 && !self.capabilities.contains(&c)
+                && !(c == Capability::Channel
+                    && self.capabilities.contains(&Capability::SharedMessaging))
             {
                 return Err(format!("uses capability {c}, missing from {MANIFEST}"));
             }
@@ -942,6 +1016,28 @@ experimental = ["ui", "recipes"]
     }
 
     #[test]
+    fn http_allowlist_accepts_sixteen_and_rejects_seventeen_hosts() {
+        let host_list = |count: usize| {
+            (0..count)
+                .map(|i| format!("\"h{i}.example.com\""))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let manifest = |count| {
+            format!(
+                "id = \"http_test\"\nname = \"HTTP\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = [\"http\"]\nexperimental = [\"http\"]\nhttp-hosts = [{}]\n",
+                host_list(count)
+            )
+        };
+        assert_eq!(Manifest::parse(&manifest(16)).unwrap().http_hosts.len(), 16);
+        assert!(
+            Manifest::parse(&manifest(17))
+                .unwrap_err()
+                .contains("at most 16 http-hosts")
+        );
+    }
+
+    #[test]
     fn server_mods_are_api_0_3_with_server_capabilities() {
         let server = |api: &str, side: &str, caps: &str| {
             Manifest::parse(&format!(
@@ -1066,6 +1162,16 @@ experimental = ["ui", "recipes"]
         let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\n";
         let err = Manifest::parse(&format!("{base}capabilities = [\"ui\"]\n")).unwrap_err();
         assert!(err.contains("experimental = [\"ui\"]"), "{err}");
+        let server = base.replace("api = \"0.1\"", "api = \"0.3\"\nside = \"server\"");
+        let err = Manifest::parse(&format!(
+            "{server}capabilities = [\"server-block-ticks\"]\n"
+        ))
+        .unwrap_err();
+        assert!(err.contains("experimental = [\"server-block-ticks\"]"), "{err}");
+        Manifest::parse(&format!(
+            "{server}capabilities = [\"server-block-ticks\"]\nexperimental = [\"server-block-ticks\"]\n"
+        ))
+        .unwrap();
         let m = Manifest::parse(&format!(
             "{base}capabilities = [\"ui\"]\nexperimental = [\"ui\"]\n"
         ))
@@ -1103,5 +1209,17 @@ mod channel_tests {
                     .contains("channel")
             );
         }
+    }
+
+    #[test]
+    fn shared_messaging_grants_its_channel_transport_without_channel_capability() {
+        let manifest = Manifest::parse(
+            "id = \"messaging_test\"\nname = \"Messaging test\"\nversion = \"1.0.0\"\napi = \"0.3\"\nside = \"server\"\ncapabilities = [\"shared-messaging\"]\nexperimental = [\"shared-messaging\"]\n",
+        )
+        .unwrap();
+        manifest
+            .check_imports(["horizon:mods/messaging@0.1.0", "horizon:mods/channel@0.1.0"])
+            .unwrap();
+        assert!(manifest.check_imports(["horizon:mods/net@0.1.0"]).is_err());
     }
 }

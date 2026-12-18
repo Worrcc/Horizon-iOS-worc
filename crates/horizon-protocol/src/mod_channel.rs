@@ -127,7 +127,7 @@ pub struct Assembly {
 impl Assembly {
     /// Ordered transport permits one in-flight message per connection. A new
     /// first part replaces an abandoned message, bounding partial storage to 64 KiB.
-    pub fn accept(&mut self, p: Packet) -> Option<(String, String, Vec<u8>)> {
+    pub fn accept(&mut self, p: Packet) -> Option<(String, String, u32, Vec<u8>)> {
         let Packet::Part {
             id,
             name,
@@ -154,8 +154,8 @@ impl Assembly {
         }
         bytes.extend(data);
         if bytes.len() == total as usize {
-            let (id, name, _, _, data) = self.pending.take()?;
-            Some((id, name, data))
+            let (id, name, serial, _, data) = self.pending.take()?;
+            Some((id, name, serial, data))
         } else {
             None
         }

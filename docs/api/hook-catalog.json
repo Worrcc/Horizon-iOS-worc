@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 65,
+ "reviewed_api_level": 68,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -245,7 +245,10 @@
    "symbols": [
     "render.set-hud",
     "render.hud-bars",
-    "render.set-world-lines"
+    "render.set-world-lines",
+    "client-hud.subscribe",
+    "client-hud.set-layer",
+    "client-hud-events.frame"
    ],
    "side": "client",
    "phase": "draw / read",
@@ -253,20 +256,27 @@
     "modify"
    ],
    "gates": [
-    "render"
+    "render",
+    "client-hud"
    ],
-   "api_floor": 45,
-   "status": "partial",
-   "limitations": "Overlay primitives and vanilla HUD bounds; not arbitrary render stages.",
-   "residual": "Out of scope: arbitrary render stages.",
+   "api_floor": 66,
+   "status": "supported",
+   "limitations": "Overlay primitives, vanilla HUD bounds and the six client-hud draw stages; not arbitrary render stages.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/client-hud",
    "test": {
     "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::render_shapes_and_shakes",
      "crates/horizon-mods/tests/api35/mod.rs::api35_food_stats_optional_exhaustion_and_unavailable_hud",
-     "crates/horizon-mods/src/runtime.rs::api20_lines_bound_replace_filter_and_clear"
+     "crates/horizon-mods/src/runtime.rs::api20_lines_bound_replace_filter_and_clear",
+     "crates/horizon-mods/tests/client_hud66.rs::frames_fire_for_dirty_stages_and_layers_draw_in_order",
+     "crates/horizon-mods/tests/client_hud66.rs::a_quiet_stage_is_called_once_and_then_only_when_dirty_again",
+     "crates/horizon-mods/tests/client_hud66.rs::a_trap_stops_the_mod_drops_its_layers_and_keeps_the_rest",
+     "crates/horizon-mods/tests/client_hud66.rs::a_work_overrun_stops_only_that_mod",
+     "crates/horizon-mods/tests/client_hud66.rs::an_over_budget_stage_loses_only_its_layers",
+     "crates/horizon-mods/tests/client_hud66.rs::a_component_without_the_export_and_an_old_mod_are_silent"
     ]
    }
   },
@@ -355,30 +365,41 @@
    "symbols": [
     "chat.set-incoming-filter",
     "chat-events.filter",
+    "client-chat.send",
+    "client-chat.send-command",
+    "client-chat-events.incoming",
     "game.scoreboard",
     "game.tab-list"
    ],
    "side": "client",
-   "phase": "filter / read",
+   "phase": "filter / send / read",
    "powers": [
     "observe",
-    "modify"
+    "modify",
+    "cancel"
    ],
    "gates": [
     "chat",
+    "client-chat",
     "game"
    ],
-   "api_floor": 55,
+   "api_floor": 66,
    "status": "partial",
-   "limitations": "Text filters and typed reads; not packet interception.",
-   "residual": "Out of scope: raw packet interception.",
+   "limitations": "Incoming text filters, replacements and cancellation are behaviourally tested; sends are queued only and client routing is unverified.",
+   "residual": "End-to-end client send/refusal behavior, including packet signing, command validation and Chat Delay, lacks a client-path test.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/client-chat",
    "test": {
-    "state": "verified",
+    "state": "partial",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::api55_incoming_chat_chains_suppresses_and_always_drains",
-     "crates/horizon-mods/tests/sandbox.rs::api55_snapshot_reads_cross_the_component_boundary"
+     "crates/horizon-mods/tests/sandbox.rs::api55_snapshot_reads_cross_the_component_boundary",
+     "crates/horizon-mods/tests/client_chat66.rs::incoming_chains_filters_in_load_order_and_a_cancel_is_final",
+     "crates/horizon-mods/tests/client_chat66.rs::a_replacement_is_the_line_unless_a_later_mod_cancels",
+     "crates/horizon-mods/tests/client_chat66.rs::a_trap_lets_the_line_show_stops_that_mod_and_keeps_the_rest",
+     "crates/horizon-mods/tests/client_chat66.rs::a_work_overrun_lets_the_line_show_and_stops_only_that_mod",
+     "crates/horizon-mods/tests/client_chat66.rs::sends_ride_the_hook_trimmed_and_past_the_budget_are_refused",
+     "crates/horizon-mods/tests/client_chat66.rs::a_component_without_the_export_and_an_old_mod_are_silent"
     ]
    }
   },
@@ -599,7 +620,12 @@
     "server-events.item-used-on-block",
     "server-events.item-hit-entity",
     "server-events.item-use-finished",
-    "server-events.block-interacted"
+    "server-events.block-interacted",
+    "server-use.subscribe",
+    "server-use-events.before-use",
+    "server-use-events.after-use",
+    "server-use-events.before-attack",
+    "server-use-events.after-interact"
    ],
    "side": "server",
    "phase": "before cancel / finish observe",
@@ -608,12 +634,13 @@
     "cancel"
    ],
    "gates": [
-    "world"
+    "world",
+    "server-use"
    ],
-   "api_floor": 29,
+   "api_floor": 68,
    "status": "partial",
-   "limitations": "Watched IDs, hand and vanilla fallback ordering; not every raw interaction.",
-   "residual": "Out of scope: every raw interaction.",
+   "limitations": "API 68 adds an additive raw-action contract; existing runtime hooks still use watched IDs.",
+   "residual": "Runtime callbacks, game action wiring, trap rollback and behavior tests remain to be implemented.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/gap-world",
    "test": {
@@ -629,40 +656,46 @@
   {
    "id": "server-block-ticks",
    "group": "server",
-   "family": "Neighbor, random and scheduled block ticks",
+   "family": "Neighbour, random and scheduled block ticks",
    "java": [
-    "Vanilla block methods",
-    "Forge/NeoForge block hooks"
+    "Block#neighborChanged",
+    "Level#scheduleTick",
+    "LevelChunkSection#randomTick"
    ],
    "symbols": [
     "world.schedule-tick",
     "server-hooks.watch-blocks",
     "server-events.block-neighbour-changed",
     "server-events.block-random-tick",
-    "server-events.block-scheduled-tick"
+    "server-events.block-scheduled-tick",
+    "server-block-ticks.watch",
+    "server-block-ticks.reschedule",
+    "server-block-ticks.subscribe",
+    "server-block-ticks-events.scheduled",
+    "server-block-ticks-events.random",
+    "server-block-ticks-events.neighbour",
+    "server-block-ticks-events.ticked"
    ],
    "side": "server",
-   "phase": "observe / schedule",
+   "phase": "observe / reschedule",
    "powers": [
-    "observe"
+    "observe",
+    "modify"
    ],
    "gates": [
-    "world"
+    "world",
+    "server-block-ticks"
    ],
-   "api_floor": 29,
+   "api_floor": 68,
    "status": "partial",
-   "limitations": "Scoped to watched blocks; does not replace the engine scheduler.",
-   "residual": "Out of scope: engine scheduler replacement.",
+   "limitations": "API 68 adds a capability-gated additive contract; runtime event delivery and scheduler integration are incomplete.",
+   "residual": "Event callbacks, event budgets, trap output rollback, and vanilla scheduler integration remain unimplemented.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/gap-world",
+   "fixture": null,
    "test": {
     "state": "partial",
     "refs": [
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_neighbour_and_random_observations_are_filtered_and_bounded",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_scheduling_validates_bounds_and_caps_and_fires_once_when_due",
-     "crates/horizon-mods/tests/gap_world.rs::scheduled_ticks_fire_once_when_due_and_invalidate_on_change",
-     "crates/horizon-mods/tests/gap_world.rs::schedule_tick_accepts_256_pending_and_refuses_the_rest"
+     "crates/horizon-mods/tests/hook_catalog.rs::server_block_ticks_are_an_additive_world_for_legacy_components"
     ]
    }
   },
@@ -853,6 +886,7 @@
    ],
    "symbols": [
     "registries-read.list-ids",
+    "registries-read.tag-contains",
     "registries-read.tag-members",
     "world.give-item-with-components"
    ],
@@ -875,7 +909,8 @@
     "state": "partial",
     "refs": [
      "crates/horizon-mods/tests/advancements47/mod.rs::api47_registry_list_ids",
-     "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_members"
+     "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_members",
+     "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains"
     ]
    }
   },
@@ -1042,15 +1077,18 @@
   {
    "id": "server-state",
    "group": "server",
-   "family": "Advancements, teams and boss bars",
+   "family": "Advancements, teams and scores",
    "java": [
     "Vanilla systems plus loader events"
    ],
    "symbols": [
+    "server-state.subscribe",
+    "server-state-events.advancement-added",
+    "server-state-events.team-changed",
+    "server-state-events.score-changed",
     "advancements.award-criterion",
     "teams.create",
-    "scoreboard.set-score",
-    "bossbars.create"
+    "scoreboard.set-score"
    ],
    "side": "server",
    "phase": "state / actions",
@@ -1060,23 +1098,17 @@
    "gates": [
     "advancements",
     "teams",
-    "scoreboard",
-    "bossbars"
+    "scoreboard"
    ],
-   "api_floor": 47,
+   "api_floor": 68,
    "status": "partial",
-   "limitations": "Operations only; no arbitrary callbacks or cross-namespace modification rights.",
-   "residual": "Out of scope: guest callbacks for advancements, teams, scoreboards and boss bars; operations only.",
-   "contract": "docs/api/mods-reference.md",
+   "limitations": "The API 68 contract and server-only capability gate are declared, but the runtime always instantiates the legacy horizon-server-mod world. The server-state-mod world is not used for loaded mods, and no advancement, team or score event reaches a guest. The older operation APIs remain available.",
+   "residual": "Wire capability-selected server-state-mod instantiation and callback capture, then deliver and behavior-test advancement, team and score events (including trap isolation and legacy component instantiation). Boss-bar observation has no callback in the API 68 export contract.",
+   "contract": "docs/mods.md#api-level-68-server-state-observations",
    "fixture": null,
    "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/advancements47/mod.rs::api47_award_criterion",
-     "crates/horizon-mods/tests/displays/mod.rs::api46_team_create",
-     "crates/horizon-mods/tests/displays/mod.rs::api46_score_set_score",
-     "crates/horizon-mods/tests/displays/mod.rs::api46_boss_create"
-    ]
+    "state": "none",
+    "refs": []
    }
   },
   {
@@ -1302,6 +1334,13 @@
     "Architectury network"
    ],
    "symbols": [
+    "messaging.define-packet",
+    "messaging.subscribe",
+    "messaging.send",
+    "messaging.send-to",
+    "messaging.cancel",
+    "messaging-events.message",
+    "messaging-events.outgoing",
     "channel.send",
     "net.register",
     "net.send-to-mod"
@@ -1312,13 +1351,14 @@
     "modify"
    ],
    "gates": [
+    "shared-messaging",
     "channel",
     "net"
    ],
-   "api_floor": 42,
+   "api_floor": 67,
    "status": "partial",
-   "limitations": "Mod-scoped channel; cross-mod server messages separate; not raw packet parity.",
-   "residual": "Out of scope: raw packet parity.",
+   "limitations": "Typed names reuse the mod-scoped channel transport and validate payload schemas; client action packets can be cancelled. Packet schemas are not version-negotiated at handshake, server-side action cancellation has no active hook, and local prediction may already have run before a packet is refused.",
+   "residual": "No raw packet access, schema-version negotiation or server action cancellation.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/gap-services",
    "test": {
@@ -1326,7 +1366,10 @@
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::api28_client_channel_checks_peers_size_scope_and_tick_budget",
      "crates/horizon-mods/tests/afterlight36/mod.rs::api42_net_registers_sends_and_delivers",
-     "crates/horizon-mods/tests/gap_services.rs::send_to_mod_delivers_registered_message_and_enforces_payload_bound"
+     "crates/horizon-mods/tests/gap_services.rs::send_to_mod_delivers_registered_message_and_enforces_payload_bound",
+     "crates/horizon-mods/tests/hook_catalog.rs::messaging_is_an_additive_world_for_legacy_components",
+     "crates/horizon-mods/src/runtime/messaging_host.rs::payload_schema_rejects_truncation_bad_presence_and_trailing_bytes",
+     "crates/horizon-mods/src/runtime/messaging_host.rs::action_callback_only_names_the_documented_action_packets"
     ]
    }
   },
@@ -1339,7 +1382,10 @@
    ],
    "symbols": [
     "http.get",
-    "http-events.response"
+    "http.fetch",
+    "http.read",
+    "http-events.response",
+    "http-chunk-events.chunk"
    ],
    "side": "client",
    "phase": "asynchronous",
@@ -1349,15 +1395,20 @@
    "gates": [
     "http"
    ],
-   "api_floor": 57,
+   "api_floor": 67,
    "status": "partial",
-   "limitations": "Declared, bounded host HTTP only; never block a frame or tooltip on networking.",
-   "residual": "Out of scope: undeclared hosts, streaming bodies and blocking calls.",
+   "limitations": "Declared HTTPS hosts only; GET, POST and PUT requests are bounded, asynchronous and streamed in 64 KiB chunks, at most 1 MiB per frame.",
+   "residual": "Redirects are refused; guest TLS, arbitrary methods, and headers that can override transport security are out of scope.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
-    "state": "none",
-    "refs": []
+    "state": "partial",
+    "refs": [
+     "crates/horizon-mods/src/runtime/http_host.rs::fetch_methods_and_chunk_reads_are_bounded",
+     "crates/horizon-mods/tests/hook_catalog.rs::http_chunks_use_a_new_optional_export_world",
+     "crates/horizon-mods/src/runtime/http_host.rs::successful_fetch_without_chunk_export_does_not_retain_response",
+     "crates/horizon-mods/tests/sandbox.rs::api57_http_to_an_unlisted_host_is_denied_by_the_guest_call"
+    ]
    }
   }
  ]

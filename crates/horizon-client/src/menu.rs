@@ -1308,6 +1308,16 @@ impl Menu {
         self.containers[s.container][s.index].as_ref()
     }
 
+    /// The stack on the cursor (`getCarried`): no slot of any menu shows it.
+    pub fn carried(&self) -> Option<&ItemStack> {
+        self.carried.as_ref()
+    }
+
+    /// Puts `carried` back on the cursor, as a click that was not applied.
+    pub fn set_carried(&mut self, carried: Option<ItemStack>) {
+        self.carried = carried;
+    }
+
     /// Sets a slot as a test fixture does (`Slot.set`).
     pub fn set_slot(&mut self, env: &Env, i: usize, stack: Option<ItemStack>) {
         if self.kind == Kind::Lectern {

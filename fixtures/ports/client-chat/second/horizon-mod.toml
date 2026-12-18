@@ -1,0 +1,6 @@
+id = "client_chat_second"
+name = "Client chat 66 (second)"
+version = "0.1.0"
+api = "0.1"
+capabilities = ["chat", "client-chat"]
+experimental = ["client-chat"]

@@ -3797,9 +3797,9 @@ fn api28_storage_reservations_and_block_use_cross_the_sandbox() {
         30
     );
     let data = vec![255; 65536];
-    mods.channel_message("another_mod", Some(&p), "state", &data);
+    mods.channel_message("another_mod", Some(&p), 1, "state", &data);
     assert!(mods.drain().is_empty());
-    mods.channel_message("test_api20_server", Some(&p), "state", &data);
+    mods.channel_message("test_api20_server", Some(&p), 1, "state", &data);
     assert!(
         mods.drain()
             .iter()
@@ -3895,16 +3895,16 @@ fn api28_client_channel_checks_peers_size_scope_and_tick_budget() {
             .iter()
             .any(|o| matches!(o, Output::Feedback { error: true, .. }))
     );
-    mods.channel_message("test_ui_guest", None, "state", &vec![0; 65536]);
+    mods.channel_message("test_ui_guest", None, 1, "state", &vec![0; 65536]);
     assert!(
         mods.drain()
             .iter()
             .any(|o| matches!(o,Output::Chat {text,..} if text == "channel state 65536"))
     );
-    mods.channel_message("other", None, "state", &[0]);
+    mods.channel_message("other", None, 1, "state", &[0]);
     assert!(mods.drain().is_empty());
     for _ in 0..31 {
-        mods.channel_message("test_ui_guest", None, "state", &[0]);
+        mods.channel_message("test_ui_guest", None, 1, "state", &[0]);
     }
     assert_eq!(
         mods.drain()
@@ -3913,10 +3913,10 @@ fn api28_client_channel_checks_peers_size_scope_and_tick_budget() {
             .count(),
         31
     );
-    mods.channel_message("test_ui_guest", None, "state", &[0]);
+    mods.channel_message("test_ui_guest", None, 1, "state", &[0]);
     assert!(mods.drain().is_empty());
     mods.set_snapshot(snapshot(6));
-    mods.channel_message("test_ui_guest", None, "state", &[0]);
+    mods.channel_message("test_ui_guest", None, 1, "state", &[0]);
     assert!(
         mods.drain()
             .iter()

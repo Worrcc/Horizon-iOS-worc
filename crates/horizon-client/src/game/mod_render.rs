@@ -7,7 +7,7 @@ use horizon_client::hud::HudBatch;
 #[cfg(feature = "mods")]
 use {
     horizon_client::{hud::rgba, items::ItemStack, text::Text, ui},
-    horizon_mods::Shape,
+    horizon_mods::{HudStage, Shape},
     std::time::Instant,
 };
 
@@ -89,6 +89,21 @@ impl Game<'_> {
         for shape in self.mods.mods.hud_shapes() {
             self.draw_shapes(batch, std::slice::from_ref(shape), (0.0, 0.0));
         }
+    }
+    /// API 66: one client-hud stage's pass — the stage's subscribed, dirty
+    /// mods hear `frame` once each (a trapped or overrunning mod stops and
+    /// its layers go with it), then its layers draw in mod and layer order,
+    /// clipped to the GUI rect.
+    pub(super) fn mod_hud_stage(&mut self, batch: &mut HudBatch, stage: HudStage) {
+        self.mods.mods.hud_frame(stage);
+        let layers: Vec<Shape> = self.mods.mods.hud_stage_layers(stage).cloned().collect();
+        if layers.is_empty() {
+            return;
+        }
+        let start = batch.vertices.len();
+        self.draw_shapes(batch, &layers, (0.0, 0.0));
+        let (w, h) = self.gui_size();
+        batch.clip_since(start, 0.0, 0.0, w, h);
     }
     /// Shapes with their GUI coordinates moved by `(ox, oy)`.
     pub(super) fn draw_shapes(&self, batch: &mut HudBatch, shapes: &[Shape], (ox, oy): (f32, f32)) {
