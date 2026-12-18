@@ -33,7 +33,7 @@ impl Mod for ClientFx66 {
         let burst = client_fx_burst::cloud((4.0, 70.0, 4.0), (0.5, 0.5, 0.5), 3, 0.1);
         let spawn = client_fx::spawn_particle("sparkle", burst).is_ok();
         let play = client_fx::play_sound("ping", Some((4.0, 70.0, 4.0))).is_ok();
-        let near = client_fx::play_sound("note", None).is_ok();
+        let near = client_fx::play_sound("ping", None).is_ok();
         let ambient = client_fx::set_ambient(Some("ping"), 0.25).is_ok();
         line(format!(
             "fx spawn {spawn} play {play} near {near} ambient {ambient}"

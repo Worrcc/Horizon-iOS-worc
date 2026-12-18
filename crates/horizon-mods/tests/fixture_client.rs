@@ -70,6 +70,49 @@ fn an_old_client_mod_still_instantiates_without_client_fx() {
 }
 
 #[test]
+fn client_fx_actions_reach_the_host_particle_and_audio_engines() {
+    let mut mods = load(client_fx_fixture());
+    mods.set_snapshot(Snapshot {
+        particle_sets: Arc::new(HashSet::from(["client_fx66:spark".into()])),
+        sound_events: Arc::new(HashSet::from(["client_fx66:ping".into()])),
+        atmosphere: Some(AtmosphereScene {
+            rain: 0.0,
+            thunder: 0.0,
+            day_time: 0,
+            moon_phase: 0,
+            camera_x: 0.0,
+            camera_y: 64.0,
+            camera_z: 0.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            eye: EyeMedium::Air,
+            sky_light: 15,
+            block_light: 0,
+            sky_visible: true,
+        }),
+        ..Snapshot::default()
+    });
+
+    assert!(mods.command("fx66"));
+    let output = mods.drain();
+    assert!(output.iter().any(|o| matches!(o,
+        Output::ClientFxParticles { sprite_set, at, count, .. }
+            if sprite_set == "client_fx66:spark" && *at == (4.0, 70.0, 4.0) && *count == 3
+    )));
+    assert!(output.iter().any(|o| matches!(o,
+        Output::ClientFxSound { event, at: Some((4.0, 70.0, 4.0)), .. }
+            if event == "client_fx66:ping"
+    )));
+    assert!(output.iter().any(|o| matches!(o,
+        Output::ClientFxSound { event, at: None, .. } if event == "client_fx66:ping"
+    )));
+    assert!(output.iter().any(|o| matches!(o,
+        Output::ClientFxAmbient { event: Some(event), volume, .. }
+            if event == "client_fx66:ping" && *volume == 0.25
+    )));
+}
+
+#[test]
 fn client_fx_trap_discards_queued_work_and_stops_only_its_mod() {
     let mut mods = load(client_fx_fixture());
     mods.set_snapshot(Snapshot {

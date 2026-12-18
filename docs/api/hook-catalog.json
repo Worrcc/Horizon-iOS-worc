@@ -350,8 +350,8 @@
    ],
    "api_floor": 75,
    "status": "partial",
-   "limitations": "Reads the local Music & Sound options and supports existing sound/particle actions and scoped effects; no audio mixer or custom particle renderer.",
-   "residual": "Host prerequisite: audio mixer, custom particle renderer.",
+   "limitations": "Mod-owned sound events and particle sprite sets are played by the host audio and particle engines; audio-mix.current only reads local options. Mods cannot define mixer controls or particle update/render behavior.",
+   "residual": "A mod-defined particle renderer and general audio-mixer controls remain unavailable; the current API schedules sounds and sprite particles through the built-in engines.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "crates/horizon-mods/tests/fixture_client.rs",
    "test": {
@@ -362,7 +362,11 @@
      "crates/horizon-mods/tests/sandbox.rs::api33_atmosphere_effects_need_a_loaded_sprite_set_of_the_mods_own_and_are_capped",
      "crates/horizon-mods/tests/fixture_client.rs::audio_mix_mirrors_options",
      "crates/horizon-mods/tests/fixture_client.rs::audio_query_trap_stops_mod_and_discards_outputs",
+     "crates/horizon-mods/tests/fixture_client.rs::client_fx_actions_reach_the_host_particle_and_audio_engines",
+     "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
+     "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx",
      "crates/horizon-mods/src/manifest.rs::audio_mix_requires_game_read_capability",
+     "crates/horizon-mods/src/manifest.rs::client_fx_is_an_experimental_client_capability",
      "crates/horizon-mods/src/runtime.rs::api74_pre_audio_browser_mod_still_links",
      "crates/horizon-mods/tests/gap_world.rs::a_trap_stops_the_mod_and_discards_its_pending_output",
      "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_traps_and_fuel_overruns_are_isolated_and_discard_output"
