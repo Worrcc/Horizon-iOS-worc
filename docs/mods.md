@@ -118,6 +118,7 @@ These experimental, capability-gated interfaces are available to server mods:
 | `lookup` (API 39) | A directory of which mod provides a named API for a block, item or entity. It does not dynamically invoke providers. |
 | `server-hooks` lifecycle (API 40) | Opt-in server tick start/end, player respawn, and before/after save callbacks. |
 | `entity-ai` (API 77) | Custom server-side entity classes cloned from loaded mob templates, with size, category, combat stats and ordered per-tick AI goals; see API level 77 below. |
+| `registries-edit` (API 78) | Runtime registry id registration and tag membership edits layered over the game's loaded registries, visible to `registries-read` and mod-visible tag caches; see API level 78 below. |
 | machine hooks (API 41/44) | Opt-in tick callbacks for watched content blocks with or without containers; exact ids match blocks with state properties, and the 32-calls-per-tick cap rotates fairly. |
 | `attachments` (API 41) | Host-managed private bytes attached to entity, chunk, world and block identifiers, saved beside that mod's storage. |
 | `net` (API 42) | Registered, bounded cross-mod messages on a Horizon server, delivered on the next tick. This is separate from `channel`, which connects a mod's own client and server halves. |
@@ -2145,4 +2146,53 @@ registration/replacement/removal and query outputs, prioritized goals,
 flag-conflict exclusion, active-state transitions, orders from a goal, own
 class spawning, `entities.near` queries, capability-denied loading, a pre-77
 component without the optional export, and trap/fuel isolation with a second
+independent mod.
+
+## API level 78: runtime registry edits
+
+Experimental server capability `registries-edit` adds the `registries-edit`
+import in the SDK's `registries-edit-mod` world. The legacy
+`horizon-server-mod` and other server worlds do not mention it, so existing
+components keep instantiating. Add both `registries-edit` and
+`experimental = ["registries-edit"]` to the manifest; a component importing
+it without the capability fails the manifest import check. The server-only
+capability needs the mod's imports. No `registries-read` capability is needed
+by the edit functions themselves.
+
+The edit API is an additive overlay over the immutable registry snapshot the
+game supplies; the base game tables are never mutated. A mod can:
+
+- `register-id(kind, id)` a new block, item or entity id in its own
+  manifest-id namespace (`<mod id>:...`); valid resource id required, already
+  present in the base registry or any running mod's edits is an error. At most
+  256 registered ids per mod.
+- `unregister-id(kind, id)` remove an id this mod registered, also dropping
+  that mod's tag membership edits for it. It cannot remove base ids or another
+  mod's ids.
+- `set-tag-member(kind, tag, id, present)` add or remove an existing effective
+  registry id in a tag. `present = true` creates an unknown tag;
+  `present = false` requires a known tag. It returns whether effective membership
+  changed (repeating the same state returns `false`). At most 1024 tag
+  membership edits per mod, counting tag/id pairs.
+- `clear()` drop all of this mod's registered ids and tag membership edits,
+  returning whether it had any.
+
+Every call, including invalid attempts, counts against 64 edit calls per mod
+per tick. Ids and tags must be valid resource ids (at most 256 bytes, no
+leading `#` on tags); unknown ids and tags are errors. All running mods' edits
+are combined in manifest-id order, so later mods override earlier membership
+changes for the same tag/id pair. Edits are visible immediately to
+`registries-read.list-ids`, `tag-contains` and `tag-members`, and the game
+refreshes the mod-visible item and block tag caches from the same combined
+overlay. Successful changes queue `RegistryEditsChanged` for the game.
+
+Edits do not add real block, item or entity definitions, models, drops,
+recipes, mob behaviour or persistence across a world reload; they change
+registry queries and mod-visible tags only. Edits belong to the running mod and
+are removed when it stops, traps or reloads; a trap discards the call's output,
+stops only that mod and rolls its edits back, while other mods keep running.
+The behavioral fixture is `fixtures/ports/registries78`; tests cover init and
+command edits, read-after-edit, tag creation/removal, unregister and clear,
+invalid/foreign/duplicate ids, budget exhaustion, capability-denied loading,
+old-mod instantiation without the import, and trap rollback with a second
 independent mod.

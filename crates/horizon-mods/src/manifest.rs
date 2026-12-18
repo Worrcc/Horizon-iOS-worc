@@ -194,9 +194,12 @@ pub enum Capability {
     /// API 77: custom entity classes and arbitrary server-side AI goals
     /// (server mods; interface `entity-ai`, experimental).
     EntityAi,
+    /// API 78: runtime registry and tag edits owned by the mod
+    /// (server mods; interface `registries-edit`, experimental).
+    RegistriesEdit,
 }
 impl Capability {
-    pub const ALL: [Capability; 42] = [
+    pub const ALL: [Capability; 43] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -231,16 +234,15 @@ impl Capability {
         Capability::LootTables,
         Capability::EntityAttributes,
         Capability::Http,
-
         Capability::ClientChat,
         Capability::ClientHud,
         Capability::SharedMessaging,
         Capability::ServerState,
         Capability::ServerUse,
         Capability::ServerBlockTicks,
-
         Capability::ClientFx,
         Capability::EntityAi,
+        Capability::RegistriesEdit,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -272,6 +274,7 @@ impl Capability {
                 | Capability::ServerUse
                 | Capability::ServerBlockTicks
                 | Capability::EntityAi
+                | Capability::RegistriesEdit
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -321,6 +324,7 @@ impl Capability {
 
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",
+            Capability::RegistriesEdit => "registries-edit",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -354,17 +358,15 @@ impl Capability {
                 | Capability::LootTables
                 | Capability::EntityAttributes
                 | Capability::Http
-
                 | Capability::ClientChat
                 | Capability::ClientHud
                 | Capability::SharedMessaging
                 | Capability::ServerState
                 | Capability::ServerUse
                 | Capability::ServerBlockTicks
-
                 | Capability::ClientFx
                 | Capability::EntityAi
-
+                | Capability::RegistriesEdit
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -446,8 +448,9 @@ impl Capability {
             }
             Capability::Net => "exchange messages with other server mods",
             Capability::Worldgen => "query newly generated chunks and place registered structures",
-            Capability::EntityAi => {
-                "add its own creatures and run their AI goals on the server"
+            Capability::EntityAi => "add its own creatures and run their AI goals on the server",
+            Capability::RegistriesEdit => {
+                "add its own registry ids and change tag membership at runtime"
             }
         }
     }
@@ -504,10 +507,7 @@ impl Capability {
         }
         if matches!(
             interface,
-            "server-hooks"
-                | "server-lifecycle"
-                | "block-watch-ext"
-                | "menus"
+            "server-hooks" | "server-lifecycle" | "block-watch-ext" | "menus"
         ) {
             return Ok(Some(Capability::World));
         }
@@ -575,6 +575,7 @@ impl fmt::Display for Capability {
 
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",
+            Capability::RegistriesEdit => "registries-edit",
         };
         f.write_str(name)
     }
@@ -1001,7 +1002,11 @@ capabilities = ["game-read"]
             Capability::of_import("horizon:mods/audio-mix@0.1.0").unwrap(),
             Some(Capability::GameRead)
         );
-        assert!(manifest.check_imports(["horizon:mods/audio-mix@0.1.0"]).is_ok());
+        assert!(
+            manifest
+                .check_imports(["horizon:mods/audio-mix@0.1.0"])
+                .is_ok()
+        );
         let without_game_read = Manifest::parse(
             r#"
 id = "audio_reader"
@@ -1229,27 +1234,29 @@ side = "client"
             Capability::of_import("horizon:mods/client-fx@0.1.0"),
             Ok(Some(Capability::ClientFx))
         );
-        assert!(m
-            .check_code_imports(["horizon:mods/client-fx@0.1.0"], &[])
-            .is_ok());
+        assert!(
+            m.check_code_imports(["horizon:mods/client-fx@0.1.0"], &[])
+                .is_ok()
+        );
         // Without the capability the import is refused, as for old mods that never had it.
-        assert!(Manifest::parse(base)
-            .unwrap()
-            .check_code_imports(["horizon:mods/client-fx@0.1.0"], &[])
-            .unwrap_err()
-            .contains("capability client-fx"));
-        let server = format!(
-            "{text}experimental = [\"client-fx\"]\nside = \"server\"\n"
-        )
-        .replace("0.1", "0.3");
-        assert!(Manifest::parse(&server)
-            .unwrap_err()
-            .contains("capability client-fx is for client mods"));
+        assert!(
+            Manifest::parse(base)
+                .unwrap()
+                .check_code_imports(["horizon:mods/client-fx@0.1.0"], &[])
+                .unwrap_err()
+                .contains("capability client-fx")
+        );
+        let server = format!("{text}experimental = [\"client-fx\"]\nside = \"server\"\n")
+            .replace("0.1", "0.3");
+        assert!(
+            Manifest::parse(&server)
+                .unwrap_err()
+                .contains("capability client-fx is for client mods")
+        );
     }
 
     #[test]
     fn container_is_an_experimental_client_and_server_capability() {
-
         let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\n";
         let text = format!("{base}capabilities = [\"container\"]\n");
         assert!(Manifest::parse(&text).unwrap_err().contains("experimental"));
@@ -1293,7 +1300,10 @@ side = "client"
             "{server}capabilities = [\"server-block-ticks\"]\n"
         ))
         .unwrap_err();
-        assert!(err.contains("experimental = [\"server-block-ticks\"]"), "{err}");
+        assert!(
+            err.contains("experimental = [\"server-block-ticks\"]"),
+            "{err}"
+        );
         Manifest::parse(&format!(
             "{server}capabilities = [\"server-block-ticks\"]\nexperimental = [\"server-block-ticks\"]\n"
         ))

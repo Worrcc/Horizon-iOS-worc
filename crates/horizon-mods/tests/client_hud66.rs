@@ -2,9 +2,7 @@
 //! against a real SDK guest (`fixtures/ports/client-hud`), a copy whose
 //! `client-hud-events` export is stripped, and a mod from before API 66.
 #![cfg(all(feature = "runtime", feature = "pack"))]
-use horizon_mods::{
-    HudStage as S, Mods, Output, Runs, Shape, Status, manifest::componentize,
-};
+use horizon_mods::{HudStage as S, Mods, Output, Runs, Shape, Status, manifest::componentize};
 use std::{
     fs,
     path::{Path, PathBuf},

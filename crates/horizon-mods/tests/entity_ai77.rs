@@ -17,28 +17,31 @@ fn components() -> &'static [Vec<u8>; 2] {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let target =
             PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").expect("shared CARGO_TARGET_DIR"));
-        let mut cores = [("entity-ai77", "port_entity_ai77"), ("world-events60", "port_world_events60")]
-            .map(|(dir, name)| {
-                let result = Command::new(env!("CARGO"))
-                    .current_dir(&root)
-                    .args([
-                        "build",
-                        "--offline",
-                        "--target",
-                        "wasm32-unknown-unknown",
-                        "--release",
-                        "--manifest-path",
-                    ])
-                    .arg(root.join(format!("fixtures/ports/{dir}/Cargo.toml")))
-                    .output()
-                    .unwrap();
-                assert!(
-                    result.status.success(),
-                    "{}",
-                    String::from_utf8_lossy(&result.stderr)
-                );
-                fs::read(target.join(format!("wasm32-unknown-unknown/release/{name}.wasm"))).unwrap()
-            });
+        let mut cores = [
+            ("entity-ai77", "port_entity_ai77"),
+            ("world-events60", "port_world_events60"),
+        ]
+        .map(|(dir, name)| {
+            let result = Command::new(env!("CARGO"))
+                .current_dir(&root)
+                .args([
+                    "build",
+                    "--offline",
+                    "--target",
+                    "wasm32-unknown-unknown",
+                    "--release",
+                    "--manifest-path",
+                ])
+                .arg(root.join(format!("fixtures/ports/{dir}/Cargo.toml")))
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            fs::read(target.join(format!("wasm32-unknown-unknown/release/{name}.wasm"))).unwrap()
+        });
         // An old mod built before API 77: remove the new optional event export
         // from its metadata.
         let (stripped, mut metadata) = wit_component::metadata::decode(&cores[1]).unwrap();
@@ -103,7 +106,10 @@ impl Fixture {
         assert!(
             mods.entries().iter().all(|e| e.status == Status::Running),
             "{:?}",
-            mods.entries().iter().map(|e| (&e.status, e.manifest.as_ref().map(|m| &m.id))).collect::<Vec<_>>()
+            mods.entries()
+                .iter()
+                .map(|e| (&e.status, e.manifest.as_ref().map(|m| &m.id)))
+                .collect::<Vec<_>>()
         );
         mods
     }
@@ -227,19 +233,31 @@ fn api77_entity_ai_registers_classes_runs_prioritized_goals_and_isolates_traps()
     assert_eq!(lines.len(), 6, "{out:?}");
     assert_eq!(
         lines[0],
-        ("first".into(), "goal mob=7 kind=first:ghoul name=hunt active=false health=42 max=42".into())
+        (
+            "first".into(),
+            "goal mob=7 kind=first:ghoul name=hunt active=false health=42 max=42".into()
+        )
     );
     assert_eq!(
         lines[1],
-        ("first".into(), "goal mob=7 kind=first:ghoul name=guard active=false health=42 max=42".into())
+        (
+            "first".into(),
+            "goal mob=7 kind=first:ghoul name=guard active=false health=42 max=42".into()
+        )
     );
     assert_eq!(
         lines[2],
-        ("first".into(), "goal mob=7 kind=first:ghoul name=idle active=false health=42 max=42".into())
+        (
+            "first".into(),
+            "goal mob=7 kind=first:ghoul name=idle active=false health=42 max=42".into()
+        )
     );
     assert_eq!(
         lines[3],
-        ("second".into(), "goal mob=8 kind=second:ghoul name=hunt active=false health=42 max=42".into())
+        (
+            "second".into(),
+            "goal mob=8 kind=second:ghoul name=hunt active=false health=42 max=42".into()
+        )
     );
 
     // One goal, returning true: next tick it is active; it also gives an order.
@@ -251,7 +269,10 @@ fn api77_entity_ai_registers_classes_runs_prioritized_goals_and_isolates_traps()
     assert_eq!(lines.len(), 4, "{out:?}");
     let first_lines: Vec<_> = lines.iter().filter(|(n, _)| n == "first").collect();
     assert_eq!(first_lines.len(), 1, "{lines:?}");
-    assert!(first_lines[0].1.contains("name=hunt active=false"), "{first_lines:?}");
+    assert!(
+        first_lines[0].1.contains("name=hunt active=false"),
+        "{first_lines:?}"
+    );
     let orders: Vec<_> = out
         .iter()
         .filter_map(|o| match o {
@@ -268,7 +289,10 @@ fn api77_entity_ai_registers_classes_runs_prioritized_goals_and_isolates_traps()
     assert_eq!(lines.len(), 4, "{out:?}");
     let first_lines: Vec<_> = lines.iter().filter(|(n, _)| n == "first").collect();
     assert_eq!(first_lines.len(), 1, "{lines:?}");
-    assert!(first_lines[0].1.contains("name=hunt active=true"), "{first_lines:?}");
+    assert!(
+        first_lines[0].1.contains("name=hunt active=true"),
+        "{first_lines:?}"
+    );
 
     // With three goals kept, the lower-priority goal sharing a flag bit is
     // skipped, while the goal with no flags still runs.
@@ -304,7 +328,9 @@ fn api77_entity_ai_registers_classes_runs_prioritized_goals_and_isolates_traps()
     // Register / remove outputs.
     let out = command(&mut mods, "entityai register");
     assert_eq!(
-        out.iter().filter(|o| matches!(o, Output::EntityClass { .. })).count(),
+        out.iter()
+            .filter(|o| matches!(o, Output::EntityClass { .. }))
+            .count(),
         1,
         "{out:?}"
     );
@@ -318,9 +344,17 @@ fn api77_entity_ai_registers_classes_runs_prioritized_goals_and_isolates_traps()
         .collect();
     assert_eq!(removed, vec![("first".into(), "ghoul".into())]);
     let out = command(&mut mods, "entityai bad");
-    assert!(out.iter().any(|o| matches!(o, Output::Reply { error: true, .. })), "{out:?}");
+    assert!(
+        out.iter()
+            .any(|o| matches!(o, Output::Reply { error: true, .. })),
+        "{out:?}"
+    );
     let out = command(&mut mods, "entityai goals-missing");
-    assert!(out.iter().any(|o| matches!(o, Output::Reply { error: true, .. })), "{out:?}");
+    assert!(
+        out.iter()
+            .any(|o| matches!(o, Output::Reply { error: true, .. })),
+        "{out:?}"
+    );
 
     // A trapping goal discards its own output, stops only that mod, and the other
     // mod keeps running.
@@ -336,20 +370,32 @@ fn api77_entity_ai_registers_classes_runs_prioritized_goals_and_isolates_traps()
         mods.server_tick(2);
         let out = mods.drain();
         assert!(
-            out.iter().any(|o| matches!(o, Output::Stopped { name, .. } if name == "first")),
-            "{trap}: {out:?}"
-        );
-        assert!(!broadcasts(&out).iter().any(|(name, _)| name == "first"), "{trap}: {out:?}");
-        assert!(
-            !broadcasts(&out).iter().any(|(_, text)| text.contains("from trapped goal")),
+            out.iter()
+                .any(|o| matches!(o, Output::Stopped { name, .. } if name == "first")),
             "{trap}: {out:?}"
         );
         assert!(
-            broadcasts(&out).iter().any(|(name, text)| name == "second" && text.contains("name=hunt")),
+            !broadcasts(&out).iter().any(|(name, _)| name == "first"),
+            "{trap}: {out:?}"
+        );
+        assert!(
+            !broadcasts(&out)
+                .iter()
+                .any(|(_, text)| text.contains("from trapped goal")),
+            "{trap}: {out:?}"
+        );
+        assert!(
+            broadcasts(&out)
+                .iter()
+                .any(|(name, text)| name == "second" && text.contains("name=hunt")),
             "{trap}: {out:?}"
         );
         let entries = mods.entries();
-        assert!(matches!(entries[0].status, Status::Failed(_)), "{trap}: {:?}", entries[0].status);
+        assert!(
+            matches!(entries[0].status, Status::Failed(_)),
+            "{trap}: {:?}",
+            entries[0].status
+        );
         assert_eq!(entries[1].status, Status::Running, "{trap}");
         assert_eq!(entries[2].status, Status::Running, "{trap}");
     }
@@ -376,7 +422,11 @@ fn api77_entity_ai_spawns_own_class_queries_near_and_rejects_capability_denied()
             _ => None,
         })
         .collect();
-    assert_eq!(spawns, vec![("first".into(), "first:ghoul".into())], "{out:?}");
+    assert_eq!(
+        spawns,
+        vec![("first".into(), "first:ghoul".into())],
+        "{out:?}"
+    );
 
     let out = command(&mut mods, "entityai-near");
     let lines = broadcasts(&out);
@@ -385,7 +435,10 @@ fn api77_entity_ai_spawns_own_class_queries_near_and_rejects_capability_denied()
 
     // Capability-denied: manifest lacks `entity-ai` while the component imports it.
     let imports = horizon_mods::api_level::imports(&components()[0]).unwrap();
-    assert!(imports.iter().any(|f| f.starts_with("entity-ai.")), "{imports:?}");
+    assert!(
+        imports.iter().any(|f| f.starts_with("entity-ai.")),
+        "{imports:?}"
+    );
     let denied_dir = fixture.dir.join("denied");
     fs::create_dir(&denied_dir).unwrap();
     fs::write(
@@ -401,17 +454,38 @@ fn api77_entity_ai_spawns_own_class_queries_near_and_rejects_capability_denied()
         |_| false,
     );
     let entries = denied.entries();
-    assert!(matches!(&entries[0].status, Status::Failed(reason) if reason.contains("entity-ai")), "{:?}", entries[0].status);
+    assert!(
+        matches!(&entries[0].status, Status::Failed(reason) if reason.contains("entity-ai")),
+        "{:?}",
+        entries[0].status
+    );
     assert_eq!(entries[1].status, Status::Running);
 
     // Old mod built before API 77 still loads and ticks without entity-ai.
     let old_imports = horizon_mods::api_level::imports(&components()[1]).unwrap();
-    assert!(!old_imports.iter().any(|f| f.starts_with("entity-ai.")), "{old_imports:?}");
-    assert!(old_imports.iter().all(|f| horizon_mods::api_level::level_of(f).is_some_and(|l| l <= 76)));
-    let mut old_mods = Mods::load_for(Runs::Server, &[fixture.paths[2].clone()], |_| true, |_| false);
+    assert!(
+        !old_imports.iter().any(|f| f.starts_with("entity-ai.")),
+        "{old_imports:?}"
+    );
+    assert!(
+        old_imports
+            .iter()
+            .all(|f| horizon_mods::api_level::level_of(f).is_some_and(|l| l <= 76))
+    );
+    let mut old_mods = Mods::load_for(
+        Runs::Server,
+        &[fixture.paths[2].clone()],
+        |_| true,
+        |_| false,
+    );
     assert_eq!(old_mods.entries()[0].status, Status::Running);
     old_mods.set_snapshot(Fixture::snapshot(vec![]));
     old_mods.drain();
     old_mods.server_tick(2);
-    assert!(!old_mods.drain().iter().any(|o| matches!(o, Output::EntityClass { .. })));
+    assert!(
+        !old_mods
+            .drain()
+            .iter()
+            .any(|o| matches!(o, Output::EntityClass { .. }))
+    );
 }

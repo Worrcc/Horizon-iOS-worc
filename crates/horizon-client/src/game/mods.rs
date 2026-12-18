@@ -31,10 +31,7 @@ use {
         Clock, IncomingChat, IncomingChatDecision, ModKey, Mods, Output, Player, Runs,
         ServerPlayer, Snapshot, Status, UiScreen, UiWidget,
     },
-    std::{
-        sync::Arc,
-        time::Instant,
-    },
+    std::{sync::Arc, time::Instant},
     winit::{event::MouseButton, keyboard::KeyCode},
 };
 
@@ -1236,8 +1233,8 @@ impl Game<'_> {
                 }
             }),
 
-
-            particle_sets: if self.mods.mods.wants_atmosphere() || self.mods.mods.wants_client_fx() {
+            particle_sets: if self.mods.mods.wants_atmosphere() || self.mods.mods.wants_client_fx()
+            {
                 self.mod_particle_sets()
             } else {
                 Default::default()
@@ -1751,6 +1748,7 @@ impl Game<'_> {
                 | Output::MakeBlockFall { .. }
                 | Output::EntityClass { .. }
                 | Output::EntityClassRemoved { .. }
+                | Output::RegistryEditsChanged
                 | Output::Spawn { .. }) => {
                     self.route_server_output(host.as_deref_mut(), server);
                     continue;

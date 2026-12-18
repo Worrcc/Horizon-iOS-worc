@@ -180,7 +180,9 @@ impl ModList {
     /// Whether the player approved exactly `hosts` for mod `id` (none when the
     /// manifest asks for no hosts).
     pub fn consented(&self, id: &str, hosts: &BTreeSet<String>) -> bool {
-        self.granted.get(id).map_or(hosts.is_empty(), |g| g == hosts)
+        self.granted
+            .get(id)
+            .map_or(hosts.is_empty(), |g| g == hosts)
     }
     /// Records the hosts the player approves by turning `m` on.
     fn approve(granted: &mut BTreeMap<String, BTreeSet<String>>, m: &Installed) {
@@ -305,7 +307,10 @@ mod tests {
         });
         list.toggle(0);
         assert!(list.is_on(0));
-        assert_eq!(list.serialize(), "mod.net:true\ngrant.net:a.example,b.example\n");
+        assert_eq!(
+            list.serialize(),
+            "mod.net:true\ngrant.net:a.example,b.example\n"
+        );
         let mut saved = ModList::parse(&list.serialize());
         saved.installed = list.installed.clone();
         assert_eq!(saved, list);

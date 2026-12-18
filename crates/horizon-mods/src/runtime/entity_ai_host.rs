@@ -10,8 +10,8 @@ mod bindings {
         additional_derives: [PartialEq],
     });
 }
-use bindings::horizon::mods::entity_ai;
 use bindings::exports::horizon::mods::entity_ai_events::{Mob as AiMob, Rider as AiRider};
+use bindings::horizon::mods::entity_ai;
 
 pub use bindings::horizon::mods::entity_ai::{EntityClass, Goal};
 
@@ -53,7 +53,9 @@ fn check_class(c: &EntityClass) -> Result<(), String> {
         || !c.eye_height.is_finite()
         || !(0.0..=c.height).contains(&c.eye_height)
     {
-        return Err("class size must be finite, width/height 0.0625..=16 and eye-height 0..=height".into());
+        return Err(
+            "class size must be finite, width/height 0.0625..=16 and eye-height 0..=height".into(),
+        );
     }
     if !CATEGORIES.contains(&c.category.as_str()) {
         return Err("class category is not a vanilla entity category".into());
@@ -262,11 +264,8 @@ impl entity_ai::Host for State {
             .find(|c| c.def.name == class)
             .ok_or_else(|| format!("no class {class}"))?;
         entry.goals = goals;
-        let names: std::collections::HashSet<String> = entry
-            .goals
-            .iter()
-            .map(|g| g.name.clone())
-            .collect();
+        let names: std::collections::HashSet<String> =
+            entry.goals.iter().map(|g| g.name.clone()).collect();
         self.entity_ai
             .active
             .retain(|(_, c, g), _| c != &class || names.contains(g));
@@ -358,12 +357,13 @@ impl Mods {
                         continue;
                     }
                     used += 1;
-                    let outcome = self.call(i, FUEL_EVENT, |run| {
-                        let (keep,) =
-                            callback.call(&mut run.store, (ai_mob(e), g.name.clone(), previous))?;
-                        Ok(Some(keep))
-                    })
-                    .flatten();
+                    let outcome = self
+                        .call(i, FUEL_EVENT, |run| {
+                            let (keep,) = callback
+                                .call(&mut run.store, (ai_mob(e), g.name.clone(), previous))?;
+                            Ok(Some(keep))
+                        })
+                        .flatten();
                     match outcome {
                         Some(keep) => {
                             active.insert(key, keep);

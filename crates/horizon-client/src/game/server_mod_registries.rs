@@ -1,6 +1,24 @@
 //! API 47: loaded registry identities and resolved world tags, without chunk loans.
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+#[cfg(feature = "mods")]
+fn apply_tag_snapshot(
+    base: &HashMap<String, HashSet<String>>,
+    edit: &horizon_mods::RegistryEditSnapshot,
+) -> HashMap<String, HashSet<String>> {
+    let mut tags = base.clone();
+    for (tag, members) in &edit.tag_members {
+        for (id, present) in members {
+            if *present {
+                tags.entry(tag.clone()).or_default().insert(id.clone());
+            } else {
+                tags.entry(tag.clone()).or_default().remove(id);
+            }
+        }
+    }
+    tags
+}
+
 fn resolved_tags(
     base: &HashMap<String, HashSet<String>>,
     world: Option<&HashMap<String, HashSet<String>>>,
@@ -53,6 +71,22 @@ impl super::Game<'_> {
                 .collect(),
         };
         self.mods.mods.set_server_registries(data);
+        self.apply_mod_registry_overlay();
+    }
+
+    /// API 78: rebuild the mod-visible item and block tag caches from the
+    /// game's base tags plus the running mods' runtime overlay.
+    pub(super) fn apply_mod_registry_overlay(&mut self) {
+        let snapshot = self.mods.mods.registry_overlay_snapshot();
+        let items = self.res.items();
+        self.mods.item_tags = Some(std::sync::Arc::new(apply_tag_snapshot(
+            &items.item_tags,
+            &snapshot.items,
+        )));
+        self.mods.block_tags = Some(std::sync::Arc::new(apply_tag_snapshot(
+            &items.block_tags,
+            &snapshot.blocks,
+        )));
     }
 }
 
@@ -119,6 +153,46 @@ mod tests {
         assert_eq!(with.next_long(), without.next_long());
         let _ = std::fs::remove_dir_all(&root);
     }
+    #[cfg(feature = "mods")]
+    #[test]
+    fn api78_tag_overlay_applies_adds_and_removals_without_mutating_base() {
+        let base = HashMap::from([(
+            "minecraft:test".into(),
+            HashSet::from(["minecraft:stone".into()]),
+        )]);
+        let edit = horizon_mods::RegistryEditSnapshot {
+            ids: BTreeSet::from(["example:new".into()]),
+            tag_members: BTreeMap::from([
+                (
+                    "minecraft:test".into(),
+                    BTreeMap::from([
+                        ("example:new".into(), true),
+                        ("minecraft:stone".into(), false),
+                    ]),
+                ),
+                (
+                    "example:new_tag".into(),
+                    BTreeMap::from([("example:new".into(), true)]),
+                ),
+            ]),
+        };
+        let tags = apply_tag_snapshot(&base, &edit);
+        assert_eq!(
+            tags["minecraft:test"],
+            HashSet::from(["example:new".to_string()])
+        );
+        assert_eq!(
+            tags["example:new_tag"],
+            HashSet::from(["example:new".to_string()])
+        );
+        assert_eq!(
+            base["minecraft:test"],
+            HashSet::from(["minecraft:stone".to_string()])
+        );
+        let empty = apply_tag_snapshot(&base, &Default::default());
+        assert_eq!(empty, base);
+    }
+
     #[test]
     fn api47_world_tags_replace_base_and_pages_are_sorted() {
         let base = HashMap::from([(

@@ -1313,7 +1313,6 @@ impl Menu {
         self.carried.as_ref()
     }
 
-
     /// Sets a slot as a test fixture does (`Slot.set`).
     pub fn set_slot(&mut self, env: &Env, i: usize, stack: Option<ItemStack>) {
         if self.kind == Kind::Lectern {

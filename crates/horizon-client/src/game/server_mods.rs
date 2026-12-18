@@ -3047,6 +3047,9 @@ pub(super) mod run {
                         .custom_mob_types
                         .remove(&format!("{mod_id}:{name}"));
                 }
+                Output::RegistryEditsChanged => {
+                    self.apply_mod_registry_overlay();
+                }
                 _ => {}
             }
         }

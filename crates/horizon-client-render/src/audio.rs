@@ -1696,7 +1696,11 @@ mod tests {
         audio.engine.release(id);
         assert!(audio.engine.instance(id).is_none());
         // An event no pack registers plays nothing.
-        assert!(audio.play_ambient_layer("mymod:missing", 1.0, 1.0).is_none());
+        assert!(
+            audio
+                .play_ambient_layer("mymod:missing", 1.0, 1.0)
+                .is_none()
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

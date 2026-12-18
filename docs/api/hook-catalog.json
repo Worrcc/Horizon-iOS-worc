@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewed_api_level": 77,
+  "reviewed_api_level": 78,
   "rows": [
     {
       "id": "client-lifecycle",
@@ -912,29 +912,41 @@
         "registries-read.list-ids",
         "registries-read.tag-contains",
         "registries-read.tag-members",
-        "world.give-item-with-components"
+        "world.give-item-with-components",
+        "registries-edit.register-id",
+        "registries-edit.unregister-id",
+        "registries-edit.set-tag-member",
+        "registries-edit.clear"
       ],
       "side": "server",
       "phase": "data / read",
       "powers": [
-        "observe"
+        "observe",
+        "modify"
       ],
       "gates": [
         "registries-read",
-        "world"
+        "world",
+        "registries-edit"
       ],
-      "api_floor": 47,
-      "status": "partial",
-      "limitations": "Data-driven content and registry reads; no arbitrary runtime registry mutation.",
-      "residual": "Out of scope: arbitrary runtime registry mutation.",
+      "api_floor": 78,
+      "status": "supported",
+      "limitations": "Runtime edits are an additive overlay ordered by manifest id: mods may register or unregister ids only in their own namespace, change tag membership through set-tag-member, and clear their own edits. No native block, item or entity definitions, no gameplay behaviour and no persistence across world reload; base game tables are unchanged. Edits are visible to registries-read and to the game's mod-visible item and block tag caches. Limits: 64 edit calls per mod per tick, 256 registered ids and 1024 tag membership edits per mod. Successful changes queue RegistryEditsChanged; stop, reload and trap remove that mod's edits.",
+      "residual": "",
       "contract": "docs/api/mods-reference.md",
-      "fixture": null,
+      "fixture": "fixtures/ports/registries78",
       "test": {
-        "state": "partial",
+        "state": "verified",
         "refs": [
           "crates/horizon-mods/tests/advancements47/mod.rs::api47_registry_list_ids",
           "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_members",
-          "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains"
+          "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains",
+          "crates/horizon-mods/tests/gap_services.rs::give_item_with_components_and_set_loot_table_queue_exact_outputs",
+          "crates/horizon-mods/src/runtime/registries_host.rs::api78_overlay_edits_apply_and_clear_with_limits",
+          "crates/horizon-mods/tests/registries78.rs::api78_registry_edit_adds_removes_and_tags_round_trip",
+          "crates/horizon-mods/tests/registries78.rs::api78_trap_rolls_back_edits_and_keeps_other_mods_running",
+          "crates/horizon-mods/tests/registries78.rs::api78_capability_denied_and_old_mod_instantiate",
+          "crates/horizon-client/src/game/server_mod_registries.rs::api78_tag_overlay_applies_adds_and_removals_without_mutating_base"
         ]
       }
     },

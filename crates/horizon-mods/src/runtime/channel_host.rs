@@ -249,10 +249,9 @@ impl Mods {
         }
         let Some(i) = self.entries.iter().position(|e| {
             e.run.is_some()
-                && e.manifest.as_ref().is_some_and(|m| {
-                    m.id == id
-                        && can_use_channel_transport(&m.capabilities)
-                })
+                && e.manifest
+                    .as_ref()
+                    .is_some_and(|m| m.id == id && can_use_channel_transport(&m.capabilities))
         }) else {
             return;
         };
@@ -357,7 +356,9 @@ mod tests {
 
     #[test]
     fn shared_messaging_uses_the_negotiated_channel_transport() {
-        assert!(can_use_channel_transport(&[crate::Capability::SharedMessaging]));
+        assert!(can_use_channel_transport(&[
+            crate::Capability::SharedMessaging
+        ]));
         assert!(can_use_channel_transport(&[crate::Capability::Channel]));
         assert!(!can_use_channel_transport(&[]));
     }

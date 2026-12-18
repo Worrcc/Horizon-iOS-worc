@@ -49,6 +49,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | configure block tick watches and subscriptions; rescheduling is unavailable |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and play its own sounds and ambient loops |
 | `entity-ai` | [`entity-ai`](#entity-ai) | add its own creatures and run their AI goals on the server |
+| `registries-edit` | [`registries-edit`](#registries-edit) | add its own registry ids and change tag membership at runtime |
 
 ## World `hud-host`
 
@@ -203,6 +204,20 @@ The game's side of capability `entity-ai` (import and optional callback).
 
 - Imports (what the game offers): `entity-ai`
 - Exports (what the mod provides): `entity-ai-events`
+
+## World `registries-edit-mod`
+
+API 78: adds runtime registry and tag edits. Older packages use `entity-ai-mod` and keep instantiating without this import.
+
+- Imports (what the game offers): `registries-edit`, `entity-ai`, `worldgen-events`, `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `entity-ai-events`, `container-server-clicks`, `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `registries-edit-host`
+
+The game's side of capability `registries-edit` (imports only).
+
+- Imports (what the game offers): `registries-edit`
+- Exports (what the mod provides): none
 
 ## World `server-lifecycle-host`
 
@@ -3910,6 +3925,27 @@ API 47, experimental. Requires capability and experimental opt-in `registries-re
 | `list-ids` | `func(kind: registry-kind, offset: u32, limit: u32) -> result<list<string>, string>` | List unique ids in this registry, in lexicographic order. |
 | `tag-contains` | `func(kind: registry-kind, tag: string, id: string) -> result<bool, string>` | Test membership of a known id in a known resolved tag. |
 | `tag-members` | `func(kind: registry-kind, tag: string, offset: u32, limit: u32) -> result<list<string>, string>` | List members of a known tag, in lexicographic order. |
+
+## `registries-edit`
+
+Access: capability `registries-edit`.
+
+API 78, experimental. Requires capability and experimental opt-in `registries-edit`. Runtime edits to the loaded block, item and entity registries and their tags, layered over the immutable snapshot supplied by the game. A mod may register ids only in its own manifest-id namespace; every id it registers, every tag membership change and `clear` belong to that mod and are removed when it stops or traps. Reads through `registries-read` see the combined edits of all running mods in manifest-id order. At most 64 calls per mod per tick, including invalid calls; at most 256 registered ids and 1024 tag membership edits per mod. `registry-kind` has the same variants as `registries-read.registry-kind`. No capability `registries-read` is needed. Edits change registry queries and mod-visible tags; they do not add block, item or entity definitions, models, drops or gameplay behaviour. No leading # on tag ids. Unknown ids and malformed ids are errors.
+
+### enum `registry-kind`
+
+| Case | |
+| --- | --- |
+| `block` |  |
+| `item` |  |
+| `entity` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `register-id` | `func(kind: registry-kind, id: string) -> result<_, string>` | Register `id` in `kind` in this mod's own namespace. The id must be a valid resource id not already present in the base registry or this mod's edits. Fails past 256 registered ids per mod. |
+| `unregister-id` | `func(kind: registry-kind, id: string) -> result<_, string>` | Remove an id this mod registered from `kind`, and remove this mod's tag membership edits for it. Fails if this mod did not register it. |
+| `set-tag-member` | `func(kind: registry-kind, tag: string, id: string, present: bool) -> result<bool, string>` | Add or remove a known registry id in `tag` for `kind`. `present=true` creates an unknown tag; `present=false` requires a known tag. Returns true when the effective membership changed. Fails past 1024 tag membership edits per mod. |
+| `clear` | `func() -> result<bool, string>` | Remove all of this mod's ids and tag membership edits. Returns true when this mod had any edits to remove. |
 
 ## `loot-tables`
 

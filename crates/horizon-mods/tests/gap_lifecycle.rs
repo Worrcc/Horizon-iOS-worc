@@ -319,16 +319,17 @@ fn save_begin_source() -> &'static PathBuf {
 fn copy_package(dir: &Path, id: &str) -> PathBuf {
     let source = save_begin_source();
     let package = Package::read(source).unwrap();
-    let manifest = fs::read_to_string(root().join("fixtures/ports/lifecycle69/server/horizon-mod.toml"))
-        .unwrap()
-        .lines()
-        .map(|line| match line.split_once('=') {
-            Some(key) if key.0.trim() == "id" => format!("id = \"{id}\""),
-            _ => line.to_owned(),
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-        + "\n";
+    let manifest =
+        fs::read_to_string(root().join("fixtures/ports/lifecycle69/server/horizon-mod.toml"))
+            .unwrap()
+            .lines()
+            .map(|line| match line.split_once('=') {
+                Some(key) if key.0.trim() == "id" => format!("id = \"{id}\""),
+                _ => line.to_owned(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
     let path = dir.join(id);
     fs::create_dir(&path).unwrap();
     fs::write(path.join("horizon-mod.toml"), manifest).unwrap();
@@ -341,10 +342,7 @@ fn temp_dir(prefix: &str) -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!(
-        "horizon-{prefix}-{}-{nonce}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("horizon-{prefix}-{}-{nonce}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     dir
 }
@@ -371,7 +369,9 @@ fn opt_in(mods: &mut Mods, command: &str) {
         .drain()
         .into_iter()
         .map(|o| match o {
-            Output::Reply { text, error: false, .. } => text,
+            Output::Reply {
+                text, error: false, ..
+            } => text,
             other => panic!("unexpected output: {other:?}"),
         })
         .collect();
@@ -472,8 +472,7 @@ fn old_server_mod_without_save_begin_export_stays_running_and_silent() {
     let path = copy_package(&dir, "legacy");
     // The `.hmod` holds the component; the metadata lives on the fixture's
     // core module, which the fixture build leaves in the target directory.
-    let target =
-        PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").expect("set CARGO_TARGET_DIR"));
+    let target = PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").expect("set CARGO_TARGET_DIR"));
     let (core, mut metadata) = wit_component::metadata::decode(
         &fs::read(target.join("wasm32-unknown-unknown/release/port_lifecycle69.wasm")).unwrap(),
     )
