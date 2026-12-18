@@ -1102,8 +1102,8 @@
    ],
    "api_floor": 68,
    "status": "partial",
-   "limitations": "The API 68 contract and server-only capability gate are present. Advancement, team and score event delivery is not yet wired to the game; the older operation APIs remain available.",
-   "residual": "API 68 callbacks have no behavioural coverage yet.",
+   "limitations": "The API 68 contract and server-only capability gate are declared, but the runtime always instantiates the legacy horizon-server-mod world. The server-state-mod world is not used for loaded mods, and no advancement, team or score event reaches a guest. The older operation APIs remain available.",
+   "residual": "Wire capability-selected server-state-mod instantiation and callback capture, then deliver and behavior-test advancement, team and score events (including trap isolation and legacy component instantiation). Boss-bar observation has no callback in the API 68 export contract.",
    "contract": "docs/mods.md#api-level-68-server-state-observations",
    "fixture": null,
    "test": {

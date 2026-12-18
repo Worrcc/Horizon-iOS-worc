@@ -2075,6 +2075,8 @@ Experimental server capability `server-state` is an additive import and
 optional `server-state-events` export in the SDK's `server-state-mod` world.
 It is separate from `horizon-server-mod`, so existing server components keep
 their import and export lists. `server-state.subscribe` selects advancement,
-team and score-value event families. The current runtime accepts
-the import and subscription, but does not yet dispatch these callbacks; do
-not depend on callback behavior in this release.
+team and score-value event families. The runtime currently starts server
+components through `horizon-server-mod` only, so it does not instantiate the
+`server-state-mod` world or deliver these callbacks. Do not depend on callback
+behavior in this release. Boss-bar observation is not part of this callback
+contract yet.
