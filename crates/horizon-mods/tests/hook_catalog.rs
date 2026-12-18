@@ -447,6 +447,16 @@ fn server_registries_catalog_includes_tag_contains() {
 
 #[test]
 
+fn server_block_placing_stays_partial_without_game_path_coverage() {
+    let c = catalog();
+    let row = c.rows.iter().find(|r| r.id == "server-blocks").unwrap();
+    assert_eq!(row.status, "partial");
+    assert!(row.residual.contains("before BlockItem.place"));
+    assert!(row.test.refs.iter().any(|t| t == "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets"));
+    assert!(row.test.refs.iter().any(|t| t == "crates/horizon-mods/tests/gap_world.rs::cancelled_placing_sends_no_block_placed_but_allowed_does"));
+}
+
+#[test]
 fn server_container_veto_stays_partial_without_game_path_coverage() {
     let c = catalog();
     let row = c.rows.iter().find(|r| r.id == "client-containers").unwrap();

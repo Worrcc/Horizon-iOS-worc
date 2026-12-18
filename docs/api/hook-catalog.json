@@ -606,8 +606,8 @@
    ],
    "api_floor": 70,
    "status": "partial",
-   "limitations": "Pre-hooks target watched blocks; test cancel before consuming items or spawning drops.",
-   "residual": "Host prerequisite: unwatched-block interception.",
+   "limitations": "Break cancellation is wired before destruction; placement cancellation has no game-side pre-placement call. The direct mod-runtime tests do not prove engine item consumption or drop ordering.",
+   "residual": "Host prerequisite: wire server-events.block-placing before BlockItem.place, with candidate state and item, so cancel preserves the world and hand.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/shared-a",
    "test": {
