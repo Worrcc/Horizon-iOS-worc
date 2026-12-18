@@ -354,7 +354,7 @@ pub const FUNCTIONS: [(&str, u32); 326] = [
 
 /// Optional guest exports and decision types added at level 48 and later.
 
-pub const EVENT_EXPORTS: [(&str, u32); 49] = [
+pub const EVENT_EXPORTS: [(&str, u32); 51] = [
     ("server-block-ticks-events.neighbour", 68),
     ("server-block-ticks-events.random", 68),
     ("server-block-ticks-events.scheduled", 68),
@@ -375,6 +375,8 @@ pub const EVENT_EXPORTS: [(&str, u32); 49] = [
     ("container-server-clicks.veto", 73),
     ("browser-events.panel-opened", 72),
     ("server-lifecycle-events.save-begin", 69),
+    ("server-events.before-save", 40),
+    ("server-events.after-save", 40),
 
     ("server-events.command-dispatching", 65),
     ("server-events.craft-executing", 64),
@@ -557,6 +559,7 @@ mod tests {
         for name in ["server-lifecycle.set-save-begin", "server-lifecycle-events.save-begin"] { assert_eq!(needed(["game.world-id", name]), (69, Some(name))); }
         assert_eq!(needed(["server-hooks.set-lifecycle-hooks"]), (40, Some("server-hooks.set-lifecycle-hooks")));
         assert_eq!(needed(["server-events.before-save"]), (40, Some("server-events.before-save")));
+        assert_eq!(needed(["server-events.after-save"]), (40, Some("server-events.after-save")));
     }
 
     #[test]
@@ -568,7 +571,7 @@ mod tests {
         assert_eq!(needed(["atmosphere.define-effect"]), (33, Some("atmosphere.define-effect")));
         assert_eq!(LEVEL, 76);
         assert_eq!(too_new(76, None), None);
-        assert_eq!(needed(["game.world-id"]).0, 0);
+        assert_eq!(needed(["game.world-id"]), (17, Some("game.world-id")));
     }
 
     #[test]

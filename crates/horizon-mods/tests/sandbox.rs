@@ -671,9 +671,9 @@ id = "too_new"
 name = "Too New"
 version = "0.1.0"
 api = "0.1"
-capabilities = ["game-read", "chat", "hud", "storage", "command", "ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http"]
+capabilities = ["game-read", "chat", "hud", "storage", "command", "ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http", "client-fx"]
 http-hosts = ["listed.example"]
-experimental = ["ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http"]
+experimental = ["ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http", "client-fx"]
 "#;
     std::fs::write(dir.join("horizon-mod.toml"), manifest).unwrap();
     std::fs::write(dir.join("mod.wasm"), wasm).unwrap();
@@ -686,8 +686,8 @@ experimental = ["ui", "render", "input", "recipes", "world-read", "container", "
         needed(imports(&wasm).unwrap().iter().map(String::as_str)).0
     };
     assert_eq!(level("coords_hud.hmod"), 0);
-    // The UI guest exercises API 58's http and tooltip hook (API 56 before them).
-    assert_eq!(level("horizon_mods_test_ui_guest.hmod"), 58);
+    // The shared UI world now includes API 72 browser extensions.
+    assert_eq!(level("horizon_mods_test_ui_guest.hmod"), 72);
     // canvas-test now draws items over its canvas screen (level 28).
     assert_eq!(level("canvas_test.hmod"), 28);
 }
@@ -3789,10 +3789,10 @@ fn api25_touch_context_crosses_the_sandbox_and_imports_require_input() {
             .iter()
             .any(|f| f == "input.set-touch-button-context")
     );
-    // The UI guest's newest imports are API 58's http and tooltip hook.
+    // The shared UI world now carries API 72 browser extensions too.
     assert_eq!(
         horizon_mods::api_level::needed(functions.iter().map(String::as_str)).0,
-        58
+        72
     );
     let manifest = horizon_mods::Manifest::parse(&UI_MANIFEST.replace("\"input\", ", "")).unwrap();
     assert!(

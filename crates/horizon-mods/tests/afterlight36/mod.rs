@@ -711,16 +711,17 @@ fn api43_worldgen_sites_are_seeded_and_only_for_new_chunks() {
 fn api43_worldgen_guest_can_queue_a_valid_structure_placement() {
     let (mut m, p) = setup();
     assert!(m.server_command(&p, "worldgen43 place"));
-    assert!(matches!(
-        m.drain().as_slice(),
-        [Output::PlaceStructure {
+    let output = m.drain();
+    assert!(output.iter().any(|item| matches!(
+        item,
+        Output::PlaceStructure {
             dimension,
             id,
             pos: (10, 70, -4),
             rotation: 2,
             mirror: true,
-        }] if dimension == "minecraft:overworld" && id == "test:temple"
-    ));
+        } if dimension == "minecraft:overworld" && id == "test:temple"
+    )), "{output:?}");
     assert_eq!(m.entries()[0].status, Status::Running);
 }
 

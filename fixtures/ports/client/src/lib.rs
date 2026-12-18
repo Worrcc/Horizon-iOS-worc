@@ -16,10 +16,11 @@ impl Mod for Client {
                 .command("client_button")
                 .command("client_remove")
                 .command("client_poll")
-use horizon_mod_sdk::{HttpEventOutcome, Mod, Registration, audio_mix, chat, game, http, input};
-use std::sync::atomic::{AtomicBool, Ordering};
-
-static TRAP_HTTP_RESPONSE: AtomicBool = AtomicBool::new(false);
+                .command("client_touch_active")
+                .command("client_audio_mix")
+                .command("client_audio_trap")
+                .command("client_http")
+                .command("client_http_trap"),
         ))
     }
 

@@ -1476,7 +1476,7 @@
      "crates/horizon-mods/src/runtime/client_fx_host.rs::sounds_play_where_asked_and_among_the_loaded_events",
      "crates/horizon-mods/src/runtime/client_fx_host.rs::ambient_loops_a_registered_sound_and_none_stops_it",
      "crates/horizon-mods/src/runtime/client_fx_host.rs::a_title_screen_or_a_server_has_nothing_to_draw_or_mix",
-     "crates/horizon-mods/src/api_level.rs::api66_client_fx_has_an_additive_level",
+     "crates/horizon-mods/src/api_level.rs::api76_client_fx_has_an_additive_level",
      "crates/horizon-mods/src/manifest.rs::client_fx_is_an_experimental_client_capability"
     ]
    }

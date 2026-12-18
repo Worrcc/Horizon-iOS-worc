@@ -1,4 +1,4 @@
-//! `client-fx` (API 66): registers and uses resources from the mod's own pack;
+//! `client-fx` (API 76): registers and uses resources from the mod's own pack;
 //! the host rejects a loaded vanilla sound too. Each command reports what the
 //! host answered in chat.
 use horizon_mod_sdk::{Mod, Registration, chat, client_fx, client_fx_burst};
@@ -31,7 +31,7 @@ impl Mod for ClientFx66 {
         line(out);
         // A valid burst then a play, reported by ok or error.
         let burst = client_fx_burst::cloud((4.0, 70.0, 4.0), (0.5, 0.5, 0.5), 3, 0.1);
-        let spawn = client_fx::spawn_particle("sparkle", &burst).is_ok();
+        let spawn = client_fx::spawn_particle("sparkle", burst).is_ok();
         let play = client_fx::play_sound("ping", Some((4.0, 70.0, 4.0))).is_ok();
         let near = client_fx::play_sound("note", None).is_ok();
         let ambient = client_fx::set_ambient(Some("ping"), 0.25).is_ok();
@@ -39,13 +39,13 @@ impl Mod for ClientFx66 {
             "fx spawn {spawn} play {play} near {near} ambient {ambient}"
         ));
         // Unknown names and out-of-range values are errors, never traps.
-        let unknown = client_fx::spawn_particle("nope", &burst).is_err()
+        let unknown = client_fx::spawn_particle("nope", burst).is_err()
             && client_fx::play_sound("nope", None).is_err()
             && client_fx::set_ambient(Some("nope"), 0.1).is_err();
         line(format!("refused {unknown}"));
         // The trap mode: a real spawn queued, then the export panics.
         if mode == "trap" {
-            client_fx::spawn_particle("sparkle", &burst).unwrap();
+            client_fx::spawn_particle("sparkle", burst).unwrap();
             panic!("fx66 trap");
         }
         Ok(None)
@@ -54,4 +54,4 @@ impl Mod for ClientFx66 {
 
 pub struct ClientFx66;
 
-horizon_mod_sdk::export!(ClientFx66);
+horizon_mod_sdk::export_mod!(ClientFx66);

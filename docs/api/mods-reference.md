@@ -41,14 +41,13 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `loot-tables` | [`loot-tables`](#loot-tables) | add, remove and replace items in loot tables' rolls |
 | `entity-attributes` | [`entity-attributes`](#entity-attributes) | read creatures' attributes and change them with its own modifiers |
 | `http` | [`http`](#http) | fetch web pages from the hosts it lists |
-| `client-fx` | [`client-fx`](#client-fx) | show its own particles and play its own sounds and ambient loops |
-
 | `client-chat` | [`client-chat`](#client-chat) | send chat and commands as you, and read, hide or rewrite the messages you receive |
 | `client-hud` | [`client-hud`](#client-hud) | draw under, over and around your game's heads-up display, chat and screens |
 | `shared-messaging` | [`messaging`](#messaging) | send typed, size-limited messages to the server and its players |
 | `server-state` | [`server-state`](#server-state) | hear and refuse its changes to advancements and teams, and observe scores |
 | `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | configure block tick watches and subscriptions; rescheduling is unavailable |
+| `client-fx` | [`client-fx`](#client-fx) | show its own particles and play its own sounds and ambient loops |
 
 ## World `hud-host`
 
@@ -56,7 +55,6 @@ The game's client-hud imports and the mod's per-stage frame export.
 
 - Imports (what the game offers): `client-hud`
 - Exports (what the mod provides): `client-hud-events`
-
 
 ## World `http-host`
 
@@ -132,21 +130,21 @@ A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs whe
 
 API 68 optional state callbacks; legacy server components keep using `horizon-server-mod` without the additional import or export.
 
-- Imports (what the game offers): `server-state`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
+- Imports (what the game offers): `server-state`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-state-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-use-mod`
 
 API 68 opt-in server action hooks, separate from the legacy server world.
 
-- Imports (what the game offers): `server-use`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
+- Imports (what the game offers): `server-use`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-use-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-block-ticks-mod`
 
 API 68 opt-in block tick hooks, separate from the legacy server world.
 
-- Imports (what the game offers): `server-block-ticks`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
+- Imports (what the game offers): `server-block-ticks`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-block-ticks-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `horizon-ui-mod`
@@ -160,14 +158,14 @@ A mod with widgets (capability `ui`): the SDK builds every mod against this worl
 
 API 72 adds the optional recipe-panel notification; older UI components still instantiate.
 
-- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `http`, `log`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `browser-events`, `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
 
 ## World `audio-mod`
 
 API 75: adds the optional client audio mix import. Older UI components still instantiate.
 
-- Imports (what the game offers): `audio-mix`, `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Imports (what the game offers): `audio-mix`, `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `http`, `log`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `browser-events`, `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
 
 ## World `server-lifecycle-mod`
@@ -273,22 +271,18 @@ The game's side of capability `atmosphere` (imports only).
 - Imports (what the game offers): `atmosphere`
 - Exports (what the mod provides): none
 
-
 ## World `audio-host`
 
 The game's side of capability `game-read`'s client audio mix query.
 
 - Imports (what the game offers): `audio-mix`
-
 - Exports (what the mod provides): none
-
 
 ## World `client-fx-host`
 
 The game's side of capability `client-fx` (imports only).
 
 - Imports (what the game offers): `client-fx`
-
 - Exports (what the mod provides): none
 
 ## `log`
@@ -3992,7 +3986,6 @@ API 59: server counterpart of reload-events, capability `world`. Namespace `hori
 | --- | --- | --- |
 | `reloaded` | `func(version: u64)` | After a successful datapack reload; version is monotonic within this runtime. |
 
-
 ## `server-lifecycle`
 
 Access: capability `world`.
@@ -4055,4 +4048,3 @@ A registered sound: an event of the mod's `sounds.json`.
 | `register-sound` | `func(name: string, sound: sound) -> result<u32, string>` | Register a sound (at most 16); returns its id, 1 and up. |
 | `play-sound` | `func(name: string, at: option<tuple<f64, f64, f64>>) -> result<_, string>` | Play a registered sound: at a world position, or to the player only when none. |
 | `set-ambient` | `func(name: option<string>, volume: f32) -> result<_, string>` | The mod's ambient layer: one looping sound at `volume` 0..1, or none when the name is none or empty, which stops it. Replaces the layer it had. |
-
