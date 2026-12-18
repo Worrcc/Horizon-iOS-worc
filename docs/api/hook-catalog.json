@@ -194,13 +194,15 @@
    ],
    "api_floor": 73,
    "status": "partial",
-   "limitations": "Server veto callback and client veto are covered independently; server click routing is not covered end to end.",
-   "residual": "LAN ContainerClick integration must assert the inventory/container is unchanged and the authoritative menu is resent.",
+   "limitations": "Server veto callback and client veto are covered independently; LAN click state and resend are not behaviorally asserted end to end.",
+   "residual": "Add a LAN ContainerClick behavioral test proving a veto leaves inventory and container contents unchanged and resends the authoritative menu.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
-    "state": "unverified",
-    "refs": []
+    "state": "partial",
+    "refs": [
+     "crates/horizon-mods/tests/sandbox.rs::server_container_veto_refuses_and_old_mods_click"
+    ]
    }
   },
   {

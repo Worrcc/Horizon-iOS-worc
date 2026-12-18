@@ -452,8 +452,9 @@ fn server_container_veto_stays_partial_without_game_path_coverage() {
     let c = catalog();
     let row = c.rows.iter().find(|r| r.id == "client-containers").unwrap();
     assert_eq!(row.status, "partial");
-    assert_eq!(row.test.state, "unverified");
-    assert!(row.residual.contains("LAN ContainerClick"));
+    assert_eq!(row.test.state, "partial");
+    assert!(row.test.refs.iter().any(|r| r == "crates/horizon-mods/tests/sandbox.rs::server_container_veto_refuses_and_old_mods_click"));
+    assert!(row.residual.contains("LAN ContainerClick behavioral test"));
 }
 
 

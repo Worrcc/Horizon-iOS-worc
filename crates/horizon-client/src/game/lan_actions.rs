@@ -2643,6 +2643,9 @@ impl Game<'_> {
                 let vetoed = false;
                 if vetoed {
                     host.hub.resend_menu(conn, p.container, &self.world);
+                    // A veto is the server's complete handling of this predicted
+                    // click: do not enter the menu engine or run drop callbacks.
+                    return;
                 }
                 let slots = host.hub.guests[gi]
                     .menu
@@ -2666,11 +2669,7 @@ impl Game<'_> {
                         )
                     });
                 #[allow(unused_mut)]
-                let mut drops = if vetoed {
-                    Vec::new()
-                } else {
-                    host.hub.container_click(conn, &p, &mut self.world, &rules)
-                };
+                let mut drops = host.hub.container_click(conn, &p, &mut self.world, &rules);
                 #[cfg(feature = "mods")]
                 if let Some((inventory, armor, offhand, carried, items)) = undo {
                     let canceled = self
