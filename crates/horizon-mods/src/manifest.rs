@@ -960,17 +960,19 @@ experimental = ["ui", "recipes"]
                 .unwrap_err()
                 .contains("capability recipes")
         );
-        assert!(
-            manifest("\"recipes\"")
-                .check_code_imports(imports, &["browser-ext.poll".into()])
-                .unwrap_err()
-                .contains("capability ui")
-        );
-        assert!(
-            manifest("\"ui\"")
-                .check_code_imports(imports, &["browser-ext.poll".into()])
-                .is_ok()
-        );
+        for panel in ["browser-ext.poll", "browser-ext.set-layout"] {
+            assert!(
+                manifest("\"recipes\"")
+                    .check_code_imports(imports, &[panel.into()])
+                    .unwrap_err()
+                    .contains("capability ui")
+            );
+            assert!(
+                manifest("\"ui\"")
+                    .check_code_imports(imports, &[panel.into()])
+                    .is_ok()
+            );
+        }
     }
 
     #[test]

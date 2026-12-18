@@ -1267,6 +1267,29 @@ pub struct CustomGeometry {
     pub texts: Vec<(i32, i32, String, u32)>,
     pub sprites: Vec<(i32, i32, String)>,
 }
+/// Applies a validated `browser-ext.set-layout` grid to a standard recipe.
+fn layout_geometry(
+    layout: &browser_ext::RecipeLayout,
+    recipe: &mut BrowserRecipe,
+) -> CustomGeometry {
+    let pos = |p: u32| {
+        (
+            (p % layout.width * 18) as i32,
+            (p / layout.width * 18) as i32,
+        )
+    };
+    if let Some(note) = &layout.note {
+        recipe.note = note.clone();
+    }
+    CustomGeometry {
+        width: layout.width * 18,
+        height: layout.height * 18,
+        slots: layout.inputs.iter().map(|&p| pos(p)).collect(),
+        result: layout.results.first().copied().map(pos),
+        texts: Vec::new(),
+        sprites: Vec::new(),
+    }
+}
 static BROWSER_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 /// Items a panel may hold, and events kept for `browser.poll`.
 const BROWSER_ITEMS: usize = 8192;
@@ -3710,8 +3733,18 @@ impl browser::Host for State {
         tab: u32,
         recipes: Vec<BrowserRecipe>,
     ) {
-        self.browser
-            .set_recipes(title, tabs, tab, recipes.into_iter().map(|r| (r, None)));
+        let layout = self.browser_ext.recipe_layout.clone();
+        self.browser.set_recipes(
+            title,
+            tabs,
+            tab,
+            recipes.into_iter().map(|mut r| {
+                let geometry = layout
+                    .as_ref()
+                    .map(|layout| layout_geometry(layout, &mut r));
+                (r, geometry)
+            }),
+        );
     }
     fn poll(&mut self) -> Vec<BrowserEvent> {
         self.browser.events.drain(..).collect()
@@ -3797,20 +3830,7 @@ impl browser_ext::Host for State {
                         let Some(layout) = &layout else {
                             return (r, None);
                         };
-                        let pos = |p: u32| {
-                            ((p % layout.width * 18) as i32, (p / layout.width * 18) as i32)
-                        };
-                        let geometry = CustomGeometry {
-                            width: layout.width * 18,
-                            height: layout.height * 18,
-                            slots: layout.inputs.iter().map(|&p| pos(p)).collect(),
-                            result: layout.results.first().copied().map(pos),
-                            texts: Vec::new(),
-                            sprites: Vec::new(),
-                        };
-                        if let Some(note) = &layout.note {
-                            r.note = note.clone();
-                        }
+                        let geometry = layout_geometry(layout, &mut r);
                         return (r, Some(geometry));
                     }
                 };
