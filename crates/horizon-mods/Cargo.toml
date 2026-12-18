@@ -89,5 +89,9 @@ name = "gap_world"
 required-features = ["runtime", "pack"]
 
 [[test]]
+name = "server_state"
+required-features = ["runtime", "pack"]
+
+[[test]]
 name = "gap_services"
 required-features = ["runtime", "pack"]

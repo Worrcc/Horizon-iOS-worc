@@ -8,6 +8,7 @@ description = "Write Horizon mods in Rust: WebAssembly components for the horizo
 
 [features]
 server-use = []
+server-state-mod = []
 
 [dependencies]
 wit-bindgen = { version = "0.60.0", default-features = false, features = ["macros", "realloc"] }

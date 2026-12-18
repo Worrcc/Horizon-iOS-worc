@@ -69,6 +69,9 @@ mod ui_bindings {
         world: "ui-host",
     });
 }
+pub use server_state_bindings::horizon::mods::server_state::Team as ServerStateTeam;
+/// Alias matching the WIT record's generated name.
+pub type Team = ServerStateTeam;
 pub use bindings::horizon::mods::{
     game::{
         Clock, EntityHit, FoodInfo, FoodState, Hit, ItemInfo, ObjectiveInfo, Player, ScoreLine,
@@ -164,6 +167,7 @@ mod behaviour;
 mod block_ticks_host;
 
 mod browser_events_host;
+mod server_state;
 
 mod events;
 mod messaging_host;
@@ -1427,6 +1431,9 @@ struct State {
     /// API 68: server-state subscription and capability gate.
     server_state_allowed: bool,
     server_state_subscriptions: (bool, bool, bool),
+    server_state_budget: (Option<u64>, usize),
+    server_state_score_budget: (Option<u64>, usize),
+    server_state_scores: Vec<server_state::ScoreChange>,
     server_block_ticks_allowed: bool,
     server_block_tick_watches: Vec<String>,
     server_block_tick_subscriptions: (bool, bool, bool),
@@ -2116,6 +2123,9 @@ impl Mods {
                 .contains(&crate::Capability::SharedAttachments),
             server_state_allowed: m.capabilities.contains(&crate::Capability::ServerState),
             server_state_subscriptions: (false, false, false),
+            server_state_budget: (None, 0),
+            server_state_score_budget: (None, 0),
+            server_state_scores: Vec::new(),
             server_block_ticks_allowed: m
                 .capabilities
                 .contains(&crate::Capability::ServerBlockTicks),
@@ -2221,7 +2231,12 @@ impl Mods {
         store.data_mut().messaging_callback = messaging_callback;
         store.data_mut().messaging_outgoing = messaging_outgoing;
         let (mut hooks, ui) = if server {
-            let exports = HorizonServerMod::new(&mut store, &instance).map_err(|e| reason(&e))?;
+            let mut exports = HorizonServerMod::new(&mut store, &instance).map_err(|e| reason(&e))?;
+            exports.bind_server_state(
+                &mut store,
+                &instance,
+                m.capabilities.contains(&crate::Capability::ServerState),
+            );
             let r = exports
                 .horizon_mods_server_events()
                 .call_init(&mut store)
@@ -2597,8 +2612,10 @@ impl Mods {
             .flat_map(|r| r.hooks.commands())
     }
 
-    /// A server tick.
+    /// A server tick. Score callbacks queued since the previous tick are
+    /// delivered first, then the mod's tick hook runs.
     pub fn server_tick(&mut self, tick: u64) {
+        self.flush_server_state_scores();
         self.each_server(FUEL_TICK, |h| h.tick, |m, s| m.call_tick(s, tick));
     }
     /// `player` joined the server (they are in the snapshot's players).
@@ -6457,6 +6474,9 @@ mod entity_tests {
             shared_allowed: false,
             server_state_allowed: false,
             server_state_subscriptions: (false, false, false),
+            server_state_budget: (None, 0),
+            server_state_score_budget: (None, 0),
+            server_state_scores: Vec::new(),
             server_block_ticks_allowed: false,
             server_block_tick_watches: Vec::new(),
             server_block_tick_subscriptions: (false, false, false),

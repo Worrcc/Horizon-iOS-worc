@@ -147,16 +147,94 @@ pub mod http_chunk_api {
     });
 }
 
-/// API 68 server-state imports and callbacks, isolated from legacy server worlds.
+/// API 68 server-state imports and callbacks (`server-state-host` bindings).
+/// Capability `server-state` is required for the `server-state` import.
 pub mod server_state_api {
     wit_bindgen::generate!({
-        path: "wit", world: "server-state-host", pub_export_macro: true,
-        export_macro_name: "__export_server_state_host",
+        path: "wit",
+        world: "server-state-host",
+        pub_export_macro: true,
+        export_macro_name: "__export_server_state_host_world",
         default_bindings_module: "horizon_mod_sdk::server_state_api",
     });
+    pub use exports::horizon::mods::server_state_events::Guest as __Guest;
 }
-pub use server_state_api::exports::horizon::mods::server_state_events::Guest as __ServerStateEventsGuest;
-pub use server_state_api::horizon::mods::server_state;
+pub use server_state_api::__Guest as __ServerStateEventsGuest;
+
+/// API 68 server-state imports and callbacks.
+/// Capability `server-state` is required for the `server-state` import.
+pub mod server_state {
+    pub use crate::server_state_api::exports::horizon::mods::server_state_events::Guest as __Guest;
+    pub use crate::server_state_api::horizon::mods::server_state::{Team, subscribe};
+    pub use crate::server_state_api::horizon::mods::server_state;
+}
+
+/// Encodes the full `server-state-mod` world for component metadata. Kept behind
+/// a feature so legacy server components don't inherit this world's metadata.
+#[cfg(feature = "server-state-mod")]
+mod server_state_world_metadata {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "server-state-mod",
+        pub_export_macro: false,
+        default_bindings_module: "horizon_mod_sdk::server_state_world_metadata",
+        with: {
+            "horizon:mods/log@0.1.0": crate::log,
+            "horizon:mods/storage@0.1.0": crate::storage,
+            "horizon:mods/server-events@0.1.0":
+                crate::server::exports::horizon::mods::server_events,
+            "horizon:mods/net-events@0.1.0":
+                crate::server::exports::horizon::mods::net_events,
+            "horizon:mods/server-reload-events@0.1.0":
+                crate::server::exports::horizon::mods::server_reload_events,
+            "horizon:mods/loot-tables@0.1.0": crate::server::horizon::mods::loot_tables,
+            "horizon:mods/entity-attributes@0.1.0": crate::server::horizon::mods::entity_attributes,
+            "horizon:mods/fake-player@0.1.0": crate::server::horizon::mods::fake_player,
+            "horizon:mods/block-entities@0.1.0": crate::server::horizon::mods::block_entities,
+            "horizon:mods/advancements@0.1.0": crate::server::horizon::mods::advancements,
+            "horizon:mods/registries-read@0.1.0": crate::server::horizon::mods::registries_read,
+            "horizon:mods/bossbars@0.1.0": crate::server::horizon::mods::bossbars,
+            "horizon:mods/scoreboard@0.1.0": crate::server::horizon::mods::scoreboard,
+            "horizon:mods/teams@0.1.0": crate::server::horizon::mods::teams,
+            "horizon:mods/players@0.1.0": crate::server::horizon::mods::players,
+            "horizon:mods/server-events@0.1.0/login-decision": crate::server::LoginDecision,
+            "horizon:mods/server-events@0.1.0/chunk-coord": crate::server::ChunkCoord,
+            "horizon:mods/server-events@0.1.0/loot-edit": crate::server::LootEdit,
+            "horizon:mods/server-events@0.1.0/loot-decision": crate::server::LootDecision,
+            "horizon:mods/server-events@0.1.0/death-point": crate::server::DeathPoint,
+            "horizon:mods/server-events@0.1.0/death-stack": crate::server::DeathStack,
+            "horizon:mods/server-events@0.1.0/block-pos": crate::server::BlockPos,
+            "horizon:mods/server-events@0.1.0/argument-kind": crate::server::ArgumentKind,
+            "horizon:mods/server-events@0.1.0/argument": crate::server::Argument,
+            "horizon:mods/server-events@0.1.0/server-command": crate::server::ServerCommand,
+            "horizon:mods/server-events@0.1.0/argument-value": crate::server::ArgumentValue,
+            "horizon:mods/server-events@0.1.0/registration": crate::server::Registration,
+            "horizon:mods/server-events@0.1.0/decision": crate::server::Decision,
+            "horizon:mods/server-events@0.1.0/hand": crate::server::exports::horizon::mods::server_events::Hand,
+            "horizon:mods/server-events@0.1.0/chat-decision": crate::server::ChatDecision,
+            "horizon:mods/server-events@0.1.0/damage-decision": crate::server::DamageDecision,
+            "horizon:mods/server-events@0.1.0/command-decision": crate::server::CommandDecision,
+            "horizon:mods/server-events@0.1.0/command-source": crate::server::CommandSource,
+            "horizon:mods/server-events@0.1.0/command-dispatch": crate::server::CommandDispatch,
+            "horizon:mods/server-events@0.1.0/dispatch-decision": crate::server::DispatchDecision,
+            "horizon:mods/world@0.1.0": crate::server::horizon::mods::world,
+            "horizon:mods/menus@0.1.0": crate::server::horizon::mods::menus,
+            "horizon:mods/entities@0.1.0": crate::server::horizon::mods::entities,
+            "horizon:mods/energy@0.1.0": crate::server::horizon::mods::energy,
+            "horizon:mods/fluids@0.1.0": crate::server::horizon::mods::fluids,
+            "horizon:mods/lookup@0.1.0": crate::server::horizon::mods::lookup,
+            "horizon:mods/attachment-types@0.1.0": crate::server::horizon::mods::attachment_types,
+            "horizon:mods/attachments@0.1.0": crate::server::horizon::mods::attachments,
+            "horizon:mods/shared-attachments@0.1.0": crate::server::horizon::mods::shared_attachments,
+            "horizon:mods/net@0.1.0": crate::server::horizon::mods::net,
+            "horizon:mods/worldgen@0.1.0": crate::server::horizon::mods::worldgen,
+            "horizon:mods/server-hooks@0.1.0": crate::server::horizon::mods::server_hooks,
+            "horizon:mods/block-watch-ext@0.1.0": crate::server::horizon::mods::block_watch_ext,
+            "horizon:mods/channel@0.1.0": crate::server::horizon::mods::channel,
+            "horizon:mods/text@0.1.0": crate::server::horizon::mods::text,
+        },
+    });
+}
 
 /// API 68 server block-tick imports and callbacks, isolated from legacy server worlds.
 pub mod server_block_ticks_api {
@@ -1339,6 +1417,40 @@ pub mod server {
         /// an idle level's eviction save; `before_save` follows.
         fn save_begin(&mut self) {}
         fn channel_message(&mut self, _player: &Player, _name: &str, _data: &[u8]) {}
+        /// API 68, capability `server-state`: a player's advancement gained
+        /// criteria. Return true to refuse this grant. Only called after
+        /// [`server_state::subscribe`] selected advancement callbacks.
+        fn advancement_added(
+            &mut self,
+            _player: &str,
+            _advancement: &str,
+            _criteria: &[String],
+        ) -> bool {
+            false
+        }
+        /// API 68, capability `server-state`: a team changed. Return false to
+        /// refuse the mutation. Only called after
+        /// [`server_state::subscribe`] selected change callbacks.
+        fn team_changed(
+            &mut self,
+            _team: &crate::server_state::Team,
+            _action: &str,
+            _members: &[String],
+            _state_changed: bool,
+        ) -> bool {
+            true
+        }
+        /// API 68, capability `server-state`: observe-only score change,
+        /// batched by tick. Only called after [`server_state::subscribe`]
+        /// selected score-value callbacks.
+        fn score_changed(
+            &mut self,
+            _objective: &str,
+            _holder: &str,
+            _owner: Option<&str>,
+            _value: Option<i32>,
+        ) {
+        }
     }
 
     impl Registration {
@@ -1494,6 +1606,25 @@ pub mod server {
     }
 }
 
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __export_server_state_mod_cabi {
+    ($ty:ident) => {
+        $crate::__export_horizon_mods_server_state_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server_state_api::exports::horizon::mods::server_state_events
+        );
+        $crate::__export_horizon_mods_server_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::server_events
+        );
+        $crate::__export_horizon_mods_net_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::net_events
+        );
+        $crate::__export_horizon_mods_server_reload_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::server_reload_events
+        );
+    };
+}
+
 /// API 68 declarative server-use callback contract. Runtime delivery is pending.
 #[cfg(feature = "server-use")]
 pub mod server_use {
@@ -1509,36 +1640,21 @@ pub mod server_use {
     pub use exports::horizon::mods::server_use_events::{Decision, Guest as __Guest, UseContext};
 }
 
-/// Exports a [`ServerMod`](server::ServerMod) as the component's
-/// `server-events` interface, as [`export_mod!`] does for a client mod.
+#[doc(hidden)]
 #[macro_export]
-macro_rules! export_server_mod {
-    ($t:ty) => {
-        const _: () = {
-            use ::std::cell::RefCell;
-            use $crate::server::{Args, ArgumentValue, BlockPos, Player, Registration, ServerMod};
-            ::std::thread_local! {
-                static STATE: RefCell<Option<$t>> = const { RefCell::new(None) };
-            }
-            fn with(f: impl FnOnce(&mut $t)) {
-                STATE.with(|s| {
-                    if let Some(m) = s.borrow_mut().as_mut() {
-                        f(m)
-                    }
-                })
-            }
-            struct Export;
-            impl $crate::server::__ServerLifecycleGuest for Export {
+macro_rules! __impl_server_mod_guest {
+    ($t:ty, $Export:ident) => {
+            impl $crate::server::__ServerLifecycleGuest for $Export {
                 fn save_begin() {
                     with(|m| m.save_begin())
                 }
             }
-            impl $crate::server::__ReloadEventsGuest for Export {
+            impl $crate::server::__ReloadEventsGuest for $Export {
                 fn reloaded(version: u64) {
                     with(|m| m.reloaded(version))
                 }
             }
-            impl $crate::server::__NetGuest for Export {
+            impl $crate::server::__NetGuest for $Export {
                 fn request(from: String, method: String, data: Vec<u8>) -> Option<Vec<u8>> {
                     let mut result = None;
                     with(|m| result = m.request(&from, &method, &data));
@@ -1549,7 +1665,7 @@ macro_rules! export_server_mod {
                 }
             }
 
-            impl $crate::__MessagingEventsGuest for Export {
+            impl $crate::__MessagingEventsGuest for $Export {
                 fn message(packet: u64, name: String, data: Vec<u8>) {
                     with(|m| $crate::server::ServerMod::messaging_message(m, packet, &name, &data))
                 }
@@ -1559,7 +1675,7 @@ macro_rules! export_server_mod {
                     cancel
                 }
             }
-            impl $crate::server::__ContainerServerClicksGuest for Export {
+            impl $crate::server::__ContainerServerClicksGuest for $Export {
                 fn veto(
                     player: String,
                     container_id: u32,
@@ -1575,7 +1691,7 @@ macro_rules! export_server_mod {
 
                 }
             }
-            impl $crate::server::__Guest for Export {
+            impl $crate::server::__Guest for $Export {
                 fn init() -> Result<Registration, String> {
                     let (m, registration) = <$t as ServerMod>::init()?;
                     STATE.with(|s| *s.borrow_mut() = Some(m));
@@ -1898,12 +2014,125 @@ macro_rules! export_server_mod {
                     with(|m| m.block_placed(&player, pos, &state))
                 }
             }
+    };
+}
+
+/// Exports a [`ServerMod`](server::ServerMod) as the component's
+/// `server-events` interface, as [`export_mod!`] does for a client mod.
+#[macro_export]
+macro_rules! export_server_mod {
+    ($t:ty) => {
+        const _: () = {
+            use ::std::cell::RefCell;
+            use $crate::server::{Args, ArgumentValue, BlockPos, Player, Registration, ServerMod};
+            ::std::thread_local! {
+                static STATE: RefCell<Option<$t>> = const { RefCell::new(None) };
+            }
+            fn with(f: impl FnOnce(&mut $t)) {
+                STATE.with(|s| {
+                    if let Some(m) = s.borrow_mut().as_mut() {
+                        f(m)
+                    }
+                })
+            }
+            struct Export;
+            $crate::__impl_server_mod_guest!($t, Export);
             #[cfg(target_arch = "wasm32")]
             $crate::server::__export_horizon_server_mod!(Export);
             #[cfg(target_arch = "wasm32")]
             $crate::messaging_api::__export_messaging_host!(Export);
             #[cfg(not(target_arch = "wasm32"))]
             let _ = <Export as $crate::server::__Guest>::init;
+        };
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __impl_server_state_guest {
+    ($t:ty, $Export:ident) => {
+        impl $crate::server_state_api::exports::horizon::mods::server_state_events::Guest for $Export {
+            fn advancement_added(
+                player: String,
+                advancement: String,
+                criteria: Vec<String>,
+            ) -> bool {
+                let mut result = false;
+                with(|m| {
+                    result = $crate::server::ServerMod::advancement_added(
+                        m,
+                        &player,
+                        &advancement,
+                        &criteria,
+                    )
+                });
+                result
+            }
+            fn team_changed(
+                team: $crate::server_state_api::horizon::mods::server_state::Team,
+                action: String,
+                members: Vec<String>,
+                state_changed: bool,
+            ) -> bool {
+                let mut result = true;
+                with(|m| {
+                    result = $crate::server::ServerMod::team_changed(
+                        m,
+                        &team,
+                        &action,
+                        &members,
+                        state_changed,
+                    )
+                });
+                result
+            }
+            fn score_changed(
+                objective: String,
+                holder: String,
+                owner: Option<String>,
+                value: Option<i32>,
+            ) {
+                with(|m| {
+                    $crate::server::ServerMod::score_changed(
+                        m,
+                        &objective,
+                        &holder,
+                        owner.as_deref(),
+                        value,
+                    )
+                })
+            }
+        }
+    };
+}
+
+/// Exports a [`ServerMod`](server::ServerMod) built against the
+/// `server-state-mod` world (capability `server-state`), including its
+/// `server-state-events` callbacks.
+#[macro_export]
+macro_rules! export_server_state_mod {
+    ($t:ty) => {
+        const _: () = {
+            use ::std::cell::RefCell;
+            use $crate::server::{Args, ArgumentValue, BlockPos, Player, Registration, ServerMod};
+            ::std::thread_local! {
+                static STATE: RefCell<Option<$t>> = const { RefCell::new(None) };
+            }
+            fn with(f: impl FnOnce(&mut $t)) {
+                STATE.with(|s| {
+                    if let Some(m) = s.borrow_mut().as_mut() {
+                        f(m)
+                    }
+                })
+            }
+            struct Export;
+            $crate::__impl_server_mod_guest!($t, Export);
+            $crate::__impl_server_state_guest!($t, Export);
+
+            #[cfg(target_arch = "wasm32")]
+            $crate::__export_server_state_mod_cabi!(Export);
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = Export;
         };
     };
 }

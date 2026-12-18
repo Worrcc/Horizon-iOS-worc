@@ -2078,12 +2078,31 @@ full-review baseline stays API 60; only these two rows are reviewed by C1.
 
 ### API level 68: server state callbacks
 
-Experimental server capability `server-state` is an additive import and
-optional `server-state-events` export in the SDK's `server-state-mod` world.
-It is separate from `horizon-server-mod`, so existing server components keep
-their import and export lists. `server-state.subscribe` selects advancement,
-team and score-value event families. The runtime currently starts server
-components through `horizon-server-mod` only, so it does not instantiate the
-`server-state-mod` world or deliver these callbacks. Do not depend on callback
-behavior in this release. Boss-bar observation is not part of this callback
-contract yet.
+Experimental server capability `server-state` is an additive server-state
+import and optional `server-state-events` export in the SDK's
+`server-state-mod` world. It is separate from `horizon-server-mod`, so legacy
+server components keep their import and export lists and still instantiate.
+A server mod whose manifest lists `server-state` (in both `capabilities` and
+`experimental`) has the callback exports bound only when the component uses
+the additive world; a component importing `server-state` without the manifest
+capability is refused at load. Mods using `export_server_state_mod!` enable
+the SDK Cargo feature `server-state-mod` so the packaged component advertises
+the full world metadata.
+
+`server-state.subscribe(advancements, changes, score-values)` selects the
+three event families independently for that mod. `advancement-added(player,
+advancement, criteria)` runs in load order; returning `true` refuses the
+advancement grant. `team-changed(team, action, members, state_changed)` runs
+in load order; returning `false` refuses the team mutation. First refusal
+wins. A guest trap or fuel overrun allows the action (fail open), stops only
+the offending mod, discards its pending outputs, and later mods still receive
+the event. `score-changed(objective, holder, owner, value)` is observe-only:
+changes are queued per subscribed mod (up to 1024 pending) and delivered in
+order on the next `server_tick` (at most 256 per mod per tick); advancement
+and team decisions share a budget of 256 calls per mod per tick.
+
+The runtime fixtures
+`fixtures/ports/server-state` and `fixtures/ports/server-state-legacy` and
+`crates/horizon-mods/tests/server_state.rs` exercise subscribe and callbacks,
+refusals, score batching, trap isolation, missing capability and legacy
+instantiation. Boss-bar observation is not part of this callback contract.
