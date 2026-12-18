@@ -483,13 +483,15 @@
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/lifecycle69",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api40_lifecycle_hooks_are_opt_in_and_routed",
      "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_hooks_fire_only_after_opt_in_in_tick_and_save_order",
      "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_callbacks_follow_tick_and_save_order",
      "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_traps_and_fuel_overruns_are_isolated_and_discard_output",
-     "crates/horizon-mods/tests/gap_lifecycle.rs::old_server_mod_without_save_begin_export_stays_running_and_silent"
+     "crates/horizon-mods/tests/gap_lifecycle.rs::old_server_mod_without_save_begin_export_stays_running_and_silent",
+     "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_traps_and_fuel_overruns_stop_the_mod_and_discard_outputs",
+     "crates/horizon-mods/tests/lifecycle59/mod.rs::old_server_mod_without_lifecycle_exports_still_loads_and_runs"
     ]
    }
   },
@@ -993,7 +995,7 @@
    "api_floor": 64,
    "status": "partial",
    "limitations": "Recipe reads, loot-table edits with cross-mod ordering, and the craft-executing cancel hook; no recipe serializers.",
-   "residual": "craft-executing is implemented (host callback, guest fixture) but no behavioural test drives it, and the engine-side cancel routing after the hook is untested; loot ordering is unit-tested at the host only (guest error paths and real roll ordering undriven); two-client consistency is untested.",
+   "residual": "The craft-executing callback is behaviour-tested for inputs, allow/cancel, legacy guests without the export, traps and fuel overruns; the engine-side crafting-menu rollback after cancellation remains untested. Loot ordering is unit-tested at the host only (guest error paths and real roll ordering undriven); two-client consistency is untested.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/gap-services",
    "test": {
@@ -1002,6 +1004,9 @@
      "crates/horizon-mods/tests/afterlight36/mod.rs::api36_recipes_for_item_pages_and_resolves_ids",
      "crates/horizon-mods/tests/api50/mod.rs::api50_loot_edits_are_handed_out_once_and_go_with_the_mod",
      "crates/horizon-mods/tests/gap_services.rs::give_item_with_components_and_set_loot_table_queue_exact_outputs",
+     "crates/horizon-mods/tests/api64/mod.rs::api64_craft_hook_receives_context_and_can_cancel",
+     "crates/horizon-mods/tests/api64/mod.rs::api64_craft_trap_and_fuel_overrun_allow_and_stop_only_that_mod",
+     "crates/horizon-mods/tests/api64/mod.rs::api64_old_mod_without_export_keeps_crafting",
      "crates/horizon-mods/src/runtime/loot_attributes_host.rs::api64_loot_order_needs_an_edit_and_is_bounded"
     ]
    }
@@ -1072,7 +1077,7 @@
    "api_floor": 65,
    "status": "partial",
    "limitations": "Owning a command differs from intercepting dispatch; the API 65 command-dispatching hook sees every dispatch with its source (player, mod, console) before routing. Vanilla command names win the register; validate sender and authorization.",
-   "residual": "The dispatch hook is behaviourally tested at the runtime level (order, cancel, reply, missing export, traps) but the engine-side routing that honours its decision in the LAN and dedicated command pipelines is untested, as is the ordering against Horizon's own moderation commands.",
+   "residual": "API 65 runtime behaviour is covered (order, cancel, reply, missing export, traps), but no game-level test proves that LAN guest_command, dedicated console_command, or quiet-command routing skips execution on Cancel/Reply. The ordering against Horizon's own moderation commands is also untested; keep partial until those engine paths have behavioural coverage.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
@@ -1421,14 +1426,17 @@
    "limitations": "Declared HTTPS hosts only; GET, POST and PUT requests are bounded, asynchronous and streamed in 64 KiB chunks, at most 1 MiB per frame.",
    "residual": "Redirects are refused; guest TLS, arbitrary methods, and headers that can override transport security are out of scope.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/client",
    "test": {
     "state": "partial",
     "refs": [
      "crates/horizon-mods/src/runtime/http_host.rs::fetch_methods_and_chunk_reads_are_bounded",
      "crates/horizon-mods/tests/hook_catalog.rs::http_chunks_use_a_new_optional_export_world",
      "crates/horizon-mods/src/runtime/http_host.rs::successful_fetch_without_chunk_export_does_not_retain_response",
-     "crates/horizon-mods/tests/sandbox.rs::api57_http_to_an_unlisted_host_is_denied_by_the_guest_call"
+     "crates/horizon-mods/tests/sandbox.rs::api57_http_to_an_unlisted_host_is_denied_by_the_guest_call",
+     "crates/horizon-mods/tests/fixture_client.rs::http_response_export_receives_async_fixture_result",
+     "crates/horizon-mods/tests/fixture_client.rs::http_response_export_is_optional",
+     "crates/horizon-mods/tests/fixture_client.rs::http_response_trap_stops_mod_and_discards_callback_output"
     ]
    }
   }

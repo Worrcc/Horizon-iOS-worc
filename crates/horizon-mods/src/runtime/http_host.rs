@@ -134,6 +134,7 @@ fn worker() -> &'static Sender<Job> {
                         Err(HttpError::BudgetExhausted)
                     } else {
                         // A panicking fetcher must not kill the one worker for every mod.
+                        let allowance = WIRE_BUDGET - job.budget.used(Instant::now());
                         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             fetch_request(
                                 &job.url,
@@ -141,6 +142,7 @@ fn worker() -> &'static Sender<Job> {
                                 &job.method,
                                 &job.headers,
                                 job.body.as_deref(),
+                                allowance,
                             )
                         }))
                         .unwrap_or_else(|_| Fetched::failed(HttpError::Offline));
@@ -162,8 +164,8 @@ fn worker() -> &'static Sender<Job> {
 }
 
 #[cfg(test)]
-fn fetch(url: &str, cancel: &AtomicBool) -> Fetched {
-    fetch_request(url, cancel, "GET", &[], None)
+fn fetch(url: &str, cancel: &AtomicBool, allowance: u64) -> Fetched {
+    fetch_request(url, cancel, "GET", &[], None, allowance)
 }
 
 fn fetch_request(
@@ -172,6 +174,7 @@ fn fetch_request(
     method: &str,
     headers: &[(String, String)],
     body: Option<&[u8]>,
+    allowance: u64,
 ) -> Fetched {
     let seam = *FETCHER.lock().unwrap_or_else(|e| e.into_inner());
     let raw = match seam {
@@ -179,12 +182,18 @@ fn fetch_request(
             Some(raw) => raw,
             None => return Fetched::failed(HttpError::Offline),
         },
-        _ => match fetch_net(url, cancel, method, headers, body) {
+        None => match fetch_net(url, cancel, method, headers, body, allowance) {
             Ok(raw) => raw,
             Err((e, wire)) => return Fetched { wire, body: Err(e) },
         },
     };
     let wire = raw.wire.len() as u64;
+    if wire > allowance {
+        return Fetched {
+            wire: allowance + 1,
+            body: Err(HttpError::BudgetExhausted),
+        };
+    }
     Fetched {
         wire,
         body: decode(raw),
@@ -217,8 +226,14 @@ fn decode(raw: RawResponse) -> Result<Vec<u8>, HttpError> {
 
 /// Reads at most `BODY_CAP + 1` bytes (one past, so an oversize body shows),
 /// chunk by chunk, so the cap holds while streaming and a cancel lands mid-body.
-fn read_capped(r: impl Read, cancel: &AtomicBool, out: &mut Vec<u8>) -> Result<(), HttpError> {
-    let mut r = r.take(BODY_CAP + 1);
+fn read_capped(
+    r: impl Read,
+    cancel: &AtomicBool,
+    out: &mut Vec<u8>,
+    cap: u64,
+    over_cap: HttpError,
+) -> Result<(), HttpError> {
+    let mut r = r.take(cap + 1);
     let mut buf = [0u8; 16 << 10];
     loop {
         if cancel.load(Ordering::SeqCst) {
@@ -226,7 +241,12 @@ fn read_capped(r: impl Read, cancel: &AtomicBool, out: &mut Vec<u8>) -> Result<(
         }
         match r.read(&mut buf) {
             Ok(0) => return Ok(()),
-            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Ok(n) => {
+                out.extend_from_slice(&buf[..n]);
+                if out.len() as u64 > cap {
+                    return Err(over_cap);
+                }
+            }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => return Err(io_error(&e)),
         }
@@ -248,6 +268,7 @@ fn fetch_net(
     method: &str,
     headers: &[(String, String)],
     body: Option<&[u8]>,
+    allowance: u64,
 ) -> Result<RawResponse, (HttpError, u64)> {
     let blocked = Arc::new(AtomicBool::new(false));
     let seen = blocked.clone();
@@ -304,7 +325,13 @@ fn fetch_net(
         });
     }
     let mut wire = Vec::new();
-    match read_capped(resp.into_reader(), cancel, &mut wire) {
+    let cap = BODY_CAP.min(allowance);
+    let over_cap = if allowance <= BODY_CAP {
+        HttpError::BudgetExhausted
+    } else {
+        HttpError::TooLarge
+    };
+    match read_capped(resp.into_reader(), cancel, &mut wire, cap, over_cap) {
         Ok(()) => Ok(RawResponse { status, gzip, wire }),
         Err(e) => Err((e, wire.len() as u64)),
     }
@@ -1030,13 +1057,13 @@ mod tests {
         let gz = enc.finish().unwrap();
         let _ = GZ.set(gz.clone());
         set_http_fetcher(Some(gz_seam));
-        let f = fetch("https://example.com/a", &NO);
+        let f = fetch("https://example.com/a", &NO, WIRE_BUDGET);
         let (body, wire) = (f.body.ok().unwrap(), f.wire);
         assert_eq!(body, b"{\"ok\":true}");
         assert_eq!(wire, gz.len() as u64);
         set_http_fetcher(Some(|_| None));
         assert!(matches!(
-            fetch("https://example.com/a", &NO).body.err(),
+            fetch("https://example.com/a", &NO, WIRE_BUDGET).body.err(),
             Some(HttpError::Offline)
         ));
         set_http_fetcher(Some(|_| {
@@ -1047,7 +1074,7 @@ mod tests {
             })
         }));
         assert!(matches!(
-            fetch("https://example.com/a", &NO).body.err(),
+            fetch("https://example.com/a", &NO, WIRE_BUDGET).body.err(),
             Some(HttpError::TooLarge)
         ));
         set_http_fetcher(Some(|_| {
@@ -1058,7 +1085,7 @@ mod tests {
             })
         }));
         assert!(matches!(
-            fetch("https://example.com/a", &NO).body.err(),
+            fetch("https://example.com/a", &NO, WIRE_BUDGET).body.err(),
             Some(HttpError::BadStatus(503))
         ));
         set_http_fetcher(None);
@@ -1171,13 +1198,36 @@ mod tests {
 
     #[test]
     fn read_capped_stops_at_the_cap_while_streaming() {
-        // An endless body: the reader must stop one past the cap, not buffer forever.
+        // An endless body: the reader detects one byte past the cap without buffering forever.
         let mut out = Vec::new();
-        read_capped(io::repeat(7), &NO, &mut out).unwrap();
+        assert!(matches!(
+            read_capped(io::repeat(7), &NO, &mut out, BODY_CAP, HttpError::TooLarge),
+            Err(HttpError::TooLarge)
+        ));
         assert_eq!(out.len() as u64, BODY_CAP + 1);
         let mut small = Vec::new();
-        read_capped(&b"abc"[..], &NO, &mut small).unwrap();
+        read_capped(&b"abc"[..], &NO, &mut small, BODY_CAP, HttpError::TooLarge).unwrap();
         assert_eq!(small, b"abc");
+    }
+
+    #[test]
+    fn partial_wire_budget_stops_after_one_over_allowance() {
+        let budget = Budget::default();
+        let now = Instant::now();
+        budget.charge(now, WIRE_BUDGET - (1 << 20));
+        let allowance = WIRE_BUDGET - budget.used(now);
+        let mut wire = Vec::new();
+        let result = read_capped(
+            io::repeat(1),
+            &NO,
+            &mut wire,
+            allowance,
+            HttpError::BudgetExhausted,
+        );
+        budget.charge(Instant::now(), wire.len() as u64);
+        assert!(matches!(result, Err(HttpError::BudgetExhausted)));
+        assert_eq!(wire.len() as u64, allowance + 1);
+        assert_eq!(budget.used(Instant::now()), WIRE_BUDGET + 1);
     }
 
     #[test]
@@ -1185,7 +1235,13 @@ mod tests {
         let flag = AtomicBool::new(true);
         let mut out = Vec::new();
         assert!(matches!(
-            read_capped(io::repeat(1), &flag, &mut out),
+            read_capped(
+                io::repeat(1),
+                &flag,
+                &mut out,
+                BODY_CAP,
+                HttpError::TooLarge
+            ),
             Err(HttpError::Cancelled)
         ));
         assert!(out.is_empty());
@@ -1201,15 +1257,33 @@ mod tests {
         }
         let mut out = Vec::new();
         assert!(matches!(
-            read_capped(Bad(io::ErrorKind::TimedOut), &NO, &mut out),
+            read_capped(
+                Bad(io::ErrorKind::TimedOut),
+                &NO,
+                &mut out,
+                BODY_CAP,
+                HttpError::TooLarge
+            ),
             Err(HttpError::Timeout)
         ));
         assert!(matches!(
-            read_capped(Bad(io::ErrorKind::InvalidData), &NO, &mut out),
+            read_capped(
+                Bad(io::ErrorKind::InvalidData),
+                &NO,
+                &mut out,
+                BODY_CAP,
+                HttpError::TooLarge
+            ),
             Err(HttpError::TlsFailed)
         ));
         assert!(matches!(
-            read_capped(Bad(io::ErrorKind::ConnectionReset), &NO, &mut out),
+            read_capped(
+                Bad(io::ErrorKind::ConnectionReset),
+                &NO,
+                &mut out,
+                BODY_CAP,
+                HttpError::TooLarge
+            ),
             Err(HttpError::Offline)
         ));
     }

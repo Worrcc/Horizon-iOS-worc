@@ -27,6 +27,7 @@ pub fn enable(on: bool) {
 
 pub fn run(args: &Args) -> Result<Option<String>, String> {
     match args.text().trim() {
+        "enable" => enable(true),
         "loot" => {
             loot_tables::set_table_edit(TABLE, Some(&edit()))?;
             loot_tables::set_table_order(TABLE, 10)?;
@@ -54,6 +55,14 @@ pub fn run(args: &Args) -> Result<Option<String>, String> {
 }
 
 pub fn craft(player: &Player, recipe: &str, grid: &[Option<DeathStack>]) -> Decision {
+    if recipe == "test:trap" {
+        panic!("craft hook trap");
+    }
+    if recipe == "test:spin" {
+        loop {
+            std::hint::spin_loop();
+        }
+    }
     let slots: Vec<String> = (grid.iter())
         .map(|s| match s {
             Some(s) => format!("{}x{}", s.item, s.count),
@@ -61,5 +70,9 @@ pub fn craft(player: &Player, recipe: &str, grid: &[Option<DeathStack>]) -> Deci
         })
         .collect();
     players::broadcast(&format!("craft {recipe} {} {}", player.id, slots.join(",")));
-    Decision::Allow
+    if recipe == "test:cancel" {
+        Decision::Cancel
+    } else {
+        Decision::Allow
+    }
 }

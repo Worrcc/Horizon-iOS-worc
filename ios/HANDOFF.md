@@ -240,7 +240,14 @@ for now), controllers as a full input path, Jade (done as Block Info), and Ice a
 - Pulley in a debug build is too slow for the sandbox test's 5 s endless-loop cutoff. Test the
   runtime on Pulley in release: force it on Linux by widening the two `target_os = "ios"`
   cfgs in `horizon-mods` (Cargo.toml and `runtime.rs`), then put them back.
-- The iOS stub SDK in `check-ios.sh` needed `stdlib.h` for wasmtime's C helpers.
+- The iOS stub SDK in `check-ios.sh` needed `stdlib.h` for wasmtime's C helpers, and
+  `wchar.h` plus the POSIX/Apple set (`errno.h`, `pthread.h`, `stdio.h`, `unistd.h`,
+  `fcntl.h`, `time.h`, `AvailabilityMacros.h`, `sys/{types,stat,mman,resource,sysctl}.h`,
+  `mach/mach.h`) and the extra `stdlib.h` functions mimalloc calls (`getenv`, `strtol`,
+  `free`, `realpath`, `arc4random_buf`) once `libmimalloc-sys` entered the graph
+  (horizon-client → horizon-threads, unconditional). Declarations only: `cargo check`
+  never links. Clang 23 rejects implicit function declarations, so every function the
+  C sources call without declaring must appear in the stubs.
 - Linux builds with audio and controllers need `libasound2-dev libudev-dev`.
 
 ### Merging a newer Horizon release

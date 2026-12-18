@@ -1066,10 +1066,12 @@ mod tests {
                 let (before, changed) = take(env, &mut menu);
                 assert_eq!(changed, [0, 1, 4], "the result and both planks");
                 assert_eq!(menu.slot(0), None);
+
                 assert_eq!(menu.carried.clone().map(|s| s.count), Some(4));
                 // lan_inventory_click / lan_crafting_click on a mod's cancel.
                 put_back_take(&mut menu, env, &before, cursor);
                 assert!(menu.carried.is_none(), "the cursor is as it was");
+
                 assert!(
                     same(menu.slot(0), sticks(4)),
                     "the grid still makes the result"
@@ -1094,7 +1096,9 @@ mod tests {
                 put_back_take(&mut menu, env, &before, sticks(4));
                 assert!(same(menu.carried.as_ref(), sticks(4)));
                 put_back_take(&mut menu, env, &before, None);
+
                 assert!(menu.carried.is_none());
+
                 assert!(same(menu.slot(0), sticks(4)));
             }),
             "needs .local/horizon-client data"

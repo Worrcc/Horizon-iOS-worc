@@ -1,5 +1,6 @@
 //! `server-hooks.set-lifecycle-hooks` (nothing fires before the opt-in;
-//! afterwards tick-start/tick-end/before-save/after-save in call order) and
+//! afterwards tick-start/tick-end/before-save/after-save in call order),
+//! traps and fuel exhaustion for every optional callback, and
 //! `server-events.player-left` against `player-joined`.
 use horizon_mod_sdk::server::{
     Args, LifecycleConfig, Player, Registration, ServerMod, players, server_hooks,
@@ -8,8 +9,7 @@ use horizon_mod_sdk::server::{
 const ID: &str = "gap_lifecycle";
 
 struct Port {
-    trap_reload: bool,
-    spin_reload: bool,
+    failure: Option<(String, bool)>,
 }
 
 impl ServerMod for Port {
@@ -18,8 +18,7 @@ impl ServerMod for Port {
         // off until a command calls `set-lifecycle-hooks`.
         Ok((
             Self {
-                trap_reload: false,
-                spin_reload: false,
+                failure: None,
             },
             Registration::new().on_joins().command(ID),
         ))
@@ -32,8 +31,9 @@ impl ServerMod for Port {
                 player_respawned: false,
                 save: true,
             }),
-            "trap-reload" => self.trap_reload = true,
-            "spin-reload" => self.spin_reload = true,
+            mode if mode.starts_with("trap-") || mode.starts_with("spin-") => {
+                self.failure = Some((mode[5..].to_owned(), mode.starts_with("spin-")));
+            }
             "off" => server_hooks::set_lifecycle_hooks(LifecycleConfig {
                 server_tick: false,
                 player_respawned: false,
@@ -45,28 +45,27 @@ impl ServerMod for Port {
     }
 
     fn reloaded(&mut self, version: u64) {
-        assert!(!self.trap_reload, "fixture reload trap");
-        if self.spin_reload {
-            loop {
-                std::hint::black_box(0);
-            }
-        }
+        self.fail("reload");
         players::broadcast(&format!("reload {version}"));
     }
 
     fn server_tick_start(&mut self, tick: u64) {
+        self.fail("start");
         players::broadcast(&format!("start {tick}"));
     }
 
     fn server_tick_end(&mut self, tick: u64) {
+        self.fail("end");
         players::broadcast(&format!("end {tick}"));
     }
 
     fn before_save(&mut self) {
+        self.fail("before-save");
         players::broadcast("before-save");
     }
 
     fn after_save(&mut self, saved: bool) {
+        self.fail("after-save");
         players::broadcast(&format!("after-save {saved}"));
     }
 
@@ -86,6 +85,22 @@ impl ServerMod for Port {
             player.name,
             players::online().len()
         ));
+    }
+}
+
+impl Port {
+    fn fail(&self, callback: &str) {
+        if let Some((target, spin)) = &self.failure
+            && target == callback
+        {
+            players::broadcast(&format!("discard me: {callback}"));
+            if *spin {
+                loop {
+                    std::hint::black_box(0);
+                }
+            }
+            panic!("fixture {callback} trap");
+        }
     }
 }
 

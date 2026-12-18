@@ -1313,10 +1313,6 @@ impl Menu {
         self.carried.as_ref()
     }
 
-    /// Puts `carried` back on the cursor, as a click that was not applied.
-    pub fn set_carried(&mut self, carried: Option<ItemStack>) {
-        self.carried = carried;
-    }
 
     /// Sets a slot as a test fixture does (`Slot.set`).
     pub fn set_slot(&mut self, env: &Env, i: usize, stack: Option<ItemStack>) {
@@ -1326,6 +1322,12 @@ impl Menu {
             return;
         }
         self.put(env, i, stack);
+    }
+
+    /// Sets the cursor stack directly, including crafted-result restores;
+    /// the cursor is not a slot, so `set_slot` can't reach it.
+    pub fn set_carried(&mut self, stack: Option<ItemStack>) {
+        self.carried = stack;
     }
 
     pub fn player_item(&self, i: usize) -> Option<&ItemStack> {

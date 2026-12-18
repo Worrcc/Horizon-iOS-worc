@@ -33,7 +33,7 @@ impl Fixture {
             wit_component::metadata::decode(&fs::read(core).unwrap()).unwrap();
         let interfaces = &metadata.resolve.interfaces;
         metadata.resolve.worlds[metadata.world].exports.retain(|_, item| {
-            !matches!(item, wit_parser::WorldItem::Interface {id, ..}
+                !matches!(item, wit_parser::WorldItem::Interface {id, ..}
                 if matches!(interfaces[*id].name.as_deref(), Some("client-events" | "reload-events" | "server-reload-events")))
         });
         let mut legacy = stripped.unwrap();
@@ -73,10 +73,47 @@ impl Fixture {
             fs::write(path.join("mod.wasm"), bytes).unwrap();
             paths.push(path);
         }
+        if server {
+            let core = fs::read(
+                target.join("wasm32-unknown-unknown/release/port_gap_lifecycle_server.wasm"),
+            )
+            .unwrap();
+            let (stripped, mut metadata) = wit_component::metadata::decode(&core).unwrap();
+            for (_, interface) in metadata.resolve.interfaces.iter_mut() {
+                if interface.name.as_deref() == Some("server-events") {
+                    interface.functions.retain(|name, _| {
+                        !matches!(
+                            name.as_str(),
+                            "server-tick-start" | "server-tick-end" | "before-save" | "after-save"
+                        )
+                    });
+                }
+            }
+            let mut old = stripped.unwrap();
+            wit_component::embed_component_metadata(
+                &mut old,
+                &metadata.resolve,
+                metadata.world,
+                wit_component::StringEncoding::UTF8,
+            )
+            .unwrap();
+            let old = componentize(&old).unwrap();
+            let path = dir.join("old-server");
+            fs::create_dir(&path).unwrap();
+            fs::write(
+                path.join("horizon-mod.toml"),
+                manifest
+                    .replace("gap_server", "old_server")
+                    .replace("Gap lifecycle server fixture", "Old server fixture"),
+            )
+            .unwrap();
+            fs::write(path.join("mod.wasm"), old).unwrap();
+            paths.push(path);
+        }
         Self { dir, paths, server }
     }
     fn load(&self, reverse: bool) -> Mods {
-        let mut paths = self.paths.clone();
+        let mut paths = self.paths[..4].to_vec();
         if reverse {
             paths.swap(0, 1);
         }
@@ -305,4 +342,24 @@ fn api59_server_reload_fuel_overrun_does_not_break_other_listeners() {
     assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
     assert_eq!(mods.entries()[1].status, Status::Running);
     assert_eq!(mods.entries()[2].status, Status::Running);
+}
+
+#[test]
+fn old_server_mod_without_lifecycle_exports_still_loads_and_runs() {
+    let fixture = Fixture::new(true);
+    let mut mods = Mods::load_for(
+        Runs::Server,
+        &[fixture.paths[4].clone()],
+        |_| true,
+        |_| false,
+    );
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    assert!(mods.server_command(&player("u1", "Alice"), "gap_lifecycle on"));
+    mods.drain();
+    mods.lifecycle_tick(true, 3);
+    mods.lifecycle_tick(false, 3);
+    mods.server_save(true, true);
+    mods.server_save(false, true);
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    assert!(mods.drain().is_empty());
 }

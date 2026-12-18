@@ -10,7 +10,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::Read,
-    path::Path,
+    path::{Component, Path},
 };
 
 #[derive(Debug, Default, Serialize)]
@@ -626,10 +626,64 @@ fn named_tool_condition(predicate: &Value) -> Option<&'static str> {
 /// A jar entry's root (`assets` or `data`), namespace and the rest, for
 /// the files a content mod may carry.
 fn split(name: &str) -> Option<(&str, &str, &str)> {
+    if !plain_name(name) {
+        return None;
+    }
     let mut parts = name.splitn(3, '/');
     let (root, ns, rest) = (parts.next()?, parts.next()?, parts.next()?);
     let carried = (root == "assets" || root == "data") && !rest.is_empty() && !name.ends_with('/');
     carried.then_some((root, ns, rest))
+}
+
+/// Whether a jar entry's name is plain parts between `/` separators: no `..`
+/// or empty part, no `\`, and no `:` in a part before the last one (a drive).
+/// Windows reads `\` as a separator too, so `data/m/recipe/..\..\m.json` has
+/// no `..` part by `/` alone but still climbs out of `carry/` and `outside/`.
+/// Every name the carry joins onto a folder passes here, whether it is kept
+/// inside the content mod or moved to `outside/`. A file's own name from the
+/// game's own files keeps its dots (`copper..gem.json`), as `content::check_path` allows.
+fn plain_name(name: &str) -> bool {
+    if name.contains('\\') {
+        return false;
+    }
+    let (dirs, file) = name.rsplit_once('/').unwrap_or(("", name));
+    (dirs.is_empty() || !name.starts_with('/'))
+        && !file.is_empty()
+        && file != ".."
+        && !file.contains(':')
+        && dirs
+            .split('/')
+            .all(|p| !p.is_empty() && p != ".." && !p.contains(':'))
+}
+
+/// The name an entry goes under in `outside/`: its own, or `None` when it
+/// cannot be written safely anywhere. `outside/` is written under the same
+/// folder as `carry/`, so names a case-insensitive file system (macOS,
+/// Windows) would read back out of it are left unwritten: one under
+/// `carry/` spelled `CARRY`, or with a part that climbs. A `..` or empty
+/// part has no outside form either.
+fn outside_name(name: &str) -> Option<&str> {
+    let plain = || {
+        name.split('/')
+            .all(|p| !p.is_empty() && p != ".." && !p.contains(':'))
+    };
+    // A part that joins nothing to a parent folder once it is on disk.
+    let climbs = |p: &str| !p.is_empty() && p != ".." && !p.contains(':');
+    let parts = |dirs: &str| dirs.split('/').all(climbs);
+    match split(name) {
+        Some(("carry", ..)) => None,
+        Some(_) if plain() => Some(name),
+        Some(_) if !name.contains('\\') => {
+            let (dirs, file) = name.rsplit_once('/').unwrap_or(("", name));
+            (parts(dirs) && !file.is_empty() && file != "." && file != "..").then_some(name)
+        }
+        // No `assets/` or `data/` root, or no namespace: as written.
+        _ if !name.contains('\\') && !name.starts_with('/') => {
+            let (dirs, file) = name.rsplit_once('/').unwrap_or(("", name));
+            (parts(dirs) && !file.is_empty() && file != ".").then_some(name)
+        }
+        _ => None,
+    }
 }
 
 /// Additions to vanilla and convention tags, which every mod may hold.
@@ -897,13 +951,20 @@ pub fn carry(
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
         let name = entry.name().map_err(|e| e.to_string())?.into_owned();
         let Some(keep) = place(&name, &owned) else {
+            // Not carried, kept in `outside/` for review: under a name that
+            // joins back out of it on no file system, or under none at all.
+            if let Some(out_name) = outside_name(&name) {
+                let mut bytes = Vec::new();
+                entry
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| format!("{name}: {e}"))?;
+                report.outside.push(out_name.to_owned());
+                write(&outside.join(out_name), &bytes)?;
+            }
             continue;
         };
         // Tabula models are carried as Bedrock geometry below; the game reads no `.tbl`.
         if name.ends_with(".tbl") {
-            continue;
-        }
-        if name.split('/').any(|p| p == ".." || p.is_empty()) {
             continue;
         }
         let mut bytes = Vec::new();
@@ -1412,6 +1473,9 @@ fn unregistered_recipes(
                     continue;
                 }
                 let rel = path.strip_prefix(inside).map_err(|e| e.to_string())?;
+                if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
+                    return Err(format!("{}: not a plain path", path.display()));
+                }
                 let to = outside.join(rel);
                 if let Some(parent) = to.parent() {
                     fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
@@ -2306,6 +2370,105 @@ mod tests {
         let report = carry(&jar, &info, &out, None, &|_| true, &pack, &BTreeMap::new()).unwrap();
         assert_eq!(report.copied, 0);
         assert!(report.outside.is_empty());
+        assert!(!dir.join("evil.json").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The names a carry writes nothing for, `carry/` or `outside/`: a
+    /// `..` or empty part, a Windows separator, a drive. `data/evil/dots\..\x`
+    /// climbs nowhere by `/`, but Windows joins it as `../`.
+    #[test]
+    fn plain_names_are_the_only_ones_joined_on_a_folder() {
+        for name in [
+            "data/evil/recipe/gem.json",
+            "data/evil/horizon/item/copper..gem.json",
+            "assets/evil/models/CamelCase.json",
+        ] {
+            assert!(plain_name(name), "{name}");
+        }
+        for name in [
+            "data/evil/recipe/..\\..\\..\\evil.json",
+            "data/evil/recipe/../evil.json",
+            "data/evil/recipe/\\..\\evil.json",
+            "data/evil/recipe\\evil.json",
+            "data//evil.json",
+            "data/evil/recipe/",
+            "C:/evil.json",
+            "data/C:/evil.json",
+        ] {
+            assert!(!plain_name(name), "{name}");
+            assert!(split(name).is_none(), "{name}");
+        }
+    }
+
+    /// A case-insensitive file system (macOS, Windows) finds `carry/` for
+    /// `CARRY`, so an entry `..\continues` under it or under `outside/`
+    /// climbs out. Moved to `outside/`, it is dropped like a `..` part, and
+    /// `outside/` gets nothing.
+    #[test]
+    fn windows_separators_reach_outside_too() {
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-port-pack-esc-outside-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let jar = dir.join("evil-1.0.jar");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&jar).unwrap());
+        for (name, text) in [
+            (
+                "META-INF/neoforge.mods.toml",
+                "license = \"MIT\"\n[[mods]]\nmodId = \"evil\"\nversion = \"1.0\"\n",
+            ),
+            // A file for a mod the pack doesn't have goes to `outside/`, and a `..`
+            // written with `\`, or `CARRY` for `carry/` (a case-insensitive file
+            // system's own spelling), would climb out of it there.
+            ("data/wares/..\\..\\..\\evil.json", r#"{"pools": []}"#),
+            ("data/wares/CARRY\\evil.json", r#"{"pools": []}"#),
+            ("C:\\evil.json", "{}"),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        let info = crate::jar::read(&jar).unwrap();
+        let out = dir.join("work/mods/evil");
+        let pack = Pack {
+            loaded: &|_| true,
+            mods: &|_| false,
+        };
+        let report = carry(&jar, &info, &out, None, &|_| true, &pack, &BTreeMap::new()).unwrap();
+        // Only the entry named for `outside/` reaches it, as itself; the
+        // drive one is not written at all.
+        assert_eq!(
+            report.outside,
+            [
+                "data/wares/..\\..\\..\\evil.json",
+                "data/wares/CARRY\\evil.json",
+            ]
+        );
+        let outside = out.join("outside");
+        let mut written = Vec::new();
+        let mut stack = vec![outside.clone()];
+        while let Some(d) = stack.pop() {
+            for e in fs::read_dir(&d).unwrap().flatten() {
+                let path = e.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else {
+                    written.push(path.strip_prefix(&outside).unwrap().to_owned());
+                }
+            }
+        }
+        assert_eq!(
+            written,
+            [
+                std::path::Path::new("data/wares/..\\..\\..\\evil.json"),
+                std::path::Path::new("data/wares/CARRY\\evil.json"),
+            ]
+        );
+        assert!(!out.join("evil.json").exists());
         assert!(!dir.join("evil.json").exists());
         fs::remove_dir_all(&dir).unwrap();
     }

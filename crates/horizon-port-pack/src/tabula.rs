@@ -310,7 +310,12 @@ pub fn carry<R: Read + Seek>(
         let Some((ns, path)) = rest.split_once('/') else {
             continue;
         };
-        if !namespaces.contains(&ns) || name.split('/').any(|p| p == ".." || p.is_empty()) {
+        // As the carry's `split` refuses: no `..`, empty part, drive or `\`.
+        let plain = !name.contains('\\')
+            && name
+                .split('/')
+                .all(|p| !p.is_empty() && p != ".." && !p.contains(':'));
+        if !namespaces.contains(&ns) || !plain {
             continue;
         }
         let mut bytes = Vec::new();

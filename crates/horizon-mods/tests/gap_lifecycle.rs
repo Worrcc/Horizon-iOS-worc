@@ -214,6 +214,42 @@ fn lifecycle_hooks_fire_only_after_opt_in_in_tick_and_save_order() {
 }
 
 #[test]
+fn lifecycle_traps_and_fuel_overruns_stop_the_mod_and_discard_outputs() {
+    for callback in ["start", "end", "before-save", "after-save"] {
+        for spin in [false, true] {
+            let mut mods =
+                Mods::load_for(Runs::Server, &[packages()[1].clone()], |_| true, |_| false);
+            assert!(mods.server_command(&player("u1", "Alice"), "gap_lifecycle on"));
+            mods.drain();
+            assert!(mods.server_command(
+                &player("u1", "Alice"),
+                &format!(
+                    "gap_lifecycle {}-{callback}",
+                    if spin { "spin" } else { "trap" }
+                ),
+            ));
+            mods.drain();
+            match callback {
+                "start" => mods.lifecycle_tick(true, 9),
+                "end" => mods.lifecycle_tick(false, 9),
+                "before-save" => mods.server_save(true, true),
+                "after-save" => mods.server_save(false, true),
+                _ => unreachable!(),
+            }
+            assert!(
+                matches!(mods.entries()[0].status, Status::Failed(_)),
+                "{callback} spin={spin}"
+            );
+            assert!(
+                mods.drain()
+                    .iter()
+                    .all(|o| matches!(o, Output::Stopped { .. }))
+            );
+        }
+    }
+}
+
+#[test]
 fn player_left_follows_player_joined_and_sees_membership() {
     let mut mods = Mods::load_for(Runs::Server, &[packages()[1].clone()], |_| true, |_| false);
     running(&mods);

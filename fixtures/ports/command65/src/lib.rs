@@ -9,10 +9,10 @@ struct Port {
 
 impl Port {
     fn event(&self, text: String) {
+        players::broadcast(&format!("dispatch {text}"));
         if self.mode == "trap" {
             panic!("fixture trap");
         }
-        players::broadcast(&format!("dispatch {text}"));
     }
 }
 

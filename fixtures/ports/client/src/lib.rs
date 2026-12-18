@@ -1,4 +1,7 @@
-use horizon_mod_sdk::{Mod, Registration, audio_mix, chat, game, input};
+use horizon_mod_sdk::{HttpEventOutcome, Mod, Registration, audio_mix, chat, game, http, input};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static TRAP_HTTP_RESPONSE: AtomicBool = AtomicBool::new(false);
 
 struct Client;
 
@@ -13,9 +16,10 @@ impl Mod for Client {
                 .command("client_button")
                 .command("client_remove")
                 .command("client_poll")
-                .command("client_touch_active")
-                .command("client_audio_mix")
-                .command("client_audio_trap"),
+use horizon_mod_sdk::{HttpEventOutcome, Mod, Registration, audio_mix, chat, game, http, input};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static TRAP_HTTP_RESPONSE: AtomicBool = AtomicBool::new(false);
         ))
     }
 
@@ -70,6 +74,13 @@ impl Mod for Client {
                     }
                 }
             }
+            "client_http" => {
+                http::get("https://example.com/result", 0).map_err(|e| format!("{e:?}"))?;
+            }
+            "client_http_trap" => {
+                TRAP_HTTP_RESPONSE.store(true, Ordering::Relaxed);
+                http::get("https://example.com/result", 0).map_err(|e| format!("{e:?}"))?;
+            }
             _ => {}
         }
         Ok(None)
@@ -81,6 +92,18 @@ impl Mod for Client {
             // Deliberately exceed both host limits, including multibyte text.
             "minecraft:book" => (0..10).map(|i| format!("{i}{}", "é".repeat(300))).collect(),
             _ => vec![],
+        }
+    }
+
+    fn http_response(&mut self, id: u32, outcome: HttpEventOutcome) {
+        if let HttpEventOutcome::Ok(response) = outcome {
+            chat::show(&format!(
+                "http {id} {}",
+                String::from_utf8_lossy(&response.body)
+            ));
+            if TRAP_HTTP_RESPONSE.swap(false, Ordering::Relaxed) {
+                panic!("fixture HTTP callback trap");
+            }
         }
     }
 }
