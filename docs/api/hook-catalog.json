@@ -391,8 +391,8 @@
    ],
    "api_floor": 66,
    "status": "partial",
-   "limitations": "Incoming text filters, replacements and cancellation are behaviourally tested; sends are queued only and client routing is unverified.",
-   "residual": "End-to-end client send/refusal behavior, including packet signing, command validation and Chat Delay, lacks a client-path test.",
+   "limitations": "Incoming text filters, replacements and cancellation are behaviourally tested. Send calls are behaviorally tested through the WASM host, while their game-side routing is implemented but lacks a client-path behavioral test.",
+   "residual": "A client-path behavioral test must verify signed chat packet creation, unsigned command validation and refusal under Chat Delay/chat restrictions before this row can be fully supported.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/client-chat",
    "test": {
