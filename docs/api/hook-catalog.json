@@ -337,9 +337,9 @@
         "atmosphere"
       ],
       "api_floor": 54,
-      "status": "engine",
-      "limitations": "Block entity visuals and post profiles; not skeletal animation, renderer replacement or shader-pack compatibility.",
-      "residual": "Host prerequisite: skeletal animation/render host implementation plus iPhone performance measurements.",
+      "status": "partial",
+      "limitations": "Host hooks accept block entity model and animation bindings, plus post profiles; renderer output is not covered by these tests. No renderer replacement or shader-pack compatibility. Device performance, including iPhone performance, is unmeasured.",
+      "residual": "Renderer output is not covered by the cited host behavior tests.",
       "contract": "docs/api/mods-reference.md",
       "fixture": null,
       "test": {

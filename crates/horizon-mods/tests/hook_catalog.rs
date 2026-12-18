@@ -218,7 +218,8 @@ fn the_hook_catalog_is_well_formed() {
 }
 
 /// C1 reviews the shared rows; the API 64/65 batch reviews the server rows;
-/// the API 66 batch reviews the client `client-fx` row.
+/// API 66 reviews `client-fx`; render-engine host behavior is tested, but the
+/// renderer output is not.
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
@@ -232,6 +233,11 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let fx = c.rows.iter().find(|r| r.id == "client-fx").unwrap();
     assert_eq!(fx.api_floor, 66);
     assert_eq!(fx.status, "partial");
+    let render = c.rows.iter().find(|r| r.id == "client-render-engines").unwrap();
+    assert_eq!(render.api_floor, 54);
+    assert_eq!(render.status, "partial");
+    assert!(render.limitations.contains("renderer output is not covered"));
+    assert!(render.residual.contains("Renderer output is not covered"));
     for (id, level) in [
         ("shared-transfer", 61),
         ("shared-fluids", 62),
