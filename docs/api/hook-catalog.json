@@ -151,14 +151,18 @@
    "api_floor": 18,
    "status": "partial",
    "limitations": "Mod-owned screens and settings; not generic edits to vanilla screens.",
-   "residual": "Out of scope: arbitrary vanilla screen mutation.",
+   "residual": "No capability-gated API exposes a shared, bounded model for observing or mutating vanilla screens; only mod-owned screens, settings pages and canvas screens are supported.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
     "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::ui_screens_settings_and_events",
-     "crates/horizon-mods/tests/sandbox.rs::canvas_screen_events_and_scenarios"
+     "crates/horizon-mods/tests/sandbox.rs::canvas_screen_events_and_scenarios",
+     "crates/horizon-mods/tests/sandbox.rs::ui_screen_outputs_are_discarded_on_trap",
+     "crates/horizon-mods/tests/sandbox.rs::canvas_screens_require_ui_and_render",
+     "crates/horizon-mods/tests/sandbox.rs::legacy_ui_events_still_work",
+     "crates/horizon-mods/tests/sandbox.rs::missing_ui_events_are_optional"
     ]
    }
   },
