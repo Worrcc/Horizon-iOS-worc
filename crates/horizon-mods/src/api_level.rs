@@ -8,7 +8,7 @@
 
 /// The newest level this Horizon serves.
 
-pub const LEVEL: u32 = 76;
+pub const LEVEL: u32 = 77;
 
 
 /// Every function the game offers mods, as `interface.function`, with its
@@ -16,7 +16,7 @@ pub const LEVEL: u32 = 76;
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
 
-pub const FUNCTIONS: [(&str, u32); 326] = [
+pub const FUNCTIONS: [(&str, u32); 331] = [
 
 
     ("server-block-ticks.reschedule", 68),
@@ -350,11 +350,17 @@ pub const FUNCTIONS: [(&str, u32); 326] = [
     ("entities.give-orders", 12),
     ("entities.spawn", 8),
     ("entities.interactions", 10),
+    ("entity-ai.register-class", 77),
+    ("entity-ai.remove-class", 77),
+    ("entity-ai.set-goals", 77),
+    ("entity-ai.goals", 77),
+    ("entity-ai.classes", 77),
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
 
-pub const EVENT_EXPORTS: [(&str, u32); 51] = [
+pub const EVENT_EXPORTS: [(&str, u32); 52] = [
+    ("entity-ai-events.goal-tick", 77),
     ("server-block-ticks-events.neighbour", 68),
     ("server-block-ticks-events.random", 68),
     ("server-block-ticks-events.scheduled", 68),
@@ -569,9 +575,26 @@ mod tests {
         }
         assert_eq!(needed(["world.spawn-particles"]), (31, Some("world.spawn-particles")));
         assert_eq!(needed(["atmosphere.define-effect"]), (33, Some("atmosphere.define-effect")));
-        assert_eq!(LEVEL, 76);
+        assert_eq!(LEVEL, 77);
         assert_eq!(too_new(76, None), None);
+        assert_eq!(too_new(77, None), None);
         assert_eq!(needed(["game.world-id"]), (17, Some("game.world-id")));
+    }
+
+    #[test]
+    fn api77_entity_ai_has_an_additive_level() {
+        for name in [
+            "entity-ai.register-class",
+            "entity-ai.remove-class",
+            "entity-ai.set-goals",
+            "entity-ai.goals",
+            "entity-ai.classes",
+            "entity-ai-events.goal-tick",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (77, Some(name)));
+        }
+        assert_eq!(too_new(77, None), None);
+        assert!(too_new(78, None).is_some());
     }
 
     #[test]

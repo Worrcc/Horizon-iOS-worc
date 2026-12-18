@@ -48,6 +48,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | configure block tick watches and subscriptions; rescheduling is unavailable |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and play its own sounds and ambient loops |
+| `entity-ai` | [`entity-ai`](#entity-ai) | add its own creatures and run their AI goals on the server |
 
 ## World `hud-host`
 
@@ -188,6 +189,20 @@ API 73: adds the optional server container click veto. Older packages use `world
 
 - Imports (what the game offers): `worldgen-events`, `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `container-server-clicks`, `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `entity-ai-mod`
+
+API 77: adds custom entity classes and arbitrary AI goals. Older packages use `container-server-mod` and keep instantiating without these imports and optional export.
+
+- Imports (what the game offers): `entity-ai`, `worldgen-events`, `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `entity-ai-events`, `container-server-clicks`, `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `entity-ai-host`
+
+The game's side of capability `entity-ai` (import and optional callback).
+
+- Imports (what the game offers): `entity-ai`
+- Exports (what the mod provides): `entity-ai-events`
 
 ## World `server-lifecycle-host`
 
@@ -2670,6 +2685,95 @@ Whom a mob attacks.
 | `spawn` | `func(kind: string, dimension: string, at: point, yaw: f32, data: list<tuple<string, string>>) -> result<_, string>` | Spawns a content mod's mob (any namespace but `minecraft`) at a point of a dimension, facing `yaw`, persistent, with `data` stored on it (as `set-data`), before that dimension's next tick: `mobs` lists it from the tick after, where `data` tells it apart. At most 64 spawns per hook call; an unknown kind is an error. |
 | `ride` | `func(rider: u32, vehicle: option<u32>) -> result<_, string>` | Seats a content mod's mob on another loaded mob (`Entity.startRiding`, as `/ride` does), or with no vehicle lets it off (`stopRiding`). Checked now: both loaded in one dimension, within 16 blocks, not the same mob, and no loop of riders. Carried out with the tick's orders, unless by then the vehicle carries another mob or a player, or either is gone. The rider then sits on the vehicle, which walks and fights as before; it is saved riding (`Passengers`) and every player sees it. |
 | `vehicle` | `func(id: u32) -> option<u32>` | The mob or boat a loaded mob rides, as at the start of the tick. |
+
+## `entity-ai`
+
+Access: capability `entity-ai`.
+
+API 77: custom entity classes and arbitrary server-side AI goals, capability `entity-ai` (server mods only, experimental). A class inherits a loaded mob template and supplies its own size, category and combat numbers; its kind is `<mod id>:<name>` (never a `minecraft:` type). Goals are ordered by priority and flagged with mutually exclusive bits; the host calls `entity-ai-events.goal-tick` for each active goal of a loaded mob of one of this mod's classes. A trap discards that callback's output and stops only the failing mod. At most 32 classes and 16 goals per class.
+
+### record `entity-class`
+
+A custom mob class based on a loaded mob kind.
+
+| Field | Type | |
+| --- | --- | --- |
+| `name` | `string` | Local name, letters, digits, `_` and `-`; the kind is `<mod id>:<name>`. |
+| `template` | `string` | Loaded template mob kind, e.g. `minecraft:zombie`. |
+| `width` | `f64` | Collision box width and height, in blocks (0.0625..=16). |
+| `height` | `f64` |  |
+| `eye-height` | `f64` | Eye height above the feet, in blocks (0..=height). |
+| `category` | `string` | Vanilla category: creature, monster, ambient, axolotls, underground_water_creature, water_creature, water_ambient or misc. |
+| `fire-immune` | `bool` |  |
+| `max-health` | `f64` | Maximum health, 1..=1024. |
+| `movement-speed` | `f64` | Movement speed, 0..=4. |
+| `attack-damage` | `f64` | Attack damage, 0..=1024. |
+| `follow-range` | `f64` | Target follow range, 1..=128 blocks. |
+
+### record `goal`
+
+A goal in a class's ordered list. Lower priorities run first; goals sharing a flag bit never run at once. `flag-bits` uses bits 0..=3.
+
+| Field | Type | |
+| --- | --- | --- |
+| `name` | `string` |  |
+| `priority` | `u8` |  |
+| `flag-bits` | `u8` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `register-class` | `func(class: entity-class) -> result<_, string>` | Register or replace a class of this mod (at most 32) and queue its definition for the running game. A class can be based on a previously registered class of this mod once the game has applied it. |
+| `remove-class` | `func(name: string) -> result<_, string>` | Remove one of this mod's classes and its goals. |
+| `set-goals` | `func(class: string, goals: list<goal>) -> result<_, string>` | Replace a class's goal list atomically (at most 16 goals, unique names, priority 0..=10, flag-bits 0..=15). The server invokes this mod's optional `entity-ai-events.goal-tick` callback for active goals. |
+| `goals` | `func(class: string) -> result<list<goal>, string>` | The goals currently registered for `class`. |
+| `classes` | `func() -> list<string>` | This mod's registered class names, in registration order. |
+
+## `entity-ai-events`
+
+Access: exported by the mod: the game calls it.
+
+API 77: optional per-tick AI callbacks for this mod's custom classes, capability `entity-ai`. `goal-tick` returns whether the goal stays active; active is passed from the previous tick. Missing or wrongly typed exports are silent. A trap stops only that mod and discards its output for that callback; at most 32 goal callbacks per mod per tick.
+
+### record `rider`
+
+| Field | Type | |
+| --- | --- | --- |
+| `player` | `string` |  |
+| `forward` | `f32` |  |
+| `strafe` | `f32` |  |
+| `jumping` | `bool` |  |
+| `sprinting` | `bool` |  |
+| `yaw` | `f32` |  |
+| `pitch` | `f32` |  |
+
+### record `mob`
+
+A snapshot of the mob whose goal ran. Same fields as `entities.entity`, declared here so exporting this optional callback does not make every server mod import the `entities` interface.
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `u32` |  |
+| `kind` | `string` |  |
+| `dimension` | `string` |  |
+| `x` | `f64` |  |
+| `y` | `f64` |  |
+| `z` | `f64` |  |
+| `yaw` | `f32` |  |
+| `health` | `f32` |  |
+| `max-health` | `f32` |  |
+| `on-ground` | `bool` |  |
+| `target` | `option<u32>` |  |
+| `target-player` | `bool` |  |
+| `scale` | `f32` |  |
+| `data` | `list<tuple<string, string>>` |  |
+| `age` | `u32` |  |
+| `animation` | `option<string>` |  |
+| `texture` | `option<string>` |  |
+| `rider` | `option<rider>` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `goal-tick` | `func(mob: mob, goal: string, active: bool) -> bool` | Called for each active or newly considered goal, in priority order. |
 
 ## `menus`
 

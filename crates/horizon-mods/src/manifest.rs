@@ -191,9 +191,12 @@ pub enum Capability {
     /// sprite sets and `sounds.json` (client mods; interface `client-fx`,
     /// experimental).
     ClientFx,
+    /// API 77: custom entity classes and arbitrary server-side AI goals
+    /// (server mods; interface `entity-ai`, experimental).
+    EntityAi,
 }
 impl Capability {
-    pub const ALL: [Capability; 41] = [
+    pub const ALL: [Capability; 42] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -237,7 +240,7 @@ impl Capability {
         Capability::ServerBlockTicks,
 
         Capability::ClientFx,
-
+        Capability::EntityAi,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -268,6 +271,7 @@ impl Capability {
                 | Capability::ServerState
                 | Capability::ServerUse
                 | Capability::ServerBlockTicks
+                | Capability::EntityAi
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -316,7 +320,7 @@ impl Capability {
             Capability::ServerBlockTicks => "server-block-ticks",
 
             Capability::ClientFx => "client-fx",
-
+            Capability::EntityAi => "entity-ai",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -359,6 +363,7 @@ impl Capability {
                 | Capability::ServerBlockTicks
 
                 | Capability::ClientFx
+                | Capability::EntityAi
 
         )
     }
@@ -441,6 +446,9 @@ impl Capability {
             }
             Capability::Net => "exchange messages with other server mods",
             Capability::Worldgen => "query newly generated chunks and place registered structures",
+            Capability::EntityAi => {
+                "add its own creatures and run their AI goals on the server"
+            }
         }
     }
     /// What the player reads, including a mod's declared disk quota.
@@ -490,6 +498,9 @@ impl Capability {
         }
         if interface == "worldgen-events" {
             return Ok(Some(Capability::Worldgen));
+        }
+        if matches!(interface, "entity-ai" | "entity-ai-events") {
+            return Ok(Some(Capability::EntityAi));
         }
         if matches!(
             interface,
@@ -563,7 +574,7 @@ impl fmt::Display for Capability {
             Capability::ServerBlockTicks => "server-block-ticks",
 
             Capability::ClientFx => "client-fx",
-
+            Capability::EntityAi => "entity-ai",
         };
         f.write_str(name)
     }

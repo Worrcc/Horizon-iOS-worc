@@ -106,6 +106,10 @@
 //! [`client_fx::spawn_particle`], builders in [`client_fx_burst`]), and its mixer sounds
 //! ([`client_fx::register_sound`], [`client_fx::play_sound`], a looping
 //! [`client_fx::set_ambient`] layer).
+//! Level 77 adds [`server::entity_ai`] (server mods, experimental capability
+//! `entity-ai`): custom entity classes based on loaded mob templates and
+//! arbitrary ordered AI goals, answered per tick through
+//! [`server::ServerMod::goal_tick`].
 
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
@@ -951,7 +955,7 @@ pub mod client_hud {
 pub mod server {
     wit_bindgen::generate!({
         path: "wit",
-        world: "container-server-mod",
+        world: "entity-ai-mod",
         pub_export_macro: true,
         export_macro_name: "__export_horizon_server_mod",
         default_bindings_module: "horizon_mod_sdk::server",
@@ -968,6 +972,9 @@ pub mod server {
     pub use attachments::{AttachmentTarget, BlockRef, ChunkRef};
     pub use energy::EnergyPos;
     pub use exports::horizon::mods::container_server_clicks::Guest as __ContainerServerClicksGuest;
+    pub use exports::horizon::mods::entity_ai_events::{
+        Guest as __EntityAiEventsGuest, Mob as __EntityAiMob,
+    };
     pub use exports::horizon::mods::net_events::Guest as __NetGuest;
     pub use exports::horizon::mods::server_events::{
         Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, ChunkCoord, CommandDecision,
@@ -982,6 +989,7 @@ pub mod server {
         self, Area, AttributeChange, Death, EffectChange, Entity, HurtEvent, Mount, Order,
         Particles, Point, Rider, Sound, StrikeHit, Target, Walk,
     };
+    pub use horizon::mods::entity_ai::{self, EntityClass, Goal};
     pub use horizon::mods::players::{
         self, ActiveEffect, Attack, BlockHit, EquipmentSlots, GameMode, ItemFilter, ItemUse, Look,
         Player, PlayerDamage, PlayerDeath, PlayerRespawn, PlayerVitals, Point as PlayerPoint,
@@ -1339,6 +1347,12 @@ pub mod server {
         /// an idle level's eviction save; `before_save` follows.
         fn save_begin(&mut self) {}
         fn channel_message(&mut self, _player: &Player, _name: &str, _data: &[u8]) {}
+        /// API 77: capability `entity-ai`: a goal of one of this mod's custom
+        /// classes ran for `mob` during the server tick. `active` is whether
+        /// it was active on the previous tick; return whether it stays active.
+        fn goal_tick(&mut self, _mob: &Entity, _goal: &str, _active: bool) -> bool {
+            false
+        }
     }
 
     impl Registration {
@@ -1528,6 +1542,41 @@ macro_rules! export_server_mod {
                 })
             }
             struct Export;
+            impl $crate::server::__EntityAiEventsGuest for Export {
+                fn goal_tick(mob: $crate::server::__EntityAiMob, goal: String, active: bool) -> bool {
+                    let mob = $crate::server::Entity {
+                        id: mob.id,
+                        kind: mob.kind,
+                        dimension: mob.dimension,
+                        x: mob.x,
+                        y: mob.y,
+                        z: mob.z,
+                        yaw: mob.yaw,
+                        health: mob.health,
+                        max_health: mob.max_health,
+                        on_ground: mob.on_ground,
+                        target: mob.target,
+                        target_player: mob.target_player,
+                        scale: mob.scale,
+                        data: mob.data,
+                        age: mob.age,
+                        animation: mob.animation,
+                        texture: mob.texture,
+                        rider: mob.rider.map(|r| $crate::server::Rider {
+                            player: r.player,
+                            forward: r.forward,
+                            strafe: r.strafe,
+                            jumping: r.jumping,
+                            sprinting: r.sprinting,
+                            yaw: r.yaw,
+                            pitch: r.pitch,
+                        }),
+                    };
+                    let mut keep = false;
+                    with(|m| keep = $crate::server::ServerMod::goal_tick(m, &mob, &goal, active));
+                    keep
+                }
+            }
             impl $crate::server::__ServerLifecycleGuest for Export {
                 fn save_begin() {
                     with(|m| m.save_begin())

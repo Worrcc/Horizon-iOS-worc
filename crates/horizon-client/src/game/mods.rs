@@ -165,6 +165,9 @@ pub(super) struct ModsState {
     /// dimension's next tick.
     #[cfg(feature = "mods")]
     pub(super) mob_spawns: Vec<super::server_mods::run::ModSpawn>,
+    /// API 77: custom entity classes registered by server mods, by `<mod id>:<name>`.
+    pub(super) custom_mob_types:
+        std::collections::HashMap<String, std::sync::Arc<crate::mobs::MobType>>,
     /// Players' right clicks on content mods' mobs this tick: who, the mob, its kind and the
     /// item held, for capability `entities` at the tick's end.
     #[cfg(feature = "mods")]
@@ -977,6 +980,7 @@ impl Game<'_> {
         };
         self.return_client_world();
         self.clear_mod_displays();
+        self.mods.custom_mob_types.clear();
         self.mods.mods = Mods::default();
         // `init` may define particle effects, checked against the loaded sprite sets,
         // and register its own particle kinds and sounds (`client-fx`).
@@ -1291,6 +1295,7 @@ impl Game<'_> {
             },
             entities: Default::default(),
             mob_kinds: Default::default(),
+            entity_templates: Default::default(),
             vehicles: Default::default(),
             tamable_mobs: Default::default(),
             entity_resources: Default::default(),
@@ -1644,17 +1649,20 @@ impl Game<'_> {
                     // `mod_ui_view` finds no widgets and the screen closes.
                     self.list_mods();
                     self.sync_mod_commands();
-                    // Capability `client-fx`: a stopped mod's loop goes with it.
-                    let id = self
+                    // Capability `client-fx`: a stopped mod's loop goes with it;
+                    // API 77: its custom entity classes go too.
+                    let stopped_id = self
                         .mods
                         .mods
                         .entries()
                         .iter()
-                        .filter(|e| e.manifest.as_ref().is_some_and(|m| m.name == name))
-                        .map(|e| e.manifest.as_ref().unwrap().id.clone())
-                        .find(|id| self.mod_ambient_has(id));
-                    if let Some(id) = id {
-                        self.clear_mod_ambient(Some(&id));
+                        .find(|e| e.manifest.as_ref().is_some_and(|m| m.name == name))
+                        .and_then(|e| e.manifest.as_ref().map(|m| m.id.clone()));
+                    if let Some(id) = &stopped_id {
+                        if self.mod_ambient_has(id) {
+                            self.clear_mod_ambient(Some(id));
+                        }
+                        self.remove_mod_entity_classes(id);
                     }
                     let line = format!("Mod {name} stopped: {reason}");
                     if self.options.execution_role == ExecutionRole::DedicatedServer {
@@ -1741,6 +1749,8 @@ impl Game<'_> {
                 | Output::SpawnParticles { .. }
                 | Output::Explode { .. }
                 | Output::MakeBlockFall { .. }
+                | Output::EntityClass { .. }
+                | Output::EntityClassRemoved { .. }
                 | Output::Spawn { .. }) => {
                     self.route_server_output(host.as_deref_mut(), server);
                     continue;

@@ -2587,6 +2587,105 @@ interface entities {
     vehicle: func(id: u32) -> option<u32>;
 }
 
+/// API 77: custom entity classes and arbitrary server-side AI goals,
+/// capability `entity-ai` (server mods only, experimental). A class inherits
+/// a loaded mob template and supplies its own size, category and combat
+/// numbers; its kind is `<mod id>:<name>` (never a `minecraft:` type). Goals
+/// are ordered by priority and flagged with mutually exclusive bits; the
+/// host calls `entity-ai-events.goal-tick` for each active goal of a loaded
+/// mob of one of this mod's classes. A trap discards that callback's output
+/// and stops only the failing mod. At most 32 classes and 16 goals per class.
+interface entity-ai {
+    /// A custom mob class based on a loaded mob kind.
+    record entity-class {
+        /// Local name, letters, digits, `_` and `-`; the kind is
+        /// `<mod id>:<name>`.
+        name: string,
+        /// Loaded template mob kind, e.g. `minecraft:zombie`.
+        template: string,
+        /// Collision box width and height, in blocks (0.0625..=16).
+        width: f64,
+        height: f64,
+        /// Eye height above the feet, in blocks (0..=height).
+        eye-height: f64,
+        /// Vanilla category: creature, monster, ambient, axolotls,
+        /// underground_water_creature, water_creature, water_ambient or misc.
+        category: string,
+        fire-immune: bool,
+        /// Maximum health, 1..=1024.
+        max-health: f64,
+        /// Movement speed, 0..=4.
+        movement-speed: f64,
+        /// Attack damage, 0..=1024.
+        attack-damage: f64,
+        /// Target follow range, 1..=128 blocks.
+        follow-range: f64,
+    }
+    /// A goal in a class's ordered list. Lower priorities run first; goals
+    /// sharing a flag bit never run at once. `flag-bits` uses bits 0..=3.
+    record goal {
+        name: string,
+        priority: u8,
+        flag-bits: u8,
+    }
+    /// Register or replace a class of this mod (at most 32) and queue its
+    /// definition for the running game. A class can be based on a previously
+    /// registered class of this mod once the game has applied it.
+    register-class: func(class: entity-class) -> result<_, string>;
+    /// Remove one of this mod's classes and its goals.
+    remove-class: func(name: string) -> result<_, string>;
+    /// Replace a class's goal list atomically (at most 16 goals, unique names,
+    /// priority 0..=10, flag-bits 0..=15). The server invokes this mod's optional
+    /// `entity-ai-events.goal-tick` callback for active goals.
+    set-goals: func(class: string, goals: list<goal>) -> result<_, string>;
+    /// The goals currently registered for `class`.
+    goals: func(class: string) -> result<list<goal>, string>;
+    /// This mod's registered class names, in registration order.
+    classes: func() -> list<string>;
+}
+
+/// API 77: optional per-tick AI callbacks for this mod's custom classes,
+/// capability `entity-ai`. `goal-tick` returns whether the goal stays active;
+/// active is passed from the previous tick. Missing or wrongly typed exports
+/// are silent. A trap stops only that mod and discards its output for that
+/// callback; at most 32 goal callbacks per mod per tick.
+interface entity-ai-events {
+    /// A snapshot of the mob whose goal ran. Same fields as `entities.entity`,
+    /// declared here so exporting this optional callback does not make every
+    /// server mod import the `entities` interface.
+    record mob {
+        id: u32,
+        kind: string,
+        dimension: string,
+        x: f64,
+        y: f64,
+        z: f64,
+        yaw: f32,
+        health: f32,
+        max-health: f32,
+        on-ground: bool,
+        target: option<u32>,
+        target-player: bool,
+        scale: f32,
+        data: list<tuple<string, string>>,
+        age: u32,
+        animation: option<string>,
+        texture: option<string>,
+        rider: option<rider>,
+    }
+    record rider {
+        player: string,
+        forward: f32,
+        strafe: f32,
+        jumping: bool,
+        sprinting: bool,
+        yaw: f32,
+        pitch: f32,
+    }
+    /// Called for each active or newly considered goal, in priority order.
+    goal-tick: func(mob: mob, goal: string, active: bool) -> bool;
+}
+
 /// What the server calls in a server mod (manifest `api = "0.3"`,
 /// experimental). Only the hooks `init` asks for are ever called. The player
 /// in each event is as the server saw them when it happened.
@@ -4075,6 +4174,21 @@ world worldgen-mod {
 world container-server-mod {
     include worldgen-mod;
     export container-server-clicks;
+}
+
+/// API 77: adds custom entity classes and arbitrary AI goals. Older packages
+/// use `container-server-mod` and keep instantiating without these imports
+/// and optional export.
+world entity-ai-mod {
+    include container-server-mod;
+    import entity-ai;
+    export entity-ai-events;
+}
+
+/// The game's side of capability `entity-ai` (import and optional callback).
+world entity-ai-host {
+    import entity-ai;
+    export entity-ai-events;
 }
 
 /// The game's side of capability `world`'s save opt-in (imports only).

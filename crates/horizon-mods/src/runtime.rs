@@ -22,6 +22,7 @@ mod container_host;
 mod http_host;
 mod hud_host;
 mod lifecycle_host;
+mod entity_ai_host;
 mod tooltip_host;
 pub use http_host::{Fetcher, RawResponse, set_http_fetcher};
 mod engine;
@@ -173,6 +174,7 @@ mod state_host;
 mod world_events;
 mod worldgen_host;
 pub use behaviour::*;
+pub use entity_ai_host::{EntityClass, Goal as EntityGoal};
 pub use server_bindings::horizon::mods::server_hooks::{
     BehaviourConfig, EventConfig, LifecycleConfig, WorldEventConfig,
 };
@@ -485,6 +487,9 @@ pub struct Snapshot {
     pub entities: Arc<[ModEntity]>,
     /// The content mods' mob types, for `entities.spawn`; filled with [`Snapshot::entities`].
     pub mob_kinds: Arc<[String]>,
+    /// Every loaded mob template kind (vanilla and content), for
+    /// `entity-ai.register-class`; empty before the world opens.
+    pub entity_templates: Arc<[String]>,
     /// Loaded mobs riding something: (rider, vehicle), for `entities.vehicle`
     /// and `entities.ride`; filled with [`Snapshot::entities`].
     pub vehicles: Arc<[(u32, u32)]>,
@@ -825,6 +830,17 @@ pub enum Output {
         name: String,
         orders: Vec<(u32, EntityOrder)>,
     },
+    /// API 77: `entity-ai.register-class`: a custom class definition to install
+    /// in the live game as `<mod id>:<name>`.
+    EntityClass {
+        mod_id: String,
+        class: entity_ai_host::EntityClass,
+    },
+    /// API 77: `entity-ai.remove-class`: remove one of the mod's classes.
+    EntityClassRemoved {
+        mod_id: String,
+        name: String,
+    },
     /// `entities.spawn`: a content mod's mob to spawn, persistent, with data stored on it.
     Spawn {
         name: String,
@@ -1144,6 +1160,7 @@ struct Running {
     /// API 58: the mod's `tooltip-events.lines` export.
     tooltip: tooltip_host::TooltipCallbacks,
     lifecycle: lifecycle_host::Callbacks,
+    entity_ai: entity_ai_host::Callbacks,
     browser_events: browser_events_host::Callbacks,
     hooks: Hooks,
     /// It imports `game.raycast`.
@@ -1424,6 +1441,8 @@ struct State {
     shared_budget: (Option<u64>, usize),
     shared_events: Vec<SharedChange>,
     shared_allowed: bool,
+    /// API 77: custom entity classes, goals and the per-tick goal callback budget.
+    entity_ai: entity_ai_host::EntityAiState,
     /// API 68: server-state subscription and capability gate.
     server_state_allowed: bool,
     server_state_subscriptions: (bool, bool, bool),
@@ -1878,9 +1897,10 @@ impl Mods {
     pub fn wants_entities(&self) -> bool {
         self.entries.iter().any(|e| {
             e.status == Status::Running
-                && e.manifest
-                    .as_ref()
-                    .is_some_and(|m| m.capabilities.contains(&crate::Capability::Entities))
+                && e.manifest.as_ref().is_some_and(|m| {
+                    m.capabilities.contains(&crate::Capability::Entities)
+                        || m.capabilities.contains(&crate::Capability::EntityAi)
+                })
         })
     }
     /// Lends the game's world to capability `world` for the calls until
@@ -2114,6 +2134,9 @@ impl Mods {
             shared_allowed: m
                 .capabilities
                 .contains(&crate::Capability::SharedAttachments),
+            entity_ai: entity_ai_host::EntityAiState::new(
+                server && m.capabilities.contains(&crate::Capability::EntityAi),
+            ),
             server_state_allowed: m.capabilities.contains(&crate::Capability::ServerState),
             server_state_subscriptions: (false, false, false),
             server_block_ticks_allowed: m
@@ -2209,6 +2232,7 @@ impl Mods {
             tooltip_host::TooltipCallbacks::default()
         };
         let lifecycle = lifecycle_host::Callbacks::new(&mut store, &instance, m, server);
+        let entity_ai = entity_ai_host::Callbacks::new(&mut store, &instance, m, server);
         let browser_events = browser_events_host::Callbacks::new(
             &mut store,
             &instance,
@@ -2273,6 +2297,7 @@ impl Mods {
             http,
             tooltip,
             lifecycle,
+            entity_ai,
             browser_events,
             hooks,
             raycasts: functions
@@ -2600,6 +2625,7 @@ impl Mods {
     /// A server tick.
     pub fn server_tick(&mut self, tick: u64) {
         self.each_server(FUEL_TICK, |h| h.tick, |m, s| m.call_tick(s, tick));
+        self.run_entity_ai_goals();
     }
     /// `player` joined the server (they are in the snapshot's players).
     pub fn player_joined(&mut self, player: &ServerPlayer) {
@@ -3310,6 +3336,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     lifecycle_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    entity_ai_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     server_bindings::horizon::mods::fake_player::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
@@ -5279,7 +5306,10 @@ impl entities::Host for State {
         if spawned.count() >= SPAWNS_PER_CALL {
             return Err(format!("at most {SPAWNS_PER_CALL} spawns per call"));
         }
-        if !own_kind(&kind) || !self.snapshot.mob_kinds.contains(&kind) {
+        if !own_kind(&kind)
+            || (!self.snapshot.mob_kinds.contains(&kind)
+                && !self.entity_ai.owns(&self.id, &kind))
+        {
             return Err(format!("{kind} is not a content mod's mob"));
         }
         if !finite(&at) || !yaw.is_finite() {
@@ -6455,6 +6485,7 @@ mod entity_tests {
             shared_budget: (None, 0),
             shared_events: Vec::new(),
             shared_allowed: false,
+            entity_ai: entity_ai_host::EntityAiState::new(false),
             server_state_allowed: false,
             server_state_subscriptions: (false, false, false),
             server_block_ticks_allowed: false,
