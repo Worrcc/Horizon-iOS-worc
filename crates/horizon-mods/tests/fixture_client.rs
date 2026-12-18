@@ -1,9 +1,10 @@
 //! Client port contract checks; no reload callback exists to exercise.
-use horizon_mods::{ItemInfo, Mods, Output, Package, RawResponse, Snapshot, Status, manifest::componentize, set_http_fetcher};
+use horizon_mods::{AtmosphereScene, EyeMedium, ItemInfo, Mods, Output, Package, RawResponse, Snapshot, Status, manifest::componentize, set_http_fetcher};
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     process::Command,
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 static HTTP_TEST_LOCK: Mutex<()> = Mutex::new(());
@@ -29,6 +30,27 @@ fn fixture() -> &'static Path {
     })
 }
 
+fn client_fx_fixture() -> &'static Path {
+    static HMOD: OnceLock<PathBuf> = OnceLock::new();
+    HMOD.get_or_init(|| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let output = Command::new(env!("CARGO"))
+            .current_dir(root.join("fixtures/ports/client-fx66"))
+            .args(["run", "--offline", "--quiet", "--manifest-path"])
+            .arg(root.join("Cargo.toml"))
+            .args(["-p", "cargo-horizon-mod", "--", "horizon-mod", "build"])
+            .env("CARGO_NET_OFFLINE", "true")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        target().join("horizon-mod/client_fx66.hmod")
+    })
+}
+
 fn target() -> PathBuf {
     PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").expect("set CARGO_TARGET_DIR"))
 }
@@ -39,6 +61,43 @@ fn load(path: &Path) -> Mods {
     assert_eq!(mods.entries()[0].status, Status::Running);
     assert!(mods.drain().is_empty());
     mods
+}
+
+#[test]
+fn an_old_client_mod_still_instantiates_without_client_fx() {
+    let mods = load(fixture());
+    assert!(!mods.wants_client_fx());
+}
+
+#[test]
+fn client_fx_trap_discards_queued_work_and_stops_only_its_mod() {
+    let mut mods = load(client_fx_fixture());
+    mods.set_snapshot(Snapshot {
+        particle_sets: Arc::new(HashSet::from(["client_fx66:spark".into()])),
+        sound_events: Arc::new(HashSet::from(["client_fx66:ping".into()])),
+        atmosphere: Some(AtmosphereScene {
+            rain: 0.0,
+            thunder: 0.0,
+            day_time: 0,
+            moon_phase: 0,
+            camera_x: 0.0,
+            camera_y: 64.0,
+            camera_z: 0.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            eye: EyeMedium::Air,
+            sky_light: 15,
+            block_light: 0,
+            sky_visible: true,
+        }),
+        ..Snapshot::default()
+    });
+    assert!(mods.command("fx66 trap"));
+    let output = mods.drain();
+    assert!(
+        matches!(output.as_slice(), [Output::Stopped { name, .. }] if name == "Client fx 66 fixture")
+    );
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
 }
 
 fn item(id: &str) -> ItemInfo {

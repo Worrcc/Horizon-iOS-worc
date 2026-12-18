@@ -206,6 +206,7 @@ mod mod_atmosphere;
 mod mod_canvas;
 mod mod_canvas_screen;
 mod mod_channel;
+mod mod_client_fx;
 mod mod_client_world;
 mod mod_container;
 mod mod_input;

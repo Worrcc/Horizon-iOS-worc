@@ -180,7 +180,11 @@ mod channel_host;
 mod text_host;
 pub use channel_host::{CHANNEL_DATA, CHANNEL_MESSAGES, ChannelPeers};
 mod atmosphere_host;
+
 mod audio_host;
+
+mod client_fx_host;
+
 pub use atmosphere_host::{AtmosphereEmitter, AtmosphereMix, AtmosphereScene, EyeMedium};
 /// Canvas-screen pointer actions (API level 18).
 pub use ui_bindings::exports::horizon::mods::ui_events::PointerKind;
@@ -437,6 +441,9 @@ pub struct Snapshot {
     /// (`<namespace>:<name>`, vanilla types as `minecraft:<type>`), which
     /// `atmosphere.define-effect` checks a sprite against.
     pub particle_sets: Arc<std::collections::HashSet<String>>,
+    /// API 66: every sound event the client's registry has (`<namespace>:<path>`),
+    /// which `client-fx.register-sound` checks an event against.
+    pub sound_events: Arc<std::collections::HashSet<String>>,
     /// API 35 client observations; nearest entities within 64 blocks, at most 256.
     pub client_entities: Arc<[EntityDot]>,
     pub client_entity_kinds: Arc<[String]>,
@@ -836,6 +843,29 @@ pub enum Output {
     CloseScreen {
         owner: usize,
     },
+    /// API 66: `client-fx.spawn-particle`, drawn by the game as the mod's sprite set.
+    ClientFxParticles {
+        mod_id: String,
+        sprite_set: String,
+        at: (f64, f64, f64),
+        delta: (f64, f64, f64),
+        count: u32,
+        speed: f32,
+    },
+    /// API 66: `client-fx.play-sound`, at a world position or to the player only.
+    ClientFxSound {
+        mod_id: String,
+        event: String,
+        at: Option<(f64, f64, f64)>,
+        volume: f32,
+        pitch: f32,
+    },
+    /// API 66: `client-fx.set-ambient`; none stops the mod's ambient layer.
+    ClientFxAmbient {
+        mod_id: String,
+        event: Option<String>,
+        volume: f32,
+    },
     /// `render.shake`: strength 0 to 1, fading out over `seconds` (≤ 10).
     Shake {
         strength: f32,
@@ -1181,6 +1211,13 @@ struct UiState {
 }
 
 impl UiState {
+    /// Forget the changes of a call that trapped: nothing it asked for happens.
+    fn cancel(&mut self) {
+        self.open = false;
+        self.close = false;
+        self.chat = None;
+    }
+
     /// Screen changes from one hook, including init, with its installed owner.
     fn drain(&mut self, owner: usize, out: &mut Vec<Output>) {
         if std::mem::take(&mut self.open) {
@@ -1372,6 +1409,8 @@ struct State {
     channel_callback: Option<TypedFunc<(String, Vec<u8>), ()>>,
     /// Capability `atmosphere`'s profiles and mix (API 33).
     atmosphere: atmosphere_host::AtmosphereState,
+    /// API 66: capability `client-fx`'s particle kinds, sounds and call budget.
+    client_fx: client_fx_host::ClientFxState,
     server: bool,
     /// API 38: this server mod opted in to claiming player death drops.
     death_drops: bool,
@@ -2064,6 +2103,7 @@ impl Mods {
             channel_receive_budget: (None, 0),
             channel_callback: None,
             atmosphere: atmosphere_host::AtmosphereState::new(m.namespaces.clone()),
+            client_fx: client_fx_host::ClientFxState::new(m.namespaces.clone()),
             server,
             death_drops: false,
             lifecycle: (false, false, false, false),
@@ -2386,6 +2426,7 @@ impl Mods {
         run.store.data_mut().snapshot = self.snapshot.clone();
         run.store.data_mut().storage_budget = STORAGE_WRITE_BUDGET;
         run.store.data_mut().container.reset_budget();
+        run.store.data_mut().client_fx.overrun = false;
         // Epoch grants use wall time directly; Fuel grants use the measured
         // instruction rate. Other hooks share their hard work allowance.
         let budget = run.store.data().call_budget.mode;
@@ -2403,7 +2444,13 @@ impl Mods {
             ..canvas_host::Work::default()
         };
         let started = Instant::now();
-        let result = budget.start(&mut run.store, fuel).and_then(|()| f(run));
+        let result = budget.start(&mut run.store, fuel).and_then(|()| {
+            let value = f(run)?;
+            if run.store.data().client_fx.overrun {
+                return Err(wasmtime::Error::msg("client-fx budget exceeded"));
+            }
+            Ok(value)
+        });
         let took = started.elapsed();
         entry.last_fuel = if result.as_ref().err().is_some_and(|e| {
             matches!(
@@ -2450,6 +2497,7 @@ impl Mods {
                 // did in the failing call takes effect (net_host's rule).
                 data.out.clear();
                 data.shared_events.clear();
+                data.ui.cancel();
                 let reason = reason(&e);
                 log::warn!("Horizon: mod {} stopped: {reason}", run.store.data().id);
                 log::warn!(
@@ -3310,12 +3358,16 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     .map_err(|e| e.to_string())?;
     atmosphere_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
+
     client_chat_host::client_chat::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     hud_host::client_hud::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
 
     audio_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+
+
+    client_fx_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     players::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
@@ -6394,6 +6446,7 @@ mod entity_tests {
             channel_receive_budget: (None, 0),
             channel_callback: None,
             atmosphere: Default::default(),
+            client_fx: Default::default(),
             server: false,
             death_drops: false,
             lifecycle: (false, false, false, false),

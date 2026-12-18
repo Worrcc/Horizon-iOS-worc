@@ -3607,6 +3607,21 @@ fn api56_title_clock_and_container_veto_are_optional() {
             assert_eq!(chat[1], format!("title {}", "界".repeat(250)));
         },
     );
+    let mut clicks = 0;
+    mods.with_container(
+        |request| {
+            if matches!(request, Q::Click { .. }) {
+                clicks += 1;
+            }
+            None
+        },
+        |mods| {
+            let (chat, errors) = said(mods, "container_click_budget");
+            assert!(errors.is_empty(), "{errors:?}");
+            assert!(chat.is_empty());
+        },
+    );
+    assert_eq!(clicks, 256);
     assert!(!mods.container_click_veto(3, 0, false));
     assert!(mods.command("container_veto on"));
     assert!(mods.container_click_veto(3, 0, false));

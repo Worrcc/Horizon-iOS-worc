@@ -107,6 +107,7 @@ impl Mod for Guest {
             "container_trap",
             "container_state",
             "container_click",
+            "container_click_budget",
             "container_take",
             "container_latch",
             "container_buttons",
@@ -250,6 +251,11 @@ impl Mod for Guest {
                         "after click carried {}",
                         state.carried.map_or(0, |s| s.count)
                     ));
+                }
+            }
+            "container_click_budget" => {
+                for slot in 0..257 {
+                    container::click(slot, 0, false);
                 }
             }
             "container_take" => container::take_drag(),

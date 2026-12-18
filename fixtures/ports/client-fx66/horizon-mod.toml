@@ -1,0 +1,8 @@
+id = "client_fx66"
+name = "Client fx 66 fixture"
+version = "0.1.0"
+description = "Reports client-fx registrations, plays and ambient layers"
+api = "0.1"
+side = "client"
+capabilities = ["chat", "client-fx"]
+experimental = ["client-fx"]

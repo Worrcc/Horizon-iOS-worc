@@ -8,7 +8,7 @@
 
 /// The newest level this Horizon serves.
 
-pub const LEVEL: u32 = 75;
+pub const LEVEL: u32 = 76;
 
 
 /// Every function the game offers mods, as `interface.function`, with its
@@ -16,7 +16,9 @@ pub const LEVEL: u32 = 75;
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
 
-pub const FUNCTIONS: [(&str, u32); 321] = [
+pub const FUNCTIONS: [(&str, u32); 326] = [
+
+
     ("server-block-ticks.reschedule", 68),
     ("server-block-ticks.subscribe", 68),
     ("server-block-ticks.watch", 68),
@@ -40,7 +42,16 @@ pub const FUNCTIONS: [(&str, u32); 321] = [
     ("block-watch-ext.watch-all-blocks", 70),
     ("server-lifecycle.set-save-begin", 69),
 
+
+
+    ("client-fx.register-particle", 76),
+    ("client-fx.spawn-particle", 76),
+    ("client-fx.register-sound", 76),
+    ("client-fx.play-sound", 76),
+    ("client-fx.set-ambient", 76),
+
     ("loot-tables.set-table-order", 64),
+    ("world.generated-chunks", 11),
     ("shared-attachments.set-shared", 63),
     ("shared-attachments.shared", 63),
     ("shared-attachments.shared-keys", 63),
@@ -318,7 +329,6 @@ pub const FUNCTIONS: [(&str, u32); 321] = [
     ("world.difficulty", 9),
     ("world.time", 9),
     ("world.can-see-sky", 9),
-    ("world.generated-chunks", 11),
     ("world.set-loot-table", 11),
     ("world.container", 12),
     ("world.set-container", 12),
@@ -537,20 +547,28 @@ mod tests {
 
     #[test]
     fn api66_client_chat_has_an_additive_level() {
-        for name in ["client-chat.send", "client-chat.send-command"] {
-            assert_eq!(needed(["game.world-id", name]), (66, Some(name)));
-        }
+        for name in ["client-chat.send", "client-chat.send-command"] { assert_eq!(needed(["game.world-id", name]), (66, Some(name))); }
         assert_eq!(needed(["client-chat-events.incoming"]), (66, Some("client-chat-events.incoming")));
         assert_eq!(needed(["chat.set-incoming-filter"]), (55, Some("chat.set-incoming-filter")));
     }
 
     #[test]
     fn api69_save_begin_has_an_additive_level() {
-        for name in ["server-lifecycle.set-save-begin", "server-lifecycle-events.save-begin"] {
-            assert_eq!(needed(["game.world-id", name]), (69, Some(name)));
-        }
+        for name in ["server-lifecycle.set-save-begin", "server-lifecycle-events.save-begin"] { assert_eq!(needed(["game.world-id", name]), (69, Some(name))); }
         assert_eq!(needed(["server-hooks.set-lifecycle-hooks"]), (40, Some("server-hooks.set-lifecycle-hooks")));
         assert_eq!(needed(["server-events.before-save"]), (40, Some("server-events.before-save")));
+    }
+
+    #[test]
+    fn api76_client_fx_has_an_additive_level() {
+        for name in ["client-fx.register-particle", "client-fx.spawn-particle", "client-fx.register-sound", "client-fx.play-sound", "client-fx.set-ambient"] {
+            assert_eq!(needed(["game.world-id", name]), (76, Some(name)));
+        }
+        assert_eq!(needed(["world.spawn-particles"]), (31, Some("world.spawn-particles")));
+        assert_eq!(needed(["atmosphere.define-effect"]), (33, Some("atmosphere.define-effect")));
+        assert_eq!(LEVEL, 76);
+        assert_eq!(too_new(76, None), None);
+        assert_eq!(needed(["game.world-id"]).0, 0);
     }
 
     #[test]

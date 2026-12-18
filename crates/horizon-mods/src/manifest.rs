@@ -169,6 +169,7 @@ pub enum Capability {
     /// `http-hosts`, with asynchronous GET/POST/PUT and optional chunk delivery
     /// (client mods; interface `http`, experimental).
     Http,
+
     /// API 66: the player's own chat: send lines and commands as the player
     /// and decide the messages they receive (client mods; interface
     /// `client-chat`, experimental).
@@ -185,9 +186,14 @@ pub enum Capability {
     ServerUse,
     /// API 68: observe watched block ticks and shorten their pending delays.
     ServerBlockTicks,
+
+    /// API 76: the mod's own particle kinds and sounds, made from its pack's
+    /// sprite sets and `sounds.json` (client mods; interface `client-fx`,
+    /// experimental).
+    ClientFx,
 }
 impl Capability {
-    pub const ALL: [Capability; 40] = [
+    pub const ALL: [Capability; 41] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -222,12 +228,16 @@ impl Capability {
         Capability::LootTables,
         Capability::EntityAttributes,
         Capability::Http,
+
         Capability::ClientChat,
         Capability::ClientHud,
         Capability::SharedMessaging,
         Capability::ServerState,
         Capability::ServerUse,
         Capability::ServerBlockTicks,
+
+        Capability::ClientFx,
+
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -297,12 +307,16 @@ impl Capability {
             Capability::LootTables => "loot-tables",
             Capability::EntityAttributes => "entity-attributes",
             Capability::Http => "http",
+
             Capability::ClientChat => "client-chat",
             Capability::ClientHud => "client-hud",
             Capability::SharedMessaging => "messaging",
             Capability::ServerState => "server-state",
             Capability::ServerUse => "server-use",
             Capability::ServerBlockTicks => "server-block-ticks",
+
+            Capability::ClientFx => "client-fx",
+
         }
     }
     /// May change in any release: a mod uses it only with
@@ -336,12 +350,16 @@ impl Capability {
                 | Capability::LootTables
                 | Capability::EntityAttributes
                 | Capability::Http
+
                 | Capability::ClientChat
                 | Capability::ClientHud
                 | Capability::SharedMessaging
                 | Capability::ServerState
                 | Capability::ServerUse
                 | Capability::ServerBlockTicks
+
+                | Capability::ClientFx
+
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -394,6 +412,7 @@ impl Capability {
                 "read creatures' attributes and change them with its own modifiers"
             }
             Capability::Http => "fetch web pages from the hosts it lists",
+
             Capability::ClientChat => {
                 "send chat and commands as you, and read, hide or rewrite the messages you receive"
             }
@@ -411,6 +430,9 @@ impl Capability {
             }
             Capability::ServerBlockTicks => {
                 "configure block tick watches and subscriptions; rescheduling is unavailable"
+            }
+            Capability::ClientFx => {
+                "show its own particles and play its own sounds and ambient loops"
             }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
@@ -532,12 +554,16 @@ impl fmt::Display for Capability {
             Capability::LootTables => "loot-tables",
             Capability::EntityAttributes => "entity-attributes",
             Capability::Http => "http",
+
             Capability::ClientChat => "client-chat",
             Capability::ClientHud => "client-hud",
             Capability::SharedMessaging => "shared-messaging",
             Capability::ServerState => "server-state",
             Capability::ServerUse => "server-use",
             Capability::ServerBlockTicks => "server-block-ticks",
+
+            Capability::ClientFx => "client-fx",
+
         };
         f.write_str(name)
     }
@@ -1178,7 +1204,41 @@ side = "client"
     }
 
     #[test]
+
+    fn client_fx_is_an_experimental_client_capability() {
+        let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\n";
+        let text = format!("{base}capabilities = [\"client-fx\"]\n");
+        assert!(
+            Manifest::parse(&text)
+                .unwrap_err()
+                .contains("experimental = [\"client-fx\"]")
+        );
+        let m = Manifest::parse(&format!("{text}experimental = [\"client-fx\"]\n")).unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/client-fx@0.1.0"),
+            Ok(Some(Capability::ClientFx))
+        );
+        assert!(m
+            .check_code_imports(["horizon:mods/client-fx@0.1.0"], &[])
+            .is_ok());
+        // Without the capability the import is refused, as for old mods that never had it.
+        assert!(Manifest::parse(base)
+            .unwrap()
+            .check_code_imports(["horizon:mods/client-fx@0.1.0"], &[])
+            .unwrap_err()
+            .contains("capability client-fx"));
+        let server = format!(
+            "{text}experimental = [\"client-fx\"]\nside = \"server\"\n"
+        )
+        .replace("0.1", "0.3");
+        assert!(Manifest::parse(&server)
+            .unwrap_err()
+            .contains("capability client-fx is for client mods"));
+    }
+
+    #[test]
     fn container_is_an_experimental_client_and_server_capability() {
+
         let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\n";
         let text = format!("{base}capabilities = [\"container\"]\n");
         assert!(Manifest::parse(&text).unwrap_err().contains("experimental"));

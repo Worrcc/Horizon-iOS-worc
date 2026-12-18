@@ -285,26 +285,25 @@ fn the_hook_catalog_is_well_formed() {
 
 }
 
-/// C1 reviews the shared rows; each API batch reviews its own rows.
+
+/// C1 reviews shared rows; the API batches review their own rows.
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-
-    assert_eq!(c.reviewed_api_level, 75);
-    assert_eq!(
-        LEVEL, 75,
-
-        "API level moved: review the next batch's catalog scope"
-    );
+    assert_eq!(c.reviewed_api_level, 76);
+    assert_eq!(LEVEL, 76, "API level moved: review the next batch's catalog scope");
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
     assert_eq!(level_of("browser-ext.set-layout"), Some(72));
     assert_eq!(level_of("container-server-clicks.veto"), Some(73));
-    assert_eq!(
-        EVENT_EXPORTS
-            .iter()
-            .find(|(name, _)| *name == "browser-events.panel-opened"),
-        Some(&("browser-events.panel-opened", 72))
-    );
+    assert_eq!(level_of("client-fx.spawn-particle"), Some(76));
+    let fx = c.rows.iter().find(|r| r.id == "client-fx").unwrap();
+    assert_eq!(fx.api_floor, 76);
+    assert_eq!(fx.status, "partial");
+    let render = c.rows.iter().find(|r| r.id == "client-render-engines").unwrap();
+    assert_eq!(render.api_floor, 54);
+    assert_eq!(render.status, "partial");
+    assert!(render.limitations.contains("renderer output is not covered"));
+    assert!(render.residual.contains("Renderer output is not covered"));
     for (id, level) in [
         ("shared-transfer", 61),
         ("shared-fluids", 62),
@@ -323,6 +322,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-lifecycle", 69),
         ("server-worldgen", 71),
         ("client-containers", 73),
+        ("client-fx", 76),
 
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);

@@ -442,6 +442,14 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
             Output::PlayerPush { player, .. } => format!("pushed {player}"),
             Output::PlayerTeleport { player, .. } => format!("teleported {player}"),
             Output::PlaySound { sound, .. } => format!("played {}", sound.name),
+            Output::ClientFxParticles { sprite_set, count, .. } => {
+                format!("spawned {count} particle(s) of {sprite_set}")
+            }
+            Output::ClientFxSound { event, .. } => format!("played {event}"),
+            Output::ClientFxAmbient { event, .. } => match event {
+                Some(event) => format!("looped {event}"),
+                None => "stopped its ambient layer".to_string(),
+            },
             Output::Ride { rider, vehicle } => match vehicle {
                 Some(v) => format!("seated mob {rider} on mob {v}"),
                 None => format!("let mob {rider} off its vehicle"),

@@ -41,6 +41,8 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `loot-tables` | [`loot-tables`](#loot-tables) | add, remove and replace items in loot tables' rolls |
 | `entity-attributes` | [`entity-attributes`](#entity-attributes) | read creatures' attributes and change them with its own modifiers |
 | `http` | [`http`](#http) | fetch web pages from the hosts it lists |
+| `client-fx` | [`client-fx`](#client-fx) | show its own particles and play its own sounds and ambient loops |
+
 | `client-chat` | [`client-chat`](#client-chat) | send chat and commands as you, and read, hide or rewrite the messages you receive |
 | `client-hud` | [`client-hud`](#client-hud) | draw under, over and around your game's heads-up display, chat and screens |
 | `shared-messaging` | [`messaging`](#messaging) | send typed, size-limited messages to the server and its players |
@@ -54,6 +56,7 @@ The game's client-hud imports and the mod's per-stage frame export.
 
 - Imports (what the game offers): `client-hud`
 - Exports (what the mod provides): `client-hud-events`
+
 
 ## World `http-host`
 
@@ -150,7 +153,7 @@ API 68 opt-in block tick hooks, separate from the legacy server world.
 
 A mod with widgets (capability `ui`): the SDK builds every mod against this world. Mods built for `horizon-mod` alone (no `ui-events` export) still load and simply hear nothing of their widgets.
 
-- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `http`, `log`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
 
 ## World `horizon-browser-mod`
@@ -270,11 +273,22 @@ The game's side of capability `atmosphere` (imports only).
 - Imports (what the game offers): `atmosphere`
 - Exports (what the mod provides): none
 
+
 ## World `audio-host`
 
 The game's side of capability `game-read`'s client audio mix query.
 
 - Imports (what the game offers): `audio-mix`
+
+- Exports (what the mod provides): none
+
+
+## World `client-fx-host`
+
+The game's side of capability `client-fx` (imports only).
+
+- Imports (what the game offers): `client-fx`
+
 - Exports (what the mod provides): none
 
 ## `log`
@@ -3978,6 +3992,7 @@ API 59: server counterpart of reload-events, capability `world`. Namespace `hori
 | --- | --- | --- |
 | `reloaded` | `func(version: u64)` | After a successful datapack reload; version is monotonic within this runtime. |
 
+
 ## `server-lifecycle`
 
 Access: capability `world`.
@@ -3997,3 +4012,47 @@ API 69: optional server save observation, capability `world`. Missing or wrongly
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `save-begin` | `func()` | API 69: a level save pass started, before the level's data is written. At most once per level save; `server-events.before-save` follows. |
+
+## `client-fx`
+
+Access: capability `client-fx`.
+
+API 76, experimental. Requires client capability `client-fx` (see the manifest's `experimental` list). A client mod's own particle kinds and mixer sounds, named by the mod's own pack assets: `assets/<namespace>/particles/<path>.json` (the sprite set the game's particle engine already loads) and the event ids in the mod's `sounds.json` (the sound registry already loads them with their `.ogg` files). Nothing here is engine code or a file handle: the game draws and mixes with its own code. Names are local to the mod, `[a-z0-9_.-]{1,32}`. A sprite set or sound must belong to one of the mod's owned namespaces (its id or the manifest's `namespaces`) and be loaded in the tick's snapshot, so a mod cannot name vanilla's or another mod's resource. Registration is per mod and goes when the mod stops. Errors change nothing. Limits per mod: 16 particle kinds, 16 sounds, 64 spawn/play/ambient calls a tick (registration counts), 4096 particles a tick, 256 particles a call. A trap or an overrun stops that mod and discards its queued particle and sound work.
+
+### record `particle-kind`
+
+The sprite sheet a particle kind draws, as the particle engine keys it.
+
+| Field | Type | |
+| --- | --- | --- |
+| `sprite-set` | `string` | `namespace:path`, e.g. `mymod:spark`. |
+
+### record `particle-burst`
+
+One burst of particles: what vanilla's `addParticle` takes.
+
+| Field | Type | |
+| --- | --- | --- |
+| `at` | `tuple<f64, f64, f64>` | The world position, each component finite and within +/-30000000. |
+| `delta` | `tuple<f64, f64, f64>` | Per-axis spread (vanilla's Gaussian delta), each 0..64. |
+| `count` | `u32` | 0 sends one particle along `delta`; otherwise 1..256. |
+| `speed` | `f32` | Velocity scale, 0..16. |
+
+### record `sound`
+
+A registered sound: an event of the mod's `sounds.json`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `event` | `string` | `namespace:path`, e.g. `mymod:spark`. |
+| `volume` | `f32` | 0..1. |
+| `pitch` | `f32` | 0.5..2. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `register-particle` | `func(name: string, kind: particle-kind) -> result<u32, string>` | Register a particle kind (at most 16); returns its id, 1 and up. |
+| `spawn-particle` | `func(name: string, burst: particle-burst) -> result<_, string>` | Spawn a registered kind's particles. Errors outside a world or for an unknown name. |
+| `register-sound` | `func(name: string, sound: sound) -> result<u32, string>` | Register a sound (at most 16); returns its id, 1 and up. |
+| `play-sound` | `func(name: string, at: option<tuple<f64, f64, f64>>) -> result<_, string>` | Play a registered sound: at a world position, or to the player only when none. |
+| `set-ambient` | `func(name: option<string>, volume: f32) -> result<_, string>` | The mod's ambient layer: one looping sound at `volume` 0..1, or none when the name is none or empty, which stops it. Replaces the layer it had. |
+

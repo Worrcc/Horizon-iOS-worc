@@ -86,6 +86,7 @@
 //! flag [`server::EventConfig::craft_executing`]) and
 //! [`server::loot_tables::set_table_order`] for the order of several mods' loot edits.
 
+
 //! Level 67 extends [`http`] with bounded GET/POST/PUT and chunked responses through
 //! [`Mod::http_chunk`]; the existing [`Mod::http_response`] remains the error and API-57 path.
 
@@ -98,6 +99,13 @@
 //! Level 75 adds [`audio_mix::current`] (capability `game-read`), the local sound
 //! options on clients; the optional import is in `audio-mod`, so older mods
 //! built against `horizon-browser-mod` keep instantiating.
+
+
+//! Level 76 adds [`client_fx`] (experimental capability `client-fx`): a client mod's own
+//! particle kinds, named by a sprite set from its pack ([`client_fx::register_particle`],
+//! [`client_fx::spawn_particle`], builders in [`client_fx_burst`]), and its mixer sounds
+//! ([`client_fx::register_sound`], [`client_fx::play_sound`], a looping
+//! [`client_fx::set_ambient`] layer).
 
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
@@ -189,8 +197,8 @@ pub use exports::horizon::mods::tooltip_events::{
 };
 pub use exports::horizon::mods::ui_events::{Guest as __UiEventsGuest, PointerKind};
 pub use horizon::mods::{
-    atmosphere, browser, browser_ext, canvas, channel, chat, client_world, command, container,
-    game, http, hud, input, log, recipes, render, storage, ui,
+    atmosphere, browser, browser_ext, canvas, channel, chat, client_fx, client_world, command,
+    container, game, http, hud, input, log, recipes, render, storage, ui,
 };
 
 mod audio_bindings {
@@ -211,6 +219,49 @@ pub fn __tooltip_item(item: __TooltipItem) -> game::ItemInfo {
         display_name: item.display_name,
         lore: item.lore,
         components: item.components,
+    }
+}
+
+/// Builders for [`client_fx`]'s records (experimental capability `client-fx`, API level 76).
+pub mod client_fx_burst {
+    use super::client_fx;
+
+    /// A particle kind on a sprite set of the mod's own content.
+    pub fn kind(sprite_set: &str) -> client_fx::ParticleKind {
+        client_fx::ParticleKind {
+            sprite_set: sprite_set.into(),
+        }
+    }
+    /// One particle at `at` (vanilla's `addParticle`) along `delta`.
+    pub fn one(at: (f64, f64, f64), delta: (f64, f64, f64)) -> client_fx::ParticleBurst {
+        client_fx::ParticleBurst {
+            at,
+            delta,
+            count: 0,
+            speed: 0.0,
+        }
+    }
+    /// `count` particles in a `delta`-shaped cloud, up to 256.
+    pub fn cloud(
+        at: (f64, f64, f64),
+        delta: (f64, f64, f64),
+        count: u32,
+        speed: f32,
+    ) -> client_fx::ParticleBurst {
+        client_fx::ParticleBurst {
+            at,
+            delta,
+            count,
+            speed,
+        }
+    }
+    /// A sound of the mod's `sounds.json`.
+    pub fn sound(event: &str, volume: f32, pitch: f32) -> client_fx::Sound {
+        client_fx::Sound {
+            event: event.into(),
+            volume,
+            pitch,
+        }
     }
 }
 

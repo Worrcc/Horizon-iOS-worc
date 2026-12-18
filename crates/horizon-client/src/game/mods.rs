@@ -31,7 +31,10 @@ use {
         Clock, IncomingChat, IncomingChatDecision, ModKey, Mods, Output, Player, Runs,
         ServerPlayer, Snapshot, Status, UiScreen, UiWidget,
     },
-    std::time::Instant,
+    std::{
+        sync::Arc,
+        time::Instant,
+    },
     winit::{event::MouseButton, keyboard::KeyCode},
 };
 
@@ -99,6 +102,9 @@ pub(super) struct ModsState {
     /// Capability `atmosphere`'s sky sprite ages.
     #[cfg(feature = "mods")]
     pub(super) sky: super::mod_sky::SkyAges,
+    /// Capability `client-fx`'s looping ambient layers, by mod.
+    #[cfg(feature = "mods")]
+    pub(super) ambient: super::mod_client_fx::ModAmbient,
     /// `--dev-mod PATH`: always on, reloaded when rebuilt.
     pub(super) dev: Vec<PathBuf>,
     /// When dev mods were last checked for a rebuild.
@@ -972,10 +978,14 @@ impl Game<'_> {
         self.return_client_world();
         self.clear_mod_displays();
         self.mods.mods = Mods::default();
-        // `init` may define particle effects, checked against the loaded sprite sets.
+        // `init` may define particle effects, checked against the loaded sprite sets,
+        // and register its own particle kinds and sounds (`client-fx`).
+        self.clear_mod_ambient(None);
         let particle_sets = self.mod_particle_sets();
+        let sound_events = Arc::new(self.audio.engine.registry.names().cloned().collect());
         self.mods.mods.set_snapshot(Snapshot {
             particle_sets,
+            sound_events,
             ..Default::default()
         });
         // The mods' `init` may read the world (capability `world-read`).
@@ -1197,6 +1207,7 @@ impl Game<'_> {
                 super::aim_assist::LookDevice::Touch => horizon_mods::LookDeviceKind::Touch,
             },
             atmosphere: self.atmosphere_scene(),
+
             audio_mix: self.player.as_ref().map(|_| {
                 let bounded = |value: f32| {
                     if value.is_finite() {
@@ -1220,8 +1231,15 @@ impl Game<'_> {
                     weather: volume("weather"),
                 }
             }),
-            particle_sets: if self.mods.mods.wants_atmosphere() {
+
+
+            particle_sets: if self.mods.mods.wants_atmosphere() || self.mods.mods.wants_client_fx() {
                 self.mod_particle_sets()
+            } else {
+                Default::default()
+            },
+            sound_events: if self.mods.mods.wants_client_fx() {
+                Arc::new(self.audio.engine.registry.names().cloned().collect())
             } else {
                 Default::default()
             },
@@ -1626,11 +1644,52 @@ impl Game<'_> {
                     // `mod_ui_view` finds no widgets and the screen closes.
                     self.list_mods();
                     self.sync_mod_commands();
+                    // Capability `client-fx`: a stopped mod's loop goes with it.
+                    let id = self
+                        .mods
+                        .mods
+                        .entries()
+                        .iter()
+                        .filter(|e| e.manifest.as_ref().is_some_and(|m| m.name == name))
+                        .map(|e| e.manifest.as_ref().unwrap().id.clone())
+                        .find(|id| self.mod_ambient_has(id));
+                    if let Some(id) = id {
+                        self.clear_mod_ambient(Some(&id));
+                    }
                     let line = format!("Mod {name} stopped: {reason}");
                     if self.options.execution_role == ExecutionRole::DedicatedServer {
                         super::dedicated::log("WARN", &line);
                     }
                     Text::literal(line).with_color(text::RED)
+                }
+                Output::ClientFxParticles {
+                    mod_id: _,
+                    sprite_set,
+                    at,
+                    delta,
+                    count,
+                    speed,
+                } => {
+                    self.mod_particle_burst(&sprite_set, at, delta, count, speed);
+                    continue;
+                }
+                Output::ClientFxSound {
+                    mod_id: _,
+                    event,
+                    at,
+                    volume,
+                    pitch,
+                } => {
+                    self.mod_player_sound(&event, at, volume, pitch);
+                    continue;
+                }
+                Output::ClientFxAmbient {
+                    mod_id,
+                    event,
+                    volume,
+                } => {
+                    self.mod_set_ambient(&mod_id, event.as_deref(), volume);
+                    continue;
                 }
                 server @ (Output::Tell { .. }
                 | Output::TellRich { .. }

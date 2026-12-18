@@ -1,8 +1,6 @@
 {
  "schema": 1,
-
- "reviewed_api_level": 75,
-
+ "reviewed_api_level": 76,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -108,9 +106,9 @@
     "input"
    ],
    "api_floor": 25,
-   "status": "supported",
-   "limitations": "Use actions, not raw keycodes; a key fires once per press however many devices hold it, and a screen opening lets it up. Controller bindings and touch focus checked separately.",
-   "residual": "",
+   "status": "partial",
+   "limitations": "Use actions, not raw keycodes; controller bindings and touch focus checked separately.",
+   "residual": "Host prerequisite: focus-aware input routing proof on touch and controller.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/client",
    "test": {
@@ -260,9 +258,9 @@
     "client-hud"
    ],
    "api_floor": 66,
-   "status": "supported",
-   "limitations": "Overlay primitives, vanilla HUD bounds and the six client-hud draw stages; not arbitrary render stages.",
-   "residual": "",
+   "status": "partial",
+   "limitations": "Overlay primitives and vanilla HUD bounds; not arbitrary render stages.",
+   "residual": "Out of scope: arbitrary render stages.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/client-hud",
    "test": {
@@ -304,9 +302,9 @@
     "atmosphere"
    ],
    "api_floor": 54,
-   "status": "engine",
-   "limitations": "Block entity visuals and post profiles; not skeletal animation, renderer replacement or shader-pack compatibility.",
-   "residual": "Host prerequisite: skeletal animation/render host implementation plus iPhone performance measurements.",
+   "status": "partial",
+   "limitations": "Host hooks accept block entity model and animation bindings, plus post profiles; renderer output is not covered by these tests. No renderer replacement or shader-pack compatibility. Device performance, including iPhone performance, is unmeasured.",
+   "residual": "Renderer output is not covered by the cited host behavior tests.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
@@ -606,9 +604,9 @@
     "world"
    ],
    "api_floor": 70,
-   "status": "supported",
-   "limitations": "Pre-hooks target watched blocks unless block-watch-ext.watch-all-blocks is enabled; test cancel before consuming items or spawning drops.",
-   "residual": "",
+   "status": "partial",
+   "limitations": "Pre-hooks target watched blocks; test cancel before consuming items or spawning drops.",
+   "residual": "Host prerequisite: unwatched-block interception.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/shared-a",
    "test": {
@@ -1163,9 +1161,9 @@
     "game"
    ],
    "api_floor": 72,
-   "status": "supported",
-   "limitations": "Layouts are grid-position maps for mod-supplied recipes; vanilla autofill remains limited to recipes the server accepts.",
-   "residual": "",
+   "status": "partial",
+   "limitations": "Custom layouts or vanilla autofill; availability depends on server.",
+   "residual": "Host prerequisite: recipe-viewer layout registration beyond mod-supplied recipe lists.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
@@ -1437,6 +1435,49 @@
      "crates/horizon-mods/tests/fixture_client.rs::http_response_export_receives_async_fixture_result",
      "crates/horizon-mods/tests/fixture_client.rs::http_response_export_is_optional",
      "crates/horizon-mods/tests/fixture_client.rs::http_response_trap_stops_mod_and_discards_callback_output"
+    ]
+   }
+  },
+  {
+   "id": "client-fx",
+   "group": "client",
+   "family": "Mod particle kinds, sounds and ambient loops",
+   "java": [
+    "Loader particle provider registration",
+    "Loader sound event registration",
+    "SoundInstance ambient loops"
+   ],
+   "symbols": [
+    "client-fx.register-particle",
+    "client-fx.spawn-particle",
+    "client-fx.register-sound",
+    "client-fx.play-sound",
+    "client-fx.set-ambient"
+   ],
+   "side": "client",
+   "phase": "actions",
+   "powers": [
+    "modify"
+   ],
+   "gates": [
+    "client-fx"
+   ],
+   "api_floor": 76,
+   "status": "partial",
+   "limitations": "Particles and sounds are the mod's own pack resources (a loaded sprite set, an event in its sounds.json); one looping ambient layer per mod. No gameplay effects (those stay world-side), no sound files it does not pack, no mixer replacement.",
+   "residual": "Host prerequisite: arbitrary particle renderers and a general audio mixer (client-render-engines); a hook alone cannot provide them.",
+   "contract": "docs/api/mods-reference.md#client-fx",
+   "fixture": null,
+   "test": {
+    "state": "partial",
+    "refs": [
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_kind_spawns_the_mods_own_sprite_set",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::spawn_checks_the_name_ranges_and_budget_without_queuing",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::sounds_play_where_asked_and_among_the_loaded_events",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::ambient_loops_a_registered_sound_and_none_stops_it",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::a_title_screen_or_a_server_has_nothing_to_draw_or_mix",
+     "crates/horizon-mods/src/api_level.rs::api66_client_fx_has_an_additive_level",
+     "crates/horizon-mods/src/manifest.rs::client_fx_is_an_experimental_client_capability"
     ]
    }
   }
