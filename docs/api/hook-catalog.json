@@ -313,7 +313,7 @@
    "api_floor": 54,
    "status": "partial",
    "limitations": "Host hooks accept block entity model and animation bindings, plus post profiles; renderer output is not covered by these tests. No renderer replacement or shader-pack compatibility. Device performance, including iPhone performance, is unmeasured.",
-   "residual": "Renderer output is not covered by the cited host behavior tests.",
+   "residual": "The host behavior tests verify model/animation bindings and post-profile sampling, but do not verify that the client renderer consumes those outputs.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {

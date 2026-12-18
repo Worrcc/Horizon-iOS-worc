@@ -304,7 +304,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     assert_eq!(render.api_floor, 54);
     assert_eq!(render.status, "partial");
     assert!(render.limitations.contains("renderer output is not covered"));
-    assert!(render.residual.contains("Renderer output is not covered"));
+    assert!(render.residual.contains("do not verify that the client renderer consumes those outputs"));
     for (id, level) in [
         ("shared-transfer", 61),
         ("shared-fluids", 62),
