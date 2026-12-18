@@ -175,7 +175,8 @@ fn new(args: &[String]) -> Result<(), String> {
     }
     // Record the SDK choice, so `port-report` reads it back (see port_report.rs).
     if template == "code" {
-        let mut cargo = std::fs::read_to_string(dir.join("Cargo.toml")).map_err(|e| e.to_string())?;
+        let mut cargo =
+            std::fs::read_to_string(dir.join("Cargo.toml")).map_err(|e| e.to_string())?;
         if !cargo.ends_with('\n') {
             cargo.push('\n');
         }
@@ -521,11 +522,7 @@ mod tests {
         // The default SDK pin is this CLI's own build revision; built outside
         // a git repo there is none, and the default is an error, never a guess.
         let rev = env!("HORIZON_BUILD_REV");
-        let mut args = vec![
-            path.display().to_string(),
-            "--name".into(),
-            "My Mod".into(),
-        ];
+        let mut args = vec![path.display().to_string(), "--name".into(), "My Mod".into()];
         if rev == "unknown" {
             assert!(new(&args).unwrap_err().contains("--sdk-rev"));
             args.push("--sdk-rev".into());
@@ -550,14 +547,12 @@ mod tests {
         );
         // An explicit --sdk-rev is the pin, verbatim.
         let pinned = dir.join("Pinned");
-        new(&[
-            pinned.display().to_string(),
-            "--sdk-rev".into(),
-            REV.into(),
-        ])
-        .unwrap();
+        new(&[pinned.display().to_string(), "--sdk-rev".into(), REV.into()]).unwrap();
         let cargo = std::fs::read_to_string(pinned.join("Cargo.toml")).unwrap();
-        assert!(cargo.contains(&format!("# horizon-sdk-pin: {REV}")), "{cargo}");
+        assert!(
+            cargo.contains(&format!("# horizon-sdk-pin: {REV}")),
+            "{cargo}"
+        );
         // Both flags together: no.
         assert!(
             new(&[

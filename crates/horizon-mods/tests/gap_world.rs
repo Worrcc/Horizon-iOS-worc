@@ -3,7 +3,7 @@
 //! (after a placing that is cancelled sends none) and
 //! `server-events.item-use-finished`.
 use horizon_mods::{
-    BlockPos, GameMode, Mods, Output, Runs, ServerPlayer, Snapshot, Status, WorldView,
+    BlockPos, ChunkPos, GameMode, Mods, Output, Runs, ServerPlayer, Snapshot, Status, WorldView,
 };
 use std::{
     path::{Path, PathBuf},
@@ -158,6 +158,66 @@ fn get_biome_and_heightmap_read_the_lent_world_view() {
 }
 
 #[test]
+fn new_chunks_lists_the_tick_and_site_for_chunk_answers_only_for_it() {
+    let mut mods = load();
+    let mut tick = snapshot(2);
+    tick.generated_chunks = vec![
+        ChunkPos {
+            dimension: DIM.into(),
+            x: 4,
+            z: 0,
+        },
+        ChunkPos {
+            dimension: DIM.into(),
+            x: 1,
+            z: 0,
+        },
+    ]
+    .into();
+    mods.set_snapshot(tick);
+    command(
+        &mut mods,
+        "gap_world new-chunks",
+        "gap_world minecraft:overworld:1:0,minecraft:overworld:4:0",
+    );
+    mods.set_snapshot(snapshot(3));
+    command(&mut mods, "gap_world new-chunks", "gap_world none");
+}
+
+#[test]
+fn new_chunks_caps_the_returned_snapshot_at_4096() {
+    let mut mods = load();
+    let mut tick = snapshot(2);
+    tick.generated_chunks = (0..=4096)
+        .map(|x| ChunkPos {
+            dimension: DIM.into(),
+            x,
+            z: 0,
+        })
+        .collect::<Vec<_>>()
+        .into();
+    mods.set_snapshot(tick);
+    command(&mut mods, "gap_world new-chunks-count", "gap_world 4096");
+}
+
+#[test]
+fn a_trap_stops_the_mod_and_discards_its_pending_output() {
+    let mut mods = load();
+    assert!(mods.server_command(&player(), "gap_world trap-after-output"));
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+    let outputs = mods.drain();
+    assert!(
+        outputs
+            .iter()
+            .any(|out| matches!(out, Output::Stopped { .. }))
+    );
+    assert!(!outputs.iter().any(|out| matches!(
+        out,
+        Output::Broadcast { text, .. } if text == "discard this trapped output"
+    )));
+}
+
+#[test]
 fn scheduled_ticks_fire_once_when_due_and_invalidate_on_change() {
     let mut mods = load();
     command(&mut mods, "gap_world schedule", "gap_world sched ok");
@@ -251,6 +311,34 @@ fn cancelled_placing_sends_no_block_placed_but_allowed_does() {
         messages(&mut mods),
         ["gap_world placed 2 64 0 minecraft:stone"]
     );
+    running(&mods);
+}
+
+#[test]
+fn watch_all_blocks_vetoes_an_unlisted_block() {
+    let mut mods = load();
+    command(&mut mods, "gap_world all-on", "gap_world all on");
+    let pos = BlockPos { x: 0, y: 64, z: 0 };
+    assert!(mods.block_breaking(&player(), pos, "minecraft:dirt"));
+    assert_eq!(messages(&mut mods), ["gap_world breaking minecraft:dirt"]);
+    assert!(mods.block_placing(
+        &player(),
+        pos,
+        "minecraft:dirt",
+        "minecraft:barrier"
+    ));
+    assert_eq!(messages(&mut mods), ["gap_world placing minecraft:barrier"]);
+    assert!(mods.block_interacted(
+        &player(),
+        pos,
+        "minecraft:dirt",
+        1,
+        [0.25, 0.5, 0.75],
+        horizon_mods::BehaviourHand::Main,
+        "minecraft:stick",
+        false,
+    ));
+    assert_eq!(messages(&mut mods), ["gap_world interacted minecraft:dirt"]);
     running(&mods);
 }
 

@@ -203,6 +203,7 @@ pub(super) struct ContainerCallbacks {
     closed: Option<TypedFunc<(), ()>>,
     /// API 56: `container-clicks` is a separate optional export interface.
     veto: Option<TypedFunc<(u32, u32, bool), (bool,)>>,
+    server_veto: Option<TypedFunc<(String, u32, u32, u32, i32), (bool,)>>,
 }
 impl ContainerCallbacks {
     pub fn new(store: &mut Store<State>, instance: &Instance) -> Self {
@@ -210,6 +211,11 @@ impl ContainerCallbacks {
             instance.get_export_index(&mut *store, None, "horizon:mods/container-events@0.1.0");
         let clicks =
             instance.get_export_index(&mut *store, None, "horizon:mods/container-clicks@0.1.0");
+        let server_clicks = instance.get_export_index(
+            &mut *store,
+            None,
+            "horizon:mods/container-server-clicks@0.1.0",
+        );
         macro_rules! callback {
             ($interface:expr, $name:literal) => {
                 $interface
@@ -227,6 +233,7 @@ impl ContainerCallbacks {
             opened: callback!(events, "opened"),
             closed: callback!(events, "closed"),
             veto: callback!(clicks, "veto"),
+            server_veto: callback!(server_clicks, "veto"),
         }
     }
 }
@@ -235,6 +242,7 @@ impl Mods {
     pub fn wants_container(&self) -> bool {
         self.entries.iter().any(|e| {
             e.run.is_some()
+                && e.run.as_ref().is_some_and(|r| !r.store.data().server)
                 && e.manifest
                     .as_ref()
                     .is_some_and(|m| m.capabilities.contains(&crate::Capability::Container))
@@ -366,6 +374,38 @@ impl Mods {
         for i in 0..self.entries.len() {
             let shift = shift || self.container_shift_latched();
             vetoed |= self.container_event(i, |c| c.veto, (slot, button, shift)) == Some((true,));
+        }
+        vetoed
+    }
+    /// API 73: server-side click permission. Missing exports, traps and fuel
+    /// overruns allow the click; `call` stops the mod and discards its output.
+    pub fn container_server_click_veto(
+        &mut self,
+        player: &str,
+        container_id: u32,
+        slot: u32,
+        button: u32,
+        mode: i32,
+    ) -> bool {
+        let mut vetoed = false;
+        for i in 0..self.entries.len() {
+            if !self.entries[i]
+                .run
+                .as_ref()
+                .is_some_and(|r| r.store.data().server)
+            {
+                continue;
+            }
+            let f = self.entries[i]
+                .run
+                .as_ref()
+                .and_then(|r| r.container.server_veto);
+            if let Some(f) = f {
+                let args = (player.to_owned(), container_id, slot, button, mode);
+                vetoed |= self
+                    .call(i, FUEL_EVENT, |r| f.call(&mut r.store, args))
+                    .is_some_and(|(answer,)| answer);
+            }
         }
         vetoed
     }

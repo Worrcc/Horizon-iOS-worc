@@ -85,8 +85,20 @@
 //! Level 64 adds an opt-in crafting-result hook ([`server::ServerMod::craft_executing`],
 //! flag [`server::EventConfig::craft_executing`]) and
 //! [`server::loot_tables::set_table_order`] for the order of several mods' loot edits.
+
 //! Level 67 extends [`http`] with bounded GET/POST/PUT and chunked responses through
 //! [`Mod::http_chunk`]; the existing [`Mod::http_response`] remains the error and API-57 path.
+
+//! Level 71 adds [`server::worldgen_events::new_chunks`], the first-generated
+//! chunk columns since the prior server tick, nearest online player first.
+//! Level 72 adds reusable [`browser_ext::RecipeLayout`] registration for later
+//! recipe pages and [`Mod::browser_panel_opened`] when the UI panel appears.
+//! Level 73 adds [`server::ServerMod::container_click_veto`] for server-side
+//! container permissions.
+//! Level 75 adds [`audio_mix::current`] (capability `game-read`), the local sound
+//! options on clients; the optional import is in `audio-mod`, so older mods
+//! built against `horizon-browser-mod` keep instantiating.
+
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
 //! column, read from the blocks; [`server::surface_block`] is its whole-column shorthand.
@@ -100,11 +112,12 @@
 
 wit_bindgen::generate!({
     path: "wit",
-    world: "horizon-ui-mod",
+    world: "horizon-browser-mod",
     pub_export_macro: true,
     export_macro_name: "__export_horizon_mod",
     default_bindings_module: "horizon_mod_sdk",
 });
+
 
 /// API 67 messaging import and callback types. The host supplies this
 /// interface only to components that request `messaging`.
@@ -153,6 +166,9 @@ pub use server_block_ticks_api::horizon::mods::server_block_ticks;
 
 pub use client_chat::{__ClientChatEventsGuest, ClientChatDecision, ClientChatMessage};
 pub use client_hud::__ClientHudEventsGuest;
+
+pub use exports::horizon::mods::browser_events::Guest as __BrowserEventsGuest;
+
 pub use exports::horizon::mods::channel_events::Guest as __ChannelEventsGuest;
 pub use exports::horizon::mods::chat_events::{
     Decision as IncomingChatDecision, Guest as __ChatEventsGuest, Incoming as IncomingChat,
@@ -176,6 +192,14 @@ pub use horizon::mods::{
     atmosphere, browser, browser_ext, canvas, channel, chat, client_world, command, container,
     game, http, hud, input, log, recipes, render, storage, ui,
 };
+
+mod audio_bindings {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "audio-host",
+    });
+}
+pub use audio_bindings::horizon::mods::audio_mix;
 
 // The tooltip export repeats `game.item-info` (it must not `use` the `game`
 // import; see horizon.wit), so this converts it for `Mod`.
@@ -503,6 +527,8 @@ pub trait Mod: Sized + 'static {
     /// The player opened the mod's settings page (capability `ui`): call
     /// [`ui::set_settings`] for fresh widgets.
     fn ui_settings_opened(&mut self) {}
+    /// API 72: the capability `ui` recipe panel became visible.
+    fn browser_panel_opened(&mut self) {}
 }
 
 impl Registration {
@@ -686,6 +712,11 @@ macro_rules! export_mod {
                     with(|m| $crate::Mod::ui_settings_opened(m))
                 }
             }
+            impl $crate::__BrowserEventsGuest for Export {
+                fn panel_opened() {
+                    with(|m| $crate::Mod::browser_panel_opened(m))
+                }
+            }
             impl $crate::__ContainerEventsGuest for Export {
                 fn pointer(
                     kind: $crate::ContainerPointerKind,
@@ -738,10 +769,14 @@ macro_rules! export_mod {
                 <Export as $crate::__UiEventsGuest>::select,
                 <Export as $crate::__ChatEventsGuest>::filter,
                 <Export as $crate::__ContainerClicksGuest>::veto,
+
                 <Export as $crate::__ClientChatEventsGuest>::incoming,
                 <Export as $crate::__ClientHudEventsGuest>::frame,
                 <Export as $crate::__HttpChunkEventsGuest>::chunk,
                 <Export as $crate::__MessagingEventsGuest>::message,
+
+                <Export as $crate::__BrowserEventsGuest>::panel_opened,
+
             );
         };
     };
@@ -865,7 +900,7 @@ pub mod client_hud {
 pub mod server {
     wit_bindgen::generate!({
         path: "wit",
-        world: "horizon-server-mod",
+        world: "container-server-mod",
         pub_export_macro: true,
         export_macro_name: "__export_horizon_server_mod",
         default_bindings_module: "horizon_mod_sdk::server",
@@ -881,6 +916,7 @@ pub mod server {
     };
     pub use attachments::{AttachmentTarget, BlockRef, ChunkRef};
     pub use energy::EnergyPos;
+    pub use exports::horizon::mods::container_server_clicks::Guest as __ContainerServerClicksGuest;
     pub use exports::horizon::mods::net_events::Guest as __NetGuest;
     pub use exports::horizon::mods::server_events::{
         Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, ChunkCoord, CommandDecision,
@@ -888,6 +924,7 @@ pub mod server {
         DispatchDecision, Guest as __Guest, Hand as BehaviourHand, LoginDecision, LootDecision,
         LootEdit, Registration, ServerCommand,
     };
+    pub use exports::horizon::mods::server_lifecycle_events::Guest as __ServerLifecycleGuest;
     pub use exports::horizon::mods::server_reload_events::Guest as __ReloadEventsGuest;
     pub use fluids::FluidPos;
     pub use horizon::mods::entities::{
@@ -905,9 +942,10 @@ pub mod server {
         WorldTime,
     };
     pub use horizon::mods::{
-        advancements, attachment_types, attachments, block_entities, bossbars, channel, energy,
-        entity_attributes, fake_player, fluids, lookup, loot_tables, menus, net, registries_read,
-        scoreboard, server_hooks, shared_attachments, teams, text, worldgen,
+        advancements, attachment_types, attachments, block_entities, block_watch_ext, bossbars,
+        channel, energy, entity_attributes, fake_player, fluids, lookup, loot_tables, menus, net,
+        registries_read, scoreboard, server_hooks, server_lifecycle, shared_attachments, teams,
+        text, worldgen, worldgen_events,
     };
     pub use lookup::TargetKind;
     pub use menus::MenuItem;
@@ -961,6 +999,9 @@ pub mod server {
                 living_damage: false,
                 living_damaged: false,
                 entity_loot: false,
+                tnt: false,
+                falling_blocks: false,
+                projectiles: false,
             }
         }
     }
@@ -1086,6 +1127,17 @@ pub mod server {
         }
         fn block_random_tick(&mut self, _dimension: &str, _pos: BlockPos, _state: &str) {}
         fn menu_clicked(&mut self, _player: &Player, _slot: i32, _button: i32, _mode: i32) {}
+        /// API 73: capability `container`; true refuses this server click and resends the menu.
+        fn container_click_veto(
+            &mut self,
+            _player: &str,
+            _container_id: u32,
+            _slot: u32,
+            _button: u32,
+            _mode: i32,
+        ) -> bool {
+            false
+        }
         fn menu_closed(&mut self, _player: &Player) {}
         fn block_scheduled_tick(&mut self, _dimension: &str, _pos: BlockPos, _state: &str) {}
         fn item_used_on_block(
@@ -1231,6 +1283,10 @@ pub mod server {
         fn before_save(&mut self) {}
         /// API 40: the save finished.
         fn after_save(&mut self, _saved: bool) {}
+        /// API 69: a level save pass is starting, before its data is written.
+        /// Opt in with [`server_lifecycle::set_save_begin`]. It also fires for
+        /// an idle level's eviction save; `before_save` follows.
+        fn save_begin(&mut self) {}
         fn channel_message(&mut self, _player: &Player, _name: &str, _data: &[u8]) {}
     }
 
@@ -1421,6 +1477,11 @@ macro_rules! export_server_mod {
                 })
             }
             struct Export;
+            impl $crate::server::__ServerLifecycleGuest for Export {
+                fn save_begin() {
+                    with(|m| m.save_begin())
+                }
+            }
             impl $crate::server::__ReloadEventsGuest for Export {
                 fn reloaded(version: u64) {
                     with(|m| m.reloaded(version))
@@ -1436,6 +1497,7 @@ macro_rules! export_server_mod {
                     with(|m| m.net_message(&from, &name, &data));
                 }
             }
+
             impl $crate::__MessagingEventsGuest for Export {
                 fn message(packet: u64, name: String, data: Vec<u8>) {
                     with(|m| $crate::server::ServerMod::messaging_message(m, packet, &name, &data))
@@ -1444,6 +1506,22 @@ macro_rules! export_server_mod {
                     let mut cancel = false;
                     with(|m| cancel = $crate::server::ServerMod::messaging_outgoing(m, &name));
                     cancel
+                }
+            }
+            impl $crate::server::__ContainerServerClicksGuest for Export {
+                fn veto(
+                    player: String,
+                    container_id: u32,
+                    slot: u32,
+                    button: u32,
+                    mode: i32,
+                ) -> bool {
+                    let mut vetoed = false;
+                    with(|m| {
+                        vetoed = m.container_click_veto(&player, container_id, slot, button, mode)
+                    });
+                    vetoed
+
                 }
             }
             impl $crate::server::__Guest for Export {

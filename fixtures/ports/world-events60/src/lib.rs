@@ -14,6 +14,9 @@ fn config(on: bool) -> WorldEventConfig {
         living_damage: on,
         living_damaged: on,
         entity_loot: on,
+        tnt: on,
+        falling_blocks: on,
+        projectiles: on,
     }
 }
 impl Port {
@@ -39,7 +42,13 @@ impl ServerMod for Port {
     }
     fn command(&mut self, _: &Player, _: &str, args: &Args) -> Result<Option<String>, String> {
         self.mode = args.text().trim().into();
-        server_hooks::set_world_hooks(config(self.mode != "off"));
+        let mut hooks = config(self.mode != "off" && self.mode != "families");
+        if self.mode == "families" {
+            hooks.tnt = true;
+            hooks.falling_blocks = true;
+            hooks.projectiles = true;
+        }
+        server_hooks::set_world_hooks(hooks);
         if self.mode == "claim" {
             server_hooks::set_death_drops(true);
         }

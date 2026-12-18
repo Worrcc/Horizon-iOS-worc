@@ -423,6 +423,23 @@ fn every_optional_callback_isolates_traps_and_fuel_exhaustion() {
         }
     }
 }
+
+#[test]
+fn api74_entity_family_opt_ins_are_selective_and_cover_leave() {
+    let fixture = Fixture::new();
+    let mut mods = fixture.load(false);
+    mode(&mut mods, "families");
+    for (id, kind) in [(10, "minecraft:tnt"), (11, "minecraft:falling_block"), (12, "minecraft:arrow"), (13, "minecraft:zombie")] {
+        mods.entity_spawned(DIM, id, kind, false);
+        mods.entity_untracked(DIM, id, kind);
+    }
+    let events = lines(&mut mods);
+    for kind in ["minecraft:tnt", "minecraft:falling_block", "minecraft:arrow"] {
+        assert_eq!(events.iter().filter(|(name, line)| name == "first" && line.contains(kind)).count(), 2);
+    }
+    assert!(!events.iter().any(|(name, line)| name == "first" && line.contains("minecraft:zombie")));
+    assert!(events.iter().any(|(name, line)| name == "second" && line.contains("minecraft:zombie")));
+}
 #[test]
 fn world_capability_is_required_for_opt_in() {
     let fixture = Fixture::new();

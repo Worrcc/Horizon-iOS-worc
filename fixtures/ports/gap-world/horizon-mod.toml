@@ -3,5 +3,5 @@ name = "Gap world fixture"
 version = "0.1.0"
 api = "0.3"
 side = "server"
-capabilities = ["world", "players"]
-experimental = ["world", "players"]
+capabilities = ["world", "players", "worldgen"]
+experimental = ["world", "players", "worldgen"]

@@ -1,6 +1,7 @@
 //! API 43: deterministic worldgen feature sites.
 use super::*;
 use server_bindings::horizon::mods::worldgen::{self, FeatureSite};
+use server_bindings::horizon::mods::worldgen_events::{self, ChunkCoord};
 
 /// splitmix64: a small, stable mixer. Not vanilla's RNG, but deterministic
 /// across reloads and platforms for the same seed, chunk and salt.
@@ -110,6 +111,39 @@ impl worldgen::Host for State {
             chunk_z,
             feature.salt,
         ))
+    }
+}
+
+impl worldgen_events::Host for State {
+    fn new_chunks(&mut self) -> Vec<ChunkCoord> {
+        if !self.server {
+            return Vec::new();
+        }
+        let players = &self.snapshot.players;
+        let mut chunks: Vec<_> = self.snapshot.generated_chunks.iter().cloned().collect();
+        chunks.sort_by_key(|chunk| {
+            players
+                .iter()
+                .filter(|player| player.dimension == chunk.dimension)
+                .map(|player| {
+                    let dx =
+                        i128::from((player.x.floor() as i32).div_euclid(16)) - i128::from(chunk.x);
+                    let dz =
+                        i128::from((player.z.floor() as i32).div_euclid(16)) - i128::from(chunk.z);
+                    dx * dx + dz * dz
+                })
+                .min()
+                .unwrap_or(i128::MAX)
+        });
+        chunks
+            .into_iter()
+            .take(NEW_GENERATED_CHUNKS)
+            .map(|chunk| ChunkCoord {
+                dimension: chunk.dimension,
+                x: chunk.x,
+                z: chunk.z,
+            })
+            .collect()
     }
 }
 

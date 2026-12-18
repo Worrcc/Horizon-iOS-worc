@@ -34,12 +34,16 @@ mod text52;
 mod transfer53;
 mod world36;
 mod worldgen43;
-struct Guest;
+struct Guest {
+    veto_container: bool,
+}
 impl ServerMod for Guest {
     fn init() -> Result<(Self, Registration), String> {
         server_hooks::set_block_uses(true, false);
         Ok((
-            Self,
+            Self {
+                veto_container: false,
+            },
             Registration::new()
                 .on_tick()
                 .on_blocks()
@@ -74,8 +78,29 @@ impl ServerMod for Guest {
                 .command("player_peek28")
                 .command("api26_teleport")
                 .command("api26_permission")
-                .command("api26_spawn"),
+                .command("api26_spawn")
+                .command("container_veto"),
         ))
+    }
+    fn container_click_veto(
+        &mut self,
+        player: &str,
+        _container_id: u32,
+        _slot: u32,
+        _button: u32,
+        _mode: i32,
+    ) -> bool {
+        if player == "trap" {
+            players::tell("alice", "container output must be discarded");
+            panic!("container veto trapped");
+        }
+        if player == "overrun" {
+            players::tell("alice", "overrun output must be discarded");
+            loop {
+                std::hint::spin_loop();
+            }
+        }
+        self.veto_container && player == "Alex"
     }
     fn block_neighbour_changed(&mut self, dimension: &str, pos: BlockPos, state: &str, from: &str) {
         players::broadcast(&format!("neighbour {dimension} {} {state} {from}", pos.x));
@@ -188,6 +213,7 @@ impl ServerMod for Guest {
         _: BlockPos,
         state: &str,
     ) -> horizon_mod_sdk::server::Decision {
+        players::tell("alice", "should be discarded");
         if state == "test:trap" {
             panic!("broken behaviour guest");
         }
@@ -226,6 +252,10 @@ impl ServerMod for Guest {
     ) -> Result<Option<String>, String> {
         if name == "pw31" {
             return player_world31::run(player, args.text());
+        }
+        if name == "container_veto" {
+            self.veto_container = args.text() == "on";
+            return Ok(None);
         }
         if name == "w36" {
             return world36::run(player, args.text());

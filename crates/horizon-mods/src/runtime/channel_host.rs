@@ -52,7 +52,13 @@ impl server_hooks::Host for State {
     }
     fn set_lifecycle_hooks(&mut self, config: super::LifecycleConfig) {
         if self.server {
-            self.lifecycle = (config.server_tick, config.player_respawned, config.save);
+            // API 69's save-begin opt-in is set separately and kept here.
+            self.lifecycle = (
+                config.server_tick,
+                config.player_respawned,
+                config.save,
+                self.lifecycle.3,
+            );
         }
     }
     fn set_death_drops(&mut self, enabled: bool) {

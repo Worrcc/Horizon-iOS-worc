@@ -1,5 +1,5 @@
 //! Client port contract checks; no reload callback exists to exercise.
-use horizon_mods::{ItemInfo, Mods, Output, Package, Status, manifest::componentize};
+use horizon_mods::{ItemInfo, Mods, Output, Package, Snapshot, Status, manifest::componentize};
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -110,17 +110,26 @@ fn touch_controller_focus_context_and_removal() {
     assert_eq!(chat(&mut mods, "client_poll"), ["down focus"]);
     mods.controller_key(0, "focus", false);
     assert_eq!(chat(&mut mods, "client_poll"), ["up focus"]);
-    mods.key("key.keyboard.r", true);
+    // One press however many devices hold the key, and a screen opening
+    // (`release_keys`) lets a touch/controller-held key go, with one fresh
+    // press after; `touch-active` follows the touch controls, not focus.
     mods.controller_key(0, "focus", true);
     mods.touch_key(0, "focus", true);
     assert_eq!(chat(&mut mods, "client_poll"), ["down focus"]);
+    mods.set_snapshot(Snapshot {
+        touch_active: true,
+        ..Default::default()
+    });
+    assert_eq!(chat(&mut mods, "client_touch_active"), ["touch-active true"]);
     mods.release_keys();
     assert!(!mods.touch_key_down(0, "focus"));
     assert_eq!(chat(&mut mods, "client_poll"), ["up focus"]);
-    mods.key("key.keyboard.r", false);
+    assert_eq!(chat(&mut mods, "client_touch_active"), ["touch-active true"]);
     mods.controller_key(0, "focus", false);
     mods.touch_key(0, "focus", false);
     assert!(chat(&mut mods, "client_poll").is_empty());
+    mods.set_snapshot(Snapshot::default());
+    assert_eq!(chat(&mut mods, "client_touch_active"), ["touch-active false"]);
     mods.touch_key(0, "focus", true);
     assert_eq!(chat(&mut mods, "client_poll"), ["down focus"]);
     assert!(chat(&mut mods, "client_remove").is_empty());
@@ -133,6 +142,43 @@ fn touch_controller_focus_context_and_removal() {
     mods.key("key.keyboard.r", true);
     mods.key("key.keyboard.r", false);
     assert_eq!(chat(&mut mods, "client_poll"), ["down focus", "up focus"]);
+}
+
+#[test]
+fn audio_mix_mirrors_options() {
+    let mut mods = load(fixture());
+    mods.set_snapshot(Snapshot {
+        audio_mix: Some(horizon_mods::AudioMix {
+            master: 0.9,
+            music: 0.8,
+            sound: 0.7,
+            ambient: 0.6,
+            weather: 0.5,
+        }),
+        ..Default::default()
+    });
+    assert_eq!(
+        chat(&mut mods, "client_audio_mix"),
+        ["mix 0.90 0.80 0.70 0.60 0.50"]
+    );
+    mods.set_snapshot(Snapshot::default());
+    assert_eq!(chat(&mut mods, "client_audio_mix"), ["mix none"]);
+    assert_eq!(mods.entries()[0].status, Status::Running);
+}
+
+#[test]
+fn audio_query_trap_stops_mod_and_discards_outputs() {
+    let mut mods = load(fixture());
+    assert!(mods.command("client_audio_trap"));
+    let outputs = mods.drain();
+    assert!(outputs.iter().any(|out| matches!(out, Output::Stopped { .. })));
+    assert!(!outputs.iter().any(
+        |out| matches!(out, Output::Chat { text, .. } if text == "discard trapped audio output")
+    ));
+    assert_eq!(
+        mods.entries()[0].status,
+        Status::Failed("it took too long (an endless loop?)".into())
+    );
 }
 
 fn variant(name: &str, core: &[u8]) -> PathBuf {

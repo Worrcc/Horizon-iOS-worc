@@ -99,8 +99,8 @@ pub enum Capability {
     /// New blocks, items and mob effects from the mod's `data/` (API 0.2): no WIT
     /// interface, the game reads them before the world loads.
     Registries,
-    /// A screen the mod owns and a settings page in Options > Mods, drawn
-    /// with the menus' own widgets (interface `ui`, calls `ui-events`).
+    /// A screen, settings page and recipe browser panel (interfaces `ui`,
+    /// `browser` and `browser-events`; API 72 adds reusable recipe layouts).
     Ui,
     /// Shapes on the HUD and the camera's shake, drawn by the game's own
     /// renderer (interface `render`).
@@ -147,8 +147,8 @@ pub enum Capability {
     /// Cross-mod messages between running server mods (capability `net`,
     /// API level 42, experimental).
     Net,
-    /// Deterministic feature sites for worldgen mods (capability `worldgen`,
-    /// API level 43, experimental).
+    /// Deterministic feature sites and newly generated chunks (capability
+    /// `worldgen`, API level 43/71, experimental).
     Worldgen,
     /// API 46: mod-owned server displays; experimental and opt-in.
     Bossbars,
@@ -372,7 +372,9 @@ impl Capability {
             Capability::Atmosphere => {
                 "change the colours and distance of fog and the sky, and show particle effects and sky sprites"
             }
-            Capability::Container => "inspect and click your open inventory and container screens",
+            Capability::Container => {
+                "inspect and click your open inventory and container screens, and veto server container clicks"
+            }
             Capability::WorldRead => {
                 "see the blocks, biomes and light your game has loaded around you"
             }
@@ -416,7 +418,7 @@ impl Capability {
                 "read and write shared data on blocks, chunks, worlds and creatures with other server mods"
             }
             Capability::Net => "exchange messages with other server mods",
-            Capability::Worldgen => "place registered structures in newly generated chunks",
+            Capability::Worldgen => "query newly generated chunks and place registered structures",
         }
     }
     /// What the player reads, including a mod's declared disk quota.
@@ -458,7 +460,22 @@ impl Capability {
         if interface == "canvas" {
             return Ok(Some(Capability::Render));
         }
-        if matches!(interface, "server-hooks" | "menus") {
+        if interface == "container-server-clicks" {
+            return Ok(Some(Capability::Container));
+        }
+        if interface == "audio-mix" {
+            return Ok(Some(Capability::GameRead));
+        }
+        if interface == "worldgen-events" {
+            return Ok(Some(Capability::Worldgen));
+        }
+        if matches!(
+            interface,
+            "server-hooks"
+                | "server-lifecycle"
+                | "block-watch-ext"
+                | "menus"
+        ) {
             return Ok(Some(Capability::World));
         }
         if interface == "messaging" {
@@ -568,7 +585,11 @@ impl Manifest {
             ));
         }
         if let Some(c) = m.capabilities.iter().find(|c| {
-            c.on_server() != server && !matches!(**c, Capability::Storage | Capability::Channel)
+            c.on_server() != server
+                && !matches!(
+                    **c,
+                    Capability::Storage | Capability::Channel | Capability::Container
+                )
         }) {
             let side = if server { "client" } else { "server" };
             return Err(format!("{MANIFEST}: capability {c} is for {side} mods"));
@@ -926,6 +947,40 @@ experimental = ["ui", "recipes"]
         );
     }
 
+    #[test]
+    fn audio_mix_requires_game_read_capability() {
+        let manifest = Manifest::parse(
+            r#"
+id = "audio_reader"
+name = "Audio reader"
+version = "0.1.0"
+api = "0.1"
+side = "client"
+capabilities = ["game-read"]
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/audio-mix@0.1.0").unwrap(),
+            Some(Capability::GameRead)
+        );
+        assert!(manifest.check_imports(["horizon:mods/audio-mix@0.1.0"]).is_ok());
+        let without_game_read = Manifest::parse(
+            r#"
+id = "audio_reader"
+name = "Audio reader"
+version = "0.1.0"
+api = "0.1"
+side = "client"
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            without_game_read.check_imports(["horizon:mods/audio-mix@0.1.0"]),
+            Err("uses capability game-read, missing from horizon-mod.toml".into())
+        );
+    }
+
     fn pack_toml(api: &str, datapacks: &str) -> String {
         format!("id = \"d\"\nname = \"D\"\nversion = \"1\"\napi = \"{api}\"\n{datapacks}\n")
     }
@@ -1123,7 +1178,7 @@ experimental = ["ui", "recipes"]
     }
 
     #[test]
-    fn container_is_an_experimental_client_capability() {
+    fn container_is_an_experimental_client_and_server_capability() {
         let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\n";
         let text = format!("{base}capabilities = [\"container\"]\n");
         assert!(Manifest::parse(&text).unwrap_err().contains("experimental"));
@@ -1150,10 +1205,10 @@ experimental = ["ui", "recipes"]
         );
         let server = format!("{text}experimental = [\"container\"]\nside = \"server\"\n")
             .replace("0.1", "0.3");
-        assert!(
-            Manifest::parse(&server)
-                .unwrap_err()
-                .contains("for client mods")
+        assert!(Manifest::parse(&server).is_ok());
+        assert_eq!(
+            Capability::of_import("horizon:mods/container-server-clicks@0.1.0").unwrap(),
+            Some(Capability::Container)
         );
     }
 

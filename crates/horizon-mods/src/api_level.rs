@@ -7,13 +7,16 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 68;
+
+pub const LEVEL: u32 = 75;
+
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 316] = [
+
+pub const FUNCTIONS: [(&str, u32); 321] = [
     ("server-block-ticks.reschedule", 68),
     ("server-block-ticks.subscribe", 68),
     ("server-block-ticks.watch", 68),
@@ -30,6 +33,13 @@ pub const FUNCTIONS: [(&str, u32); 316] = [
     ("client-chat.send-command", 66),
     ("client-hud.set-layer", 66),
     ("client-hud.subscribe", 66),
+
+    ("audio-mix.current", 75),
+    ("browser-ext.set-layout", 72),
+    ("worldgen-events.new-chunks", 71),
+    ("block-watch-ext.watch-all-blocks", 70),
+    ("server-lifecycle.set-save-begin", 69),
+
     ("loot-tables.set-table-order", 64),
     ("shared-attachments.set-shared", 63),
     ("shared-attachments.shared", 63),
@@ -333,7 +343,8 @@ pub const FUNCTIONS: [(&str, u32); 316] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 46] = [
+
+pub const EVENT_EXPORTS: [(&str, u32); 49] = [
     ("server-block-ticks-events.neighbour", 68),
     ("server-block-ticks-events.random", 68),
     ("server-block-ticks-events.scheduled", 68),
@@ -350,6 +361,11 @@ pub const EVENT_EXPORTS: [(&str, u32); 46] = [
     ("messaging-events.outgoing", 67),
     ("client-chat-events.incoming", 66),
     ("client-hud-events.frame", 66),
+
+    ("container-server-clicks.veto", 73),
+    ("browser-events.panel-opened", 72),
+    ("server-lifecycle-events.save-begin", 69),
+
     ("server-events.command-dispatching", 65),
     ("server-events.craft-executing", 64),
     ("server-events.shared-changed", 63),
@@ -391,7 +407,7 @@ pub const EVENT_TYPES: [(&str, u32); 18] = [
     ("server-events.command-dispatch", 65),
     ("server-events.command-source", 65),
     ("server-events.dispatch-decision", 65),
-    ("server-hooks.world-event-config", 60),
+    ("server-hooks.world-event-config", 74),
     ("server-events.login-decision", 60),
     ("server-events.chunk-coord", 60),
     ("server-events.loot-edit", 60),
@@ -524,15 +540,17 @@ mod tests {
         for name in ["client-chat.send", "client-chat.send-command"] {
             assert_eq!(needed(["game.world-id", name]), (66, Some(name)));
         }
-        assert_eq!(
-            needed(["client-chat-events.incoming"]),
-            (66, Some("client-chat-events.incoming"))
-        );
-        // The API-55 filter keeps its shape and level.
-        assert_eq!(
-            needed(["chat.set-incoming-filter"]),
-            (55, Some("chat.set-incoming-filter"))
-        );
+        assert_eq!(needed(["client-chat-events.incoming"]), (66, Some("client-chat-events.incoming")));
+        assert_eq!(needed(["chat.set-incoming-filter"]), (55, Some("chat.set-incoming-filter")));
+    }
+
+    #[test]
+    fn api69_save_begin_has_an_additive_level() {
+        for name in ["server-lifecycle.set-save-begin", "server-lifecycle-events.save-begin"] {
+            assert_eq!(needed(["game.world-id", name]), (69, Some(name)));
+        }
+        assert_eq!(needed(["server-hooks.set-lifecycle-hooks"]), (40, Some("server-hooks.set-lifecycle-hooks")));
+        assert_eq!(needed(["server-events.before-save"]), (40, Some("server-events.before-save")));
     }
 
     #[test]
@@ -607,6 +625,7 @@ mod tests {
         }
         assert_eq!(level_of("server-events.player-damage"), Some(48));
         assert_eq!(level_of("server-reload-events.reloaded"), Some(59));
+        assert_eq!(level_of("server-hooks.world-event-config"), Some(74));
     }
 
     #[test]

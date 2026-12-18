@@ -680,11 +680,62 @@ fn api43_worldgen_sites_are_seeded_and_only_for_new_chunks() {
         ["worldgen [none] nonselected [none]", "seed 42"]
     );
 
+    // Unregistering removes only this mod's definition.
+    m.set_snapshot(Snapshot {
+        tick: 3,
+        players: vec![p.clone()],
+        world_seed: 42,
+        generated_chunks: vec![horizon_mods::ChunkPos {
+            dimension: "minecraft:overworld".into(),
+            x: 2,
+            z: -4,
+        }]
+        .into(),
+        ..Default::default()
+    });
+    run(&mut m, &p, "worldgen43 register");
+    run(&mut m, &p, "worldgen43 unregister");
+    assert_eq!(
+        run(&mut m, &p, "worldgen43 query"),
+        ["worldgen [none] nonselected [none]", "seed 42"]
+    );
+
     // The deterministic seed is surfaced on the server world interface.
     assert_eq!(
         horizon_mods::api_level::level_of("world.world-seed"),
         Some(43)
     );
+}
+
+#[test]
+fn api43_worldgen_guest_can_queue_a_valid_structure_placement() {
+    let (mut m, p) = setup();
+    assert!(m.server_command(&p, "worldgen43 place"));
+    assert!(matches!(
+        m.drain().as_slice(),
+        [Output::PlaceStructure {
+            dimension,
+            id,
+            pos: (10, 70, -4),
+            rotation: 2,
+            mirror: true,
+        }] if dimension == "minecraft:overworld" && id == "test:temple"
+    ));
+    assert_eq!(m.entries()[0].status, Status::Running);
+}
+
+#[test]
+fn api43_worldgen_registration_enforces_spacing_and_per_mod_limit() {
+    let (mut m, p) = setup();
+    assert_eq!(
+        run(&mut m, &p, "worldgen43 spacing"),
+        ["spacing true true true true"]
+    );
+    assert_eq!(m.entries()[0].status, Status::Running);
+
+    let (mut m, p) = setup();
+    assert_eq!(run(&mut m, &p, "worldgen43 capacity"), ["capacity 64 true"]);
+    assert_eq!(m.entries()[0].status, Status::Running);
 }
 
 #[test]

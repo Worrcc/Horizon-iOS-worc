@@ -42,7 +42,7 @@ mod bindings {
 mod server_bindings {
     wasmtime::component::bindgen!({
         path: "../horizon-mod-sdk/wit",
-        world: "horizon-server-mod",
+        world: "worldgen-mod",
         additional_derives: [PartialEq, serde::Deserialize],
         with: {
             "horizon:mods/log": super::bindings::horizon::mods::log,
@@ -160,7 +160,11 @@ pub use server_bindings::horizon::mods::fluids::FluidStats;
 mod lookup_host;
 use lookup_host::LookupDirectory;
 mod behaviour;
+
 mod block_ticks_host;
+
+mod browser_events_host;
+
 mod events;
 mod messaging_host;
 mod net_host;
@@ -176,6 +180,7 @@ mod channel_host;
 mod text_host;
 pub use channel_host::{CHANNEL_DATA, CHANNEL_MESSAGES, ChannelPeers};
 mod atmosphere_host;
+mod audio_host;
 pub use atmosphere_host::{AtmosphereEmitter, AtmosphereMix, AtmosphereScene, EyeMedium};
 /// Canvas-screen pointer actions (API level 18).
 pub use ui_bindings::exports::horizon::mods::ui_events::PointerKind;
@@ -299,6 +304,8 @@ const FUEL_FRAME: u64 = 10_000_000;
 const FUEL_EVENT: u64 = 100_000_000;
 /// `world.generated-chunks` lists at most this many chunks.
 pub const GENERATED_CHUNKS: usize = 256;
+/// `worldgen-events.new-chunks` lists at most this many chunks.
+pub const NEW_GENERATED_CHUNKS: usize = 4096;
 /// Item uses and landed melee attacks retained per tick.
 pub const PLAYER_ACTIONS: usize = 256;
 /// Largest block container accepted by the plain-slot API.
@@ -424,6 +431,8 @@ pub struct Snapshot {
     pub look_device: LookDeviceKind,
     /// API 33: what capability `atmosphere`'s `conditions` reads; none on the title.
     pub atmosphere: Option<AtmosphereScene>,
+    /// API 75: local Music & Sound options; none without a client player.
+    pub audio_mix: Option<AudioMix>,
     /// API 33: every sprite set the client's particle engine has, by name
     /// (`<namespace>:<name>`, vanilla types as `minecraft:<type>`), which
     /// `atmosphere.define-effect` checks a sprite against.
@@ -530,6 +539,16 @@ pub struct Snapshot {
     /// API 50: loaded mobs' attribute values and modifiers, filled only
     /// while a mod has capability `entity-attributes` ([`Mods::wants_attributes`]).
     pub mob_attributes: Arc<[MobAttributes]>,
+}
+
+/// API 75: the client's current sound-category volumes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AudioMix {
+    pub master: f32,
+    pub music: f32,
+    pub sound: f32,
+    pub ambient: f32,
+    pub weather: f32,
 }
 
 /// Capability `recipes`'s tables: `items` in the registry's order, which
@@ -1095,6 +1114,7 @@ struct Running {
     /// API 58: the mod's `tooltip-events.lines` export.
     tooltip: tooltip_host::TooltipCallbacks,
     lifecycle: lifecycle_host::Callbacks,
+    browser_events: browser_events_host::Callbacks,
     hooks: Hooks,
     /// It imports `game.raycast`.
     raycasts: bool,
@@ -1273,6 +1293,7 @@ struct BrowserExtState {
     item_lines: HashMap<u32, Vec<String>>,
     bookmark_lines: HashMap<u32, Vec<String>>,
     keep_empty: bool,
+    recipe_layout: Option<browser_ext::RecipeLayout>,
     version: u64,
     events: std::collections::VecDeque<BrowserExtEvent>,
 }
@@ -1354,8 +1375,8 @@ struct State {
     server: bool,
     /// API 38: this server mod opted in to claiming player death drops.
     death_drops: bool,
-    /// API 40: (tick, respawn, save) lifecycle opt-ins.
-    lifecycle: (bool, bool, bool),
+    /// API 40: (tick, respawn, save) lifecycle opt-ins; API 69: save-begin.
+    lifecycle: (bool, bool, bool, bool),
     /// API 41: this mod's host-managed persistent values.
     attachments: AttachmentStore,
     /// API 63: the engine-wide shared entries and this mod's budgets and
@@ -2045,7 +2066,7 @@ impl Mods {
             atmosphere: atmosphere_host::AtmosphereState::new(m.namespaces.clone()),
             server,
             death_drops: false,
-            lifecycle: (false, false, false),
+            lifecycle: (false, false, false, false),
             attachments: AttachmentStore::load(&attachment_path),
             shared_attachments: self.shared.clone(),
             shared_budget: (None, 0),
@@ -2117,7 +2138,7 @@ impl Mods {
         let instance = linker
             .instantiate(&mut store, &component)
             .map_err(|e| reason(&e))?;
-        let container = if !server && m.capabilities.contains(&crate::Capability::Container) {
+        let container = if m.capabilities.contains(&crate::Capability::Container) {
             ContainerCallbacks::new(&mut store, &instance)
         } else {
             ContainerCallbacks::default()
@@ -2148,6 +2169,11 @@ impl Mods {
             tooltip_host::TooltipCallbacks::default()
         };
         let lifecycle = lifecycle_host::Callbacks::new(&mut store, &instance, m, server);
+        let browser_events = browser_events_host::Callbacks::new(
+            &mut store,
+            &instance,
+            !server && m.capabilities.contains(&crate::Capability::Ui),
+        );
         let channel_callback = channel_host::callback(&mut store, &instance);
         store.data_mut().channel_callback = channel_callback;
         let messaging_callback = messaging_host::callback(&mut store, &instance);
@@ -2207,6 +2233,7 @@ impl Mods {
             http,
             tooltip,
             lifecycle,
+            browser_events,
             hooks,
             raycasts: functions
                 .iter()
@@ -2408,6 +2435,7 @@ impl Mods {
             }
         }
         let data = run.store.data_mut();
+
         let result = match result {
             Ok(r) => {
                 self.out.append(&mut data.out);
@@ -3228,9 +3256,13 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     )
     .map_err(|e| e.to_string())?;
     channel_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+
     messaging_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     state_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+
+    lifecycle_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+
     server_bindings::horizon::mods::fake_player::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
         |s| s,
@@ -3277,10 +3309,14 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     )
     .map_err(|e| e.to_string())?;
     atmosphere_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+
     client_chat_host::client_chat::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     hud_host::client_hud::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
+
+    audio_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+
     players::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::text::add_to_linker::<State, HasSelf<State>>(
@@ -3320,6 +3356,16 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     server_bindings::horizon::mods::net::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     server_bindings::horizon::mods::worldgen::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::worldgen_events::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
+    server_bindings::horizon::mods::block_watch_ext::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
         |s| s,
     )
@@ -3603,6 +3649,25 @@ impl browser::Host for State {
     }
 }
 impl browser_ext::Host for State {
+    fn set_layout(&mut self, layout: browser_ext::RecipeLayout) -> Result<(), String> {
+        let cells = layout.width.saturating_mul(layout.height);
+        if !(1..=6).contains(&layout.width)
+            || !(1..=6).contains(&layout.height)
+            || !(1..=9).contains(&layout.inputs.len())
+            || layout.results.len() != 1
+            || layout
+                .inputs
+                .iter()
+                .chain(&layout.results)
+                .any(|&p| p >= cells)
+        {
+            return Err(
+                "layout needs a 1..6 grid, 1..9 input positions, and one in-grid result".into(),
+            );
+        }
+        self.browser_ext.recipe_layout = Some(layout);
+        Ok(())
+    }
     fn recipe_count(&mut self) -> u32 {
         self.snapshot
             .recipes
@@ -3651,6 +3716,7 @@ impl browser_ext::Host for State {
         tab: u32,
         recipes: Vec<browser_ext::RecipeEntry>,
     ) {
+        let layout = self.browser_ext.recipe_layout.clone();
         self.browser.set_recipes(
             title,
             tabs,
@@ -3658,7 +3724,26 @@ impl browser_ext::Host for State {
             recipes.into_iter().map(|entry| {
                 let c = match entry {
                     browser_ext::RecipeEntry::Custom(c) => c,
-                    browser_ext::RecipeEntry::Standard(r) => return (r, None),
+                    browser_ext::RecipeEntry::Standard(mut r) => {
+                        let Some(layout) = &layout else {
+                            return (r, None);
+                        };
+                        let pos = |p: u32| {
+                            ((p % layout.width * 18) as i32, (p / layout.width * 18) as i32)
+                        };
+                        let geometry = CustomGeometry {
+                            width: layout.width * 18,
+                            height: layout.height * 18,
+                            slots: layout.inputs.iter().map(|&p| pos(p)).collect(),
+                            result: layout.results.first().copied().map(pos),
+                            texts: Vec::new(),
+                            sprites: Vec::new(),
+                        };
+                        if let Some(note) = &layout.note {
+                            r.note = note.clone();
+                        }
+                        return (r, Some(geometry));
+                    }
                 };
                 let (width, height) = (c.width.clamp(1, 160), c.height.clamp(1, 120));
                 let pos =
@@ -6311,7 +6396,7 @@ mod entity_tests {
             atmosphere: Default::default(),
             server: false,
             death_drops: false,
-            lifecycle: (false, false, false),
+            lifecycle: (false, false, false, false),
             attachments: AttachmentStore::default(),
             shared_attachments: Default::default(),
             shared_budget: (None, 0),
@@ -6468,6 +6553,7 @@ mod entity_tests {
     }
 
     #[test]
+
     fn legacy_and_server_state_server_worlds_instantiate() {
         use wit_parser::{ManglingAndAbi, Resolve};
 
@@ -6505,6 +6591,14 @@ mod entity_tests {
             let instance = linker.instantiate(&mut store, &component).unwrap();
             HorizonServerMod::new(&mut store, &instance).unwrap();
         }
+
+    }
+
+    #[test]
+
+    fn api74_pre_audio_browser_mod_still_links() {
+        older_components_still_link(75);
+
     }
 
     #[test]
@@ -6540,6 +6634,29 @@ mod entity_tests {
             ("render-host", &["input", "render", "canvas", "game"][..]),
             ("world-read-host", &["client-world"][..]),
             ("horizon-mod", &["command"][..]),
+            (
+                "horizon-browser-mod",
+                &[
+                    "ui",
+                    "render",
+                    "game",
+                    "input",
+                    "recipes",
+                    "browser",
+                    "browser-ext",
+                    "canvas",
+                    "client-world",
+                    "container",
+                    "channel",
+                    "atmosphere",
+                    "http",
+                    "log",
+                    "chat",
+                    "hud",
+                    "storage",
+                    "command",
+                ][..],
+            ),
             ("horizon-server-mod", &["world"][..]),
         ] {
             let mut resolve = Resolve::default();

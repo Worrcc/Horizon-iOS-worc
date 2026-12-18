@@ -78,6 +78,7 @@ struct Guest {
     pending: Option<(i32, bool, String)>,
     container_latch: bool,
     container_veto: bool,
+    browser_trap: bool,
 }
 
 fn widgets() -> Vec<Widget> {
@@ -160,6 +161,8 @@ impl Mod for Guest {
             "bookmarks_poll",
             "browser_recipes",
             "custom_recipes",
+            "browser_layout",
+            "browser_trap",
             "recipe_place",
             "recipe_give",
             "corner",
@@ -175,12 +178,51 @@ impl Mod for Guest {
                 pending: None,
                 container_latch: false,
                 container_veto: false,
+                browser_trap: false,
             },
             hooks,
         ))
     }
     fn command(&mut self, name: &str, args: &str) -> Result<Option<String>, String> {
         match name {
+            "browser_trap" => self.browser_trap = true,
+            "browser_layout" => {
+                let layout = browser_ext::RecipeLayout {
+                    width: 3,
+                    height: 2,
+                    inputs: vec![0, 4],
+                    results: vec![5],
+                    note: Some("registered".into()),
+                };
+                browser_ext::set_layout(&layout)?;
+                if args == "invalid" {
+                    let invalid = browser_ext::RecipeLayout {
+                        width: 0,
+                        ..layout.clone()
+                    };
+                    assert!(browser_ext::set_layout(&invalid).is_err());
+                }
+                let item = browser::Stack {
+                    item: "minecraft:stone".into(),
+                    count: 1,
+                    components: String::new(),
+                };
+                let recipe = browser::RecipeView {
+                    layout: browser::Layout::Single,
+                    width: 1,
+                    height: 1,
+                    slots: vec![vec![item.clone()], vec![item.clone()]],
+                    results: vec![item],
+                    note: "original".into(),
+                    action: None,
+                };
+                browser_ext::set_recipes(
+                    "layout",
+                    &[],
+                    0,
+                    &[browser_ext::RecipeEntry::Standard(recipe)],
+                );
+            }
             "channel28" => {
                 assert!(channel::send("bad:scope", &[]).is_err());
                 assert!(channel::send_to_player("Alice", "state", &[]).is_err());
@@ -1203,6 +1245,13 @@ impl Mod for Guest {
             }),
         ]);
         chat::show("settings opened");
+    }
+    fn browser_panel_opened(&mut self) {
+        chat::show("panel opened output");
+        if self.browser_trap {
+            panic!("browser callback trap")
+        }
+        chat::show("panel opened");
     }
 }
 

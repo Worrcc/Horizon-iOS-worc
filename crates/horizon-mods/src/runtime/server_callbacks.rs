@@ -72,6 +72,8 @@ pub(super) struct ServerCallbacks {
     pub player_respawned: Option<TypedFunc<(ServerPlayer, String, DeathPoint), ()>>,
     pub before_save: Option<TypedFunc<(), ()>>,
     pub after_save: Option<TypedFunc<(bool,), ()>>,
+    /// API 69: a level save started; from the separate export interface.
+    pub save_begin: Option<TypedFunc<(), ()>>,
     /// API 42: from the separate `net-events` export interface.
     pub request: Option<TypedFunc<(String, String, Vec<u8>), (Option<Vec<u8>>,)>>,
     /// API 63: a watched shared-attachment prefix changed.
@@ -148,6 +150,16 @@ impl ServerCallbacks {
             player_respawned: get!("player-respawned"),
             before_save: get!("before-save"),
             after_save: get!("after-save"),
+            save_begin: instance
+                .get_export_index(
+                    &mut *store,
+                    None,
+                    "horizon:mods/server-lifecycle-events@0.1.0",
+                )
+                .and_then(|lifecycle| {
+                    instance.get_export_index(&mut *store, Some(&lifecycle), "save-begin")
+                })
+                .and_then(|i| instance.get_typed_func(&mut *store, i).ok()),
             request: instance
                 .get_export_index(&mut *store, None, "horizon:mods/net-events@0.1.0")
                 .and_then(|net| instance.get_export_index(&mut *store, Some(&net), "request"))

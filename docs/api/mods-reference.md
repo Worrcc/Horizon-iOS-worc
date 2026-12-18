@@ -21,7 +21,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `recipes` | [`recipes`](#recipes) | read the game's recipes and items and which recipes you know, place recipes in your crafting grid and, in creative mode, give you items |
 | `entities` | [`entities`](#entities) | see the creatures around, and move, animate and remove its own, whose breath and stomps hurt what is near them |
 | `world-read` | [`client-world`](#client-world) | see the blocks, biomes and light your game has loaded around you |
-| `container` | [`container`](#container) | inspect and click your open inventory and container screens |
+| `container` | [`container`](#container) | inspect and click your open inventory and container screens, and veto server container clicks |
 | `channel` | [`channel`](#channel) | exchange mod messages with the server and its players |
 | `atmosphere` | [`atmosphere`](#atmosphere) | change the colours and distance of fog and the sky, and show particle effects and sky sprites |
 | `energy` | [`energy`](#energy) | read and transfer energy in machines that store it |
@@ -30,7 +30,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `attachments` | [`attachments`](#attachments) | save its own data on blocks, chunks, worlds and creatures |
 | `shared-attachments` | [`shared-attachments`](#shared-attachments) | read and write shared data on blocks, chunks, worlds and creatures with other server mods |
 | `net` | [`net`](#net) | exchange messages with other server mods |
-| `worldgen` | [`worldgen`](#worldgen) | place registered structures in newly generated chunks |
+| `worldgen` | [`worldgen`](#worldgen) | query newly generated chunks and place registered structures |
 | `bossbars` | [`bossbars`](#bossbars) | show its own boss bars to players |
 | `scoreboard` | [`scoreboard`](#scoreboard) | create and display its own objectives and scores |
 | `teams` | [`teams`](#teams) | manage its own teams and their player rules |
@@ -122,7 +122,7 @@ A client mod: runs in the player's game.
 
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
 
-- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `channel`, `text`
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-state-mod`
@@ -153,6 +153,48 @@ A mod with widgets (capability `ui`): the SDK builds every mod against this worl
 - Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
 
+## World `horizon-browser-mod`
+
+API 72 adds the optional recipe-panel notification; older UI components still instantiate.
+
+- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Exports (what the mod provides): `browser-events`, `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
+
+## World `audio-mod`
+
+API 75: adds the optional client audio mix import. Older UI components still instantiate.
+
+- Imports (what the game offers): `audio-mix`, `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Exports (what the mod provides): `browser-events`, `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
+
+## World `server-lifecycle-mod`
+
+API 69: `horizon-server-mod` with the optional save observation. Older packages use `horizon-server-mod` alone and stay loadable.
+
+- Imports (what the game offers): `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `worldgen-mod`
+
+API 71: adds the optional new-chunk query. Older packages use `server-lifecycle-mod` and keep instantiating without this import.
+
+- Imports (what the game offers): `worldgen-events`, `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `container-server-mod`
+
+API 73: adds the optional server container click veto. Older packages use `worldgen-mod` and keep instantiating without this export.
+
+- Imports (what the game offers): `worldgen-events`, `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `container-server-clicks`, `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `server-lifecycle-host`
+
+The game's side of capability `world`'s save opt-in (imports only).
+
+- Imports (what the game offers): `server-lifecycle`
+- Exports (what the mod provides): none
+
 ## World `lifecycle-host`
 
 - Imports (what the game offers): none
@@ -164,6 +206,13 @@ The game's side of `horizon-ui-mod` beyond `horizon-mod`.
 
 - Imports (what the game offers): `ui`
 - Exports (what the mod provides): `ui-events`
+
+## World `browser-events-host`
+
+The game's optional recipe browser notification export.
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `browser-events`
 
 ## World `render-host`
 
@@ -193,6 +242,13 @@ The game's additive container imports and optional exports.
 - Imports (what the game offers): `game`, `container`
 - Exports (what the mod provides): `container-events`, `container-clicks`
 
+## World `container-server-host`
+
+The game's optional server-side container click decision.
+
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `container-server-clicks`, `server-events`, `net-events`, `server-reload-events`
+
 ## World `chat-host`
 
 The game's incoming-chat import and optional pre-display export.
@@ -212,6 +268,13 @@ API 66: the game's client-chat imports and the mod's incoming-decision export.
 The game's side of capability `atmosphere` (imports only).
 
 - Imports (what the game offers): `atmosphere`
+- Exports (what the mod provides): none
+
+## World `audio-host`
+
+The game's side of capability `game-read`'s client audio mix query.
+
+- Imports (what the game offers): `audio-mix`
 - Exports (what the mod provides): none
 
 ## `log`
@@ -840,6 +903,16 @@ API level 56: optional container click veto for capability `container`. A missin
 | --- | --- | --- |
 | `veto` | `func(slot: u32, button: u32, shift: bool) -> bool` | Asked when the player presses a mouse button on a slot, before vanilla handles the press. True cancels that press (vanilla does not start the click or drag). Left/right presses only: releases, number-key swaps and Q-drop are not asked. A veto also prevents double-click collect on that press. Any true cancels; all mods are asked. |
 
+## `container-server-clicks`
+
+Access: exported by the mod: the game calls it.
+
+API level 73: optional server-side container click veto for capability `container`.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `veto` | `func(player: string, container-id: u32, slot: u32, button: u32, mode: s32) -> bool` | Cancel refuses the click; the server resends the menu so client prediction rolls back. Missing export, trap or budget overrun allows. |
+
 ## `render`
 
 Access: capability `render`.
@@ -1089,7 +1162,7 @@ The main hand's stack.
 | --- | --- | --- |
 | `use-start` | `item-use` | The use button went down with a claimed item in the main hand. The game does nothing else with the click: no placing, no eating, no swing. |
 | `use-stop` | `item-use` | It came up again, or the item left the hand, or a screen opened. |
-| `key-down` | `string` | A key `register-key` named went down or up while playing (no screen open). The game's own mapping on that key still runs. A screen opening lets every held key up. |
+| `key-down` | `string` | A key `register-key` named went down or up while playing (no screen open). The game's own mapping on that key still runs. `key-down` is sent once per press however many devices (keyboard, touch, controller) hold the key; `key-up` once when the last lets go or a screen opens. |
 | `key-up` | `string` |  |
 | `wheel` | `f32` | Mouse wheel steps while the mod holds the wheel (`claim-wheel`): positive away from the player, as the hotbar reads them. |
 
@@ -1561,6 +1634,18 @@ API level 19: browser extensions. Data queries need capability `recipes`; all ot
 
 `type recipe-view = recipe-view`
 
+### record `recipe-layout`
+
+A reusable custom recipe layout. Position values are grid-cell indexes; `inputs[n]` positions input slot n; the single result uses `results[0]`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `width` | `u32` |  |
+| `height` | `u32` |  |
+| `inputs` | `list<u32>` |  |
+| `results` | `list<u32>` |  |
+| `note` | `option<string>` |  |
+
 ### record `item-fact`
 
 What the game knows of an item beyond `recipes.items`: from its components, the same for vanilla and content-mod items.
@@ -1651,6 +1736,7 @@ Extra tooltip lines for some of a panel's items.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
+| `set-layout` | `func(layout: recipe-layout) -> result<_, string>` | API level 72: layout for subsequent `set-recipes` calls. Grid dimensions are 1..6 cells, positions must fit the grid, and errors leave the previous layout unchanged. |
 | `item-facts` | `func() -> list<item-fact>` | Capability `recipes`. One entry per item with any fact; others are left out. |
 | `other-recipes` | `func() -> list<other-recipe>` | Capability `recipes`. The world's recipes of types `recipes.all` can't express, from its data and content mods. Empty on servers that are not Horizon (a client is sent no recipe files). At most 4096, each file at most 16 KiB. |
 | `recipe-count` | `func() -> u32` | Capability `recipes`. How many recipes `recipes.all` holds. |
@@ -1661,6 +1747,16 @@ Extra tooltip lines for some of a panel's items.
 | `set-item-lines` | `func(bookmarks: bool, lines: list<item-lines>)` | Extra tooltip lines under these items' names, for the main panel (`bookmarks` false) or the bookmark panel. Replaces earlier ones for that panel. At most 8 lines of 128 characters per item, 8192 items. Dropped when that panel's items change (`set-items` / `set-bookmarks`). |
 | `keep-empty` | `func(keep: bool)` | With true, an empty `browser.set-items` keeps the panel and its search box up. |
 | `poll` | `func() -> list<event>` | What the player did on the bookmark panel since the last poll, at most 256 kept. |
+
+## `browser-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 72: optional notification for capability `ui`.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `panel-opened` | `func()` | The recipe panel became visible; refresh items or recipes if needed. |
 
 ## `players`
 
@@ -2126,6 +2222,26 @@ A deterministic site inside a chunk column, in block coordinates.
 | `register-feature` | `func(id: string, structure: string, spacing: u32, salt: u32) -> result<_, string>` | Register `structure` (a loaded `data/<ns>/structure/*.nbt` template) as feature `id`: one deterministically chosen chunk in each `spacing` by `spacing` region, with a different deterministic site per `salt`. Spacing is 1..1024 chunks. Up to 64 features per mod; re-registering an id replaces it. |
 | `unregister-feature` | `func(id: string) -> result<_, string>` | Forget this mod's feature, if it has one. |
 | `site-for-chunk` | `func(dimension: string, chunk-x: s32, chunk-z: s32, feature: string) -> option<feature-site>` | The site for a registered feature in one of this tick's generated chunk columns, or none when it is not the selected chunk for its region, the chunk was not newly generated this tick, or the id is unknown. The same world seed, feature id/salt and chunk always give the same site, on every reload and every server. At most one feature per call. Use world.heightmap and world.place-structure to place it. |
+
+## `worldgen-events`
+
+Access: capability `worldgen`.
+
+API level 71: chunks first generated since the previous server tick, nearest to an online player in the same dimension first, capped at 4096. Server only; capability `worldgen`.
+
+### record `chunk-coord`
+
+One chunk column, by dimension and chunk coordinates.
+
+| Field | Type | |
+| --- | --- | --- |
+| `dimension` | `string` |  |
+| `x` | `s32` |  |
+| `z` | `s32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `new-chunks` | `func() -> list<chunk-coord>` | Newly generated columns, nearest first. Empty when none have been generated since the previous server tick. |
 
 ## `net`
 
@@ -2889,8 +3005,8 @@ API 65: `cancel` keeps the command from running at all; `reply` answers the sour
 | `server-tick-start` | `func(tick: u64)` | API 40: the server tick is about to run its levels. Opt in with `server-hooks.set-lifecycle-hooks`. At most one call per tick. |
 | `server-tick-end` | `func(tick: u64)` | API 40: the server tick's levels and mod work are done. |
 | `player-respawned` | `func(player: player, dimension: string, at: death-point)` | API 40: a player was placed by a respawn, in their respawn level. |
-| `before-save` | `func()` | API 40: the server is about to write its save. |
-| `after-save` | `func(saved: bool)` | API 40: the save finished; `saved` is false when it failed. |
+| `before-save` | `func()` | API 40: a level save is about to write its data. API 69: each level save, including an idle level's eviction, is preceded by `server-lifecycle-events.save-begin`. |
+| `after-save` | `func(saved: bool)` | API 40: the level save finished; `saved` is false when it failed. |
 | `menu-clicked` | `func(player: player, slot: s32, button: s32, mode: s32)` | API 30: optional exports, routed only to the menu's owner; 64 clicks/tick. |
 | `menu-closed` | `func(player: player)` | The owned display menu closed, including replacement, death or leave. |
 | `init` | `func() -> result<registration, string>` | Once, after loading. An error keeps the mod off and is logged. |
@@ -2982,6 +3098,9 @@ API 60: independent flags, false by default; existing config records are frozen.
 | `living-damage` | `bool` |  |
 | `living-damaged` | `bool` |  |
 | `entity-loot` | `bool` |  |
+| `tnt` | `bool` | API 74: also report TNT, falling blocks, and fired projectiles on join/leave. |
+| `falling-blocks` | `bool` |  |
+| `projectiles` | `bool` |  |
 
 ### record `event-config`
 
@@ -3009,11 +3128,39 @@ API 48: independent general-event flags; all false by default.
 | `watch-blocks` | `func(ids: list<string>) -> result<_, string>` | Exact resource ids or namespace:*, at most 64. No global wildcard. Replaces the list atomically; invalid input leaves the previous list intact. |
 | `watch-items` | `func(ids: list<string>) -> result<_, string>` | Replace item id filters atomically, with the same bounds as watch-blocks. |
 
+## `block-watch-ext`
+
+Access: capability `world`.
+
+API level 70: opt-in to server block hooks for every block id. Separate from `server-hooks` so existing exports remain instantiable.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `watch-all-blocks` | `func(on: bool)` | Enable or disable all-block interception. The existing 32 calls/mod/tick budget applies. |
+
+## `audio-mix`
+
+Access: capability `game-read`.
+
+API level 33: experimental capability `atmosphere` (client mods). The mod defines fog and sky (and from level 34 post effect) profiles keyed by time of day once, then picks a weighted mix of them a few times a second; the game samples, blends and cross-fades them every frame, after vanilla fog and weather and before native mods' fog hooks. Nothing changes in lava, powder snow, blindness, darkness or on the title. API level 75, client, capability `game-read`: the local Music & Sound options.
+
+### record `mix-state`
+
+| Field | Type | |
+| --- | --- | --- |
+| `master` | `f32` |  |
+| `music` | `f32` |  |
+| `sound` | `f32` |  |
+| `ambient` | `f32` |  |
+| `weather` | `f32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `current` | `func() -> option<mix-state>` | Current options volumes, each in 0..1. `sound` is the player sound category; none on the title screen or server. |
+
 ## `atmosphere`
 
 Access: capability `atmosphere`.
-
-API level 33: experimental capability `atmosphere` (client mods). The mod defines fog and sky (and from level 34 post effect) profiles keyed by time of day once, then picks a weighted mix of them a few times a second; the game samples, blends and cross-fades them every frame, after vanilla fog and weather and before native mods' fog hooks. Nothing changes in lava, powder snow, blindness, darkness or on the title.
 
 ### record `fog-key`
 
@@ -3830,3 +3977,23 @@ API 59: server counterpart of reload-events, capability `world`. Namespace `hori
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `reloaded` | `func(version: u64)` | After a successful datapack reload; version is monotonic within this runtime. |
+
+## `server-lifecycle`
+
+Access: capability `world`.
+
+API 69: opt in to the save pass observation below, capability `world`. A new interface, so a package built against `horizon-server-mod` keeps instantiating without it.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `set-save-begin` | `func(enabled: bool)` | API 69: receive `server-lifecycle-events.save-begin` at the start of every level save. Off by default; may be set during init or a command. |
+
+## `server-lifecycle-events`
+
+Access: exported by the mod: the game calls it.
+
+API 69: optional server save observation, capability `world`. Missing or wrongly typed exports are silent. A trap stops only that mod after its output for the call is discarded; saving carries on.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `save-begin` | `func()` | API 69: a level save pass started, before the level's data is written. At most once per level save; `server-events.before-save` follows. |

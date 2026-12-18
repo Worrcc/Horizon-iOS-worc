@@ -46,7 +46,7 @@ struct Row {
 #[derive(Deserialize)]
 struct Test {
     /// `verified`: a behavioural test calls the symbol and asserts an outcome; `partial`: some symbols
-    /// only; `none`.
+    /// only; `unverified`: no behavioural evidence for this row; `none`: no test exists.
     state: String,
     /// `path::name` of tests that really run (path from the repo root).
     refs: Vec<String>,
@@ -265,15 +265,10 @@ fn the_hook_catalog_is_well_formed() {
         if let Some(f) = &r.fixture {
             assert!(root().join(f).exists(), "{id}: fixture {f} doesn't exist");
         }
-        assert!(
-            ["verified", "partial", "none"].contains(&r.test.state.as_str()),
-            "{id}: test state"
-        );
-        assert_eq!(
-            r.test.state == "none",
-            r.test.refs.is_empty(),
-            "{id}: test refs and state disagree"
-        );
+
+        assert!(["verified", "partial", "unverified", "none"].contains(&r.test.state.as_str()), "{id}: test state");
+        assert_eq!(matches!(r.test.state.as_str(), "none" | "unverified"), r.test.refs.is_empty(), "{id}: test refs and state disagree");
+
         for t in &r.test.refs {
             let (path, name) = t
                 .split_once("::")
@@ -285,21 +280,30 @@ fn the_hook_catalog_is_well_formed() {
     }
     // The registry's own bookkeeping the catalog depends on.
     assert!(c.reviewed_api_level <= LEVEL);
-    assert!(
-        EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n))
-            && EVENT_TYPES.len() == 18
-            && FUNCTIONS.len() > 100
-    );
+    assert!(EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n)) && EVENT_TYPES.len() == 18 && FUNCTIONS.len() > 100);
+    assert_eq!(level_of("block-watch-ext.watch-all-blocks"), Some(70));
+
 }
 
 /// C1 reviews the shared rows; each API batch reviews its own rows.
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 68);
+
+    assert_eq!(c.reviewed_api_level, 75);
     assert_eq!(
-        LEVEL, 68,
+        LEVEL, 75,
+
         "API level moved: review the next batch's catalog scope"
+    );
+    assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
+    assert_eq!(level_of("browser-ext.set-layout"), Some(72));
+    assert_eq!(level_of("container-server-clicks.veto"), Some(73));
+    assert_eq!(
+        EVENT_EXPORTS
+            .iter()
+            .find(|(name, _)| *name == "browser-events.panel-opened"),
+        Some(&("browser-events.panel-opened", 72))
     );
     for (id, level) in [
         ("shared-transfer", 61),
@@ -307,6 +311,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("shared-attachments", 63),
         ("server-recipes-loot", 64),
         ("server-commands", 65),
+
         ("client-chat", 66),
         ("client-hud", 66),
         ("shared-messaging", 67),
@@ -314,12 +319,18 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-state", 68),
         ("server-use", 68),
         ("server-block-ticks", 68),
+
+        ("server-lifecycle", 69),
+        ("server-worldgen", 71),
+        ("client-containers", 73),
+
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }
 }
 
 #[test]
+
 fn server_state_world_keeps_legacy_shape_and_has_no_boss_bar_subscription() {
     let mut resolve = Resolve::default();
     let (pkg, _) = resolve
@@ -432,6 +443,19 @@ fn server_registries_catalog_includes_tag_contains() {
     assert!(row.symbols.iter().any(|s| s == "registries-read.tag-contains"));
     assert!(row.test.refs.iter().any(|t| t == "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains"));
 }
+
+
+#[test]
+
+fn server_container_veto_stays_partial_without_game_path_coverage() {
+    let c = catalog();
+    let row = c.rows.iter().find(|r| r.id == "client-containers").unwrap();
+    assert_eq!(row.status, "partial");
+    assert_eq!(row.test.state, "unverified");
+    assert!(row.residual.contains("LAN ContainerClick"));
+}
+
+
 
 #[test]
 fn the_hook_catalog_doc_is_up_to_date() {

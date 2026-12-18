@@ -664,6 +664,13 @@ interface container-clicks {
     veto: func(slot: u32, button: u32, shift: bool) -> bool;
 }
 
+/// API level 73: optional server-side container click veto for capability `container`.
+interface container-server-clicks {
+    /// Cancel refuses the click; the server resends the menu so client prediction rolls back.
+    /// Missing export, trap or budget overrun allows.
+    veto: func(player: string, container-id: u32, slot: u32, button: u32, mode: s32) -> bool;
+}
+
 /// Capability `input` (experimental: the manifest needs
 /// `experimental = ["input"]`): the use button on items the mod claims, and
 /// the mod's own keys. Events wait for `poll`, at most 256.
@@ -759,8 +766,10 @@ interface input {
         /// It came up again, or the item left the hand, or a screen opened.
         use-stop(item-use),
         /// A key `register-key` named went down or up while playing (no
-        /// screen open). The game's own mapping on that key still runs. A
-        /// screen opening lets every held key up.
+        /// screen open). The game's own mapping on that key still runs.
+        /// `key-down` is sent once per press however many devices (keyboard,
+        /// touch, controller) hold the key; `key-up` once when the last lets
+        /// go or a screen opens.
         key-down(string),
         key-up(string),
         /// Mouse wheel steps while the mod holds the wheel (`claim-wheel`):
@@ -1486,6 +1495,12 @@ interface browser {
 /// API level 19: browser extensions. Data queries need capability `recipes`; all other
 /// functions need capability `ui` (experimental).
 interface browser-ext {
+    /// A reusable custom recipe layout. Position values are grid-cell indexes;
+    /// `inputs[n]` positions input slot n; the single result uses `results[0]`.
+    record recipe-layout { width: u32, height: u32, inputs: list<u32>, results: list<u32>, note: option<string> }
+    /// API level 72: layout for subsequent `set-recipes` calls. Grid dimensions are 1..6 cells,
+    /// positions must fit the grid, and errors leave the previous layout unchanged.
+    set-layout: func(layout: recipe-layout) -> result<_, string>;
     /// What the game knows of an item beyond `recipes.items`: from its components, the same for
     /// vanilla and content-mod items.
     record item-fact {
@@ -1560,6 +1575,12 @@ interface browser-ext {
     keep-empty: func(keep: bool);
     /// What the player did on the bookmark panel since the last poll, at most 256 kept.
     poll: func() -> list<event>;
+}
+
+/// API level 72: optional notification for capability `ui`.
+interface browser-events {
+    /// The recipe panel became visible; refresh items or recipes if needed.
+    panel-opened: func();
 }
 
 /// Capability `players`, server mods only (manifest `api = "0.3"`,
@@ -2116,6 +2137,17 @@ interface worldgen {
     /// the same site, on every reload and every server. At most one feature
     /// per call. Use world.heightmap and world.place-structure to place it.
     site-for-chunk: func(dimension: string, chunk-x: s32, chunk-z: s32, feature: string) -> option<feature-site>;
+}
+
+/// API level 71: chunks first generated since the previous server tick,
+/// nearest to an online player in the same dimension first, capped at 4096.
+/// Server only; capability `worldgen`.
+interface worldgen-events {
+    /// One chunk column, by dimension and chunk coordinates.
+    record chunk-coord { dimension: string, x: s32, z: s32 }
+    /// Newly generated columns, nearest first. Empty when none have been
+    /// generated since the previous server tick.
+    new-chunks: func() -> list<chunk-coord>;
 }
 
 /// API 42: cross-mod messages on a Horizon server, capability `net`.
@@ -2719,9 +2751,11 @@ interface server-events {
     server-tick-end: func(tick: u64);
     /// API 40: a player was placed by a respawn, in their respawn level.
     player-respawned: func(player: player, dimension: string, at: death-point);
-    /// API 40: the server is about to write its save.
+    /// API 40: a level save is about to write its data. API 69: each level
+    /// save, including an idle level's eviction, is preceded by
+    /// `server-lifecycle-events.save-begin`.
     before-save: func();
-    /// API 40: the save finished; `saved` is false when it failed.
+    /// API 40: the level save finished; `saved` is false when it failed.
     after-save: func(saved: bool);
     /// API 30: optional exports, routed only to the menu's owner; 64 clicks/tick.
     menu-clicked: func(player: player, slot: s32, button: s32, mode: s32);
@@ -2958,6 +2992,10 @@ interface server-hooks {
         living-damage: bool,
         living-damaged: bool,
         entity-loot: bool,
+        /// API 74: also report TNT, falling blocks, and fired projectiles on join/leave.
+        tnt: bool,
+        falling-blocks: bool,
+        projectiles: bool,
     }
     /// API 60: world capability, server only. Replace flags; 32 calls/mod/family/tick,
     /// bounded event fuel, load order, missing exports silent, failure isolated per mod.
@@ -2991,11 +3029,32 @@ interface server-hooks {
     watch-items: func(ids: list<string>) -> result<_, string>;
 }
 
+/// API level 70: opt-in to server block hooks for every block id.
+/// Separate from `server-hooks` so existing exports remain instantiable.
+interface block-watch-ext {
+    /// Enable or disable all-block interception. The existing 32 calls/mod/tick budget applies.
+    watch-all-blocks: func(on: bool);
+}
+
 /// API level 33: experimental capability `atmosphere` (client mods). The mod defines fog and sky
 /// (and from level 34 post effect) profiles keyed by time of day once, then picks a weighted mix
 /// of them a few times a second; the
 /// game samples, blends and cross-fades them every frame, after vanilla fog and weather and before
 /// native mods' fog hooks. Nothing changes in lava, powder snow, blindness, darkness or on the title.
+/// API level 75, client, capability `game-read`: the local Music & Sound options.
+interface audio-mix {
+    record mix-state {
+        master: f32,
+        music: f32,
+        sound: f32,
+        ambient: f32,
+        weather: f32,
+    }
+    /// Current options volumes, each in 0..1. `sound` is the player sound category;
+    /// none on the title screen or server.
+    current: func() -> option<mix-state>;
+}
+
 interface atmosphere {
     /// Atmospheric fog at one time of day; keys wrap from the last back to the first.
     record fog-key {
@@ -3863,6 +3922,7 @@ world horizon-server-mod {
     import net;
     import worldgen;
     import server-hooks;
+    import block-watch-ext;
     import channel;
     import text;
     export server-events;
@@ -3922,6 +3982,18 @@ world horizon-ui-mod {
     export reload-events;
 }
 
+/// API 75: adds the optional client audio mix import. Older UI components still instantiate.
+world audio-mod {
+    include horizon-browser-mod;
+    import audio-mix;
+}
+
+/// API 72 adds the optional recipe-panel notification; older UI components still instantiate.
+world horizon-browser-mod {
+    include horizon-ui-mod;
+    export browser-events;
+}
+
 /// API 59: optional client observations, capability `game-read`.
 /// Namespace `horizon:mods/client-events@0.1.0`. Listeners run in mod load
 /// order with an independent event budget. A trap disables only that mod;
@@ -3963,6 +4035,51 @@ interface server-reload-events {
     reloaded: func(version: u64);
 }
 
+/// API 69: opt in to the save pass observation below, capability `world`.
+/// A new interface, so a package built against `horizon-server-mod` keeps
+/// instantiating without it.
+interface server-lifecycle {
+    /// API 69: receive `server-lifecycle-events.save-begin` at the start of
+    /// every level save. Off by default; may be set during init or a command.
+    set-save-begin: func(enabled: bool);
+}
+
+/// API 69: optional server save observation, capability `world`.
+/// Missing or wrongly typed exports are silent. A trap stops only that mod
+/// after its output for the call is discarded; saving carries on.
+interface server-lifecycle-events {
+    /// API 69: a level save pass started, before the level's data is written.
+    /// At most once per level save; `server-events.before-save` follows.
+    save-begin: func();
+}
+
+/// API 69: `horizon-server-mod` with the optional save observation. Older
+/// packages use `horizon-server-mod` alone and stay loadable.
+world server-lifecycle-mod {
+    include horizon-server-mod;
+    import server-lifecycle;
+    export server-lifecycle-events;
+}
+
+/// API 71: adds the optional new-chunk query. Older packages use
+/// `server-lifecycle-mod` and keep instantiating without this import.
+world worldgen-mod {
+    include server-lifecycle-mod;
+    import worldgen-events;
+}
+
+/// API 73: adds the optional server container click veto. Older packages use
+/// `worldgen-mod` and keep instantiating without this export.
+world container-server-mod {
+    include worldgen-mod;
+    export container-server-clicks;
+}
+
+/// The game's side of capability `world`'s save opt-in (imports only).
+world server-lifecycle-host {
+    import server-lifecycle;
+}
+
 world lifecycle-host {
     export client-events;
     export reload-events;
@@ -3974,6 +4091,9 @@ world ui-host {
     import ui;
     export ui-events;
 }
+
+/// The game's optional recipe browser notification export.
+world browser-events-host { export browser-events; }
 
 /// The game's side of capability `render` (imports only).
 world render-host {
@@ -4006,6 +4126,12 @@ world container-host {
     import game;
 }
 
+/// The game's optional server-side container click decision.
+world container-server-host {
+    include horizon-server-mod;
+    export container-server-clicks;
+}
+
 /// The game's incoming-chat import and optional pre-display export.
 world chat-host {
     import chat;
@@ -4021,4 +4147,9 @@ world client-chat-host {
 /// The game's side of capability `atmosphere` (imports only).
 world atmosphere-host {
     import atmosphere;
+}
+
+/// The game's side of capability `game-read`'s client audio mix query.
+world audio-host {
+    import audio-mix;
 }
