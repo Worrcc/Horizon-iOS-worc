@@ -677,6 +677,10 @@ interface container-server-clicks {
 interface input {
     use render.{corner};
     use game.{item-info};
+    /// API level 77: whether gameplay currently receives input. False while a
+    /// screen, title, sign editor or book has focus; touch/controller key
+    /// events are routed only while true.
+    focused: func() -> bool;
     /// API level 27: assistance for controller and touch look.
     record aim-assist {
         /// Entity ids, "*" (every mob but players) or "#hostile" (monsters); at most 32 entries.

@@ -206,6 +206,37 @@ fn touch_controller_focus_context_and_removal() {
 }
 
 #[test]
+fn input_focus_query_tracks_gameplay_and_discards_trapped_output() {
+    let mut mods = load(fixture());
+    assert_eq!(chat(&mut mods, "client_focus"), ["input-focused false"]);
+    mods.set_snapshot(Snapshot { input_focused: true, ..Default::default() });
+    assert_eq!(chat(&mut mods, "client_focus"), ["input-focused true"]);
+    mods.touch_key(0, "focus", true);
+    assert_eq!(chat(&mut mods, "client_poll"), ["down focus"]);
+    mods.controller_key(0, "focus", true);
+    mods.set_snapshot(Snapshot::default());
+    mods.release_keys();
+    assert_eq!(chat(&mut mods, "client_poll"), ["up focus"]);
+
+    assert!(mods.command("client_focus_trap"));
+    let output = mods.drain();
+    assert!(output.iter().any(|item| matches!(item, Output::Stopped { .. })));
+    assert!(!output.iter().any(|item| matches!(item, Output::Chat { text, .. } if text == "discard trapped focus output")));
+}
+
+#[test]
+fn focus_query_requires_input_capability_and_old_mod_still_loads() {
+    let manifest = horizon_mods::Manifest::parse(
+        "id = \"focus\"\nname = \"Focus\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = []\n",
+    ).unwrap();
+    assert!(manifest.check_code_imports(
+        ["horizon:mods/input@0.1.0"],
+        &["input.focused".into()],
+    ).is_err());
+    assert_eq!(load(fixture()).entries()[0].status, Status::Running);
+}
+
+#[test]
 fn audio_mix_mirrors_options() {
     let mut mods = load(fixture());
     mods.set_snapshot(Snapshot {

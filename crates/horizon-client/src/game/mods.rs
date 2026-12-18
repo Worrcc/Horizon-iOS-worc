@@ -1199,6 +1199,7 @@ impl Game<'_> {
             channel_peers: self.wasm_channel_peers(None),
             tick: self.ticks,
             touch_active: self.mod_touch_active(),
+            input_focused: self.mod_playing(),
             look_device: match self.look_device {
                 super::aim_assist::LookDevice::Mouse => horizon_mods::LookDeviceKind::Mouse,
                 super::aim_assist::LookDevice::Controller => {

@@ -17,6 +17,8 @@ impl Mod for Client {
                 .command("client_remove")
                 .command("client_poll")
                 .command("client_touch_active")
+                .command("client_focus")
+                .command("client_focus_trap")
                 .command("client_audio_mix")
                 .command("client_audio_trap")
                 .command("client_http")
@@ -51,6 +53,12 @@ impl Mod for Client {
             }
             "client_touch_active" => {
                 chat::show(&format!("touch-active {}", input::touch_active()));
+            }
+            "client_focus" => chat::show(&format!("input-focused {}", input::focused())),
+            "client_focus_trap" => {
+                let _ = input::focused();
+                chat::show("discard trapped focus output");
+                panic!("focus query trap");
             }
             "client_audio_mix" => match audio_mix::current() {
                 Some(mix) => chat::show(&format!(

@@ -431,6 +431,8 @@ pub struct Snapshot {
     pub tick: u64,
     /// Whether the game is showing its touch controls.
     pub touch_active: bool,
+    /// API 77: gameplay owns input focus (rather than a screen).
+    pub input_focused: bool,
     /// The device of the most recent applied look movement.
     pub look_device: LookDeviceKind,
     /// API 33: what capability `atmosphere`'s `conditions` reads; none on the title.
@@ -5814,6 +5816,10 @@ impl Default for LookDeviceKind {
 }
 
 impl input::Host for State {
+    fn focused(&mut self) -> bool {
+        self.snapshot.input_focused
+    }
+
     fn set_aim_assist(&mut self, config: Option<AimAssist>) -> Result<(), String> {
         let config = config
             .map(|mut cfg| {

@@ -51,6 +51,7 @@
 //! [`server::players::permission_level`] reads an online player's vanilla op level.
 //! [`server::world::spawn_point`] reads the overworld's world spawn and angle.
 //! Level 27 adds [`input::set_aim_assist`] for controller/touch look and [`input::look_device`].
+//! Level 77 adds [`input::focused`] to report whether gameplay currently receives input.
 //! Level 28 adds server block-use hooks, scoped mod channels and component-preserving container moves.
 //! Level 29 adds behaviour hooks and [`server::world::player_held_data`], with
 //! scoped UTF-8 data in minecraft:custom_data (1024 bytes; JSON/base64 allowed).

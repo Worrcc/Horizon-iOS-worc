@@ -290,12 +290,13 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 76);
-    assert_eq!(LEVEL, 76, "API level moved: review the next batch's catalog scope");
+    assert_eq!(c.reviewed_api_level, 77);
+    assert_eq!(LEVEL, 77, "API level moved: review the next batch's catalog scope");
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
     assert_eq!(level_of("browser-ext.set-layout"), Some(72));
     assert_eq!(level_of("container-server-clicks.veto"), Some(73));
     assert_eq!(level_of("client-fx.spawn-particle"), Some(76));
+    assert_eq!(level_of("input.focused"), Some(77));
     let fx = c.rows.iter().find(|r| r.id == "client-fx").unwrap();
     assert_eq!(fx.api_floor, 76);
     assert_eq!(fx.status, "partial");
