@@ -655,8 +655,8 @@
    ],
    "api_floor": 68,
    "status": "partial",
-   "limitations": "API 68 adds an additive raw-action contract; existing runtime hooks still use watched IDs.",
-   "residual": "Runtime callbacks, game action wiring, trap rollback and behavior tests remain to be implemented.",
+   "limitations": "API 68 declares an additive raw-action contract and the server-use capability; runtime dispatch still uses legacy watched-item/block callbacks.",
+   "residual": "The loader does not select server-use-mod for opted-in components or retain its optional callbacks. Wire subscription and before/after callbacks into server use, block interaction and attack paths; traps must allow the action, stop that mod and discard its outputs. Add behavioral coverage for each callback, capability denial and legacy component instantiation before promotion.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/gap-world",
    "test": {
