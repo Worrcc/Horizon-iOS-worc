@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewed_api_level": 76,
+  "reviewed_api_level": 77,
   "rows": [
     {
       "id": "client-lifecycle",
@@ -1338,26 +1338,41 @@
         "Accessories"
       ],
       "symbols": [
-        "players.equipment"
+        "players.equipment",
+        "wearables.register-slot",
+        "wearables.unregister-slot",
+        "wearables.slots",
+        "wearables.equip",
+        "wearables.unequip"
       ],
       "side": "server",
-      "phase": "read vanilla equipment",
+      "phase": "extra equipment slots",
       "powers": [
-        "observe"
+        "observe",
+        "modify"
       ],
       "gates": [
-        "players"
+        "players",
+        "wearables"
       ],
-      "api_floor": 15,
-      "status": "engine",
-      "limitations": "Reads vanilla equipment only.",
-      "residual": "Host prerequisite: extra-slot inventory authority, persistence, sync, UI, attribute cleanup.",
+      "api_floor": 77,
+      "status": "partial",
+      "limitations": "Server-only extra slot kinds with authoritative inventory transfers, component preservation, item-tag checks and per-mod persistence. No UI, client sync or attribute cleanup.",
+      "residual": "Host prerequisite: extra-slot UI and client sync protocol, player data integration, and attribute cleanup.",
       "contract": "docs/api/mods-reference.md",
-      "fixture": null,
+      "fixture": "fixtures/ports/wearables",
       "test": {
-        "state": "verified",
+        "state": "partial",
         "refs": [
-          "crates/horizon-mods/src/runtime.rs::api15_equipment_reads_the_lent_server_inventory"
+          "crates/horizon-mods/src/runtime.rs::api15_equipment_reads_the_lent_server_inventory",
+          "crates/horizon-mods/tests/wearables.rs::wearables_register_equip_unequip_preserve_components_and_tags",
+          "crates/horizon-mods/tests/wearables.rs::wearables_persist_across_reload_and_split_existing_stacks",
+          "crates/horizon-mods/tests/wearables.rs::wearables_trap_discards_outputs_and_stops_only_that_mod",
+          "crates/horizon-mods/tests/wearables.rs::wearables_budget_overrun_stops_mod_and_discards_its_reply",
+          "crates/horizon-mods/tests/wearables.rs::missing_wearables_capability_is_refused_at_load",
+          "crates/horizon-mods/tests/wearables.rs::legacy_server_component_coexists_with_wearables_mod",
+          "crates/horizon-mods/src/api_level.rs::api77_wearables_have_an_additive_level",
+          "crates/horizon-mods/src/manifest.rs::wearables_is_an_experimental_server_capability"
         ]
       }
     },

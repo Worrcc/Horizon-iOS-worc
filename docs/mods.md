@@ -2106,3 +2106,32 @@ The runtime fixtures
 `crates/horizon-mods/tests/server_state.rs` exercise subscribe and callbacks,
 refusals, score batching, trap isolation, missing capability and legacy
 instantiation. Boss-bar observation is not part of this callback contract.
+
+### API level 77: extra equipment slots (wearables)
+
+Experimental server capability `wearables` adds the additive `wearables`
+import and `wearables-mod` world in the SDK, keeping `container-server-mod`
+and earlier worlds unchanged for existing server components. A server mod
+lists `wearables` in both `capabilities` and `experimental`; a component
+importing `wearables` without it is refused at load. `export_wearables_mod!`
+and SDK feature `wearables-mod` package the full world metadata.
+
+`register-slot(kind)` registers or updates one of the mod's slot kinds (name
+`[a-z0-9_.-]{1,32}`, 1..8 slots, up to 8 loaded item tags, empty accepts any,
+16 kinds per mod) and returns a stable id; updating a kind with stored items
+errors. `unregister-slot(name)` refuses while any slot of it holds an item.
+`slots(player)` lists the mod's kinds in order and their stacks. `equip(player,
+kind, index, item, count)` moves one real stack (1..99) of a matching item out
+of the online player's authoritative inventory into an empty slot, preserving
+its full component patch; tagged kinds validate items and tags against the
+game registry. `unequip(player, kind, index, count)` moves it back into the
+inventory (normal merge or overflow drops), preserving components. Failed
+calls change nothing; 64 calls per mod per tick are allowed. Slot state persists
+per mod in its data directory across reloads and restarts, saved atomically.
+
+`fixtures/ports/wearables` and `crates/horizon-mods/tests/wearables.rs` verify
+transfers, tag refusal, component preservation, count splitting, reload
+persistence, trap output discard and mod isolation, missing capability refusal
+and coexistence with a legacy server component. Extra-slot UI, client sync and
+attribute cleanup remain out of scope; vanilla `players.equipment` still reads
+vanilla armor and hands only.

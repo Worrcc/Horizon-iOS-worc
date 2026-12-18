@@ -106,6 +106,9 @@
 //! [`client_fx::spawn_particle`], builders in [`client_fx_burst`]), and its mixer sounds
 //! ([`client_fx::register_sound`], [`client_fx::play_sound`], a looping
 //! [`client_fx::set_ambient`] layer).
+//! Level 77 adds [`wearables`] (experimental capability `wearables`, server mods):
+//! host-owned extra equipment slot kinds per mod, moving real component-preserving
+//! stacks out of and back into each online player's authoritative inventory.
 
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
@@ -232,6 +235,90 @@ mod server_state_world_metadata {
             "horizon:mods/block-watch-ext@0.1.0": crate::server::horizon::mods::block_watch_ext,
             "horizon:mods/channel@0.1.0": crate::server::horizon::mods::channel,
             "horizon:mods/text@0.1.0": crate::server::horizon::mods::text,
+        },
+    });
+}
+
+/// API 77 wearables imports (`wearables-host` bindings). Capability `wearables`
+/// is required for the `wearables` import.
+pub mod wearables_api {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "wearables-host",
+        default_bindings_module: "horizon_mod_sdk::wearables_api",
+    });
+}
+pub use wearables_api::horizon::mods::wearables;
+
+/// Encodes the full `wearables-mod` world for component metadata. Kept behind
+/// a feature so older server components don't inherit this world's metadata.
+#[cfg(feature = "wearables-mod")]
+mod wearables_world_metadata {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "wearables-mod",
+        pub_export_macro: false,
+        default_bindings_module: "horizon_mod_sdk::wearables_world_metadata",
+        with: {
+            "horizon:mods/log@0.1.0": crate::log,
+            "horizon:mods/storage@0.1.0": crate::storage,
+            "horizon:mods/server-events@0.1.0":
+                crate::server::exports::horizon::mods::server_events,
+            "horizon:mods/net-events@0.1.0":
+                crate::server::exports::horizon::mods::net_events,
+            "horizon:mods/server-reload-events@0.1.0":
+                crate::server::exports::horizon::mods::server_reload_events,
+            "horizon:mods/server-lifecycle-events@0.1.0":
+                crate::server::exports::horizon::mods::server_lifecycle_events,
+            "horizon:mods/container-server-clicks@0.1.0":
+                crate::server::exports::horizon::mods::container_server_clicks,
+            "horizon:mods/loot-tables@0.1.0": crate::server::horizon::mods::loot_tables,
+            "horizon:mods/entity-attributes@0.1.0": crate::server::horizon::mods::entity_attributes,
+            "horizon:mods/fake-player@0.1.0": crate::server::horizon::mods::fake_player,
+            "horizon:mods/block-entities@0.1.0": crate::server::horizon::mods::block_entities,
+            "horizon:mods/advancements@0.1.0": crate::server::horizon::mods::advancements,
+            "horizon:mods/registries-read@0.1.0": crate::server::horizon::mods::registries_read,
+            "horizon:mods/bossbars@0.1.0": crate::server::horizon::mods::bossbars,
+            "horizon:mods/scoreboard@0.1.0": crate::server::horizon::mods::scoreboard,
+            "horizon:mods/teams@0.1.0": crate::server::horizon::mods::teams,
+            "horizon:mods/players@0.1.0": crate::server::horizon::mods::players,
+            "horizon:mods/server-events@0.1.0/login-decision": crate::server::LoginDecision,
+            "horizon:mods/server-events@0.1.0/chunk-coord": crate::server::ChunkCoord,
+            "horizon:mods/server-events@0.1.0/loot-edit": crate::server::LootEdit,
+            "horizon:mods/server-events@0.1.0/loot-decision": crate::server::LootDecision,
+            "horizon:mods/server-events@0.1.0/death-point": crate::server::DeathPoint,
+            "horizon:mods/server-events@0.1.0/death-stack": crate::server::DeathStack,
+            "horizon:mods/server-events@0.1.0/block-pos": crate::server::BlockPos,
+            "horizon:mods/server-events@0.1.0/argument-kind": crate::server::ArgumentKind,
+            "horizon:mods/server-events@0.1.0/argument": crate::server::Argument,
+            "horizon:mods/server-events@0.1.0/server-command": crate::server::ServerCommand,
+            "horizon:mods/server-events@0.1.0/argument-value": crate::server::ArgumentValue,
+            "horizon:mods/server-events@0.1.0/registration": crate::server::Registration,
+            "horizon:mods/server-events@0.1.0/decision": crate::server::Decision,
+            "horizon:mods/server-events@0.1.0/hand": crate::server::exports::horizon::mods::server_events::Hand,
+            "horizon:mods/server-events@0.1.0/chat-decision": crate::server::ChatDecision,
+            "horizon:mods/server-events@0.1.0/damage-decision": crate::server::DamageDecision,
+            "horizon:mods/server-events@0.1.0/command-decision": crate::server::CommandDecision,
+            "horizon:mods/server-events@0.1.0/command-source": crate::server::CommandSource,
+            "horizon:mods/server-events@0.1.0/command-dispatch": crate::server::CommandDispatch,
+            "horizon:mods/server-events@0.1.0/dispatch-decision": crate::server::DispatchDecision,
+            "horizon:mods/world@0.1.0": crate::server::horizon::mods::world,
+            "horizon:mods/menus@0.1.0": crate::server::horizon::mods::menus,
+            "horizon:mods/entities@0.1.0": crate::server::horizon::mods::entities,
+            "horizon:mods/energy@0.1.0": crate::server::horizon::mods::energy,
+            "horizon:mods/fluids@0.1.0": crate::server::horizon::mods::fluids,
+            "horizon:mods/lookup@0.1.0": crate::server::horizon::mods::lookup,
+            "horizon:mods/attachment-types@0.1.0": crate::server::horizon::mods::attachment_types,
+            "horizon:mods/attachments@0.1.0": crate::server::horizon::mods::attachments,
+            "horizon:mods/shared-attachments@0.1.0": crate::server::horizon::mods::shared_attachments,
+            "horizon:mods/net@0.1.0": crate::server::horizon::mods::net,
+            "horizon:mods/worldgen@0.1.0": crate::server::horizon::mods::worldgen,
+            "horizon:mods/server-hooks@0.1.0": crate::server::horizon::mods::server_hooks,
+            "horizon:mods/server-lifecycle@0.1.0": crate::server::horizon::mods::server_lifecycle,
+            "horizon:mods/block-watch-ext@0.1.0": crate::server::horizon::mods::block_watch_ext,
+            "horizon:mods/channel@0.1.0": crate::server::horizon::mods::channel,
+            "horizon:mods/text@0.1.0": crate::server::horizon::mods::text,
+            "horizon:mods/wearables@0.1.0": crate::wearables_api::horizon::mods::wearables,
         },
     });
 }
@@ -1625,6 +1712,28 @@ macro_rules! __export_server_state_mod_cabi {
     };
 }
 
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __export_wearables_mod_cabi {
+    ($ty:ident) => {
+        $crate::__export_horizon_mods_server_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::server_events
+        );
+        $crate::__export_horizon_mods_net_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::net_events
+        );
+        $crate::__export_horizon_mods_server_reload_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::server_reload_events
+        );
+        $crate::__export_horizon_mods_server_lifecycle_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::server_lifecycle_events
+        );
+        $crate::__export_horizon_mods_container_server_clicks_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::container_server_clicks
+        );
+    };
+}
+
 /// API 68 declarative server-use callback contract. Runtime delivery is pending.
 #[cfg(feature = "server-use")]
 pub mod server_use {
@@ -2131,6 +2240,36 @@ macro_rules! export_server_state_mod {
 
             #[cfg(target_arch = "wasm32")]
             $crate::__export_server_state_mod_cabi!(Export);
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = Export;
+        };
+    };
+}
+
+/// Exports a [`ServerMod`](server::ServerMod) built against the
+/// `wearables-mod` world (capability `wearables`), keeping every existing
+/// server callback and adding the optional `wearables` import.
+#[macro_export]
+macro_rules! export_wearables_mod {
+    ($t:ty) => {
+        const _: () = {
+            use ::std::cell::RefCell;
+            use $crate::server::{Args, ArgumentValue, BlockPos, Player, Registration, ServerMod};
+            ::std::thread_local! {
+                static STATE: RefCell<Option<$t>> = const { RefCell::new(None) };
+            }
+            fn with(f: impl FnOnce(&mut $t)) {
+                STATE.with(|s| {
+                    if let Some(m) = s.borrow_mut().as_mut() {
+                        f(m)
+                    }
+                })
+            }
+            struct Export;
+            $crate::__impl_server_mod_guest!($t, Export);
+
+            #[cfg(target_arch = "wasm32")]
+            $crate::__export_wearables_mod_cabi!(Export);
             #[cfg(not(target_arch = "wasm32"))]
             let _ = Export;
         };

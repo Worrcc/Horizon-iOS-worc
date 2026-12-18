@@ -48,6 +48,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | configure block tick watches and subscriptions; rescheduling is unavailable |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and play its own sounds and ambient loops |
+| `wearables` | [`wearables`](#wearables) | register extra equipment slots and move your items into and out of them |
 
 ## World `hud-host`
 
@@ -119,6 +120,13 @@ A client mod: runs in the player's game.
 - Imports (what the game offers): `log`, `game`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `events`
 
+## World `wearables-host`
+
+The game's side of capability `wearables` (imports only).
+
+- Imports (what the game offers): `wearables`
+- Exports (what the mod provides): none
+
 ## World `horizon-server-mod`
 
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
@@ -187,6 +195,13 @@ API 71: adds the optional new-chunk query. Older packages use `server-lifecycle-
 API 73: adds the optional server container click veto. Older packages use `worldgen-mod` and keep instantiating without this export.
 
 - Imports (what the game offers): `worldgen-events`, `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `container-server-clicks`, `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `wearables-mod`
+
+API 77 optional extra equipment slots; older server components keep using `container-server-mod` or earlier worlds without importing `wearables`.
+
+- Imports (what the game offers): `wearables`, `worldgen-events`, `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `container-server-clicks`, `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-lifecycle-host`
@@ -3950,6 +3965,51 @@ API 49, experimental. Requires capabilities and experimental opt-ins `fake-playe
 | --- | --- | --- |
 | `use-item-as` | `func(dimension: string, machine: block-entity-pos, slot: u32, pos: block-entity-pos, face: block-face) -> result<bool, string>` | Use the stack in slot `slot` of `machine` on the block at `pos`, clicked on its side `face` (a lever flips, a block is placed against that side, bone meal spreads). The stack leaves the slot for the use; what the hand holds afterwards goes back into it, and anything else the fake player ends up with goes into the machine through its side facing `pos` where its container takes it, else drops at the machine. No item is made or lost. True when the use did something. At most 16 calls per mod per tick. |
 | `break-with` | `func(dimension: string, machine: block-entity-pos, tool-slot: option<u32>, pos: block-entity-pos) -> result<_, string>` | Break the block at `pos` as `world.destroy-block` does, with the stack in `tool-slot` of `machine` (or an empty hand) picking the loot: its enchantments count, and it is neither used up nor damaged. The drops go into the machine where its container takes them, the rest drop at `pos`. Shares `world.destroy-block`'s 64 requests per mod per tick. |
+
+## `wearables`
+
+Access: capability `wearables`.
+
+API 77, experimental. Requires capability and experimental opt-in `wearables` (server mods). Host-owned extra equipment slots per player. This mod registers its own slot kinds (`<mod-id>:<name>`), each with 1..8 slots and item tags that fit; slots hold one real item stack with its full component patch. `equip` moves a matching item out of the online player's authoritative inventory into an empty slot; `unequip` moves it back, with the game's normal inventory merge or overflow drops. Changes are saved per mod beside its data and survive reloads and server restarts. At most 16 kinds per mod; 64 calls per mod per tick. Errors change nothing. A trap or overrun stops that mod and discards its queued outputs.
+
+### record `slot-kind`
+
+A kind of extra slot, local to the mod.
+
+| Field | Type | |
+| --- | --- | --- |
+| `name` | `string` | `[a-z0-9_.-]{1,32}`. |
+| `slots` | `u32` | Slots for each player, 1..=8. |
+| `tags` | `list<string>` | Item tags (without `#`) whose items fit; empty accepts any item. At most 8 tags, each a loaded item tag. |
+| `order` | `s32` | Player-facing order, lower first. |
+
+### record `stack`
+
+One real stack with its full component patch.
+
+| Field | Type | |
+| --- | --- | --- |
+| `item` | `string` | Namespaced item id. |
+| `count` | `u32` | 1..=99. |
+| `components` | `option<list<u8>>` | Lossless network NBT of the item's component patch, at most 64 KiB. |
+
+### record `slot`
+
+One extra slot's content.
+
+| Field | Type | |
+| --- | --- | --- |
+| `kind` | `u32` | Kind id returned by `register-slot`. |
+| `index` | `u32` | Slot index within the kind, 0..slots-1. |
+| `stack` | `option<stack>` | Empty for none; count 0 for an empty stack. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `register-slot` | `func(kind: slot-kind) -> result<u32, string>` | Register (or update) one of this mod's slot kinds; returns its stable id, 1 and up. Updating a kind that holds any item errors. |
+| `unregister-slot` | `func(name: string) -> result<_, string>` | Remove this mod's slot kind; errors while any player has an item in it. |
+| `slots` | `func(player: string) -> result<list<slot>, string>` | Every slot of this mod's registered kinds for `player`, kinds by order then name, slots in index order. |
+| `equip` | `func(player: string, kind: string, index: u32, item: string, count: u32) -> result<stack, string>` | Move up to `count` (1..=99) of `item` from the online player's inventory into one empty slot, if the kind's tags accept it. Returns the stored stack. |
+| `unequip` | `func(player: string, kind: string, index: u32, count: u32) -> result<stack, string>` | Move up to `count` (1 and up) from the slot back to the online player's inventory, or drop overflow as the game does. Returns the stack moved. |
 
 ## `client-events`
 

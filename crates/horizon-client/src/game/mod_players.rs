@@ -13,7 +13,7 @@ pub(super) struct ItemDrop {
 }
 impl Game<'_> {
     pub(super) fn lend_mod_inventories(&mut self, host: Option<&mut LanHost>) {
-        if !self.mods.mods.wants_players() {
+        if !self.mods.mods.wants_players() && !self.mods.mods.wants_wearables() {
             return;
         }
         let items = self

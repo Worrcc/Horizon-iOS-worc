@@ -191,9 +191,12 @@ pub enum Capability {
     /// sprite sets and `sounds.json` (client mods; interface `client-fx`,
     /// experimental).
     ClientFx,
+    /// API 77: host-owned extra equipment slots per player (server mods;
+    /// interface `wearables`, experimental).
+    Wearables,
 }
 impl Capability {
-    pub const ALL: [Capability; 41] = [
+    pub const ALL: [Capability; 42] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -238,6 +241,7 @@ impl Capability {
 
         Capability::ClientFx,
 
+        Capability::Wearables,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     pub fn on_server(self) -> bool {
@@ -268,6 +272,7 @@ impl Capability {
                 | Capability::ServerState
                 | Capability::ServerUse
                 | Capability::ServerBlockTicks
+                | Capability::Wearables
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -317,6 +322,7 @@ impl Capability {
 
             Capability::ClientFx => "client-fx",
 
+            Capability::Wearables => "wearables",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -359,7 +365,7 @@ impl Capability {
                 | Capability::ServerBlockTicks
 
                 | Capability::ClientFx
-
+                | Capability::Wearables
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -433,6 +439,9 @@ impl Capability {
             }
             Capability::ClientFx => {
                 "show its own particles and play its own sounds and ambient loops"
+            }
+            Capability::Wearables => {
+                "register extra equipment slots and move your items into and out of them"
             }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
@@ -564,6 +573,7 @@ impl fmt::Display for Capability {
 
             Capability::ClientFx => "client-fx",
 
+            Capability::Wearables => "wearables",
         };
         f.write_str(name)
     }
@@ -1236,6 +1246,36 @@ side = "client"
         assert!(Manifest::parse(&server)
             .unwrap_err()
             .contains("capability client-fx is for client mods"));
+    }
+
+    #[test]
+    fn wearables_is_an_experimental_server_capability() {
+        let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.3\"\nside = \"server\"\n";
+        let text = format!("{base}capabilities = [\"wearables\"]\n");
+        assert!(
+            Manifest::parse(&text)
+                .unwrap_err()
+                .contains("experimental = [\"wearables\"]")
+        );
+        let m = Manifest::parse(&format!("{text}experimental = [\"wearables\"]\n")).unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/wearables@0.1.0"),
+            Ok(Some(Capability::Wearables))
+        );
+        assert!(m
+            .check_code_imports(["horizon:mods/wearables@0.1.0"], &[])
+            .is_ok());
+        assert!(Manifest::parse(base)
+            .unwrap()
+            .check_code_imports(["horizon:mods/wearables@0.1.0"], &[])
+            .unwrap_err()
+            .contains("capability wearables"));
+        let client = format!(
+            "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = [\"wearables\"]\nexperimental = [\"wearables\"]\n"
+        );
+        assert!(Manifest::parse(&client)
+            .unwrap_err()
+            .contains("capability wearables is for server mods"));
     }
 
     #[test]

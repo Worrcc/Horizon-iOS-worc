@@ -3894,6 +3894,70 @@ interface fake-player {
     break-with: func(dimension: string, machine: block-entity-pos, tool-slot: option<u32>, pos: block-entity-pos) -> result<_, string>;
 }
 
+/// API 77, experimental. Requires capability and experimental opt-in
+/// `wearables` (server mods). Host-owned extra equipment slots per player.
+/// This mod registers its own slot kinds (`<mod-id>:<name>`), each with 1..8
+/// slots and item tags that fit; slots hold one real item stack with its full
+/// component patch. `equip` moves a matching item out of the online player's
+/// authoritative inventory into an empty slot; `unequip` moves it back, with
+/// the game's normal inventory merge or overflow drops. Changes are saved per
+/// mod beside its data and survive reloads and server restarts. At most 16
+/// kinds per mod; 64 calls per mod per tick. Errors change nothing. A trap or
+/// overrun stops that mod and discards its queued outputs.
+interface wearables {
+    /// A kind of extra slot, local to the mod.
+    record slot-kind {
+        /// `[a-z0-9_.-]{1,32}`.
+        name: string,
+        /// Slots for each player, 1..=8.
+        slots: u32,
+        /// Item tags (without `#`) whose items fit; empty accepts any item.
+        /// At most 8 tags, each a loaded item tag.
+        tags: list<string>,
+        /// Player-facing order, lower first.
+        order: s32,
+    }
+    /// One real stack with its full component patch.
+    record stack {
+        /// Namespaced item id.
+        item: string,
+        /// 1..=99.
+        count: u32,
+        /// Lossless network NBT of the item's component patch, at most 64 KiB.
+        components: option<list<u8>>,
+    }
+    /// One extra slot's content.
+    record slot {
+        /// Kind id returned by `register-slot`.
+        kind: u32,
+        /// Slot index within the kind, 0..slots-1.
+        index: u32,
+        /// Empty for none; count 0 for an empty stack.
+        stack: option<stack>,
+    }
+    /// Register (or update) one of this mod's slot kinds; returns its stable
+    /// id, 1 and up. Updating a kind that holds any item errors.
+    register-slot: func(kind: slot-kind) -> result<u32, string>;
+    /// Remove this mod's slot kind; errors while any player has an item in it.
+    unregister-slot: func(name: string) -> result<_, string>;
+    /// Every slot of this mod's registered kinds for `player`, kinds by order
+    /// then name, slots in index order.
+    slots: func(player: string) -> result<list<slot>, string>;
+    /// Move up to `count` (1..=99) of `item` from the online player's
+    /// inventory into one empty slot, if the kind's tags accept it. Returns
+    /// the stored stack.
+    equip: func(player: string, kind: string, index: u32, item: string, count: u32) -> result<stack, string>;
+    /// Move up to `count` (1 and up) from the slot back to the online
+    /// player's inventory, or drop overflow as the game does. Returns the
+    /// stack moved.
+    unequip: func(player: string, kind: string, index: u32, count: u32) -> result<stack, string>;
+}
+
+/// The game's side of capability `wearables` (imports only).
+world wearables-host {
+    import wearables;
+}
+
 /// A server mod (manifest `side = "server"`, `api = "0.3"`, experimental):
 /// runs where the world is simulated, on the dedicated server, a LAN host
 /// and single player's own server.
@@ -3928,6 +3992,13 @@ world horizon-server-mod {
     export server-events;
     export net-events;
     export server-reload-events;
+}
+
+/// API 77 optional extra equipment slots; older server components keep using
+/// `container-server-mod` or earlier worlds without importing `wearables`.
+world wearables-mod {
+    include container-server-mod;
+    import wearables;
 }
 
 /// API 68 optional state callbacks; legacy server components keep using

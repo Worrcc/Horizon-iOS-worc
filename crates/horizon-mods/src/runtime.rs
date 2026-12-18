@@ -188,6 +188,7 @@ mod atmosphere_host;
 mod audio_host;
 
 mod client_fx_host;
+mod wearables_host;
 
 pub use atmosphere_host::{AtmosphereEmitter, AtmosphereMix, AtmosphereScene, EyeMedium};
 /// Canvas-screen pointer actions (API level 18).
@@ -1086,6 +1087,26 @@ pub trait PlayerInventories: std::any::Any + Send {
     ) -> Result<(), String> {
         Err("item component creation unavailable".into())
     }
+    /// API 77: whether `item` belongs to any of `tags`; validates the item and
+    /// each tag against the game registry. Asked only for nonempty tag lists.
+    fn wearable_item_allowed(&self, _item: &str, _tags: &[String]) -> Result<bool, String> {
+        Err("wearables unavailable".into())
+    }
+    /// API 77: take one real stack of up to `count` of `item` out of the
+    /// player's authoritative inventory, preserving components.
+    fn take_wearable_stack(
+        &mut self,
+        _player: &str,
+        _item: &str,
+        _count: u32,
+    ) -> Result<Option<MachineStack>, String> {
+        Err("wearables unavailable".into())
+    }
+    /// API 77: put a real stack back into the player's authoritative inventory
+    /// (or overflow drops), preserving components.
+    fn give_wearable_stack(&mut self, _player: &str, _stack: MachineStack) -> Result<(), String> {
+        Err("wearables unavailable".into())
+    }
 }
 type InventoriesSlot = Arc<Mutex<Option<Box<dyn PlayerInventories>>>>;
 
@@ -1438,6 +1459,13 @@ struct State {
     atmosphere: atmosphere_host::AtmosphereState,
     /// API 66: capability `client-fx`'s particle kinds, sounds and call budget.
     client_fx: client_fx_host::ClientFxState,
+    /// API 77: capability `wearables` gate, persistent slots and call budget.
+    wearables_allowed: bool,
+    wearables: wearables_host::WearablesState,
+    wearables_path: PathBuf,
+    wearables_budget: (Option<u64>, usize),
+    /// A caught wearable budget error still stops the mod after its hook returns.
+    wearables_overrun: bool,
     server: bool,
     /// API 38: this server mod opted in to claiming player death drops.
     death_drops: bool,
@@ -2082,6 +2110,7 @@ impl Mods {
             .join(crate::manifest::STORAGE_DIR)
             .join(&m.id);
         let attachment_path = AttachmentStore::path(&data_dir);
+        let wearables_path = wearables_host::WearablesState::path(&data_dir);
         // API 63: this mod's earlier shared entries join the engine store.
         if let Ok(mut shared) = self.shared.lock() {
             shared.load(&m.id, &SharedStore::path(&data_dir));
@@ -2134,6 +2163,11 @@ impl Mods {
             channel_callback: None,
             atmosphere: atmosphere_host::AtmosphereState::new(m.namespaces.clone()),
             client_fx: client_fx_host::ClientFxState::new(m.namespaces.clone()),
+            wearables_allowed: m.capabilities.contains(&crate::Capability::Wearables),
+            wearables: wearables_host::WearablesState::load(&wearables_path),
+            wearables_path,
+            wearables_budget: (None, 0),
+            wearables_overrun: false,
             server,
             death_drops: false,
             lifecycle: (false, false, false, false),
@@ -2465,6 +2499,7 @@ impl Mods {
         run.store.data_mut().storage_budget = STORAGE_WRITE_BUDGET;
         run.store.data_mut().container.reset_budget();
         run.store.data_mut().client_fx.overrun = false;
+        run.store.data_mut().wearables_overrun = false;
         // Epoch grants use wall time directly; Fuel grants use the measured
         // instruction rate. Other hooks share their hard work allowance.
         let budget = run.store.data().call_budget.mode;
@@ -2486,6 +2521,9 @@ impl Mods {
             let value = f(run)?;
             if run.store.data().client_fx.overrun {
                 return Err(wasmtime::Error::msg("client-fx budget exceeded"));
+            }
+            if run.store.data().wearables_overrun {
+                return Err(wasmtime::Error::msg("wearables budget exceeded"));
             }
             Ok(value)
         });
@@ -3408,6 +3446,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
 
 
     client_fx_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    wearables_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     players::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
@@ -6484,6 +6523,11 @@ mod entity_tests {
             channel_callback: None,
             atmosphere: Default::default(),
             client_fx: Default::default(),
+            wearables_allowed: false,
+            wearables: Default::default(),
+            wearables_path: PathBuf::new(),
+            wearables_budget: (None, 0),
+            wearables_overrun: false,
             server: false,
             death_drops: false,
             lifecycle: (false, false, false, false),
@@ -6650,7 +6694,7 @@ mod entity_tests {
     fn legacy_and_server_state_server_worlds_instantiate() {
         use wit_parser::{ManglingAndAbi, Resolve};
 
-        for world_name in ["horizon-server-mod", "server-state-mod"] {
+        for world_name in ["horizon-server-mod", "server-state-mod", "wearables-mod"] {
             let mut resolve = Resolve::default();
             let package = resolve
                 .push_str(

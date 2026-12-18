@@ -95,3 +95,7 @@ required-features = ["runtime", "pack"]
 [[test]]
 name = "gap_services"
 required-features = ["runtime", "pack"]
+
+[[test]]
+name = "wearables"
+required-features = ["runtime", "pack"]
