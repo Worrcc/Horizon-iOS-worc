@@ -1020,7 +1020,7 @@
    "api_floor": 65,
    "status": "partial",
    "limitations": "Owning a command differs from intercepting dispatch; the API 65 command-dispatching hook sees every dispatch with its source (player, mod, console) before routing. Vanilla command names win the register; validate sender and authorization.",
-   "residual": "The dispatch hook is behaviourally tested at the runtime level (order, cancel, reply, missing export, traps) but the engine-side routing that honours its decision in the LAN and dedicated command pipelines is untested, as is the ordering against Horizon's own moderation commands.",
+   "residual": "API 65 runtime behaviour is covered (order, cancel, reply, missing export, traps), but no game-level test proves that LAN guest_command, dedicated console_command, or quiet-command routing skips execution on Cancel/Reply. The ordering against Horizon's own moderation commands is also untested; keep partial until those engine paths have behavioural coverage.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
