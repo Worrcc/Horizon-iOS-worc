@@ -13,6 +13,8 @@ const PART: usize = 24000;
 #[derive(Debug, PartialEq)]
 pub enum Packet {
     Offer(Vec<String>),
+    /// API 78: the same mod ids with each mod's announced schema version.
+    OfferVersioned(Vec<(String, u32)>),
     Part {
         id: String,
         name: String,
@@ -41,6 +43,22 @@ pub fn offer(ids: &[String]) -> Vec<u8> {
     w.varint(ids.len() as i32);
     for id in ids {
         w.string(id);
+    }
+    w.data
+}
+/// API 78: offer with per-mod schema versions (1..65535). Invalid entries are skipped.
+pub fn offer_versioned(entries: &[(String, u32)]) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.u8(2);
+    let entries: Vec<_> = entries
+        .iter()
+        .filter(|(id, version)| id_ok(id) && (1..=65535).contains(version))
+        .take(MAX_MODS)
+        .collect();
+    w.varint(entries.len() as i32);
+    for (id, version) in entries {
+        w.string(id);
+        w.u32(*version);
     }
     w.data
 }
@@ -113,6 +131,24 @@ pub fn decode(bytes: &[u8]) -> Result<Packet> {
                 data,
             }
         }
+        2 => {
+            let n = r.varint()?;
+            if !(0..=MAX_MODS as i32).contains(&n) {
+                return Err(Error::new("too many mod channels"));
+            }
+            let mut entries = Vec::new();
+            for _ in 0..n {
+                let id = r.string(64)?;
+                let version = r.u32()?;
+                if !id_ok(&id) || !(1..=65535).contains(&version) {
+                    return Err(Error::new("invalid versioned mod offer"));
+                }
+                entries.push((id, version));
+            }
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            entries.dedup_by(|a, b| a.0 == b.0);
+            Packet::OfferVersioned(entries)
+        }
         _ => return Err(Error::new("unknown mod channel packet")),
     };
     if r.remaining() != 0 {
@@ -176,7 +212,7 @@ mod tests {
             }
             assert_eq!(
                 result,
-                Some(("storage".into(), "terminal/update".into(), data))
+                Some(("storage".into(), "terminal/update".into(), 42, data))
             );
         }
         assert!(message("storage", "bad:scope", 0, &[]).is_err());
@@ -196,5 +232,32 @@ mod tests {
         let mut invalid = parts[0].clone();
         invalid.push(0);
         assert!(decode(&invalid).is_err());
+    }
+    #[test]
+    fn versioned_offers_round_trip_and_reject_bad_versions() {
+        let entries = vec![
+            ("storage".to_string(), 3),
+            ("messaging".to_string(), 2),
+            ("bad id".to_string(), 4),
+            ("zero".to_string(), 0),
+            ("high".to_string(), 65536),
+        ];
+        assert_eq!(
+            decode(&offer_versioned(&entries)),
+            Ok(Packet::OfferVersioned(vec![
+                ("messaging".to_string(), 2),
+                ("storage".to_string(), 3),
+            ]))
+        );
+        assert_eq!(
+            decode(&offer(&["legacy".into()])),
+            Ok(Packet::Offer(vec!["legacy".into()]))
+        );
+        let mut w = Writer::new();
+        w.u8(2);
+        w.varint(1);
+        w.string("storage");
+        w.u32(0);
+        assert!(decode(&w.data).is_err());
     }
 }

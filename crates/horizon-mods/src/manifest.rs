@@ -244,6 +244,8 @@ impl Capability {
         Capability::Wearables,
     ];
     /// Whether a server mod may have it: the others act on a local player.
+    /// `shared-messaging` is usable on either side through the explicit
+    /// side-validation exception below.
     pub fn on_server(self) -> bool {
         matches!(
             self,
@@ -426,7 +428,7 @@ impl Capability {
                 "draw under, over and around your game's heads-up display, chat and screens"
             }
             Capability::SharedMessaging => {
-                "send typed, size-limited messages to the server and its players"
+                "send typed or raw size-limited messages to the server and its players, negotiate packet schema versions and cancel server actions"
             }
             Capability::ServerState => {
                 "hear and refuse its changes to advancements and teams, and observe scores"
@@ -509,10 +511,10 @@ impl Capability {
         ) {
             return Ok(Some(Capability::World));
         }
-        if interface == "messaging" {
-            return Ok(Some(Capability::SharedMessaging));
-        }
-        if interface == "messaging-events" {
+        if matches!(
+            interface,
+            "messaging" | "messaging-events" | "messaging-ext" | "messaging-ext-events"
+        ) {
             return Ok(Some(Capability::SharedMessaging));
         }
         if interface == "server-block-ticks-events" {
@@ -624,7 +626,10 @@ impl Manifest {
             c.on_server() != server
                 && !matches!(
                     **c,
-                    Capability::Storage | Capability::Channel | Capability::Container
+                    Capability::Storage
+                        | Capability::Channel
+                        | Capability::Container
+                        | Capability::SharedMessaging
                 )
         }) {
             let side = if server { "client" } else { "server" };
@@ -1375,8 +1380,29 @@ mod channel_tests {
         )
         .unwrap();
         manifest
-            .check_imports(["horizon:mods/messaging@0.1.0", "horizon:mods/channel@0.1.0"])
+            .check_imports([
+                "horizon:mods/messaging@0.1.0",
+                "horizon:mods/messaging-events@0.1.0",
+                "horizon:mods/messaging-ext@0.1.0",
+                "horizon:mods/messaging-ext-events@0.1.0",
+                "horizon:mods/channel@0.1.0",
+            ])
             .unwrap();
         assert!(manifest.check_imports(["horizon:mods/net@0.1.0"]).is_err());
+        let client = Manifest::parse(
+            "id = \"messaging_client\"\nname = \"Messaging client\"\nversion = \"1.0.0\"\napi = \"0.1\"\nside = \"client\"\ncapabilities = [\"shared-messaging\"]\nexperimental = [\"shared-messaging\"]\n",
+        )
+        .unwrap();
+        client
+            .check_imports(["horizon:mods/messaging-ext@0.1.0"])
+            .unwrap();
+        let denied = Manifest::parse(
+            "id = \"messaging_denied\"\nname = \"Messaging denied\"\nversion = \"1.0.0\"\napi = \"0.1\"\nside = \"client\"\ncapabilities = []\n",
+        )
+        .unwrap();
+        assert!(denied
+            .check_imports(["horizon:mods/messaging-ext@0.1.0"])
+            .unwrap_err()
+            .contains("shared-messaging"));
     }
 }

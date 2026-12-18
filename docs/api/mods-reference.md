@@ -43,7 +43,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `http` | [`http`](#http) | fetch web pages from the hosts it lists |
 | `client-chat` | [`client-chat`](#client-chat) | send chat and commands as you, and read, hide or rewrite the messages you receive |
 | `client-hud` | [`client-hud`](#client-hud) | draw under, over and around your game's heads-up display, chat and screens |
-| `shared-messaging` | [`messaging`](#messaging) | send typed, size-limited messages to the server and its players |
+| `shared-messaging` | [`messaging`](#messaging) | send typed or raw size-limited messages to the server and its players, negotiate packet schema versions and cancel server actions |
 | `server-state` | [`server-state`](#server-state) | hear and refuse its changes to advancements and teams, and observe scores |
 | `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | configure block tick watches and subscriptions; rescheduling is unavailable |
@@ -92,6 +92,13 @@ The game's additive shared-messaging imports and optional export.
 - Imports (what the game offers): `messaging`
 - Exports (what the mod provides): `messaging-events`
 
+## World `messaging-ext-host`
+
+API 78: additive schema-version negotiation, raw payload and server action cancellation imports and callbacks. Legacy shared-messaging components keep using `messaging-host` without these imports or exports.
+
+- Imports (what the game offers): `messaging-ext`
+- Exports (what the mod provides): `messaging-ext-events`
+
 ## World `server-state-host`
 
 API 68: additive server state callbacks.
@@ -120,6 +127,13 @@ A client mod: runs in the player's game.
 - Imports (what the game offers): `log`, `game`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `events`
 
+## World `messaging-ext-client-mod`
+
+API 78: client modules that opt in to shared-messaging imports and callbacks. Legacy client worlds keep their existing shape.
+
+- Imports (what the game offers): `messaging-ext`, `log`, `game`, `chat`, `hud`, `storage`, `command`
+- Exports (what the mod provides): `messaging-ext-events`, `events`
+
 ## World `wearables-host`
 
 The game's side of capability `wearables` (imports only).
@@ -147,6 +161,13 @@ API 68 opt-in server action hooks, separate from the legacy server world.
 
 - Imports (what the game offers): `server-use`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-use-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `messaging-ext-server-mod`
+
+API 78: server modules that opt in to shared-messaging imports and callbacks. The legacy `horizon-server-mod` world is unchanged.
+
+- Imports (what the game offers): `messaging-ext`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `messaging-ext-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-block-ticks-mod`
 
@@ -3580,6 +3601,32 @@ API 67: optional messaging callbacks.
 | --- | --- | --- |
 | `message` | `func(packet: u64, name: string, data: list<u8>)` | A validated packet delivered by the negotiated channel. |
 | `outgoing` | `func(name: string) -> bool` | Return true to refuse the local player's PlayerAction, Interact, UseItemOn or UseItem packet; movement, chat and session packets are outside this hook. A trap or work overrun allows the action and stops the mod, discarding outputs from that callback. |
+
+## `messaging-ext`
+
+Access: capability `shared-messaging`.
+
+API 78: schema-version negotiation, bounded raw packet payloads and server-side action cancellation, additive to `messaging`.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `set-schema-version` | `func(version: u32) -> result<_, string>` | Set this mod's packet schema version for peers to negotiate at channel handshake. Versions are 1..65535; the default is 1. Errors keep the old value. |
+| `server-schema-version` | `func() -> option<u32>` | Client only: the server peer's announced schema version for this mod, or none when the peer has not offered one. |
+| `player-schema-version` | `func(player: string) -> option<u32>` | Server only: an online player's announced schema version for this mod, by UUID or exact name, or none when absent or not offered. |
+| `send-raw` | `func(name: string, data: list<u8>) -> result<_, string>` | Send an unvalidated raw payload over the negotiated channel, at most 65536 bytes and 32 messages per mod per tick. Client sends to the server peer; server sends to every online peer. Typed schema versions are not checked for raw payloads. |
+| `send-raw-to` | `func(player: string, name: string, data: list<u8>) -> result<_, string>` | Server only: send a raw payload to an online player's UUID or exact name. |
+| `subscribe-raw` | `func(names: list<string>) -> result<_, string>` | Subscribe to raw payload names delivered by the negotiated channel. Names use [a-z0-9_./-]{1,64}, at most 16 names; these are separate from `messaging.subscribe` and need no packet declaration. |
+
+## `messaging-ext-events`
+
+Access: exported by the mod: the game calls it.
+
+API 78: optional raw payload and server action callbacks.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `raw` | `func(packet: u64, name: string, data: list<u8>)` | A raw payload matching `subscribe-raw`, delivered after the channel receive budget, at most 32/tick. |
+| `action` | `func(packet: u64, player: string, name: string) -> bool` | Server action about to run for an online player: name is one of player-action, interact, use-item-on, use-item or attack, and packet is the id passed to `messaging.cancel`. Return true to cancel that action. A trap or work overrun allows the action and stops the mod, discarding outputs from that callback. |
 
 ## `text`
 

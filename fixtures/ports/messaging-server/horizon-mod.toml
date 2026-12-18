@@ -1,0 +1,8 @@
+id = "messaging_server"
+name = "Messaging test server"
+version = "0.1.0"
+description = "API 67/78 shared messaging server fixture"
+api = "0.3"
+side = "server"
+capabilities = ["shared-messaging", "channel", "players"]
+experimental = ["channel", "shared-messaging"]

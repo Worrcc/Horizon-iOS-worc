@@ -171,6 +171,8 @@ mod server_state;
 
 mod events;
 mod messaging_host;
+mod messaging_ext_host;
+pub use messaging_ext_host::MessagingVersions;
 mod net_host;
 mod player_world;
 mod state_host;
@@ -432,6 +434,8 @@ pub struct PlayerDeathDrops {
 pub struct Snapshot {
     /// API 28: negotiated channel peers for running mod ids.
     pub channel_peers: ChannelPeers,
+    /// API 78: each peer's announced schema version per mod id.
+    pub messaging_versions: MessagingVersions,
     /// Simulation tick, including on servers without a window player.
     pub tick: u64,
     /// Whether the game is showing its touch controls.
@@ -1455,6 +1459,13 @@ struct State {
     messaging_outgoing_budget: (Option<u64>, usize),
     channel_receive_budget: (Option<u64>, usize),
     channel_callback: Option<TypedFunc<(String, Vec<u8>), ()>>,
+    /// API 78: schema version negotiation, raw subscriptions and action cancel.
+    messaging_schema_version: u32,
+    messaging_raw_subscriptions: std::collections::HashSet<String>,
+    messaging_ext_callback: Option<TypedFunc<(u64, String, Vec<u8>), ()>>,
+    messaging_action_callback: Option<TypedFunc<(u64, String, String), (bool,)>>,
+    messaging_action_budget: (Option<u64>, usize),
+    active_action: Option<(u64, bool)>,
     /// Capability `atmosphere`'s profiles and mix (API 33).
     atmosphere: atmosphere_host::AtmosphereState,
     /// API 66: capability `client-fx`'s particle kinds, sounds and call budget.
@@ -2161,6 +2172,12 @@ impl Mods {
             messaging_outgoing_budget: (None, 0),
             channel_receive_budget: (None, 0),
             channel_callback: None,
+            messaging_schema_version: 1,
+            messaging_raw_subscriptions: Default::default(),
+            messaging_ext_callback: None,
+            messaging_action_callback: None,
+            messaging_action_budget: (None, 0),
+            active_action: None,
             atmosphere: atmosphere_host::AtmosphereState::new(m.namespaces.clone()),
             client_fx: client_fx_host::ClientFxState::new(m.namespaces.clone()),
             wearables_allowed: m.capabilities.contains(&crate::Capability::Wearables),
@@ -2285,8 +2302,12 @@ impl Mods {
         store.data_mut().channel_callback = channel_callback;
         let messaging_callback = messaging_host::callback(&mut store, &instance);
         let messaging_outgoing = messaging_host::outgoing_callback(&mut store, &instance);
+        let messaging_ext_callback = messaging_ext_host::raw_callback(&mut store, &instance);
+        let messaging_action_callback = messaging_ext_host::action_callback(&mut store, &instance);
         store.data_mut().messaging_callback = messaging_callback;
         store.data_mut().messaging_outgoing = messaging_outgoing;
+        store.data_mut().messaging_ext_callback = messaging_ext_callback;
+        store.data_mut().messaging_action_callback = messaging_action_callback;
         let (mut hooks, ui) = if server {
             let mut exports = HorizonServerMod::new(&mut store, &instance).map_err(|e| reason(&e))?;
             exports.bind_server_state(
@@ -2500,6 +2521,7 @@ impl Mods {
         run.store.data_mut().container.reset_budget();
         run.store.data_mut().client_fx.overrun = false;
         run.store.data_mut().wearables_overrun = false;
+        run.store.data_mut().active_action = None;
         // Epoch grants use wall time directly; Fuel grants use the measured
         // instruction rate. Other hooks share their hard work allowance.
         let budget = run.store.data().call_budget.mode;
@@ -3384,6 +3406,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     channel_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     messaging_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    messaging_ext_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     state_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
@@ -6521,6 +6544,12 @@ mod entity_tests {
             messaging_outgoing_budget: (None, 0),
             channel_receive_budget: (None, 0),
             channel_callback: None,
+            messaging_schema_version: 1,
+            messaging_raw_subscriptions: Default::default(),
+            messaging_ext_callback: None,
+            messaging_action_callback: None,
+            messaging_action_budget: (None, 0),
+            active_action: None,
             atmosphere: Default::default(),
             client_fx: Default::default(),
             wearables_allowed: false,

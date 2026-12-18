@@ -99,3 +99,7 @@ required-features = ["runtime", "pack"]
 [[test]]
 name = "wearables"
 required-features = ["runtime", "pack"]
+
+[[test]]
+name = "shared_messaging78"
+required-features = ["runtime", "pack"]

@@ -99,6 +99,15 @@ impl Game<'_> {
     pub(super) fn mod_use_consumed(&mut self, _conn: u32) -> bool {
         false
     }
+    pub(super) fn mod_server_action(
+        &mut self,
+        _host: &mut LanHost,
+        _conn: u32,
+        _name: &str,
+        _packet: u64,
+    ) -> bool {
+        false
+    }
     pub(super) fn mod_block_event(&mut self, _pos: [i32; 3], _state: BlockStateId, _placed: bool) {}
     pub(super) fn mod_player_chat(&mut self, _who: Who, _text: &str) {}
     pub(super) fn local_server_mod_command(&mut self, _line: &str) -> bool {
@@ -817,6 +826,43 @@ pub(super) mod run {
             (used, rich)
         }
 
+        pub(in crate::game) fn mod_server_action(
+            &mut self,
+            host: &mut LanHost,
+            conn: u32,
+            name: &str,
+            packet: u64,
+        ) -> bool {
+            if !self.hears_players() {
+                return false;
+            }
+            let Some(g) = host.hub.guest(conn) else {
+                return false;
+            };
+            if g.spectator() {
+                return false;
+            }
+            let id = uuid_string(g.uuid);
+            let players = self.server_players(Some(host));
+            let Some(player) = players.iter().find(|p| p.id == id).cloned() else {
+                return false;
+            };
+            let snapshot = self.server_snapshot(players, Some(host));
+            self.mods.mods.set_snapshot(snapshot);
+            self.lend_world(Some(host));
+            self.lend_mod_inventories(Some(host));
+            let canceled = self.with_machine_mods(Some(host), |mods| {
+                mods.server_action(&player.id, name, packet)
+            });
+            self.return_world();
+            self.return_mod_inventories(Some(host));
+            self.route_mod_output(Some(host));
+            self.apply_mod_block_changes();
+            self.apply_mod_loot_tables();
+            self.apply_mod_world_operations(Some(host));
+            canceled
+        }
+
         pub(in crate::game) fn begin_player_damage(
             &mut self,
         ) -> Option<super::super::server_mod_events::damage::Scope> {
@@ -1510,6 +1556,8 @@ pub(super) mod run {
             host: Option<&LanHost>,
         ) -> Snapshot {
             let mut snapshot = self.mod_snapshot_with(players);
+            snapshot.channel_peers = self.wasm_channel_peers(host);
+            snapshot.messaging_versions = self.wasm_messaging_versions(host);
             snapshot.player_looks = self.player_looks(host).into();
             if self.mods.mods.wants_players() {
                 snapshot.player_vitals = self.player_vitals(host).into();

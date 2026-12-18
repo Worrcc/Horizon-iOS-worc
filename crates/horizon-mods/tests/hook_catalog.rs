@@ -290,13 +290,15 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 77);
-    assert_eq!(LEVEL, 77, "API level moved: review the next batch's catalog scope");
+    assert_eq!(c.reviewed_api_level, 78);
+    assert_eq!(LEVEL, 78, "API level moved: review the next batch's catalog scope");
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
     assert_eq!(level_of("browser-ext.set-layout"), Some(72));
     assert_eq!(level_of("container-server-clicks.veto"), Some(73));
     assert_eq!(level_of("client-fx.spawn-particle"), Some(76));
     assert_eq!(level_of("wearables.equip"), Some(77));
+    assert_eq!(level_of("messaging-ext.set-schema-version"), Some(78));
+    assert_eq!(level_of("messaging-ext-events.raw"), Some(78));
     let fx = c.rows.iter().find(|r| r.id == "client-fx").unwrap();
     assert_eq!(fx.api_floor, 76);
     assert_eq!(fx.status, "partial");
@@ -314,7 +316,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
 
         ("client-chat", 66),
         ("client-hud", 66),
-        ("shared-messaging", 67),
+        ("shared-messaging", 78),
         ("shared-http", 67),
         ("server-state", 68),
         ("server-use", 68),
@@ -496,13 +498,25 @@ fn messaging_is_an_additive_world_for_legacy_components() {
             _ => false,
         })
     }
-    for name in ["horizon-ui-mod", "horizon-server-mod"] {
+    for name in [
+        "horizon-mod",
+        "horizon-ui-mod",
+        "horizon-server-mod",
+        "horizon-browser-mod",
+        "audio-mod",
+    ] {
         let world = &resolve.worlds[package.worlds[name]];
         assert!(!has_interface(&resolve, world.imports.iter(), "messaging"));
         assert!(!has_interface(
             &resolve,
             world.exports.iter(),
             "messaging-events"
+        ));
+        assert!(!has_interface(&resolve, world.imports.iter(), "messaging-ext"));
+        assert!(!has_interface(
+            &resolve,
+            world.exports.iter(),
+            "messaging-ext-events"
         ));
     }
     let world = &resolve.worlds[package.worlds["messaging-host"]];
@@ -512,6 +526,22 @@ fn messaging_is_an_additive_world_for_legacy_components() {
         world.exports.iter(),
         "messaging-events"
     ));
+    let world = &resolve.worlds[package.worlds["messaging-ext-host"]];
+    assert!(has_interface(&resolve, world.imports.iter(), "messaging-ext"));
+    assert!(has_interface(
+        &resolve,
+        world.exports.iter(),
+        "messaging-ext-events"
+    ));
+    for name in ["messaging-ext-client-mod", "messaging-ext-server-mod"] {
+        let world = &resolve.worlds[package.worlds[name]];
+        assert!(has_interface(&resolve, world.imports.iter(), "messaging-ext"));
+        assert!(has_interface(
+            &resolve,
+            world.exports.iter(),
+            "messaging-ext-events"
+        ));
+    }
 }
 
 #[test]

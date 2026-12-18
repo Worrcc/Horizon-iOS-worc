@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewed_api_level": 77,
+  "reviewed_api_level": 78,
   "rows": [
     {
       "id": "client-lifecycle",
@@ -1395,7 +1395,15 @@
         "messaging-events.outgoing",
         "channel.send",
         "net.register",
-        "net.send-to-mod"
+        "net.send-to-mod",
+        "messaging-ext.set-schema-version",
+        "messaging-ext.server-schema-version",
+        "messaging-ext.player-schema-version",
+        "messaging-ext.send-raw",
+        "messaging-ext.send-raw-to",
+        "messaging-ext.subscribe-raw",
+        "messaging-ext-events.raw",
+        "messaging-ext-events.action"
       ],
       "side": "both",
       "phase": "opt-in messages",
@@ -1407,15 +1415,18 @@
         "channel",
         "net"
       ],
-      "api_floor": 67,
-      "status": "partial",
-      "limitations": "Typed names reuse the mod-scoped channel transport and validate payload schemas; client action packets can be cancelled. Packet schemas are not version-negotiated at handshake, server-side action cancellation has no active hook, and local prediction may already have run before a packet is refused.",
-      "residual": "No raw packet access, schema-version negotiation or server action cancellation.",
+      "api_floor": 78,
+      "status": "supported",
+      "limitations": "Typed names reuse the mod-scoped channel transport and validate payload schemas; schema versions negotiate through explicit per-mod versions and snapshots; raw payloads are bounded and subscription-gated; client action packets and server-side player actions can be cancelled before handling. Local prediction may already have run on the client before a server cancel is applied.",
+      "residual": "",
       "contract": "docs/api/mods-reference.md",
-      "fixture": "fixtures/ports/gap-services",
+      "fixture": "fixtures/ports/messaging-server",
       "test": {
-        "state": "partial",
+        "state": "verified",
         "refs": [
+          "crates/horizon-mods/tests/shared_messaging78.rs::typed_messages_negotiate_schema_and_raw_payloads_on_both_sides",
+          "crates/horizon-mods/tests/shared_messaging78.rs::server_actions_cancel_through_callback_return_cancel_and_trap_fails_open",
+          "crates/horizon-mods/tests/shared_messaging78.rs::missing_shared_messaging_capability_is_refused_and_old_components_coexist",
           "crates/horizon-mods/tests/sandbox.rs::api28_client_channel_checks_peers_size_scope_and_tick_budget",
           "crates/horizon-mods/tests/afterlight36/mod.rs::api42_net_registers_sends_and_delivers",
           "crates/horizon-mods/tests/gap_services.rs::send_to_mod_delivers_registered_message_and_enforces_payload_bound",

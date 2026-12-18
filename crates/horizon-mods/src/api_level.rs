@@ -8,7 +8,7 @@
 
 /// The newest level this Horizon serves.
 
-pub const LEVEL: u32 = 77;
+pub const LEVEL: u32 = 78;
 
 
 /// Every function the game offers mods, as `interface.function`, with its
@@ -16,9 +16,15 @@ pub const LEVEL: u32 = 77;
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
 
-pub const FUNCTIONS: [(&str, u32); 331] = [
+pub const FUNCTIONS: [(&str, u32); 337] = [
 
 
+    ("messaging-ext.set-schema-version", 78),
+    ("messaging-ext.server-schema-version", 78),
+    ("messaging-ext.player-schema-version", 78),
+    ("messaging-ext.send-raw", 78),
+    ("messaging-ext.send-raw-to", 78),
+    ("messaging-ext.subscribe-raw", 78),
     ("server-block-ticks.reschedule", 68),
     ("server-block-ticks.subscribe", 68),
     ("server-block-ticks.watch", 68),
@@ -360,7 +366,7 @@ pub const FUNCTIONS: [(&str, u32); 331] = [
 
 /// Optional guest exports and decision types added at level 48 and later.
 
-pub const EVENT_EXPORTS: [(&str, u32); 51] = [
+pub const EVENT_EXPORTS: [(&str, u32); 53] = [
     ("server-block-ticks-events.neighbour", 68),
     ("server-block-ticks-events.random", 68),
     ("server-block-ticks-events.scheduled", 68),
@@ -373,6 +379,8 @@ pub const EVENT_EXPORTS: [(&str, u32); 51] = [
     ("server-state-events.team-changed", 68),
     ("server-state-events.score-changed", 68),
     ("http-chunk-events.chunk", 67),
+    ("messaging-ext-events.raw", 78),
+    ("messaging-ext-events.action", 78),
     ("messaging-events.message", 67),
     ("messaging-events.outgoing", 67),
     ("client-chat-events.incoming", 66),
@@ -590,9 +598,30 @@ mod tests {
         ] {
             assert_eq!(needed(["game.world-id", name]), (77, Some(name)));
         }
-        assert_eq!(LEVEL, 77);
+        assert_eq!(LEVEL, 78);
         assert_eq!(too_new(77, None), None);
-        assert!(too_new(78, None).is_some());
+        assert!(too_new(79, None).is_some());
+    }
+
+    #[test]
+    fn api78_messaging_ext_has_an_additive_level() {
+        for name in [
+            "messaging-ext.set-schema-version",
+            "messaging-ext.server-schema-version",
+            "messaging-ext.player-schema-version",
+            "messaging-ext.send-raw",
+            "messaging-ext.send-raw-to",
+            "messaging-ext.subscribe-raw",
+            "messaging-ext-events.raw",
+            "messaging-ext-events.action",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (78, Some(name)));
+        }
+        assert_eq!(needed(["messaging.define-packet"]), (67, Some("messaging.define-packet")));
+        assert_eq!(needed(["channel.send"]), (28, Some("channel.send")));
+        assert_eq!(LEVEL, 78);
+        assert_eq!(too_new(78, None), None);
+        assert!(too_new(79, None).is_some());
     }
 
     #[test]

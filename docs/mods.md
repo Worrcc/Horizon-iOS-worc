@@ -2135,3 +2135,32 @@ persistence, trap output discard and mod isolation, missing capability refusal
 and coexistence with a legacy server component. Extra-slot UI, client sync and
 attribute cleanup remain out of scope; vanilla `players.equipment` still reads
 vanilla armor and hands only.
+
+### API level 78: shared messaging negotiation, raw payloads and action cancellation
+
+Experimental capability `shared-messaging` (usable on client and server mods)
+adds the additive `messaging-ext` import and `messaging-ext-events` callbacks.
+Components that opt in with SDK feature `messaging-ext-mod` export
+`messaging-ext-events`; legacy worlds and components without the feature keep
+their old shape and instantiate unchanged.
+
+`set-schema-version(version)` sets the mod's local schema version (1..=65535;
+default 1). `server-schema-version()` returns the client's view of the server's
+version and `player-schema-version(player)` returns the server's view of an
+online player's version. Typed `messaging` traffic requires matching local and
+peer schema versions and refuses mismatches with an actionable error.
+`send-raw(name, data)` sends raw bytes of at most 65536 bytes to all peers on
+the negotiated channel (`send-raw-to(player, name, data)` to one player), and
+`subscribe-raw(names)` registers up to 16 raw channel names that invoke
+`messaging-ext-events.raw`. Server mods can observe and cancel player actions
+through `messaging-ext-events.action`, which runs before packet handling with
+the active token; returning `true` or calling `messaging.cancel(token)` cancels.
+Raw payloads, schema negotiation and action callbacks keep their per-tick
+budgets; traps discard queued output and stop only the offending mod.
+
+`fixtures/ports/messaging-server`, `fixtures/ports/messaging-client` and
+`crates/horizon-mods/tests/shared_messaging78.rs` verify typed sends, schema
+negotiation and mismatch errors, raw sends and callbacks, action cancellation,
+missing capability refusal, trap output discard and coexistence with a legacy
+server component. Client prediction may already have run before a server cancel
+is applied.

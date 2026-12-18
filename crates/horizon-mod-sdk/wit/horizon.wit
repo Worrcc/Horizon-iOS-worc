@@ -3411,6 +3411,44 @@ interface messaging-events {
     outgoing: func(name: string) -> bool;
 }
 
+/// API 78: schema-version negotiation, bounded raw packet payloads and
+/// server-side action cancellation, additive to `messaging`.
+interface messaging-ext {
+    /// Set this mod's packet schema version for peers to negotiate at channel
+    /// handshake. Versions are 1..65535; the default is 1. Errors keep the old value.
+    set-schema-version: func(version: u32) -> result<_, string>;
+    /// Client only: the server peer's announced schema version for this mod,
+    /// or none when the peer has not offered one.
+    server-schema-version: func() -> option<u32>;
+    /// Server only: an online player's announced schema version for this mod,
+    /// by UUID or exact name, or none when absent or not offered.
+    player-schema-version: func(player: string) -> option<u32>;
+    /// Send an unvalidated raw payload over the negotiated channel, at most
+    /// 65536 bytes and 32 messages per mod per tick. Client sends to the server
+    /// peer; server sends to every online peer. Typed schema versions are not
+    /// checked for raw payloads.
+    send-raw: func(name: string, data: list<u8>) -> result<_, string>;
+    /// Server only: send a raw payload to an online player's UUID or exact name.
+    send-raw-to: func(player: string, name: string, data: list<u8>) -> result<_, string>;
+    /// Subscribe to raw payload names delivered by the negotiated channel.
+    /// Names use [a-z0-9_./-]{1,64}, at most 16 names; these are separate from
+    /// `messaging.subscribe` and need no packet declaration.
+    subscribe-raw: func(names: list<string>) -> result<_, string>;
+}
+
+/// API 78: optional raw payload and server action callbacks.
+interface messaging-ext-events {
+    /// A raw payload matching `subscribe-raw`, delivered after the channel
+    /// receive budget, at most 32/tick.
+    raw: func(packet: u64, name: string, data: list<u8>);
+    /// Server action about to run for an online player: name is one of
+    /// player-action, interact, use-item-on, use-item or attack, and packet is
+    /// the id passed to `messaging.cancel`. Return true to cancel that action.
+    /// A trap or work overrun allows the action and stops the mod, discarding
+    /// outputs from that callback.
+    action: func(packet: u64, player: string, name: string) -> bool;
+}
+
 /// API 52: text helpers that need no capability.
 interface text {
     /// Replaces `%name%` and `${name}` in `template` with the value of `name`
@@ -3562,6 +3600,22 @@ world channel-host {
 world messaging-host {
     import messaging;
     export messaging-events;
+}
+
+/// API 78: additive schema-version negotiation, raw payload and server action
+/// cancellation imports and callbacks. Legacy shared-messaging components keep
+/// using `messaging-host` without these imports or exports.
+world messaging-ext-host {
+    import messaging-ext;
+    export messaging-ext-events;
+}
+
+/// API 78: client modules that opt in to shared-messaging imports and callbacks.
+/// Legacy client worlds keep their existing shape.
+world messaging-ext-client-mod {
+    include horizon-mod;
+    import messaging-ext;
+    export messaging-ext-events;
 }
 
 /// API 68: additive server state callbacks.
@@ -4014,6 +4068,14 @@ world server-use-mod {
     include horizon-server-mod;
     import server-use;
     export server-use-events;
+}
+
+/// API 78: server modules that opt in to shared-messaging imports and callbacks.
+/// The legacy `horizon-server-mod` world is unchanged.
+world messaging-ext-server-mod {
+    include horizon-server-mod;
+    import messaging-ext;
+    export messaging-ext-events;
 }
 
 /// API 68 opt-in block tick hooks, separate from the legacy server world.

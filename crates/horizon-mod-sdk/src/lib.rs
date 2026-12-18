@@ -109,6 +109,11 @@
 //! Level 77 adds [`wearables`] (experimental capability `wearables`, server mods):
 //! host-owned extra equipment slot kinds per mod, moving real component-preserving
 //! stacks out of and back into each online player's authoritative inventory.
+//! Level 78 adds [`messaging_ext`] (capability `shared-messaging`): schema-version
+//! negotiation at channel handshake, bounded raw payloads and server action
+//! cancellation. Enable SDK feature `messaging-ext-mod` to export the optional
+//! `messaging-ext-events` callbacks in new components; older components keep
+//! their existing imports and exports.
 
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
@@ -137,6 +142,17 @@ pub mod messaging_api {
         path: "wit", world: "messaging-host", pub_export_macro: true,
         export_macro_name: "__export_messaging_host",
         default_bindings_module: "horizon_mod_sdk::messaging_api",
+    });
+}
+/// API 78 messaging extension imports and callback types (`messaging-ext`).
+/// The host supplies this interface only to components that request it, and
+/// the optional `messaging-ext-events` export only to components built with
+/// SDK feature `messaging-ext-mod`.
+pub mod messaging_ext_api {
+    wit_bindgen::generate!({
+        path: "wit", world: "messaging-ext-host", pub_export_macro: true,
+        export_macro_name: "__export_messaging_ext_host",
+        default_bindings_module: "horizon_mod_sdk::messaging_ext_api",
     });
 }
 
@@ -334,6 +350,8 @@ pub mod server_block_ticks_api {
 pub use http_chunk_api::exports::horizon::mods::http_chunk_events::Guest as __HttpChunkEventsGuest;
 pub use messaging_api::exports::horizon::mods::messaging_events::Guest as __MessagingEventsGuest;
 pub use messaging_api::horizon::mods::messaging;
+pub use messaging_ext_api::exports::horizon::mods::messaging_ext_events::Guest as __MessagingExtEventsGuest;
+pub use messaging_ext_api::horizon::mods::messaging_ext;
 pub use server_block_ticks_api::exports::horizon::mods::server_block_ticks_events::Guest as __ServerBlockTicksEventsGuest;
 pub use server_block_ticks_api::horizon::mods::server_block_ticks;
 
@@ -696,6 +714,13 @@ pub trait Mod: Sized + 'static {
     fn messaging_outgoing(&mut self, _name: &str) -> bool {
         false
     }
+    /// API 78: a raw payload subscribed with `messaging_ext.subscribe_raw`.
+    fn messaging_raw(&mut self, _packet: u64, _name: &str, _data: &[u8]) {}
+    /// API 78: observe a server action; return true when `messaging.cancel`
+    /// already cancelled it for this callback.
+    fn messaging_action(&mut self, _packet: u64, _player: &str, _name: &str) -> bool {
+        false
+    }
     /// API 67, capability `http`: a response slice, at most 64 KiB. At most
     /// 1 MiB is delivered per frame; `done` marks the final slice.
     fn http_chunk(&mut self, _id: u32, _from: u32, _data: &[u8], _done: bool) {}
@@ -865,6 +890,7 @@ macro_rules! export_mod {
                     cancel
                 }
             }
+            $crate::__impl_messaging_ext_client_guest!($t, Export);
             impl $crate::__HttpChunkEventsGuest for Export {
                 fn chunk(id: u32, from: u32, data: Vec<u8>, done: bool) {
                     with(|m| $crate::Mod::http_chunk(m, id, from, &data, done))
@@ -977,6 +1003,7 @@ macro_rules! export_mod {
             $crate::client_hud::__export_hud_host!(Export);
             #[cfg(target_arch = "wasm32")]
             $crate::messaging_api::__export_messaging_host!(Export);
+            $crate::__export_messaging_ext_guest!(Export);
             #[cfg(target_arch = "wasm32")]
             $crate::http_chunk_api::__export_http_chunk_host!(Export);
             #[cfg(not(target_arch = "wasm32"))]
@@ -996,6 +1023,72 @@ macro_rules! export_mod {
             );
         };
     };
+}
+
+#[cfg(feature = "messaging-ext-mod")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __impl_messaging_ext_client_guest {
+    ($t:ty, $Export:ident) => {
+        impl $crate::__MessagingExtEventsGuest for $Export {
+            fn raw(packet: u64, name: String, data: Vec<u8>) {
+                with(|m| $crate::Mod::messaging_raw(m, packet, &name, &data))
+            }
+            fn action(packet: u64, player: String, name: String) -> bool {
+                let mut cancel = false;
+                with(|m| cancel = $crate::Mod::messaging_action(m, packet, &player, &name));
+                cancel
+            }
+        }
+    };
+}
+#[cfg(not(feature = "messaging-ext-mod"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __impl_messaging_ext_client_guest {
+    ($t:ty, $Export:ident) => {};
+}
+#[cfg(feature = "messaging-ext-mod")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __impl_messaging_ext_server_guest {
+    ($t:ty, $Export:ident) => {
+        impl $crate::__MessagingExtEventsGuest for $Export {
+            fn raw(packet: u64, name: String, data: Vec<u8>) {
+                with(|m| $crate::server::ServerMod::messaging_raw(m, packet, &name, &data))
+            }
+            fn action(packet: u64, player: String, name: String) -> bool {
+                let mut cancel = false;
+                with(|m| {
+                    cancel = $crate::server::ServerMod::messaging_action(
+                        m, packet, &player, &name,
+                    )
+                });
+                cancel
+            }
+        }
+    };
+}
+#[cfg(not(feature = "messaging-ext-mod"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __impl_messaging_ext_server_guest {
+    ($t:ty, $Export:ident) => {};
+}
+#[cfg(feature = "messaging-ext-mod")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __export_messaging_ext_guest {
+    ($Export:ident) => {
+        #[cfg(target_arch = "wasm32")]
+        $crate::messaging_ext_api::__export_messaging_ext_host!($Export);
+    };
+}
+#[cfg(not(feature = "messaging-ext-mod"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __export_messaging_ext_guest {
+    ($Export:ident) => {};
 }
 
 /// Capability `client-chat` (API level 66, experimental): the player's own
@@ -1240,6 +1333,13 @@ pub mod server {
         /// API 67, capability `shared-messaging`: a subscribed message.
         fn messaging_message(&mut self, _packet: u64, _name: &str, _data: &[u8]) {}
         fn messaging_outgoing(&mut self, _name: &str) -> bool {
+            false
+        }
+        /// API 78, capability `shared-messaging`: a raw subscribed payload.
+        fn messaging_raw(&mut self, _packet: u64, _name: &str, _data: &[u8]) {}
+        /// API 78: observe a server action for an online player; return true
+        /// to cancel it. Use `messaging.cancel(packet)` for the explicit hook.
+        fn messaging_action(&mut self, _packet: u64, _player: &str, _name: &str) -> bool {
             false
         }
         /// API 60: world capability and set-world-hooks opt-in.
@@ -1784,6 +1884,7 @@ macro_rules! __impl_server_mod_guest {
                     cancel
                 }
             }
+            $crate::__impl_messaging_ext_server_guest!($t, $Export);
             impl $crate::server::__ContainerServerClicksGuest for $Export {
                 fn veto(
                     player: String,
@@ -2150,6 +2251,7 @@ macro_rules! export_server_mod {
             $crate::server::__export_horizon_server_mod!(Export);
             #[cfg(target_arch = "wasm32")]
             $crate::messaging_api::__export_messaging_host!(Export);
+            $crate::__export_messaging_ext_guest!(Export);
             #[cfg(not(target_arch = "wasm32"))]
             let _ = <Export as $crate::server::__Guest>::init;
         };
