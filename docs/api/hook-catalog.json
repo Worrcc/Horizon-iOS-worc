@@ -268,8 +268,8 @@
    ],
    "api_floor": 66,
    "status": "partial",
-   "limitations": "Overlay primitives and vanilla HUD bounds; not arbitrary render stages.",
-   "residual": "Out of scope: arbitrary render stages.",
+   "limitations": "HUD shape overlays are limited to six fixed insertion points; world and camera render passes are not exposed.",
+   "residual": "Fixed HUD insertion points only: mods cannot register render callbacks at arbitrary engine stages or draw in world/camera passes.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/client-hud",
    "test": {
