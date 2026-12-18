@@ -164,6 +164,10 @@ use lookup_host::LookupDirectory;
 mod behaviour;
 
 mod block_ticks_host;
+pub use block_ticks_host::{
+    BLOCK_TICK_EVENTS, BLOCK_TICK_RESCHEDULE_CALLS, BLOCK_TICK_RESCHEDULES, BlockTickEvent,
+    BlockTickKind, BlockTickReschedule,
+};
 
 mod browser_events_host;
 
@@ -963,6 +967,11 @@ pub trait WorldView: std::any::Any + Send {
     /// The block state at a position, `minecraft:oak_log[axis=y]`; `None`
     /// where no chunk of that dimension is loaded.
     fn block(&self, dimension: &str, x: i32, y: i32, z: i32) -> Option<String>;
+    /// API 68: the absolute game tick a pending vanilla block tick at this
+    /// position is due, if one is queued.
+    fn pending_block_tick(&self, _dimension: &str, _x: i32, _y: i32, _z: i32) -> Option<u64> {
+        None
+    }
     /// OCEAN_FLOOR first-available heights of a loaded chunk, in local z * 16 + x order.
     fn heightmap(&self, _dimension: &str, _x: i32, _z: i32) -> Option<Vec<i32>> {
         None
@@ -1432,6 +1441,12 @@ struct State {
     server_block_ticks_allowed: bool,
     server_block_tick_watches: Vec<String>,
     server_block_tick_subscriptions: (bool, bool, bool),
+    /// API 68: queued events for flush_server_block_ticks and their per-tick budget.
+    server_block_tick_observations: std::cell::RefCell<Vec<block_ticks_host::BlockTickEvent>>,
+    server_block_tick_budget: std::cell::RefCell<(Option<u64>, usize)>,
+    /// API 68: validated shortening requests awaiting game application.
+    server_block_tick_reschedules: Vec<block_ticks_host::BlockTickReschedule>,
+    server_block_tick_reschedule_budget: std::cell::RefCell<(Option<u64>, usize)>,
     /// API 41: block ids whose machines get a tick callback.
     machine_watches: Vec<String>,
     /// API 44: where the fair 32-per-tick rotation resumes.
@@ -1640,6 +1655,8 @@ impl Mods {
                 && e.manifest.as_ref().is_some_and(|m| {
                     m.capabilities.contains(&crate::Capability::World)
                         || m.capabilities.contains(&crate::Capability::BlockEntities)
+                        || m.capabilities
+                            .contains(&crate::Capability::ServerBlockTicks)
                 })
         })
     }
@@ -2123,6 +2140,10 @@ impl Mods {
                 .contains(&crate::Capability::ServerBlockTicks),
             server_block_tick_watches: Vec::new(),
             server_block_tick_subscriptions: (false, false, false),
+            server_block_tick_observations: Default::default(),
+            server_block_tick_budget: Default::default(),
+            server_block_tick_reschedules: Vec::new(),
+            server_block_tick_reschedule_budget: Default::default(),
             machine_watches: Vec::new(),
             machine_cursor: 0,
             net_calls: self.net_calls.clone(),
@@ -2500,6 +2521,7 @@ impl Mods {
                 data.out.clear();
                 data.shared_events.clear();
                 data.ui.cancel();
+                data.server_block_tick_reschedules.clear();
                 let reason = reason(&e);
                 log::warn!("Horizon: mod {} stopped: {reason}", run.store.data().id);
                 log::warn!(
@@ -6462,6 +6484,10 @@ mod entity_tests {
             server_block_ticks_allowed: false,
             server_block_tick_watches: Vec::new(),
             server_block_tick_subscriptions: (false, false, false),
+            server_block_tick_observations: Default::default(),
+            server_block_tick_budget: Default::default(),
+            server_block_tick_reschedules: Vec::new(),
+            server_block_tick_reschedule_budget: Default::default(),
             machine_watches: Vec::new(),
             machine_cursor: 0,
             net_calls: Default::default(),

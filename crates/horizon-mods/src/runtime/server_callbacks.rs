@@ -82,6 +82,11 @@ pub(super) struct ServerCallbacks {
     pub menu_clicked: Option<TypedFunc<(ServerPlayer, i32, i32, i32), ()>>,
     pub menu_closed: Option<TypedFunc<(ServerPlayer,), ()>>,
     pub channel: Option<TypedFunc<(ServerPlayer, String, Vec<u8>), ()>>,
+    /// API 68: separate optional `server-block-ticks-events` export.
+    pub block_tick_scheduled: Option<TypedFunc<((String, i32, i32, i32), String, u64), ()>>,
+    pub block_tick_random: Option<TypedFunc<(String, i32, i32, i32, String), ()>>,
+    pub block_tick_neighbour: Option<TypedFunc<(String, i32, i32, i32, String, String), ()>>,
+    pub block_tick_ticked: Option<TypedFunc<(String, i32, i32, i32, String, u32), ()>>,
 }
 impl ServerCallbacks {
     pub fn new(store: &mut Store<State>, instance: &Instance) -> wasmtime::Result<Self> {
@@ -105,6 +110,24 @@ impl ServerCallbacks {
             .get_export_index(&mut *store, None, "horizon:mods/net-events@0.1.0")
             .and_then(|net| instance.get_export_index(&mut *store, Some(&net), "net-message"))
             .and_then(|i| instance.get_typed_func(&mut *store, i).ok());
+        let ticks_interface = instance.get_export_index(
+            &mut *store,
+            None,
+            "horizon:mods/server-block-ticks-events@0.1.0",
+        );
+        macro_rules! tick_callback {
+            ($name:literal) => {
+                ticks_interface
+                    .and_then(|interface| {
+                        instance.get_export_index(&mut *store, Some(&interface), $name)
+                    })
+                    .and_then(|i| instance.get_typed_func(&mut *store, i).ok())
+            };
+        }
+        let block_tick_scheduled = tick_callback!("scheduled");
+        let block_tick_random = tick_callback!("random");
+        let block_tick_neighbour = tick_callback!("neighbour");
+        let block_tick_ticked = tick_callback!("ticked");
         Ok(Self {
             player_logging_in: get!("player-logging-in"),
             player_changed_dimension: get!("player-changed-dimension"),
@@ -169,6 +192,10 @@ impl ServerCallbacks {
             channel: get!("channel-message"),
             menu_clicked: get!("menu-clicked"),
             menu_closed: get!("menu-closed"),
+            block_tick_scheduled,
+            block_tick_random,
+            block_tick_neighbour,
+            block_tick_ticked,
         })
     }
     pub fn horizon_mods_server_events(&self) -> &Self {

@@ -1278,6 +1278,22 @@ impl LevelAccess for GameLevel<'_> {
             self.native_neighbor_changed(self.dimension, pos, state, changed, moved);
         }
     }
+    fn observe_block_tick_scheduled(&self, pos: BlockPos, state: BlockStateId, due: i64) {
+        #[cfg(feature = "mods")]
+        if self.native_authoritative {
+            self.observe_wasm_scheduled_tick(pos, state, due);
+        }
+        #[cfg(not(feature = "mods"))]
+        let _ = (pos, state, due);
+    }
+    fn observe_block_tick_ticked(&self, pos: BlockPos, state: BlockStateId, late: u32) {
+        #[cfg(feature = "mods")]
+        if self.native_authoritative {
+            self.observe_wasm_ticked_tick(pos, state, late);
+        }
+        #[cfg(not(feature = "mods"))]
+        let _ = (pos, state, late);
+    }
     fn allow_spread(
         &self,
         kind: horizon_world::level::Spread,

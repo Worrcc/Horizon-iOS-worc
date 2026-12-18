@@ -142,6 +142,30 @@ impl ChunkTicks {
             ScheduledTick::drain_cmp,
         );
     }
+    /// Move every pending tick of `pos` whose trigger is after `new_trigger`
+    /// earlier to `new_trigger`. Returns whether anything was shortened.
+    pub fn shorten_at(&mut self, pos: BlockPos, new_trigger: i64) -> bool {
+        let mut changed = false;
+        for tick in &mut self.queue.values {
+            if tick.pos == pos && tick.trigger_tick > new_trigger {
+                tick.trigger_tick = new_trigger;
+                changed = true;
+            }
+        }
+        if changed {
+            let values = std::mem::take(&mut self.queue.values);
+            for tick in values {
+                self.queue.push(tick, ScheduledTick::drain_cmp);
+            }
+        }
+        changed
+    }
+    pub fn pending_at(&self, pos: BlockPos) -> Option<ScheduledTick> {
+        self.queue.values.iter().copied().find(|t| t.pos == pos)
+    }
+    pub fn pending_ticks(&self) -> impl Iterator<Item = ScheduledTick> + '_ {
+        self.queue.values.iter().copied()
+    }
     pub fn pack(&self, game_time: i64) -> Vec<SavedTick> {
         let mut saved = self.pending.clone().unwrap_or_default();
         let mut queued = self.queue.values.clone();
@@ -310,6 +334,30 @@ mod tests {
         while level.next_tick().unwrap().is_some() {}
         level.finish_tick().unwrap();
     }
+    #[test]
+    fn shortening_moves_real_pending_ticks_earlier_only() {
+        let mut level = level();
+        let p0 = BlockPos::new(0, 64, 0);
+        let p1 = BlockPos::new(1, 64, 0);
+        let p2 = BlockPos::new(2, 64, 0);
+        level.schedule(tick(0, 0, 100, 0, 0));
+        level.schedule(tick(1, 1, 20, 0, 0));
+        level.schedule(tick(2, 2, 50, 0, 0));
+        assert_eq!(level.pending_at(p0).map(|t| t.trigger_tick), Some(100));
+        assert!(!level.shorten_at(p0, 100));
+        assert!(!level.shorten_at(p0, 120));
+        assert!(!level.shorten_at(BlockPos::new(3, 64, 0), 1));
+        assert!(level.shorten_at(p0, 15));
+        assert_eq!(level.pending_at(p0).map(|t| t.trigger_tick), Some(15));
+        assert_eq!(level.pending_at(p1).map(|t| t.trigger_tick), Some(20));
+        assert_eq!(level.count(), 3);
+        let mut ran = Vec::new();
+        level
+            .tick(20, 10, |_| true, |_, t| ran.push((t.pos, t.trigger_tick)))
+            .unwrap();
+        assert_eq!(ran, vec![(p0, 15), (p1, 20)]);
+        assert_eq!(level.pending_at(p2).map(|t| t.trigger_tick), Some(50));
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -412,6 +460,31 @@ impl LevelTicks {
     pub fn has_scheduled(&self, pos: BlockPos, kind: TickTypeId) -> bool {
         self.chunk(pos.chunk())
             .is_some_and(|c| c.has_scheduled(pos, kind))
+    }
+    /// API 68: shorten pending ticks at `pos` to `new_trigger` (only earlier).
+    pub fn shorten_at(&mut self, pos: BlockPos, new_trigger: i64) -> bool {
+        let key = pos.chunk().pack();
+        let Some(chunk) = self.chunks.get_mut(&key) else {
+            return false;
+        };
+        let old = chunk.peek();
+        if !chunk.shorten_at(pos, new_trigger) {
+            return false;
+        }
+        if chunk.peek() != old {
+            if let Some(tick) = chunk.peek() {
+                self.deadlines.put(key, tick.trigger_tick);
+            } else {
+                self.deadlines.remove(key);
+            }
+        }
+        true
+    }
+    pub fn pending_at(&self, pos: BlockPos) -> Option<ScheduledTick> {
+        self.chunk(pos.chunk()).and_then(|c| c.pending_at(pos))
+    }
+    pub fn pending_ticks(&self) -> impl Iterator<Item = ScheduledTick> + '_ {
+        self.chunks.values().flat_map(|c| c.pending_ticks())
     }
     pub fn will_tick_this_tick(&mut self, pos: BlockPos, kind: TickTypeId) -> bool {
         if self.to_run_set.is_empty() && !self.to_run.is_empty() {

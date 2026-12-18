@@ -702,15 +702,24 @@
     "server-block-ticks"
    ],
    "api_floor": 68,
-   "status": "partial",
-   "limitations": "API 68 adds a capability-gated additive contract; runtime event delivery and scheduler integration are incomplete.",
-   "residual": "Event callbacks, event budgets, trap output rollback, and vanilla scheduler integration remain unimplemented.",
+   "status": "supported",
+   "limitations": "Server-only experimental additive API. Watches are capped at 64 exact ids or namespace wildcards; event delivery at 32 callbacks per mod per tick; reschedule accepts 64 calls per tick, keeps at most 256 pending requests and can only shorten a real pending block tick in the same dimension, with deltas 1..=72000. Traps discard outputs and pending reschedules and stop that mod only; mods before API 68 keep their legacy behaviour hooks.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/server-block-ticks",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
-     "crates/horizon-mods/tests/hook_catalog.rs::server_block_ticks_are_an_additive_world_for_legacy_components"
+     "crates/horizon-mods/tests/server_block_ticks68.rs::all_four_events_deliver_exact_args_filters_and_subscriptions",
+     "crates/horizon-mods/tests/server_block_ticks68.rs::event_budget_caps_at_32_per_mod_per_tick_and_resets_next_tick",
+     "crates/horizon-mods/tests/server_block_ticks68.rs::reschedule_shortens_only_pending_ticks_and_respects_budgets",
+     "crates/horizon-mods/tests/server_block_ticks68.rs::trapped_callback_discards_output_and_reschedules_and_stops_only_that_mod",
+     "crates/horizon-mods/tests/server_block_ticks68.rs::capability_denied_and_old_server_mods_still_load_and_run",
+     "crates/horizon-mods/tests/gap_world.rs::scheduled_ticks_fire_once_when_due_and_invalidate_on_change",
+     "crates/horizon-mods/tests/gap_world.rs::schedule_tick_accepts_256_pending_and_refuses_the_rest",
+     "crates/horizon-mods/tests/gap_world.rs::watch_all_blocks_vetoes_an_unlisted_block",
+     "crates/horizon-mods/tests/behaviour/mod.rs::api29_neighbour_and_random_observations_are_filtered_and_bounded",
+     "crates/horizon-mods/tests/behaviour/mod.rs::api29_scheduling_validates_bounds_and_caps_and_fires_once_when_due"
     ]
    }
   },

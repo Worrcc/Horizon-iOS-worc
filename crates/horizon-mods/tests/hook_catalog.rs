@@ -431,14 +431,32 @@ fn server_block_ticks_are_an_additive_world_for_legacy_components() {
 }
 
 #[test]
-fn server_block_ticks_catalog_stays_partial_until_runtime_behaviour_exists() {
+fn server_block_ticks_catalog_has_behavioural_coverage() {
     let c = catalog();
-    let row = c.rows.iter().find(|r| r.id == "server-block-ticks").unwrap();
-    assert_eq!(row.status, "partial");
-    assert!(row.residual.contains("event budgets"));
-    assert!(row.residual.contains("trap output rollback"));
-    assert!(row.residual.contains("scheduler integration"));
-    assert_eq!(row.test.state, "partial");
+    let row = c
+        .rows
+        .iter()
+        .find(|r| r.id == "server-block-ticks")
+        .unwrap();
+    assert_eq!(row.status, "supported");
+    assert_eq!(row.test.state, "verified");
+    assert!(row.residual.is_empty());
+    assert_eq!(
+        row.fixture.as_deref(),
+        Some("fixtures/ports/server-block-ticks")
+    );
+    assert!(
+        row.test
+            .refs
+            .iter()
+            .any(|t| t.contains("server_block_ticks68.rs::all_four_events"))
+    );
+    assert!(
+        row.test
+            .refs
+            .iter()
+            .any(|t| t.contains("server_block_ticks68.rs::reschedule_shortens"))
+    );
 }
 
 #[test]

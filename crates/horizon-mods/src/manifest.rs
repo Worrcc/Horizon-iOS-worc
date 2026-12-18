@@ -432,7 +432,7 @@ impl Capability {
                 "hear use, interaction and attack actions, and refuse use or attack"
             }
             Capability::ServerBlockTicks => {
-                "configure block tick watches and subscriptions; rescheduling is unavailable"
+                "watch blocks, receive server block tick events and shorten pending tick delays"
             }
             Capability::ClientFx => {
                 "show its own particles and play its own sounds and ambient loops"

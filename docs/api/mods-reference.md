@@ -46,7 +46,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `shared-messaging` | [`messaging`](#messaging) | send typed, size-limited messages to the server and its players |
 | `server-state` | [`server-state`](#server-state) | hear and refuse its changes to advancements and teams, and observe scores |
 | `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
-| `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | configure block tick watches and subscriptions; rescheduling is unavailable |
+| `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and play its own sounds and ambient loops |
 
 ## World `hud-host`
@@ -2757,13 +2757,13 @@ Access: exported by the mod: the game calls it.
 
 Access: capability `server-block-ticks`.
 
-API 68 server block tick watches. Runtime callback delivery is unavailable.
+API 68 server block tick watches, subscriptions and shortening requests. Delivered events are capped at 32 per mod per tick; callbacks trap-isolated.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
-| `watch` | `func(ids: list<string>) -> result<_, string>` | Watch at most 64 exact block ids or namespace wildcards. Replace this mod's watched ids (at most 64 exact ids or namespace wildcards). |
-| `reschedule` | `func(pos: tuple<string, s32, s32, s32>, delay: u32) -> result<_, string>` | Currently returns an error: pending tick scheduler integration is unavailable. |
-| `subscribe` | `func(ticks: bool, neighbours: bool, random: bool)` | Select scheduled tick, neighbour and random tick events. |
+| `watch` | `func(ids: list<string>) -> result<_, string>` | Replace this mod's watched ids with at most 64 exact ids or namespace wildcards. |
+| `reschedule` | `func(pos: tuple<string, s32, s32, s32>, delay: u32) -> result<_, string>` | Ask the vanilla scheduler to run a pending block tick at `pos` earlier: `delay` is 1..=72000 game ticks from now and must shorten the real pending due time. At most 64 calls and 256 queued requests per mod per tick; requests are discarded if the callback traps. |
+| `subscribe` | `func(ticks: bool, neighbours: bool, random: bool)` | Select scheduled/ticked, neighbour and random event families. |
 
 ## `server-block-ticks-events`
 
