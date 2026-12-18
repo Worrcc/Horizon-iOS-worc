@@ -404,6 +404,17 @@ experimental = ["players", "world", "channel", "energy", "lookup", "attachments"
         let api50_manifest = event_manifest.replace(r#""registries-read"]"#, r#""registries-read", "loot-tables", "entity-attributes"]"#);
         assert_eq!(api50_manifest.matches("loot-tables").count(), 2);
         std::fs::write(dir.join("api50.hmod"), Package::write(&api50_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
+        // API 64: build the opt-in crafting callback export.
+        let status = Command::new(env!("CARGO"))
+            .current_dir(&root)
+            .args(["build", "--offline", "--release", "--target", "wasm32-unknown-unknown", "-p", "horizon-mods-test-api20-server-guest", "--features", "api64"])
+            .env("CARGO_TARGET_DIR", &cargo_target)
+            .status().unwrap();
+        assert!(status.success());
+        let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
+        let api64_manifest = event_manifest.replace(r#""registries-read"]"#, r#""registries-read", "loot-tables"]"#);
+        assert_eq!(api64_manifest.matches("loot-tables").count(), 2);
+        std::fs::write(dir.join("api64.hmod"), Package::write(&api64_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
         // API 51: the same guest with its block entity model commands.
         let status = Command::new(env!("CARGO"))
             .current_dir(&root)
@@ -4812,6 +4823,9 @@ mod blockentities49;
 
 #[path = "api50/mod.rs"]
 mod api50;
+
+#[path = "api64/mod.rs"]
+mod api64;
 
 #[path = "models51/mod.rs"]
 mod models51;

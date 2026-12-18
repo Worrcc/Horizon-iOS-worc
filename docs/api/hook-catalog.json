@@ -943,7 +943,7 @@
    "api_floor": 64,
    "status": "partial",
    "limitations": "Recipe reads, loot-table edits with cross-mod ordering, and the craft-executing cancel hook; no recipe serializers.",
-   "residual": "craft-executing is implemented (host callback, guest fixture) but no behavioural test drives it, and the engine-side cancel routing after the hook is untested; loot ordering is unit-tested at the host only (guest error paths and real roll ordering undriven); two-client consistency is untested.",
+   "residual": "The craft-executing callback is behaviour-tested for inputs, allow/cancel, legacy guests without the export, traps and fuel overruns; the engine-side crafting-menu rollback after cancellation remains untested. Loot ordering is unit-tested at the host only (guest error paths and real roll ordering undriven); two-client consistency is untested.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/gap-services",
    "test": {
@@ -952,6 +952,9 @@
      "crates/horizon-mods/tests/afterlight36/mod.rs::api36_recipes_for_item_pages_and_resolves_ids",
      "crates/horizon-mods/tests/api50/mod.rs::api50_loot_edits_are_handed_out_once_and_go_with_the_mod",
      "crates/horizon-mods/tests/gap_services.rs::give_item_with_components_and_set_loot_table_queue_exact_outputs",
+     "crates/horizon-mods/tests/api64/mod.rs::api64_craft_hook_receives_context_and_can_cancel",
+     "crates/horizon-mods/tests/api64/mod.rs::api64_craft_trap_and_fuel_overrun_allow_and_stop_only_that_mod",
+     "crates/horizon-mods/tests/api64/mod.rs::api64_old_mod_without_export_keeps_crafting",
      "crates/horizon-mods/src/runtime/loot_attributes_host.rs::api64_loot_order_needs_an_edit_and_is_bounded"
     ]
    }
