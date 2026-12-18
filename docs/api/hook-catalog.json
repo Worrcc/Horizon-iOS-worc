@@ -996,13 +996,14 @@
    "api_floor": 71,
    "status": "partial",
    "limitations": "Structure sites and first-generated chunk queries; not biome, feature or dimension registration.",
-   "residual": "Vanilla worldgen registries and general registration lifecycle remain engine-bound.",
+   "residual": "Mod-defined feature registrations are runtime-scoped and have no world-owned save/reload lifecycle; biome, feature and dimension registration still do not enter the engine's worldgen registries.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
-    "state": "verified",
+    "state": "partial",
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_sites_are_seeded_and_only_for_new_chunks",
+     "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_guest_can_queue_a_valid_structure_placement",
      "crates/horizon-mods/tests/gap_world.rs::new_chunks_lists_the_tick_and_site_for_chunk_answers_only_for_it"
     ]
    }
