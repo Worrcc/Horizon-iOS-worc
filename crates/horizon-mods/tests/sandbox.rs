@@ -26,9 +26,9 @@ id = "test_ui_guest"
 name = "Test UI Guest"
 version = "0.1.0"
 api = "0.1"
-capabilities = ["game-read", "chat", "command", "ui", "render", "input", "recipes", "container", "channel", "atmosphere", "http"]
+capabilities = ["game-read", "chat", "command", "ui", "render", "input", "recipes", "container", "channel", "atmosphere", "http", "screens"]
 http-hosts = ["listed.example"]
-experimental = ["ui", "render", "input", "recipes", "container", "channel", "atmosphere", "http"]
+experimental = ["ui", "render", "input", "recipes", "container", "channel", "atmosphere", "http", "screens"]
 "#;
 const CANVAS_MANIFEST: &str = r#"
 id = "test_canvas_guest"
@@ -671,9 +671,9 @@ id = "too_new"
 name = "Too New"
 version = "0.1.0"
 api = "0.1"
-capabilities = ["game-read", "chat", "hud", "storage", "command", "ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http", "client-fx"]
+capabilities = ["game-read", "chat", "hud", "storage", "command", "ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http", "client-fx", "screens"]
 http-hosts = ["listed.example"]
-experimental = ["ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http", "client-fx"]
+experimental = ["ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http", "client-fx", "screens"]
 "#;
     std::fs::write(dir.join("horizon-mod.toml"), manifest).unwrap();
     std::fs::write(dir.join("mod.wasm"), wasm).unwrap();
@@ -686,8 +686,8 @@ experimental = ["ui", "render", "input", "recipes", "world-read", "container", "
         needed(imports(&wasm).unwrap().iter().map(String::as_str)).0
     };
     assert_eq!(level("coords_hud.hmod"), 0);
-    // The shared UI world now includes API 72 browser extensions.
-    assert_eq!(level("horizon_mods_test_ui_guest.hmod"), 72);
+    // The shared UI world now includes API 83 screens too.
+    assert_eq!(level("horizon_mods_test_ui_guest.hmod"), 83);
     // canvas-test now draws items over its canvas screen (level 28).
     assert_eq!(level("canvas_test.hmod"), 28);
 }
@@ -1029,10 +1029,219 @@ fn ui_screen_outputs_are_discarded_on_trap() {
     let mut mods = load("horizon_mods_test_ui_guest.hmod");
     assert!(mods.command("ui_trap"));
     assert!(mods.drain().iter().any(|output| matches!(output,
-        Output::Stopped { reason, .. } if reason.contains("ui test trap")
+        Output::Stopped { reason, .. } if reason == "it crashed (a panic)"
     )));
     assert!(mods.drain().is_empty());
     assert!(mods.screen(0).is_none());
+}
+
+fn screens_snapshot() -> Snapshot {
+    use horizon_mods::{ScreenSnapshot, ScreenWidget, ScreenWidgetKind as K};
+    let mut widgets = vec![
+        ScreenWidget {
+            id: 0,
+            kind: K::Button,
+            label: "Back to Game".into(),
+            enabled: true,
+            selected: false,
+            x: 10.0,
+            y: 20.0,
+            width: 200.0,
+            height: 20.0,
+        },
+        ScreenWidget {
+            id: 1,
+            kind: K::Slider,
+            label: "Volume".into(),
+            enabled: true,
+            selected: false,
+            x: 10.0,
+            y: 44.0,
+            width: 200.0,
+            height: 20.0,
+        },
+        ScreenWidget {
+            id: 2,
+            kind: K::Button,
+            label: "Disabled".into(),
+            enabled: false,
+            selected: false,
+            x: 10.0,
+            y: 68.0,
+            width: 200.0,
+            height: 20.0,
+        },
+        ScreenWidget {
+            id: 3,
+            kind: K::Row,
+            label: "World".into(),
+            enabled: true,
+            selected: false,
+            x: 10.0,
+            y: 92.0,
+            width: 200.0,
+            height: 20.0,
+        },
+        ScreenWidget {
+            id: 4,
+            kind: K::Tab,
+            label: "Selected tab".into(),
+            enabled: true,
+            selected: true,
+            x: 10.0,
+            y: 116.0,
+            width: 80.0,
+            height: 20.0,
+        },
+    ];
+    widgets[0].label = "界".repeat(300);
+    while widgets.len() < 70 {
+        let id = widgets.len() as u32;
+        widgets.push(ScreenWidget {
+            id,
+            kind: K::Button,
+            label: "x".repeat(300),
+            enabled: true,
+            selected: false,
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+        });
+    }
+    Snapshot {
+        screen: Some(ScreenSnapshot {
+            id: "paused".into(),
+            title: "Game Menu".repeat(40),
+            widgets,
+        }),
+        ..Snapshot::default()
+    }
+}
+
+fn chat_lines(out: &[Output]) -> Vec<&str> {
+    out.iter()
+        .filter_map(|o| match o {
+            Output::Chat { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn screens_observe_clickable_model_and_queue_bounded_mutations() {
+    let mut mods = load("horizon_mods_test_ui_guest.hmod");
+    mods.set_snapshot(Snapshot::default());
+    assert!(mods.command("screens_info"));
+    assert_eq!(chat_lines(&mods.drain()), ["no screen"]);
+    mods.set_snapshot(screens_snapshot());
+    assert!(mods.command("screens_info"));
+    let out = mods.drain();
+    assert_eq!(
+        chat_lines(&out),
+        ["screen paused title-len 256 widgets 64 first button len 256 enabled true selected false xy 10 20 200 20 last-len 256"]
+    );
+    // Enabled button, row and tab queue clicks; slider, disabled and unknown do not.
+    assert!(mods.command("screens_press 0"));
+    let out = mods.drain();
+    assert_eq!(
+        out,
+        [
+            Output::ScreenPress {
+                mod_id: "test_ui_guest".into(),
+                screen: "paused".into(),
+                widget: 0
+            },
+            Output::Chat {
+                name: "Test UI Guest".into(),
+                text: "press 0 true".into()
+            }
+        ]
+    );
+    for id in [1, 2, 99] {
+        assert!(mods.command(&format!("screens_press {id}")));
+        let out = mods.drain();
+        assert!(
+            !out.iter().any(|o| matches!(o, Output::ScreenPress { .. })),
+            "{id}: {out:?}"
+        );
+        assert_eq!(chat_lines(&out), [format!("press {id} false").as_str()]);
+    }
+    for id in [3, 4] {
+        assert!(mods.command(&format!("screens_press {id}")));
+        let out = mods.drain();
+        assert!(out.iter().any(|o| matches!(o, Output::ScreenPress { widget, .. } if *widget == id)));
+    }
+    assert!(mods.command("screens_close"));
+    let out = mods.drain();
+    assert_eq!(
+        out,
+        [
+            Output::ScreenClose {
+                mod_id: "test_ui_guest".into(),
+                screen: "paused".into()
+            },
+            Output::Chat {
+                name: "Test UI Guest".into(),
+                text: "close true".into()
+            }
+        ]
+    );
+    // Budget: 16 shared press/close calls per hook call, reset on the next.
+    assert!(mods.command("screens_many"));
+    let out = mods.drain();
+    assert_eq!(chat_lines(&out), ["many 16 close false"]);
+    assert_eq!(
+        out.iter()
+            .filter(|o| matches!(o, Output::ScreenPress { .. }))
+            .count(),
+        16
+    );
+    assert!(mods.command("screens_many"));
+    let out = mods.drain();
+    assert_eq!(chat_lines(&out), ["many 16 close false"]);
+}
+
+#[test]
+fn screens_trap_discards_queued_press_and_stops_only_that_mod() {
+    let mut mods = load("horizon_mods_test_ui_guest.hmod");
+    mods.set_snapshot(screens_snapshot());
+    assert!(mods.command("screens_trap"));
+    let out = mods.drain();
+    assert!(out.iter().any(|o| matches!(o, Output::Stopped { reason, .. } if reason == "it crashed (a panic)")), "{out:?}");
+    assert!(!out.iter().any(|o| matches!(o, Output::ScreenPress { .. })), "{out:?}");
+    assert!(!out.iter().any(|o| matches!(o, Output::Chat { .. })), "{out:?}");
+    assert!(matches!(&mods.entries()[0].status, Status::Failed(_)));
+    assert!(mods.drain().is_empty());
+}
+
+#[test]
+fn screens_capability_is_required_and_old_ui_mods_keep_working() {
+    let package = Package::read(&mods_dir().join("horizon_mods_test_ui_guest.hmod")).unwrap();
+    let dir = std::env::temp_dir().join(format!("horizon-screens-cap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let denied = dir.join("denied.hmod");
+    let manifest = UI_MANIFEST.replace(", \"screens\"]", "]");
+    assert_eq!(manifest.matches("screens").count(), 0);
+    std::fs::write(
+        &denied,
+        Package::write(&manifest, package.wasm.as_ref().unwrap()).unwrap(),
+    )
+    .unwrap();
+    let mods = Mods::load(&[denied], |_| true, |_| false);
+    assert!(
+        matches!(&mods.entries()[0].status, Status::Failed(why) if why.contains("capability screens")),
+        "{:?}",
+        mods.entries()[0].status
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+
+    let mut legacy = load("legacy_ui.hmod");
+    assert_eq!(legacy.entries()[0].status, Status::Running);
+    assert!(legacy.command("ui_screen"));
+    assert_eq!(legacy.drain(), [Output::OpenScreen { owner: 0 }]);
+    legacy.ui_closed(0);
+    assert!(legacy.drain().iter().any(|o| matches!(o, Output::Chat { text, .. } if text == "closed")));
 }
 
 #[test]
@@ -3893,10 +4102,10 @@ fn api25_touch_context_crosses_the_sandbox_and_imports_require_input() {
             .iter()
             .any(|f| f == "input.set-touch-button-context")
     );
-    // The shared UI world now carries API 72 browser extensions too.
+    // The shared UI world now carries API 83 screens too.
     assert_eq!(
         horizon_mods::api_level::needed(functions.iter().map(String::as_str)).0,
-        72
+        83
     );
     let manifest = horizon_mods::Manifest::parse(&UI_MANIFEST.replace("\"input\", ", "")).unwrap();
     assert!(

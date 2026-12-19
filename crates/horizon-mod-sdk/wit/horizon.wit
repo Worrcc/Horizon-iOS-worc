@@ -559,6 +559,68 @@ interface ui-events {
     screen-key: func(key: string, down: bool);
 }
 
+/// API level 83. Capability `screens` (experimental: also list it in
+/// `experimental`): a shared, bounded model of the vanilla screen that is
+/// open, for observing its labelled widgets and pressing or closing it.
+/// Client mods only. Mod-owned screens, settings pages and canvas screens
+/// remain under `ui` and `canvas`.
+interface screens {
+    /// What kind of widget it is.
+    enum widget-kind {
+        /// A button; pressing it clicks it.
+        button,
+        /// A slider (not pressed by `press`).
+        slider,
+        /// A text field.
+        field,
+        /// A clickable list row.
+        row,
+        /// An inventory slot.
+        slot,
+        /// A tab; `selected` says whether it is the current one.
+        tab,
+    }
+    /// One labelled widget drawn by the open screen.
+    record widget {
+        /// Index in the screen's widget list; pass to `press`.
+        id: u32,
+        /// Its kind.
+        kind: widget-kind,
+        /// Its visible label, up to 256 characters.
+        label: string,
+        /// Whether it can be used now.
+        enabled: bool,
+        /// True for the selected tab, otherwise false.
+        selected: bool,
+        /// Its rectangle in GUI pixels from the window's top left.
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+    }
+    /// The open vanilla screen.
+    record screen {
+        /// The same id native screen hooks see (`paused`, `options`,
+        /// `inventory`, `creative`, ...), up to 64 characters.
+        id: string,
+        /// Its title, up to 256 characters.
+        title: string,
+        /// Its labelled widgets, at most 64, in draw order.
+        widgets: list<widget>,
+    }
+    /// The open vanilla screen, or none while playing, on the title screen,
+    /// in a mod screen, or on a screen the model does not cover.
+    current: func() -> option<screen>;
+    /// Press the widget `id` of the open screen: true when it is an enabled
+    /// button, row or tab and the press was queued. At most 16 presses and
+    /// closes are queued per hook call. False on another screen, an unknown
+    /// or non-clickable widget, or after the limit.
+    press: func(id: u32) -> bool;
+    /// Close the open vanilla screen, as Escape does: true when the close
+    /// was queued. At most 16 presses and closes are queued per hook call.
+    close: func() -> bool;
+}
+
 /// API level 22. Capability `container` (experimental: also list it in
 /// `experimental`): inspect and click the open survival/container screen.
 /// Creative inventory is excluded. Calls are synchronous: state after click
@@ -4286,6 +4348,8 @@ world horizon-ui-mod {
     import browser;
     import browser-ext;
     import canvas;
+    /// API 83: optional vanilla-screen model and mutation.
+    import screens;
     import client-world;
     export ui-events;
     import container;
@@ -4441,6 +4505,11 @@ world lifecycle-host {
 world ui-host {
     import ui;
     export ui-events;
+}
+
+/// API 83: the game's side of capability `screens` (imports only).
+world screens-host {
+    import screens;
 }
 
 /// The game's optional recipe browser notification export.

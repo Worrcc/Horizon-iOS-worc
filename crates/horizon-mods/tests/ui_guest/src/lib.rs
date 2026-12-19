@@ -21,6 +21,7 @@ use horizon_mod_sdk::{
     input::{self, Event},
     recipes,
     render::{self, FillShape, ItemShape, Point, QuadShape, Rect, Shape, SpriteShape, TextShape},
+    screens,
     ui::{self, ItemWidget, ListWidget, Screen, TextWidget, Widget},
 };
 
@@ -124,6 +125,11 @@ impl Mod for Guest {
             "chat_open",
             "ui_settings",
             "ui_close",
+            "screens_info",
+            "screens_press",
+            "screens_close",
+            "screens_many",
+            "screens_trap",
             "render_hud",
             "world_lines",
             "touch_button",
@@ -466,6 +472,60 @@ impl Mod for Guest {
             "chat_open" => chat::open(args),
             "ui_settings" => ui::set_settings(&widgets()),
             "ui_close" => ui::close_screen(),
+            "screens_info" => match screens::current() {
+                Some(s) => {
+                    let kind = |k: &screens::WidgetKind| match k {
+                        screens::WidgetKind::Button => "button",
+                        screens::WidgetKind::Slider => "slider",
+                        screens::WidgetKind::Field => "field",
+                        screens::WidgetKind::Row => "row",
+                        screens::WidgetKind::Slot => "slot",
+                        screens::WidgetKind::Tab => "tab",
+                    };
+                    let first = s.widgets.first();
+                    let last = s.widgets.last();
+                    chat::show(&format!(
+                        "screen {} title-len {} widgets {} first {} len {} enabled {} selected {} xy {} {} {} {} last-len {}",
+                        s.id,
+                        s.title.chars().count(),
+                        s.widgets.len(),
+                        first.map_or("-", |w| kind(&w.kind)),
+                        first.map_or(0, |w| w.label.chars().count()),
+                        first.is_some_and(|w| w.enabled),
+                        first.is_some_and(|w| w.selected),
+                        first.map_or(0.0, |w| w.x),
+                        first.map_or(0.0, |w| w.y),
+                        first.map_or(0.0, |w| w.width),
+                        first.map_or(0.0, |w| w.height),
+                        last.map_or(0, |w| w.label.chars().count()),
+                    ));
+                }
+                None => chat::show("no screen"),
+            },
+            "screens_press" => {
+                let id = args.parse().unwrap_or(0);
+                let ok = screens::press(id);
+                chat::show(&format!("press {id} {ok}"));
+            }
+            "screens_close" => {
+                let ok = screens::close();
+                chat::show(&format!("close {ok}"));
+            }
+            "screens_many" => {
+                let mut ok = 0;
+                for _ in 0..17 {
+                    if screens::press(0) {
+                        ok += 1;
+                    }
+                }
+                let close = screens::close();
+                chat::show(&format!("many {ok} close {close}"));
+            }
+            "screens_trap" => {
+                let _ = screens::press(0);
+                chat::show("screens trap output");
+                panic!("screens test trap");
+            }
             "render_hud" => render::set_hud(&shapes()),
             "render_clear" => render::set_hud(&[]),
             // An FPS-counter-like box: as wide as its text plus 4.

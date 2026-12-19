@@ -51,6 +51,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `entity-ai` | [`entity-ai`](#entity-ai) | add its own creatures and run their AI goals on the server |
 | `registries-edit` | [`registries-edit`](#registries-edit) | add its own registry ids and change tag membership at runtime |
 | `wearables` | [`wearables`](#wearables) | register extra equipment slots and move your items into and out of them |
+| `screens` | [`screens`](#screens) | see the buttons and widgets of your open game screen, press them or close it |
 
 ## World `hud-host`
 
@@ -182,21 +183,21 @@ API 68 opt-in block tick hooks, separate from the legacy server world.
 
 A mod with widgets (capability `ui`): the SDK builds every mod against this world. Mods built for `horizon-mod` alone (no `ui-events` export) still load and simply hear nothing of their widgets.
 
-- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `screens`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `http`, `log`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
 
 ## World `horizon-browser-mod`
 
 API 72 adds the optional recipe-panel notification; older UI components still instantiate.
 
-- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `screens`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `http`, `log`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `browser-events`, `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
 
 ## World `audio-mod`
 
 API 75: adds the optional client audio mix import. Older UI components still instantiate.
 
-- Imports (what the game offers): `audio-mix`, `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Imports (what the game offers): `audio-mix`, `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `screens`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `http`, `log`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `browser-events`, `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
 
 ## World `server-lifecycle-mod`
@@ -273,6 +274,13 @@ The game's side of `horizon-ui-mod` beyond `horizon-mod`.
 
 - Imports (what the game offers): `ui`
 - Exports (what the mod provides): `ui-events`
+
+## World `screens-host`
+
+API 83: the game's side of capability `screens` (imports only).
+
+- Imports (what the game offers): `screens`
+- Exports (what the mod provides): none
 
 ## World `browser-events-host`
 
@@ -877,6 +885,57 @@ API level 18: pointer action on the mod's canvas screen.
 | `pointer` | `func(kind: pointer-kind, x: f32, y: f32, button: u32)` | GUI pixels from the window top left; buttons 0 left, 1 right, 2 middle. Drag is movement with a button held. Missing exports are ignored. |
 | `scroll` | `func(x: f32, y: f32, steps: f32)` | Wheel at GUI coordinates; positive steps away from the player. |
 | `screen-key` | `func(key: string, down: bool)` | A key.keyboard.* key pressed or released on the canvas screen. Escape closes the screen instead. Missing exports are ignored. |
+
+## `screens`
+
+Access: capability `screens`.
+
+API level 83. Capability `screens` (experimental: also list it in `experimental`): a shared, bounded model of the vanilla screen that is open, for observing its labelled widgets and pressing or closing it. Client mods only. Mod-owned screens, settings pages and canvas screens remain under `ui` and `canvas`.
+
+### enum `widget-kind`
+
+What kind of widget it is.
+
+| Case | |
+| --- | --- |
+| `button` | A button; pressing it clicks it. |
+| `slider` | A slider (not pressed by `press`). |
+| `field` | A text field. |
+| `row` | A clickable list row. |
+| `slot` | An inventory slot. |
+| `tab` | A tab; `selected` says whether it is the current one. |
+
+### record `widget`
+
+One labelled widget drawn by the open screen.
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `u32` | Index in the screen's widget list; pass to `press`. |
+| `kind` | `widget-kind` | Its kind. |
+| `label` | `string` | Its visible label, up to 256 characters. |
+| `enabled` | `bool` | Whether it can be used now. |
+| `selected` | `bool` | True for the selected tab, otherwise false. |
+| `x` | `f32` | Its rectangle in GUI pixels from the window's top left. |
+| `y` | `f32` |  |
+| `width` | `f32` |  |
+| `height` | `f32` |  |
+
+### record `screen`
+
+The open vanilla screen.
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `string` | The same id native screen hooks see (`paused`, `options`, `inventory`, `creative`, ...), up to 64 characters. |
+| `title` | `string` | Its title, up to 256 characters. |
+| `widgets` | `list<widget>` | Its labelled widgets, at most 64, in draw order. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `current` | `func() -> option<screen>` | The open vanilla screen, or none while playing, on the title screen, in a mod screen, or on a screen the model does not cover. |
+| `press` | `func(id: u32) -> bool` | Press the widget `id` of the open screen: true when it is an enabled button, row or tab and the press was queued. At most 16 presses and closes are queued per hook call. False on another screen, an unknown or non-clickable widget, or after the limit. |
+| `close` | `func() -> bool` | Close the open vanilla screen, as Escape does: true when the close was queued. At most 16 presses and closes are queued per hook call. |
 
 ## `container`
 

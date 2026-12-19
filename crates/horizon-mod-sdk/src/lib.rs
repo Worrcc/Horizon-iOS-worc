@@ -124,6 +124,9 @@
 //! request headers, bounded redirects on declared HTTPS hosts, and host-controlled TLS
 //! options (extra roots, client certificate and minimum version) without disabling
 //! certificate verification.
+//! Level 83 adds [`screens`] (experimental capability `screens`, client mods): a shared,
+//! bounded model of the open vanilla screen and calls to press its clickable widgets or
+//! close it, without exposing engine pointers or arbitrary input.
 
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
@@ -395,7 +398,7 @@ pub use exports::horizon::mods::tooltip_events::{
 pub use exports::horizon::mods::ui_events::{Guest as __UiEventsGuest, PointerKind};
 pub use horizon::mods::{
     atmosphere, browser, browser_ext, canvas, channel, chat, client_fx, client_world, command,
-    container, game, http, hud, input, log, recipes, render, storage, ui,
+    container, game, http, hud, input, log, recipes, render, screens, storage, ui,
 };
 
 mod audio_bindings {

@@ -163,7 +163,7 @@ impl Game<'_> {
         self.mods.mods.wheel(steps)
     }
     /// Playing, with nothing over the world: mods' keys and zoom apply.
-    fn mod_playing(&self) -> bool {
+    pub(super) fn mod_playing(&self) -> bool {
         self.screen == Screen::Playing
             && self.title.is_none()
             && self.sign_edit.is_none()
