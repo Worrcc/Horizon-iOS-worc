@@ -86,6 +86,11 @@ pub(super) struct ServerCallbacks {
     pub advancement_added: Option<TypedFunc<(String, String, Vec<String>), (bool,)>>,
     pub team_changed: Option<TypedFunc<(Team, String, Vec<String>, bool), (bool,)>>,
     pub score_changed: Option<TypedFunc<(String, String, Option<String>, Option<i32>), ()>>,
+    /// API 68: separate optional `server-block-ticks-events` export.
+    pub block_tick_scheduled: Option<TypedFunc<((String, i32, i32, i32), String, u64), ()>>,
+    pub block_tick_random: Option<TypedFunc<(String, i32, i32, i32, String), ()>>,
+    pub block_tick_neighbour: Option<TypedFunc<(String, i32, i32, i32, String, String), ()>>,
+    pub block_tick_ticked: Option<TypedFunc<(String, i32, i32, i32, String, u32), ()>>,
 }
 impl ServerCallbacks {
     pub fn new(store: &mut Store<State>, instance: &Instance) -> wasmtime::Result<Self> {
@@ -109,6 +114,24 @@ impl ServerCallbacks {
             .get_export_index(&mut *store, None, "horizon:mods/net-events@0.1.0")
             .and_then(|net| instance.get_export_index(&mut *store, Some(&net), "net-message"))
             .and_then(|i| instance.get_typed_func(&mut *store, i).ok());
+        let ticks_interface = instance.get_export_index(
+            &mut *store,
+            None,
+            "horizon:mods/server-block-ticks-events@0.1.0",
+        );
+        macro_rules! tick_callback {
+            ($name:literal) => {
+                ticks_interface
+                    .and_then(|interface| {
+                        instance.get_export_index(&mut *store, Some(&interface), $name)
+                    })
+                    .and_then(|i| instance.get_typed_func(&mut *store, i).ok())
+            };
+        }
+        let block_tick_scheduled = tick_callback!("scheduled");
+        let block_tick_random = tick_callback!("random");
+        let block_tick_neighbour = tick_callback!("neighbour");
+        let block_tick_ticked = tick_callback!("ticked");
         Ok(Self {
             player_logging_in: get!("player-logging-in"),
             player_changed_dimension: get!("player-changed-dimension"),
@@ -176,6 +199,10 @@ impl ServerCallbacks {
             advancement_added: None,
             team_changed: None,
             score_changed: None,
+            block_tick_scheduled,
+            block_tick_random,
+            block_tick_neighbour,
+            block_tick_ticked,
         })
     }
     /// API 68: bind the optional `server-state-events` exports only for a

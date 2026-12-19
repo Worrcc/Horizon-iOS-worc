@@ -1,7 +1,7 @@
 //! Client port contract checks; no reload callback exists to exercise.
 use horizon_mods::{
-    AtmosphereScene, EyeMedium, ItemInfo, Mods, Output, Package, RawResponse, Snapshot, Status,
-    manifest::componentize, set_http_fetcher,
+    AtmosphereScene, EyeMedium, HttpRequest, ItemInfo, Mods, Output, Package, RawResponse,
+    Snapshot, Status, manifest::componentize, set_http_fetcher, set_http_request_fetcher,
 };
 use std::{
     collections::HashSet,
@@ -338,7 +338,7 @@ fn variant(name: &str, core: &[u8]) -> PathBuf {
     let path = target().join(format!("horizon-mod/{name}.hmod"));
     std::fs::write(
         &path,
-        Package::write(&manifest, &componentize(core).unwrap()).unwrap(),
+        Package::write(&manifest, &componentize(&core).unwrap()).unwrap(),
     )
     .unwrap();
     path
@@ -377,7 +377,77 @@ fn fixture_http_response(url: &str) -> Option<RawResponse> {
         status: 200,
         gzip: false,
         wire: b"fixture body".to_vec(),
+        location: None,
     })
+}
+
+fn fixture_http_request(request: &HttpRequest) -> Option<RawResponse> {
+    match request.url.as_str() {
+        "https://example.com/result" => Some(RawResponse {
+            status: 200,
+            gzip: false,
+            wire: b"fixture body".to_vec(),
+            location: None,
+        }),
+        "https://example.com/chunk" => Some(RawResponse {
+            status: 200,
+            gzip: false,
+            wire: b"chunk body".to_vec(),
+            location: None,
+        }),
+        "https://example.com/method" if request.method == "PATCH" => Some(RawResponse {
+            status: 307,
+            gzip: false,
+            wire: Vec::new(),
+            location: Some("/method-final".to_owned()),
+        }),
+        "https://example.com/method-final" => {
+            let auth = request
+                .headers
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case("authorization"))
+                .map(|(_, v)| v.as_str())
+                .unwrap_or("");
+            let agent = request
+                .headers
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case("user-agent"))
+                .map(|(_, v)| v.as_str())
+                .unwrap_or("");
+            Some(RawResponse {
+                status: 200,
+                gzip: false,
+                wire: format!(
+                    "{}|{}|{}|{}",
+                    request.method,
+                    auth,
+                    agent,
+                    String::from_utf8_lossy(request.body.as_deref().unwrap_or_default())
+                )
+                .into_bytes(),
+                location: None,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn fixture_chunk_request(request: &HttpRequest) -> Option<RawResponse> {
+    match request.url.as_str() {
+        "https://example.com/chunk" => Some(RawResponse {
+            status: 200,
+            gzip: false,
+            wire: b"chunk body".to_vec(),
+            location: None,
+        }),
+        "https://example.com/result" => Some(RawResponse {
+            status: 200,
+            gzip: false,
+            wire: b"fixture body".to_vec(),
+            location: None,
+        }),
+        _ => None,
+    }
 }
 
 #[test]
@@ -463,6 +533,134 @@ fn http_response_trap_stops_mod_and_discards_callback_output() {
             .any(|item| matches!(item, Output::Stopped { .. }))
     );
     assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+}
+
+#[test]
+fn http_chunk_fetch_streams_and_read_returns_the_slice() {
+    let _guard = HTTP_TEST_LOCK.lock().unwrap();
+    set_http_fetcher(None);
+    set_http_request_fetcher(Some(fixture_chunk_request));
+    let mut mods = load(fixture());
+    assert!(mods.command("client_http_chunk"));
+    let responses = (0..200)
+        .find_map(|tick| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            mods.tick(tick);
+            let output = mods.drain();
+            let chats: Vec<_> = output
+                .into_iter()
+                .map(|item| match item {
+                    Output::Chat { text, .. } => text,
+                    other => panic!("unexpected HTTP output: {other:?}"),
+                })
+                .collect();
+            (!chats.is_empty()).then_some(chats)
+        })
+        .expect("chunk callback ran");
+    set_http_request_fetcher(None);
+    assert_eq!(responses.len(), 1);
+    assert!(responses[0].starts_with("chunk 1 0 10 true "));
+    assert!(responses[0].contains("chunk body"));
+    assert_eq!(mods.entries()[0].status, Status::Running);
+}
+
+#[test]
+fn http_chunk_trap_stops_mod_and_discards_chunk_output() {
+    let _guard = HTTP_TEST_LOCK.lock().unwrap();
+    set_http_fetcher(None);
+    set_http_request_fetcher(Some(fixture_chunk_request));
+    let mut mods = load(fixture());
+    assert!(mods.command("client_http_chunk_trap"));
+    let mut outputs = Vec::new();
+    for tick in 0..200 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        mods.tick(tick);
+        outputs.extend(mods.drain());
+        if mods.entries()[0].status != Status::Running {
+            break;
+        }
+    }
+    set_http_request_fetcher(None);
+    assert!(
+        !outputs
+            .iter()
+            .any(|item| matches!(item, Output::Chat { .. }))
+    );
+    assert!(
+        outputs
+            .iter()
+            .any(|item| matches!(item, Output::Stopped { .. }))
+    );
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+}
+
+#[test]
+fn http_send_applies_method_headers_redirects_and_tls_options() {
+    let _guard = HTTP_TEST_LOCK.lock().unwrap();
+    set_http_fetcher(None);
+    set_http_request_fetcher(Some(fixture_http_request));
+    let mut mods = load(fixture());
+    assert!(mods.command("client_http_send"));
+    let response = (0..200)
+        .find_map(|tick| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            mods.tick(tick);
+            mods.drain().into_iter().find_map(|item| match item {
+                Output::Chat { text, .. } => Some(text),
+                other => panic!("unexpected HTTP output: {other:?}"),
+            })
+        })
+        .expect("send callback ran");
+    set_http_request_fetcher(None);
+    assert!(response.contains("chunk 1 0 "));
+    assert!(
+        response.contains("PATCH|Bearer guest|guest-agent|payload"),
+        "{response}"
+    );
+    assert_eq!(mods.entries()[0].status, Status::Running);
+}
+
+#[test]
+fn http_send_invalid_tls_options_fail_without_network() {
+    let _guard = HTTP_TEST_LOCK.lock().unwrap();
+    set_http_fetcher(None);
+    set_http_request_fetcher(Some(fixture_http_request));
+    let mut mods = load(fixture());
+    assert_eq!(
+        chat(&mut mods, "client_http_send_bad_tls"),
+        ["send error HttpError::TlsFailed"]
+    );
+    for tick in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        mods.tick(tick);
+        assert!(mods.drain().is_empty());
+    }
+    set_http_request_fetcher(None);
+    assert_eq!(mods.entries()[0].status, Status::Running);
+}
+
+#[test]
+fn http_capability_is_required_for_guest_calls() {
+    let _guard = HTTP_TEST_LOCK.lock().unwrap();
+    fixture();
+    let core = std::fs::read(target().join("wasm32-unknown-unknown/release/client.wasm")).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/ports/client");
+    let manifest = std::fs::read_to_string(root.join("horizon-mod.toml")).unwrap();
+    let manifest = manifest
+        .replace(", \"http\"", "")
+        .replace("http-hosts = [\"example.com\"]\n", "");
+    let path = target().join("horizon-mod/client-no-http-cap.hmod");
+    std::fs::write(
+        &path,
+        Package::write(&manifest, &componentize(&core).unwrap()).unwrap(),
+    )
+    .unwrap();
+    let mods = Mods::load(&[path], |_| true, |_| false);
+    assert_eq!(mods.entries().len(), 1);
+    assert_eq!(
+        mods.entries()[0].status,
+        Status::Failed("uses capability http, missing from horizon-mod.toml".into())
+    );
 }
 
 fn leb(mut n: usize, out: &mut Vec<u8>) {

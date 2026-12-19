@@ -1,0 +1,8 @@
+id = "server_block_ticks68"
+name = "Server block ticks 68"
+version = "0.1.0"
+description = "API 68 server block tick watches, events and rescheduling"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-block-ticks"]
+experimental = ["players", "server-block-ticks"]

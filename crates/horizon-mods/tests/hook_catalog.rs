@@ -302,9 +302,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 81);
+    assert_eq!(c.reviewed_api_level, 82);
     assert_eq!(
-        LEVEL, 81,
+        LEVEL, 82,
         "API level moved: review the next batch's catalog scope"
     );
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
@@ -322,6 +322,11 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     assert_eq!(level_of("wearables.equip"), Some(80));
     assert_eq!(level_of("messaging-ext.set-schema-version"), Some(81));
     assert_eq!(level_of("messaging-ext-events.raw"), Some(81));
+    assert_eq!(level_of("http.send"), Some(82));
+    let http = c.rows.iter().find(|r| r.id == "shared-http").unwrap();
+    assert_eq!(http.api_floor, 82);
+    assert_eq!(http.status, "supported");
+    assert_eq!(http.test.state, "verified");
     let fx = c.rows.iter().find(|r| r.id == "client-fx").unwrap();
     assert_eq!(fx.api_floor, 76);
     assert_eq!(fx.status, "partial");
@@ -343,7 +348,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("client-chat", 66),
         ("client-hud", 66),
         ("shared-messaging", 81),
-        ("shared-http", 67),
+        ("shared-http", 82),
         ("server-state", 68),
         ("server-use", 68),
         ("server-block-ticks", 68),
@@ -500,18 +505,32 @@ fn server_block_ticks_are_an_additive_world_for_legacy_components() {
 }
 
 #[test]
-fn server_block_ticks_catalog_names_unimplemented_runtime_behaviour() {
+fn server_block_ticks_catalog_has_behavioural_coverage() {
     let c = catalog();
     let row = c
         .rows
         .iter()
         .find(|r| r.id == "server-block-ticks")
         .unwrap();
-    assert_eq!(row.status, "partial");
-    assert!(row.residual.contains("event budgets"));
-    assert!(row.residual.contains("trap isolation/rollback"));
-    assert!(row.residual.contains("not integrated with the vanilla scheduler"));
-    assert_eq!(row.test.state, "partial");
+    assert_eq!(row.status, "supported");
+    assert_eq!(row.test.state, "verified");
+    assert!(row.residual.is_empty());
+    assert_eq!(
+        row.fixture.as_deref(),
+        Some("fixtures/ports/server-block-ticks")
+    );
+    assert!(
+        row.test
+            .refs
+            .iter()
+            .any(|t| t.contains("server_block_ticks68.rs::all_four_events"))
+    );
+    assert!(
+        row.test
+            .refs
+            .iter()
+            .any(|t| t.contains("server_block_ticks68.rs::reschedule_shortens"))
+    );
 }
 
 #[test]

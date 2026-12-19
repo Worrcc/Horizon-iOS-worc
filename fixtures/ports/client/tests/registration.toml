@@ -1,5 +1,10 @@
 [[step]]
-expect.commands = ["client_context", "client_button", "client_remove", "client_poll", "client_focus", "client_focus_trap"]
+expect.commands = [
+    "client_context", "client_button", "client_remove", "client_poll", "client_touch_active",
+    "client_focus", "client_focus_trap", "client_audio_mix", "client_audio_trap",
+    "client_http", "client_http_trap", "client_http_chunk", "client_http_chunk_trap",
+    "client_http_send", "client_http_send_bad_tls",
+]
 
 [[step]]
 command = "client_context"

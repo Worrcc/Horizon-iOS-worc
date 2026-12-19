@@ -298,6 +298,8 @@ pub(super) mod run {
         world_root: std::path::PathBuf,
         res: std::sync::Arc<crate::game::Resources>,
         air: horizon_world::registry::BlockStateId,
+        /// API 68: pending block tick due times of the lent level.
+        block_tick_dues: std::collections::HashMap<(String, (i32, i32, i32)), u64>,
     }
     impl WorldView for LentWorld {
         fn block_data(
@@ -404,6 +406,11 @@ pub(super) mod run {
             } else {
                 Err(format!("no structure template {id}"))
             }
+        }
+        fn pending_block_tick(&self, dimension: &str, x: i32, y: i32, z: i32) -> Option<u64> {
+            self.block_tick_dues
+                .get(&(dimension.to_owned(), (x, y, z)))
+                .copied()
         }
         fn block(&self, dimension: &str, x: i32, y: i32, z: i32) -> Option<String> {
             let (_, chunks) = self.dims.iter().find(|(d, _)| *d == dimension)?;
@@ -1260,9 +1267,11 @@ pub(super) mod run {
                     mods.close_menu_lease(&lease);
                 }
                 mods.flush_behaviour_ticks();
+                mods.flush_server_block_ticks();
                 mods.server_tick(tick);
             });
             self.return_world();
+            self.apply_server_block_tick_reschedules();
             self.return_mod_inventories(None);
             self.mods.players = players;
             self.show_mod_output();
@@ -1360,6 +1369,18 @@ pub(super) mod run {
                 world_root: self.world_root.clone(),
                 res: self.res.clone(),
                 air: self.world.air,
+                block_tick_dues: {
+                    let dimension = self.dim.id().to_owned();
+                    self.block_ticks
+                        .pending_block_ticks()
+                        .map(|(pos, due)| {
+                            (
+                                (dimension.clone(), (pos.x, pos.y, pos.z)),
+                                due.max(0) as u64,
+                            )
+                        })
+                        .collect()
+                },
             }));
         }
 
@@ -3161,6 +3182,7 @@ impl super::GameLevel<'_> {
         let Some(s) = self.registry.state(state) else {
             return;
         };
+        let state_string = run::state_string(self.registry, state);
         if self.behaviour_mods.wants_behaviour(family, &s.name) {
             self.behaviour_mods.observe_behaviour_block(
                 family,
@@ -3171,10 +3193,86 @@ impl super::GameLevel<'_> {
                     y: pos.y,
                     z: pos.z,
                 },
-                &run::state_string(self.registry, state),
+                &state_string,
                 from,
             );
         }
+        let dimension = run::dimension_id(dimension).to_owned();
+        let event = match family {
+            horizon_mods::BehaviourFamily::Neighbour => horizon_mods::BlockTickEvent::Neighbour {
+                dimension,
+                x: pos.x,
+                y: pos.y,
+                z: pos.z,
+                state: state_string,
+                from: from.to_owned(),
+            },
+            horizon_mods::BehaviourFamily::Random => horizon_mods::BlockTickEvent::Random {
+                dimension,
+                x: pos.x,
+                y: pos.y,
+                z: pos.z,
+                state: state_string,
+            },
+            _ => return,
+        };
+        if self
+            .behaviour_mods
+            .wants_server_block_tick(event.kind(), event.state())
+        {
+            self.behaviour_mods
+                .observe_server_block_tick(self.behaviour_tick, event);
+        }
+    }
+    pub(in crate::game) fn observe_wasm_scheduled_tick(
+        &self,
+        pos: horizon_core::position::BlockPos,
+        state: horizon_world::registry::BlockStateId,
+        due: i64,
+    ) {
+        let state = run::state_string(self.registry, state);
+        if !self
+            .behaviour_mods
+            .wants_server_block_tick(horizon_mods::BlockTickKind::Scheduled, &state)
+        {
+            return;
+        }
+        self.behaviour_mods.observe_server_block_tick(
+            self.behaviour_tick,
+            horizon_mods::BlockTickEvent::Scheduled {
+                dimension: run::dimension_id(self.dimension).to_owned(),
+                x: pos.x,
+                y: pos.y,
+                z: pos.z,
+                state,
+                due: due.max(0) as u64,
+            },
+        );
+    }
+    pub(in crate::game) fn observe_wasm_ticked_tick(
+        &self,
+        pos: horizon_core::position::BlockPos,
+        state: horizon_world::registry::BlockStateId,
+        late: u32,
+    ) {
+        let state = run::state_string(self.registry, state);
+        if !self
+            .behaviour_mods
+            .wants_server_block_tick(horizon_mods::BlockTickKind::Ticked, &state)
+        {
+            return;
+        }
+        self.behaviour_mods.observe_server_block_tick(
+            self.behaviour_tick,
+            horizon_mods::BlockTickEvent::Ticked {
+                dimension: run::dimension_id(self.dimension).to_owned(),
+                x: pos.x,
+                y: pos.y,
+                z: pos.z,
+                state,
+                late,
+            },
+        );
     }
 }
 
@@ -3306,6 +3404,27 @@ impl Game<'_> {
     }
     pub(super) fn clear_mod_behaviour_ticks(&mut self) {
         self.mods.mods.clear_behaviour_ticks();
+        self.mods.mods.clear_server_block_ticks();
+    }
+    /// API 68: apply validated shortening requests from successful mod calls
+    /// to the real vanilla scheduler. Requests for another dimension are
+    /// dropped; a trapped call already discarded its list.
+    pub(super) fn apply_server_block_tick_reschedules(&mut self) {
+        let requests = self.mods.mods.take_server_block_tick_reschedules();
+        if requests.is_empty() {
+            return;
+        }
+        let dimension = self.dim.id();
+        for request in requests {
+            if request.dimension != dimension {
+                continue;
+            }
+            let pos =
+                horizon_core::position::BlockPos::new(request.pos.x, request.pos.y, request.pos.z);
+            self.block_ticks
+                .blocks
+                .shorten_at(pos, request.due.min(i64::MAX as u64) as i64);
+        }
     }
 }
 

@@ -158,6 +158,18 @@ impl Ticks {
         };
         self.fluids.schedule(tick)
     }
+    /// API 68: shorten a pending block tick at `pos` to the absolute
+    /// `new_trigger` game time. Never adds a tick; false when none was
+    /// earlier than `new_trigger`.
+    pub fn shorten_block_tick(&mut self, pos: BlockPos, new_trigger: i64) -> bool {
+        self.blocks.shorten_at(pos, new_trigger)
+    }
+    pub fn pending_block_tick(&self, pos: BlockPos) -> Option<i64> {
+        self.blocks.pending_at(pos).map(|t| t.trigger_tick)
+    }
+    pub fn pending_block_ticks(&self) -> impl Iterator<Item = (BlockPos, i64)> + '_ {
+        self.blocks.pending_ticks().map(|t| (t.pos, t.trigger_tick))
+    }
     pub fn has_block_tick(&self, pos: BlockPos, block: BlockId) -> bool {
         self.blocks
             .has_scheduled(pos, TickTypeId(u32::from(block.0)))

@@ -1743,8 +1743,17 @@ impl Behaviours {
         while let Ok(Some(tick)) = ticks.blocks.next_tick() {
             let mut sim = self.sim(level, ticks);
             let state = sim.state(tick.pos);
-            if u32::from(self.block(state).0) == tick.kind.0 {
+            let ran = u32::from(self.block(state).0) == tick.kind.0;
+            if ran {
                 sim.tick_due_block(state, tick.pos);
+            }
+            drop(sim);
+            if ran {
+                let late = time
+                    .saturating_sub(tick.trigger_tick)
+                    .max(0)
+                    .min(i64::from(u32::MAX)) as u32;
+                level.observe_block_tick_ticked(tick.pos, state, late);
             }
         }
         let _ = ticks.blocks.finish_tick();
@@ -1820,10 +1829,20 @@ impl Behaviours {
             let Ok(Some(tick)) = ticks.blocks.next_tick() else {
                 return false;
             };
+            let time = level.game_time();
             let mut sim = self.sim(level, ticks);
             let state = sim.state(tick.pos);
-            if u32::from(self.block(state).0) == tick.kind.0 {
+            let ran = u32::from(self.block(state).0) == tick.kind.0;
+            if ran {
                 sim.tick_due_block(state, tick.pos);
+            }
+            drop(sim);
+            if ran {
+                let late = time
+                    .saturating_sub(tick.trigger_tick)
+                    .max(0)
+                    .min(i64::from(u32::MAX)) as u32;
+                level.observe_block_tick_ticked(tick.pos, state, late);
             }
         }
         true

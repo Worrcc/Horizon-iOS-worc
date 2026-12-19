@@ -165,9 +165,10 @@ pub enum Capability {
     LootTables,
     /// API 50: mob attribute values and the mod's own modifiers.
     EntityAttributes,
-    /// API 58 and 67: bounded HTTPS requests to the public hosts listed in
-    /// `http-hosts`, with asynchronous GET/POST/PUT and optional chunk delivery
-    /// (client mods; interface `http`, experimental).
+    /// API 57, 67 and 82: bounded HTTPS requests to the public hosts listed in
+    /// `http-hosts`, with asynchronous GET/POST/PUT, arbitrary methods, safe
+    /// redirects, validated headers, optional host-TLS options and chunk
+    /// delivery (client mods; interface `http`, experimental).
     Http,
 
     /// API 66: the player's own chat: send lines and commands as the player
@@ -427,7 +428,9 @@ impl Capability {
             Capability::EntityAttributes => {
                 "read creatures' attributes and change them with its own modifiers"
             }
-            Capability::Http => "fetch web pages from the hosts it lists",
+            Capability::Http => {
+                "fetch web pages from the hosts it lists, with its own request headers and TLS options"
+            }
 
             Capability::ClientChat => {
                 "send chat and commands as you, and read, hide or rewrite the messages you receive"
@@ -445,7 +448,7 @@ impl Capability {
                 "hear use, interaction and attack actions, and refuse use or attack"
             }
             Capability::ServerBlockTicks => {
-                "configure block tick watches and subscriptions; rescheduling is unavailable"
+                "watch blocks, receive server block tick events and shorten pending tick delays"
             }
             Capability::ClientFx => {
                 "show its own particles and play its own sounds and ambient loops"

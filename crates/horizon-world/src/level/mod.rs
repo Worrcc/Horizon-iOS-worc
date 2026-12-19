@@ -415,6 +415,12 @@ pub trait LevelAccess {
         _moved: bool,
     ) {
     }
+    /// API 68: observe a block tick accepted by the vanilla scheduler at
+    /// `pos`, with its absolute `due` game time. Default does nothing.
+    fn observe_block_tick_scheduled(&self, _pos: BlockPos, _state: BlockStateId, _due: i64) {}
+    /// API 68: observe a due scheduled block tick that ran at `pos`; `late`
+    /// is how many game ticks overdue it was. Default does nothing.
+    fn observe_block_tick_ticked(&self, _pos: BlockPos, _state: BlockStateId, _late: u32) {}
     /// `BlockState.randomTick` from `ServerLevel.tickChunk`, before the block
     /// handles it. The level may change the block (`Behaviours::set_block`
     /// with `ticks`); setting `handled` skips the block's own random tick. A

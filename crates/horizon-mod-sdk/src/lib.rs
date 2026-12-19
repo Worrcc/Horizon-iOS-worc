@@ -120,6 +120,10 @@
 //! cancellation. Enable SDK feature `messaging-ext-mod` to export the optional
 //! `messaging-ext-events` callbacks in new components; older components keep
 //! their existing imports and exports.
+//! Level 82 adds [`http::send`] (capability `http`): arbitrary HTTP methods, validated
+//! request headers, bounded redirects on declared HTTPS hosts, and host-controlled TLS
+//! options (extra roots, client certificate and minimum version) without disabling
+//! certificate verification.
 
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
@@ -358,7 +362,12 @@ pub use messaging_api::horizon::mods::messaging;
 pub use messaging_ext_api::exports::horizon::mods::messaging_ext_events::Guest as __MessagingExtEventsGuest;
 pub use messaging_ext_api::horizon::mods::messaging_ext;
 pub use server_block_ticks_api::exports::horizon::mods::server_block_ticks_events::Guest as __ServerBlockTicksEventsGuest;
-pub use server_block_ticks_api::horizon::mods::server_block_ticks;
+/// API 68 server block ticks: watch blocks, subscribe to callbacks and ask
+/// the vanilla scheduler to run a pending tick earlier. Callback delivery
+/// goes through [`server::ServerMod`]'s `block_tick_*` methods.
+pub mod server_block_ticks {
+    pub use super::server_block_ticks_api::horizon::mods::server_block_ticks::*;
+}
 
 pub use client_chat::{__ClientChatEventsGuest, ClientChatDecision, ClientChatMessage};
 pub use client_hud::__ClientHudEventsGuest;
@@ -1348,6 +1357,34 @@ pub mod server {
         fn messaging_action(&mut self, _packet: u64, _player: &str, _name: &str) -> bool {
             false
         }
+        /// API 68, capability `server-block-ticks`: a watched block tick was
+        /// accepted by the vanilla scheduler at `pos` with absolute `due`.
+        fn block_tick_scheduled(&mut self, _pos: BlockPos, _state: &str, _due: u64) {}
+        /// API 68: a watched block was considered for a random tick.
+        fn block_tick_random(&mut self, _dimension: &str, _x: i32, _y: i32, _z: i32, _state: &str) {
+        }
+        /// API 68: a watched block received a neighbour update.
+        fn block_tick_neighbour(
+            &mut self,
+            _dimension: &str,
+            _x: i32,
+            _y: i32,
+            _z: i32,
+            _state: &str,
+            _from: &str,
+        ) {
+        }
+        /// API 68: a watched scheduled block tick ran; `late` is overdue ticks.
+        fn block_tick_ticked(
+            &mut self,
+            _dimension: &str,
+            _x: i32,
+            _y: i32,
+            _z: i32,
+            _state: &str,
+            _late: u32,
+        ) {
+        }
         /// API 60: world capability and set-world-hooks opt-in.
         #[allow(clippy::too_many_arguments)]
         fn player_logging_in(&mut self, _name: &str, _address: &str) -> LoginDecision {
@@ -2297,13 +2334,51 @@ macro_rules! export_server_mod {
             }
             struct Export;
             $crate::__impl_server_mod_guest!($t, Export);
+            impl $crate::__ServerBlockTicksEventsGuest for Export {
+                fn scheduled(pos: (String, i32, i32, i32), state: String, due: u64) {
+                    let (dimension, x, y, z) = pos;
+                    let _ = &dimension;
+                    let _ = x;
+                    with(|m| {
+                        m.block_tick_scheduled($crate::server::BlockPos { x, y, z }, &state, due)
+                    });
+                }
+                fn random(dimension: String, x: i32, y: i32, z: i32, state: String) {
+                    with(|m| m.block_tick_random(&dimension, x, y, z, &state))
+                }
+                fn neighbour(
+                    dimension: String,
+                    x: i32,
+                    y: i32,
+                    z: i32,
+                    state: String,
+                    from: String,
+                ) {
+                    with(|m| m.block_tick_neighbour(&dimension, x, y, z, &state, &from))
+                }
+                fn ticked(
+                    dimension: String,
+                    x: i32,
+                    y: i32,
+                    z: i32,
+                    state: String,
+                    late: u32,
+                ) {
+                    with(|m| m.block_tick_ticked(&dimension, x, y, z, &state, late))
+                }
+            }
             #[cfg(target_arch = "wasm32")]
             $crate::server::__export_horizon_server_mod!(Export);
             #[cfg(target_arch = "wasm32")]
             $crate::messaging_api::__export_messaging_host!(Export);
             $crate::__export_messaging_ext_guest!(Export);
+            #[cfg(target_arch = "wasm32")]
+            $crate::server_block_ticks_api::__export_server_block_ticks_host!(Export);
             #[cfg(not(target_arch = "wasm32"))]
-            let _ = <Export as $crate::server::__Guest>::init;
+            let _ = (
+                <Export as $crate::server::__Guest>::init,
+                <Export as $crate::__ServerBlockTicksEventsGuest>::scheduled,
+            );
         };
     };
 }

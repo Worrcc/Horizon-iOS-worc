@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 81,
+ "reviewed_api_level": 82,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -716,14 +716,24 @@
     "server-block-ticks"
    ],
    "api_floor": 68,
-   "status": "partial",
-   "limitations": "API 68 adds an additive server-only capability contract. `watch` records at most 64 ids, `subscribe` records flags, and `reschedule` currently reports that no pending tick exists; these settings are not connected to vanilla tick execution.",
-   "residual": "No API 68 callbacks are delivered; event budgets and trap isolation/rollback are absent; watch and subscribe state does not filter vanilla neighbour, random, scheduled, or ticked events; reschedule is not integrated with the vanilla scheduler. Keep partial until all four callbacks and rescheduling are exercised through a running server mod, including capability denial, traps, and legacy-world instantiation.",
+   "status": "supported",
+   "limitations": "Server-only experimental additive API. Watches are capped at 64 exact ids or namespace wildcards; event delivery at 32 callbacks per mod per tick; reschedule accepts 64 calls per tick, keeps at most 256 pending requests and can only shorten a real pending block tick in the same dimension, with deltas 1..=72000. Traps discard outputs and pending reschedules and stop that mod only; mods before API 68 keep their legacy behaviour hooks.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/server-block-ticks",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
+     "crates/horizon-mods/tests/server_block_ticks68.rs::all_four_events_deliver_exact_args_filters_and_subscriptions",
+     "crates/horizon-mods/tests/server_block_ticks68.rs::event_budget_caps_at_32_per_mod_per_tick_and_resets_next_tick",
+     "crates/horizon-mods/tests/server_block_ticks68.rs::reschedule_shortens_only_pending_ticks_and_respects_budgets",
+     "crates/horizon-mods/tests/server_block_ticks68.rs::trapped_callback_discards_output_and_reschedules_and_stops_only_that_mod",
+     "crates/horizon-mods/tests/server_block_ticks68.rs::capability_denied_and_old_server_mods_still_load_and_run",
+     "crates/horizon-mods/tests/gap_world.rs::scheduled_ticks_fire_once_when_due_and_invalidate_on_change",
+     "crates/horizon-mods/tests/gap_world.rs::schedule_tick_accepts_256_pending_and_refuses_the_rest",
+     "crates/horizon-mods/tests/gap_world.rs::watch_all_blocks_vetoes_an_unlisted_block",
+     "crates/horizon-mods/tests/behaviour/mod.rs::api29_neighbour_and_random_observations_are_filtered_and_bounded",
+     "crates/horizon-mods/tests/behaviour/mod.rs::api29_scheduling_validates_bounds_and_caps_and_fires_once_when_due",
      "crates/horizon-mods/tests/hook_catalog.rs::server_block_ticks_are_an_additive_world_for_legacy_components",
      "crates/horizon-mods/src/runtime.rs::block_tick_reschedule_requires_the_server_capability_before_validation"
     ]
@@ -1483,6 +1493,7 @@
     "http.get",
     "http.fetch",
     "http.read",
+    "http.send",
     "http-events.response",
     "http-chunk-events.chunk"
    ],
@@ -1494,14 +1505,14 @@
    "gates": [
     "http"
    ],
-   "api_floor": 67,
-   "status": "partial",
-   "limitations": "Declared HTTPS hosts only; GET, POST and PUT requests are bounded, asynchronous and streamed in 64 KiB chunks, at most 1 MiB per frame.",
-   "residual": "Redirects are refused; guest TLS, arbitrary methods, and headers that can override transport security are out of scope.",
+   "api_floor": 82,
+   "status": "supported",
+   "limitations": "Declared HTTPS hosts only (exact host match; redirects stay on the list). Requests are asynchronous, bounded to 8 MiB responses, 1 MiB request bodies, 8 pending, 10 per minute and 16 MiB per rolling hour; chunked responses are 64 KiB slices with at most 1 MiB per frame. API 82 `send` allows any HTTP token method except CONNECT, up to 64 validated headers, up to 10 redirect hops with credential stripping across hosts, and host-controlled rustls options (extra roots, client certificate and minimum TLS version).",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/client",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/src/runtime/http_host.rs::fetch_methods_and_chunk_reads_are_bounded",
      "crates/horizon-mods/tests/hook_catalog.rs::http_chunks_use_a_new_optional_export_world",
@@ -1509,7 +1520,18 @@
      "crates/horizon-mods/tests/sandbox.rs::api57_http_to_an_unlisted_host_is_denied_by_the_guest_call",
      "crates/horizon-mods/tests/fixture_client.rs::http_response_export_receives_async_fixture_result",
      "crates/horizon-mods/tests/fixture_client.rs::http_response_export_is_optional",
-     "crates/horizon-mods/tests/fixture_client.rs::http_response_trap_stops_mod_and_discards_callback_output"
+     "crates/horizon-mods/tests/fixture_client.rs::http_response_trap_stops_mod_and_discards_callback_output",
+     "crates/horizon-mods/src/runtime/http_host.rs::redirects_stay_on_listed_https_hosts_and_keep_or_strip_request_parts",
+     "crates/horizon-mods/src/runtime/http_host.rs::method_and_checked_header_rules_are_bounded",
+     "crates/horizon-mods/src/runtime/http_host.rs::extended_requests_send_checked_headers_and_reject_bad_config_before_work",
+     "crates/horizon-mods/src/runtime/http_host.rs::tls_options_add_roots_and_client_auth_without_disabling_verification",
+     "crates/horizon-mods/tests/fixture_client.rs::http_chunk_fetch_streams_and_read_returns_the_slice",
+     "crates/horizon-mods/tests/fixture_client.rs::http_chunk_trap_stops_mod_and_discards_chunk_output",
+     "crates/horizon-mods/tests/fixture_client.rs::http_send_applies_method_headers_redirects_and_tls_options",
+     "crates/horizon-mods/tests/fixture_client.rs::http_send_invalid_tls_options_fail_without_network",
+     "crates/horizon-mods/tests/fixture_client.rs::http_capability_is_required_for_guest_calls",
+     "crates/horizon-mods/src/runtime.rs::api82_pre_http_send_components_still_link",
+     "crates/horizon-mods/src/api_level.rs::api82_http_send_has_an_additive_level"
     ]
    }
   },

@@ -28,6 +28,8 @@ minisign-verify = { version = "0.3", optional = true }
 horizon-shader-api = { path = "../horizon-shader-api", optional = true }
 # API 57: the http broker (runtime/http_host.rs): HTTPS GETs with rustls, gzip decoding, and the host allowlist's URL parse.
 ureq = { version = "2", default-features = false, features = ["tls"], optional = true }
+# API 82: the default public roots when a mod adds its own TLS trust anchors.
+webpki-roots = { version = "0.26", optional = true }
 flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs", "runtime_detection"], optional = true }
 url = { version = "2.5.8", optional = true }
 
@@ -47,7 +49,7 @@ wasmprinter = "0.254"
 # Loads and runs mods (the game's `mods` feature); without it only manifests,
 # content and packaging. Off by default so builds that don't run mods (the
 # game's tests and probes) skip wasmtime and cranelift.
-runtime = ["dep:horizon-client-core", "dep:wasmtime", "dep:wasmparser", "dep:libc", "dep:ureq", "dep:flate2", "dep:url"]
+runtime = ["dep:horizon-client-core", "dep:wasmtime", "dep:wasmparser", "dep:libc", "dep:ureq", "dep:webpki-roots", "dep:flate2", "dep:url"]
 pack = ["dep:wit-component", "dep:wit-parser"]
 # The mod registry's index (docs/api/mod-index.md): the launcher, the registry server and its CI.
 index = ["dep:sha2", "dep:minisign-verify", "dep:horizon-shader-api", "dep:wasmparser"]

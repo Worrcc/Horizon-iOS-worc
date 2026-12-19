@@ -270,7 +270,16 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         priority: TickPriority,
     ) -> ScheduleResult {
         let time = self.level.game_time();
-        self.ticks.schedule_block(time, pos, block, delay, priority)
+        let state = self.state(pos);
+        let result = self.ticks.schedule_block(time, pos, block, delay, priority);
+        if result == ScheduleResult::Added {
+            self.level.observe_block_tick_scheduled(
+                pos,
+                state,
+                time.wrapping_add(i64::from(delay)),
+            );
+        }
+        result
     }
     pub fn schedule_fluid_tick(
         &mut self,

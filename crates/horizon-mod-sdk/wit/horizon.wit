@@ -2744,14 +2744,17 @@ interface server-use-events {
     after-interact: func(player: string, block: tuple<string, s32, s32, s32>, changed: bool);
 }
 
-/// API 68 server block tick watches. Runtime callback delivery is unavailable.
+/// API 68 server block tick watches, subscriptions and shortening requests.
+/// Delivered events are capped at 32 per mod per tick; callbacks trap-isolated.
 interface server-block-ticks {
-    /// Watch at most 64 exact block ids or namespace wildcards.
-    /// Replace this mod's watched ids (at most 64 exact ids or namespace wildcards).
+    /// Replace this mod's watched ids with at most 64 exact ids or namespace wildcards.
     watch: func(ids: list<string>) -> result<_, string>;
-    /// Currently returns an error: pending tick scheduler integration is unavailable.
+    /// Ask the vanilla scheduler to run a pending block tick at `pos` earlier:
+    /// `delay` is 1..=72000 game ticks from now and must shorten the real
+    /// pending due time. At most 64 calls and 256 queued requests per mod per
+    /// tick; requests are discarded if the callback traps.
     reschedule: func(pos: tuple<string, s32, s32, s32>, delay: u32) -> result<_, string>;
-    /// Select scheduled tick, neighbour and random tick events.
+    /// Select scheduled/ticked, neighbour and random event families.
     subscribe: func(ticks: bool, neighbours: bool, random: bool);
 }
 interface server-block-ticks-events {
@@ -3569,7 +3572,9 @@ interface text {
 /// `http-hosts`. Responses are limited to 8 MiB; each mod may have 8 requests
 /// pending and make 10 requests per minute, with a 16 MiB rolling-hour wire
 /// budget. API 57's `get` answers through `http-events.response`; API 67's
-/// `fetch` streams successful bodies through `http-chunk-events`.
+/// `fetch` streams successful bodies through `http-chunk-events`. API 82's
+/// `send` adds arbitrary methods, validated request headers, bounded redirects
+/// and host-controlled TLS options.
 interface http {
     /// HTTP methods supported by the capability. Requests are HTTPS only.
     enum method { get, post, put }
@@ -3600,6 +3605,47 @@ interface http {
         failed(http-error),
     }
 
+    /// API 82: how `send` treats 3xx responses.
+    enum redirect-policy {
+        /// Refuse a redirect and return its status as `bad-status`.
+        none,
+        /// Follow up to `max-redirects` hops only to HTTPS URLs on declared hosts.
+        listed-hosts,
+    }
+
+    /// API 82: minimum TLS protocol version for `send`.
+    enum tls-version { tls12, tls13 }
+
+    /// API 82: optional extra TLS settings for the host's rustls client. Built-in
+    /// public roots stay trusted and certificate verification cannot be disabled.
+    record tls-options {
+        /// DER-encoded trust anchors added to the built-in public roots (at most 16, 64 KiB each).
+        extra-roots: list<list<u8>>,
+        /// DER-encoded client certificate chain, leaf first (at most 8, 64 KiB each).
+        client-certificate: list<list<u8>>,
+        /// DER-encoded PKCS#8, PKCS#1 or SEC1 private key for `client-certificate`.
+        client-key: option<list<u8>>,
+        /// Minimum TLS version; absent allows TLS 1.2 and 1.3.
+        min-version: option<tls-version>,
+    }
+
+    /// API 82: a full request for `send`.
+    record send-request {
+        /// Any HTTP token except CONNECT, at most 32 characters.
+        method: string,
+        url: string,
+        /// At most 64 headers, 16 KiB total. Host, Content-Length and
+        /// Accept-Encoding are checked against the URL and body; hop-by-hop
+        /// headers (Connection, Transfer-Encoding, Upgrade, TE, Trailer and
+        /// Proxy-*) are refused. Authorization, Cookie and User-Agent are sent.
+        headers: list<tuple<string, string>>,
+        body: option<list<u8>>,
+        redirects: redirect-policy,
+        /// At most 10 redirect hops; 0 refuses redirects like `none`.
+        max-redirects: u32,
+        tls: option<tls-options>,
+    }
+
     /// Start a GET, or reuse a cached body no older than `max-age-seconds`.
     /// Returns the request id; errors are reported before any request is sent.
     get: func(url: string, max-age-seconds: u32) -> result<u32, http-error>;
@@ -3607,6 +3653,11 @@ interface http {
     /// request body are accepted. Successful responses arrive in chunks through
     /// the optional `http-chunk-events` export; callbacks run only between hooks.
     fetch: func(request: request, max-age-seconds: u32) -> result<u32, http-error>;
+    /// API 82: start a bounded request with any HTTP method, validated headers,
+    /// optional redirects and TLS options. At most a 1 MiB request body and 64
+    /// headers are accepted. Successful responses stream through
+    /// `http-chunk-events.chunk`; failures arrive through `http-events.response`.
+    send: func(request: send-request, max-age-seconds: u32) -> result<u32, http-error>;
     /// Read from a response while its chunk callback is running. `len` is capped
     /// at 65536 bytes; `none` means absent or complete.
     read: func(id: u32, offset: u32, len: u32) -> option<list<u8>>;
