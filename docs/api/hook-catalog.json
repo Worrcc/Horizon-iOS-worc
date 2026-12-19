@@ -704,14 +704,15 @@
    ],
    "api_floor": 68,
    "status": "partial",
-   "limitations": "API 68 adds a capability-gated additive contract; runtime event delivery and scheduler integration are incomplete.",
-   "residual": "Event callbacks, event budgets, trap output rollback, and vanilla scheduler integration remain unimplemented.",
+   "limitations": "API 68 adds an additive server-only capability contract. `watch` records at most 64 ids, `subscribe` records flags, and `reschedule` currently reports that no pending tick exists; these settings are not connected to vanilla tick execution.",
+   "residual": "No API 68 callbacks are delivered; event budgets and trap isolation/rollback are absent; watch and subscribe state does not filter vanilla neighbour, random, scheduled, or ticked events; reschedule is not integrated with the vanilla scheduler. Keep partial until all four callbacks and rescheduling are exercised through a running server mod, including capability denial, traps, and legacy-world instantiation.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
     "state": "partial",
     "refs": [
-     "crates/horizon-mods/tests/hook_catalog.rs::server_block_ticks_are_an_additive_world_for_legacy_components"
+     "crates/horizon-mods/tests/hook_catalog.rs::server_block_ticks_are_an_additive_world_for_legacy_components",
+     "crates/horizon-mods/src/runtime.rs::block_tick_reschedule_requires_the_server_capability_before_validation"
     ]
    }
   },

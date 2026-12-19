@@ -426,13 +426,13 @@ fn server_block_ticks_are_an_additive_world_for_legacy_components() {
 }
 
 #[test]
-fn server_block_ticks_catalog_stays_partial_until_runtime_behaviour_exists() {
+fn server_block_ticks_catalog_names_unimplemented_runtime_behaviour() {
     let c = catalog();
     let row = c.rows.iter().find(|r| r.id == "server-block-ticks").unwrap();
     assert_eq!(row.status, "partial");
     assert!(row.residual.contains("event budgets"));
-    assert!(row.residual.contains("trap output rollback"));
-    assert!(row.residual.contains("scheduler integration"));
+    assert!(row.residual.contains("trap isolation/rollback"));
+    assert!(row.residual.contains("not integrated with the vanilla scheduler"));
     assert_eq!(row.test.state, "partial");
 }
 
