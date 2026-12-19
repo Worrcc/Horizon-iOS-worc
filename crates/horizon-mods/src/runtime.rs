@@ -202,6 +202,11 @@ mod audio_host;
 
 mod client_fx_host;
 mod wearables_host;
+mod screens_host;
+pub use screens_host::{
+    SCREEN_MUTATIONS_PER_CALL, SCREEN_TEXT_CHARS, SCREEN_WIDGETS, ScreenSnapshot, ScreenWidget,
+    ScreenWidgetKind,
+};
 
 pub use atmosphere_host::{AtmosphereEmitter, AtmosphereMix, AtmosphereScene, EyeMedium};
 /// Canvas-screen pointer actions (API level 18).
@@ -476,6 +481,8 @@ pub struct Snapshot {
     pub clock: Option<Clock>,
     /// The screen in GUI pixels (capability `render`'s `gui-size`).
     pub gui_size: (f32, f32),
+    /// API 83: the open vanilla screen's bounded model (capability `screens`).
+    pub screen: Option<ScreenSnapshot>,
     /// The main hand's stack (capability `input`'s `held`).
     pub held: Option<HeldItem>,
     /// API 55: full main-hand stack details; none when empty or on the title screen.
@@ -631,6 +638,19 @@ pub enum Output {
     OpenChat {
         owner: usize,
         text: String,
+    },
+    /// API 83: `screens.press` clicks an enabled clickable widget of the named
+    /// open vanilla screen; ignored if that screen is no longer open.
+    ScreenPress {
+        mod_id: String,
+        screen: String,
+        widget: u32,
+    },
+    /// API 83: `screens.close` closes the named open vanilla screen, as Escape
+    /// does; ignored if that screen is no longer open.
+    ScreenClose {
+        mod_id: String,
+        screen: String,
     },
     /// API 66: `client-chat.send`: a chat line to send as the player.
     /// Refused on apply when the Chat option restricts chat or Chat Delay is on.
@@ -1446,6 +1466,9 @@ struct State {
     client_chat_allowed: bool,
     /// API 66: capability `client-hud`'s gate for its subscribe/layer calls.
     client_hud_allowed: bool,
+    /// API 83: capability `screens`' gate and per-call mutation budget.
+    screens_allowed: bool,
+    screen_calls: u32,
     /// API 66: the mod's subscribed HUD stages, dirty flags and layers.
     hud: hud_host::HudState,
     /// API 66: send budgets (4 messages and 1 command per second, burst 8).
@@ -2196,6 +2219,8 @@ impl Mods {
             client_chat_sends: client_chat_host::ChatRate::new(4.0),
             client_chat_commands: client_chat_host::ChatRate::new(1.0),
             client_hud_allowed: m.capabilities.contains(&crate::Capability::ClientHud),
+            screens_allowed: m.capabilities.contains(&crate::Capability::Screens),
+            screen_calls: 0,
             hud: Default::default(),
             tooltip_hook: false,
             http: http_host::HttpState::new(m.http_hosts.clone()),
@@ -2589,6 +2614,7 @@ impl Mods {
         run.store.data_mut().container.reset_budget();
         run.store.data_mut().client_fx.overrun = false;
         run.store.data_mut().wearables_overrun = false;
+        run.store.data_mut().screen_calls = 0;
         run.store.data_mut().active_action = None;
         // Epoch grants use wall time directly; Fuel grants use the measured
         // instruction rate. Other hooks share their hard work allowance.
@@ -3551,6 +3577,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
 
     client_fx_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     wearables_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    screens_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     players::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
@@ -6582,6 +6609,7 @@ mod storage_tests {
 
 #[cfg(test)]
 mod entity_tests {
+    use super::screens_host::screens;
     use super::*;
 
     pub(super) fn state() -> State {
@@ -6600,6 +6628,8 @@ mod entity_tests {
             client_chat_sends: client_chat_host::ChatRate::new(4.0),
             client_chat_commands: client_chat_host::ChatRate::new(1.0),
             client_hud_allowed: false,
+            screens_allowed: false,
+            screen_calls: 0,
             hud: Default::default(),
             tooltip_hook: false,
             http: http_host::HttpState::new(Vec::new()),
@@ -6883,6 +6913,116 @@ mod entity_tests {
     }
 
     #[test]
+    fn api83_pre_screens_components_still_link() {
+        older_components_still_link(83);
+    }
+
+    #[test]
+    fn api83_screens_snapshot_is_bounded_and_mutations_are_budgeted() {
+        let mut s = state();
+        let widget = |id, kind, label: &str, enabled| ScreenWidget {
+            id,
+            kind,
+            label: label.into(),
+            enabled,
+            selected: matches!(kind, ScreenWidgetKind::Tab) && id == 4,
+            x: 10.0,
+            y: 20.0,
+            width: 200.0,
+            height: 20.0,
+        };
+        let mut widgets = vec![
+            widget(0, ScreenWidgetKind::Button, &"label".repeat(100), true),
+            widget(1, ScreenWidgetKind::Slider, "Volume", true),
+            widget(2, ScreenWidgetKind::Button, "Disabled", false),
+            widget(3, ScreenWidgetKind::Row, "World", true),
+            widget(4, ScreenWidgetKind::Tab, "Tab", true),
+            widget(5, ScreenWidgetKind::Field, "Name", true),
+            widget(6, ScreenWidgetKind::Slot, "Slot", true),
+        ];
+        while widgets.len() < 70 {
+            widgets.push(widget(widgets.len() as u32, ScreenWidgetKind::Button, "x", true));
+        }
+        s.snapshot = Arc::new(Snapshot {
+            screen: Some(ScreenSnapshot {
+                id: "s".repeat(100),
+                title: "t".repeat(300),
+                widgets,
+            }),
+            ..Snapshot::default()
+        });
+
+        // Capability denied and server mods see and change nothing.
+        assert!(screens::Host::current(&mut s).is_none());
+        assert!(!screens::Host::press(&mut s, 0));
+        assert!(!screens::Host::close(&mut s));
+        assert!(s.out.is_empty());
+        s.screens_allowed = true;
+        s.server = true;
+        assert!(screens::Host::current(&mut s).is_none());
+        assert!(!screens::Host::press(&mut s, 0));
+        s.server = false;
+
+        let screen = screens::Host::current(&mut s).expect("the open screen");
+        assert_eq!(screen.id.chars().count(), 64);
+        assert_eq!(screen.title.chars().count(), 256);
+        assert_eq!(screen.widgets.len(), SCREEN_WIDGETS);
+        assert_eq!(screen.widgets[0].label.chars().count(), 256);
+        assert_eq!(screen.widgets[4].kind, screens::WidgetKind::Tab);
+        assert!(screen.widgets[4].selected);
+
+        // Only enabled clickable widgets queue an output.
+        for id in [1, 2, 5, 6, 99] {
+            assert!(!screens::Host::press(&mut s, id), "widget {id}");
+            assert!(s.out.is_empty());
+        }
+        assert!(screens::Host::press(&mut s, 0));
+        assert!(screens::Host::press(&mut s, 3));
+        assert!(screens::Host::press(&mut s, 4));
+        assert!(screens::Host::close(&mut s));
+        assert_eq!(
+            s.out,
+            [
+                Output::ScreenPress {
+                    mod_id: s.id.clone(),
+                    screen: "s".repeat(64),
+                    widget: 0
+                },
+                Output::ScreenPress {
+                    mod_id: s.id.clone(),
+                    screen: "s".repeat(64),
+                    widget: 3
+                },
+                Output::ScreenPress {
+                    mod_id: s.id.clone(),
+                    screen: "s".repeat(64),
+                    widget: 4
+                },
+                Output::ScreenClose {
+                    mod_id: s.id.clone(),
+                    screen: "s".repeat(64)
+                },
+            ]
+        );
+        // 4 mutations spent; only 12 more queue this call, then the cap refuses.
+        s.out.clear();
+        for _ in 0..20 {
+            let _ = screens::Host::press(&mut s, 0);
+        }
+        assert_eq!(s.out.len(), 12);
+        assert!(!screens::Host::close(&mut s));
+
+        // No open screen: none returned and nothing queued.
+        s.snapshot = Arc::new(Snapshot::default());
+        s.screen_calls = 0;
+        s.out.clear();
+        assert!(screens::Host::current(&mut s).is_none());
+        assert!(!screens::Host::press(&mut s, 0));
+        assert!(!screens::Host::close(&mut s));
+        assert!(s.out.is_empty());
+    }
+
+    #[test]
     fn api49_pre_level_49_components_still_link() {
         older_components_still_link(49);
     }
@@ -6914,6 +7054,7 @@ mod entity_tests {
             // `game` too.
             ("render-host", &["input", "render", "canvas", "game"][..]),
             ("world-read-host", &["client-world"][..]),
+            ("screens-host", &["screens"][..]),
             ("horizon-mod", &["command"][..]),
             (
                 "horizon-browser-mod",

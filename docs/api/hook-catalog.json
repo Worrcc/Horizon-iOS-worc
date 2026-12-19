@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 82,
+ "reviewed_api_level": 83,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -138,7 +138,10 @@
    "symbols": [
     "ui.open-screen",
     "ui.set-settings",
-    "canvas.open-canvas-screen"
+    "canvas.open-canvas-screen",
+    "screens.current",
+    "screens.press",
+    "screens.close"
    ],
    "side": "client",
    "phase": "own UI",
@@ -147,12 +150,13 @@
    ],
    "gates": [
     "ui",
-    "render"
+    "render",
+    "screens"
    ],
-   "api_floor": 18,
-   "status": "partial",
-   "limitations": "Mod-owned screens and settings; not generic edits to vanilla screens.",
-   "residual": "No capability-gated API exposes a shared, bounded model for observing or mutating vanilla screens; only mod-owned screens, settings pages and canvas screens are supported.",
+   "api_floor": 83,
+   "status": "supported",
+   "limitations": "Mod-owned screens and settings, canvas screens, and a shared bounded model of open vanilla screens (at most 64 labelled widgets, 256-character labels, 16 queued presses/closes per hook call).",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
@@ -163,7 +167,14 @@
      "crates/horizon-mods/tests/sandbox.rs::ui_screen_outputs_are_discarded_on_trap",
      "crates/horizon-mods/tests/sandbox.rs::canvas_screens_require_ui_and_render",
      "crates/horizon-mods/tests/sandbox.rs::legacy_ui_events_still_work",
-     "crates/horizon-mods/tests/sandbox.rs::missing_ui_events_are_optional"
+     "crates/horizon-mods/tests/sandbox.rs::missing_ui_events_are_optional",
+     "crates/horizon-mods/tests/sandbox.rs::screens_observe_clickable_model_and_queue_bounded_mutations",
+     "crates/horizon-mods/tests/sandbox.rs::screens_trap_discards_queued_press_and_stops_only_that_mod",
+     "crates/horizon-mods/tests/sandbox.rs::screens_capability_is_required_and_old_ui_mods_keep_working",
+     "crates/horizon-mods/src/runtime.rs::api83_screens_snapshot_is_bounded_and_mutations_are_budgeted",
+     "crates/horizon-mods/src/runtime.rs::api83_pre_screens_components_still_link",
+     "crates/horizon-mods/src/api_level.rs::api83_screens_has_an_additive_level",
+     "crates/horizon-mods/src/manifest.rs::screens_is_an_experimental_client_capability"
     ]
    }
   },

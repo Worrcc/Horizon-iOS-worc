@@ -19744,6 +19744,8 @@ impl Game<'_> {
         }
         horizon_client::spans::time("server_packs", || self.tick_server_packs());
         horizon_client::spans::time("control", || self.poll_control(event_loop));
+        #[cfg(feature = "mods")]
+        self.apply_mod_screen_actions(event_loop);
         self.touch_update(event_loop);
         if self.pending_save.is_some() {
             return;

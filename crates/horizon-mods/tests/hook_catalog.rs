@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 82);
+    assert_eq!(c.reviewed_api_level, 83);
     assert_eq!(
-        LEVEL, 82,
+        LEVEL, 83,
         "API level moved: review the next batch's catalog scope"
     );
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
@@ -331,6 +331,13 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     assert_eq!(level_of("messaging-ext.set-schema-version"), Some(81));
     assert_eq!(level_of("messaging-ext-events.raw"), Some(81));
     assert_eq!(level_of("http.send"), Some(82));
+    assert_eq!(level_of("screens.current"), Some(83));
+    assert_eq!(level_of("screens.press"), Some(83));
+    assert_eq!(level_of("screens.close"), Some(83));
+    let screens = c.rows.iter().find(|r| r.id == "client-screens").unwrap();
+    assert_eq!(screens.api_floor, 83);
+    assert_eq!(screens.status, "supported");
+    assert_eq!(screens.test.state, "verified");
     let http = c.rows.iter().find(|r| r.id == "shared-http").unwrap();
     assert_eq!(http.api_floor, 82);
     assert_eq!(http.status, "supported");

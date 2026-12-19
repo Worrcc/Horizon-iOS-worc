@@ -201,9 +201,12 @@ pub enum Capability {
     /// API 80: host-owned extra equipment slots per player (server mods;
     /// interface `wearables`, experimental).
     Wearables,
+    /// API 83: observe and press the open vanilla screen's widgets, or close
+    /// it (client mods; interface `screens`, experimental).
+    Screens,
 }
 impl Capability {
-    pub const ALL: [Capability; 44] = [
+    pub const ALL: [Capability; 45] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -248,6 +251,7 @@ impl Capability {
         Capability::EntityAi,
         Capability::RegistriesEdit,
         Capability::Wearables,
+        Capability::Screens,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -334,6 +338,7 @@ impl Capability {
             Capability::EntityAi => "entity-ai",
             Capability::RegistriesEdit => "registries-edit",
             Capability::Wearables => "wearables",
+            Capability::Screens => "screens",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -377,6 +382,7 @@ impl Capability {
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
                 | Capability::Wearables
+                | Capability::Screens
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -455,6 +461,9 @@ impl Capability {
             }
             Capability::Wearables => {
                 "register extra equipment slots and move your items into and out of them"
+            }
+            Capability::Screens => {
+                "see the buttons and widgets of your open game screen, press them or close it"
             }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
@@ -592,6 +601,7 @@ impl fmt::Display for Capability {
             Capability::EntityAi => "entity-ai",
             Capability::RegistriesEdit => "registries-edit",
             Capability::Wearables => "wearables",
+            Capability::Screens => "screens",
         };
         f.write_str(name)
     }
@@ -1273,6 +1283,40 @@ side = "client"
             Manifest::parse(&server)
                 .unwrap_err()
                 .contains("capability client-fx is for client mods")
+        );
+    }
+
+    #[test]
+    fn screens_is_an_experimental_client_capability() {
+        let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\n";
+        let text = format!("{base}capabilities = [\"screens\"]\n");
+        assert!(
+            Manifest::parse(&text)
+                .unwrap_err()
+                .contains("experimental = [\"screens\"]")
+        );
+        let m = Manifest::parse(&format!("{text}experimental = [\"screens\"]\n")).unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/screens@0.1.0"),
+            Ok(Some(Capability::Screens))
+        );
+        assert!(
+            m.check_code_imports(["horizon:mods/screens@0.1.0"], &[])
+                .is_ok()
+        );
+        assert!(
+            Manifest::parse(base)
+                .unwrap()
+                .check_code_imports(["horizon:mods/screens@0.1.0"], &[])
+                .unwrap_err()
+                .contains("capability screens")
+        );
+        let server = format!("{text}experimental = [\"screens\"]\nside = \"server\"\n")
+            .replace("0.1", "0.3");
+        assert!(
+            Manifest::parse(&server)
+                .unwrap_err()
+                .contains("capability screens is for client mods")
         );
     }
 

@@ -244,6 +244,10 @@ pub(super) struct ModsState {
     /// A `ui` mod's screen or settings page while it is up.
     #[cfg(feature = "mods")]
     screen: Option<ModScreen>,
+    /// API 83: queued `screens` presses and closes, applied through the game's
+    /// own input on the next idle.
+    #[cfg(feature = "mods")]
+    pub(super) screen_actions: Vec<PendingModScreen>,
     /// The full-window canvas and its held pointer buttons.
     #[cfg(feature = "mods")]
     pub(super) canvas_screen: Option<super::mod_canvas_screen::CanvasScreenHost>,
@@ -316,6 +320,14 @@ struct ModScreen {
     scroll: ui::Scroll,
     /// A key row waiting for the key to bind: the mod key's name.
     binding: Option<String>,
+}
+/// API 83: a screen mutation a mod queued, to apply through the game's own
+/// click/Escape paths.
+#[cfg(feature = "mods")]
+#[derive(Clone, Debug)]
+pub(super) enum PendingModScreen {
+    Press { screen: String, widget: u32 },
+    Close { screen: String },
 }
 impl ModsState {
     pub(super) fn screen_open(&self) -> bool {
@@ -1139,6 +1151,123 @@ impl Game<'_> {
             self.start_mods();
         }
     }
+    /// API 83: the open vanilla screen as a bounded model from the shared
+    /// widget tree; none while playing, on the title menu, in mod-owned or
+    /// overlay book/sign screens.
+    fn mod_screen_snapshot(&self) -> Option<horizon_mods::ScreenSnapshot> {
+        if !self.mods.mods.wants_screens()
+            || self.book.is_some()
+            || self.sign_edit.is_some()
+            || matches!(self.screen, Screen::Playing | Screen::Mod)
+        {
+            return None;
+        }
+        let widgets = horizon_client::widgets::last_labelled()
+            .into_iter()
+            .enumerate()
+            .take(horizon_mods::SCREEN_WIDGETS)
+            .map(|(id, widget)| {
+                use horizon_client::widgets::Kind;
+                let (kind, selected) = match widget.kind {
+                    Kind::Button => (horizon_mods::ScreenWidgetKind::Button, false),
+                    Kind::Slider { .. } => (horizon_mods::ScreenWidgetKind::Slider, false),
+                    Kind::Field => (horizon_mods::ScreenWidgetKind::Field, false),
+                    Kind::Row => (horizon_mods::ScreenWidgetKind::Row, false),
+                    Kind::Slot => (horizon_mods::ScreenWidgetKind::Slot, false),
+                    Kind::Tab(selected) => (horizon_mods::ScreenWidgetKind::Tab, selected),
+                };
+                horizon_mods::ScreenWidget {
+                    id: id as u32,
+                    kind,
+                    label: widget.label,
+                    enabled: widget.enabled,
+                    selected,
+                    x: widget.x,
+                    y: widget.y,
+                    width: widget.w,
+                    height: widget.h,
+                }
+            })
+            .collect();
+        Some(horizon_mods::ScreenSnapshot {
+            id: self.screen.id().to_owned(),
+            title: self.mod_screen_title(),
+            widgets,
+        })
+    }
+    /// API 83: the open screen's title in the player's language.
+    fn mod_screen_title(&self) -> String {
+        let t = |key: &str| Text::translate(key, &[]).plain();
+        match self.screen {
+            Screen::Paused => t("menu.game"),
+            Screen::Options => t("options.title"),
+            Screen::Inventory => t("container.inventory"),
+            Screen::Creative => t("inventory.creative"),
+            Screen::Dead => t(if self.level.hardcore {
+                "deathScreen.title.hardcore"
+            } else {
+                "deathScreen.title"
+            }),
+            Screen::Stats => t("gui.stats"),
+            Screen::Advancements => t("gui.advancements"),
+            Screen::WorldOptions => t("options.worldOptions.title"),
+            Screen::Friends => horizon_client::friends_screen::title(),
+            Screen::Social => t(horizon_client::social_screen::TITLE),
+            Screen::ServerLinks => t("menu.server_links.title"),
+            Screen::ConfirmLink => t("chat.link.confirm"),
+            Screen::DialogWarning => t("menu.custom_screen_info.title"),
+            Screen::Win => t("credits.end"),
+            Screen::DebugOptions => t("debug.options.title"),
+            Screen::Chat => t("chat.title"),
+            Screen::CommandBlock | Screen::BlockEditor | Screen::GameModeSwitcher => String::new(),
+            Screen::Playing | Screen::Mod => String::new(),
+        }
+    }
+    /// API 83: apply mod-queued vanilla screen presses and closes through the
+    /// game's own click and Escape input paths, skipping stale screens.
+    pub(super) fn apply_mod_screen_actions(&mut self, event_loop: &dyn super::event_loop::EventLoopCtl) {
+        for action in std::mem::take(&mut self.mods.screen_actions) {
+            let Some(current) = self.mod_screen_snapshot() else {
+                continue;
+            };
+            match action {
+                PendingModScreen::Press { screen, widget } => {
+                    if current.id != screen {
+                        continue;
+                    }
+                    let Some(w) = current.widgets.iter().find(|w| w.id == widget) else {
+                        continue;
+                    };
+                    if !w.enabled
+                        || !matches!(
+                            w.kind,
+                            horizon_mods::ScreenWidgetKind::Button
+                                | horizon_mods::ScreenWidgetKind::Row
+                                | horizon_mods::ScreenWidgetKind::Tab
+                        )
+                        || !w.x.is_finite()
+                        || !w.y.is_finite()
+                        || !w.width.is_finite()
+                        || !w.height.is_finite()
+                    {
+                        continue;
+                    }
+                    let _ = self.synth_click(
+                        event_loop,
+                        w.x + w.width / 2.0,
+                        w.y + w.height / 2.0,
+                        MouseButton::Left,
+                    );
+                }
+                PendingModScreen::Close { screen } => {
+                    if current.id != screen {
+                        continue;
+                    }
+                    let _ = self.key_pressed(KeyCode::Escape, KeyCode::Escape);
+                }
+            }
+        }
+    }
     /// What mods read this tick (or frame, for mods with a `frame` hook): the
     /// server's players as they were at the last tick's end.
     fn mod_snapshot(&mut self) -> Snapshot {
@@ -1196,6 +1325,7 @@ impl Game<'_> {
                 .collect();
         }
         let (recipes, known_recipes) = self.mod_recipes();
+        let screen = self.mod_screen_snapshot();
         Snapshot {
             channel_peers: self.wasm_channel_peers(None),
             messaging_versions: self.wasm_messaging_versions(None),
@@ -1253,6 +1383,7 @@ impl Game<'_> {
             player,
             clock,
             gui_size: self.gui_size(),
+            screen,
             held: self.wasm_held(),
             held_details: self.wasm_held_details(),
             objectives: self.mod_objectives(),
@@ -1794,6 +1925,25 @@ impl Game<'_> {
                     components,
                 } => {
                     self.mod_give(&item, count, &components);
+                    continue;
+                }
+                Output::ScreenPress {
+                    screen, widget, ..
+                } => {
+                    if self.mods.screen_actions.len() < 64 {
+                        self.mods.screen_actions.push(PendingModScreen::Press {
+                            screen,
+                            widget,
+                        });
+                    }
+                    continue;
+                }
+                Output::ScreenClose { screen, .. } => {
+                    if self.mods.screen_actions.len() < 64 {
+                        self.mods
+                            .screen_actions
+                            .push(PendingModScreen::Close { screen });
+                    }
                     continue;
                 }
                 Output::CloseScreen { owner } => {
