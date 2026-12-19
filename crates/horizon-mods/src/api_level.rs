@@ -8,17 +8,14 @@
 
 /// The newest level this Horizon serves.
 
-pub const LEVEL: u32 = 77;
-
+pub const LEVEL: u32 = 79;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
 
-pub const FUNCTIONS: [(&str, u32); 327] = [
-
-
+pub const FUNCTIONS: [(&str, u32); 336] = [
     ("server-block-ticks.reschedule", 68),
     ("server-block-ticks.subscribe", 68),
     ("server-block-ticks.watch", 68),
@@ -35,15 +32,11 @@ pub const FUNCTIONS: [(&str, u32); 327] = [
     ("client-chat.send-command", 66),
     ("client-hud.set-layer", 66),
     ("client-hud.subscribe", 66),
-
     ("audio-mix.current", 75),
     ("browser-ext.set-layout", 72),
     ("worldgen-events.new-chunks", 71),
     ("block-watch-ext.watch-all-blocks", 70),
     ("server-lifecycle.set-save-begin", 69),
-
-
-
     ("client-fx.register-particle", 76),
     ("client-fx.spawn-particle", 76),
     ("client-fx.register-sound", 76),
@@ -351,11 +344,21 @@ pub const FUNCTIONS: [(&str, u32); 327] = [
     ("entities.give-orders", 12),
     ("entities.spawn", 8),
     ("entities.interactions", 10),
+    ("entity-ai.register-class", 78),
+    ("entity-ai.remove-class", 78),
+    ("entity-ai.set-goals", 78),
+    ("entity-ai.goals", 78),
+    ("entity-ai.classes", 78),
+    ("registries-edit.register-id", 79),
+    ("registries-edit.unregister-id", 79),
+    ("registries-edit.set-tag-member", 79),
+    ("registries-edit.clear", 79),
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
 
-pub const EVENT_EXPORTS: [(&str, u32); 51] = [
+pub const EVENT_EXPORTS: [(&str, u32); 52] = [
+    ("entity-ai-events.goal-tick", 78),
     ("server-block-ticks-events.neighbour", 68),
     ("server-block-ticks-events.random", 68),
     ("server-block-ticks-events.scheduled", 68),
@@ -372,13 +375,11 @@ pub const EVENT_EXPORTS: [(&str, u32); 51] = [
     ("messaging-events.outgoing", 67),
     ("client-chat-events.incoming", 66),
     ("client-hud-events.frame", 66),
-
     ("container-server-clicks.veto", 73),
     ("browser-events.panel-opened", 72),
     ("server-lifecycle-events.save-begin", 69),
     ("server-events.before-save", 40),
     ("server-events.after-save", 40),
-
     ("server-events.command-dispatching", 65),
     ("server-events.craft-executing", 64),
     ("server-events.shared-changed", 63),
@@ -550,30 +551,100 @@ mod tests {
 
     #[test]
     fn api66_client_chat_has_an_additive_level() {
-        for name in ["client-chat.send", "client-chat.send-command"] { assert_eq!(needed(["game.world-id", name]), (66, Some(name))); }
-        assert_eq!(needed(["client-chat-events.incoming"]), (66, Some("client-chat-events.incoming")));
-        assert_eq!(needed(["chat.set-incoming-filter"]), (55, Some("chat.set-incoming-filter")));
+        for name in ["client-chat.send", "client-chat.send-command"] {
+            assert_eq!(needed(["game.world-id", name]), (66, Some(name)));
+        }
+        assert_eq!(
+            needed(["client-chat-events.incoming"]),
+            (66, Some("client-chat-events.incoming"))
+        );
+        assert_eq!(
+            needed(["chat.set-incoming-filter"]),
+            (55, Some("chat.set-incoming-filter"))
+        );
     }
 
     #[test]
     fn api69_save_begin_has_an_additive_level() {
-        for name in ["server-lifecycle.set-save-begin", "server-lifecycle-events.save-begin"] { assert_eq!(needed(["game.world-id", name]), (69, Some(name))); }
-        assert_eq!(needed(["server-hooks.set-lifecycle-hooks"]), (40, Some("server-hooks.set-lifecycle-hooks")));
-        assert_eq!(needed(["server-events.before-save"]), (40, Some("server-events.before-save")));
-        assert_eq!(needed(["server-events.after-save"]), (40, Some("server-events.after-save")));
+        for name in [
+            "server-lifecycle.set-save-begin",
+            "server-lifecycle-events.save-begin",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (69, Some(name)));
+        }
+        assert_eq!(
+            needed(["server-hooks.set-lifecycle-hooks"]),
+            (40, Some("server-hooks.set-lifecycle-hooks"))
+        );
+        assert_eq!(
+            needed(["server-events.before-save"]),
+            (40, Some("server-events.before-save"))
+        );
+        assert_eq!(
+            needed(["server-events.after-save"]),
+            (40, Some("server-events.after-save"))
+        );
     }
 
     #[test]
     fn api76_client_fx_has_an_additive_level() {
-        for name in ["client-fx.register-particle", "client-fx.spawn-particle", "client-fx.register-sound", "client-fx.play-sound", "client-fx.set-ambient"] {
+        for name in [
+            "client-fx.register-particle",
+            "client-fx.spawn-particle",
+            "client-fx.register-sound",
+            "client-fx.play-sound",
+            "client-fx.set-ambient",
+        ] {
             assert_eq!(needed(["game.world-id", name]), (76, Some(name)));
         }
-        assert_eq!(needed(["world.spawn-particles"]), (31, Some("world.spawn-particles")));
-        assert_eq!(needed(["atmosphere.define-effect"]), (33, Some("atmosphere.define-effect")));
-        assert_eq!(LEVEL, 77);
+        assert_eq!(
+            needed(["world.spawn-particles"]),
+            (31, Some("world.spawn-particles"))
+        );
+        assert_eq!(
+            needed(["atmosphere.define-effect"]),
+            (33, Some("atmosphere.define-effect"))
+        );
         assert_eq!(needed(["game.world-id", "input.focused"]), (77, Some("input.focused")));
+        assert_eq!(LEVEL, 79);
+        assert_eq!(too_new(76, None), None);
         assert_eq!(too_new(77, None), None);
+        assert_eq!(too_new(78, None), None);
+        assert_eq!(too_new(79, None), None);
         assert_eq!(needed(["game.world-id"]), (17, Some("game.world-id")));
+    }
+
+    #[test]
+    fn api78_entity_ai_has_an_additive_level() {
+        for name in [
+            "entity-ai.register-class",
+            "entity-ai.remove-class",
+            "entity-ai.set-goals",
+            "entity-ai.goals",
+            "entity-ai.classes",
+            "entity-ai-events.goal-tick",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (78, Some(name)));
+        }
+        assert_eq!(too_new(78, None), None);
+        assert_eq!(too_new(79, None), None);
+        assert!(too_new(LEVEL + 1, None).is_some());
+    }
+
+    #[test]
+    fn api79_registry_edit_has_an_additive_level() {
+        for name in [
+            "registries-edit.register-id",
+            "registries-edit.unregister-id",
+            "registries-edit.set-tag-member",
+            "registries-edit.clear",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (79, Some(name)));
+        }
+        assert_eq!(LEVEL, 79);
+        assert_eq!(too_new(79, None), None);
+        assert!(too_new(LEVEL + 1, None).is_some());
+        assert_eq!(level_of("registries-read.tag-contains"), Some(47));
     }
 
     #[test]

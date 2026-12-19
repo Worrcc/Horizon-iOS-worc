@@ -1,5 +1,8 @@
 //! Client port contract checks; no reload callback exists to exercise.
-use horizon_mods::{AtmosphereScene, EyeMedium, ItemInfo, Mods, Output, Package, RawResponse, Snapshot, Status, manifest::componentize, set_http_fetcher};
+use horizon_mods::{
+    AtmosphereScene, EyeMedium, ItemInfo, Mods, Output, Package, RawResponse, Snapshot, Status,
+    manifest::componentize, set_http_fetcher,
+};
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
@@ -224,16 +227,25 @@ fn touch_controller_focus_context_and_removal() {
         touch_active: true,
         ..Default::default()
     });
-    assert_eq!(chat(&mut mods, "client_touch_active"), ["touch-active true"]);
+    assert_eq!(
+        chat(&mut mods, "client_touch_active"),
+        ["touch-active true"]
+    );
     mods.release_keys();
     assert!(!mods.touch_key_down(0, "focus"));
     assert_eq!(chat(&mut mods, "client_poll"), ["up focus"]);
-    assert_eq!(chat(&mut mods, "client_touch_active"), ["touch-active true"]);
+    assert_eq!(
+        chat(&mut mods, "client_touch_active"),
+        ["touch-active true"]
+    );
     mods.controller_key(0, "focus", false);
     mods.touch_key(0, "focus", false);
     assert!(chat(&mut mods, "client_poll").is_empty());
     mods.set_snapshot(Snapshot::default());
-    assert_eq!(chat(&mut mods, "client_touch_active"), ["touch-active false"]);
+    assert_eq!(
+        chat(&mut mods, "client_touch_active"),
+        ["touch-active false"]
+    );
     mods.touch_key(0, "focus", true);
     assert_eq!(chat(&mut mods, "client_poll"), ["down focus"]);
     assert!(chat(&mut mods, "client_remove").is_empty());
@@ -306,7 +318,11 @@ fn audio_query_trap_stops_mod_and_discards_outputs() {
     let mut mods = load(fixture());
     assert!(mods.command("client_audio_trap"));
     let outputs = mods.drain();
-    assert!(outputs.iter().any(|out| matches!(out, Output::Stopped { .. })));
+    assert!(
+        outputs
+            .iter()
+            .any(|out| matches!(out, Output::Stopped { .. }))
+    );
     assert!(!outputs.iter().any(
         |out| matches!(out, Output::Chat { text, .. } if text == "discard trapped audio output")
     ));

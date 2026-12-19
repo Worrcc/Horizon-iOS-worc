@@ -19,9 +19,11 @@ mod budget;
 mod chat_host;
 mod client_chat_host;
 mod container_host;
+mod entity_ai_host;
 mod http_host;
 mod hud_host;
 mod lifecycle_host;
+mod registry_edit_host;
 mod tooltip_host;
 pub use http_host::{Fetcher, RawResponse, set_http_fetcher};
 mod engine;
@@ -147,7 +149,9 @@ pub use fake_player_host::{
     validate_fake_player,
 };
 mod registries_host;
-pub use registries_host::{RegistryKind, RegistryReadData, ServerRegistries};
+pub use registries_host::{
+    RegistryEditSnapshot, RegistryKind, RegistryOverlaySnapshot, RegistryReadData, ServerRegistries,
+};
 mod displays_host;
 pub use displays_host::{
     BOSS_BAR_PLAYERS, DISPLAY_NAME_BYTES, DISPLAY_TITLE_CHARS, MOD_BOSS_BARS, MOD_OBJECTIVES,
@@ -173,6 +177,7 @@ mod state_host;
 mod world_events;
 mod worldgen_host;
 pub use behaviour::*;
+pub use entity_ai_host::{EntityClass, Goal as EntityGoal};
 pub use server_bindings::horizon::mods::server_hooks::{
     BehaviourConfig, EventConfig, LifecycleConfig, WorldEventConfig,
 };
@@ -431,7 +436,7 @@ pub struct Snapshot {
     pub tick: u64,
     /// Whether the game is showing its touch controls.
     pub touch_active: bool,
-    /// API 77: gameplay owns input focus (rather than a screen).
+    /// API 78: gameplay owns input focus (rather than a screen).
     pub input_focused: bool,
     /// The device of the most recent applied look movement.
     pub look_device: LookDeviceKind,
@@ -487,6 +492,9 @@ pub struct Snapshot {
     pub entities: Arc<[ModEntity]>,
     /// The content mods' mob types, for `entities.spawn`; filled with [`Snapshot::entities`].
     pub mob_kinds: Arc<[String]>,
+    /// Every loaded mob template kind (vanilla and content), for
+    /// `entity-ai.register-class`; empty before the world opens.
+    pub entity_templates: Arc<[String]>,
     /// Loaded mobs riding something: (rider, vehicle), for `entities.vehicle`
     /// and `entities.ride`; filled with [`Snapshot::entities`].
     pub vehicles: Arc<[(u32, u32)]>,
@@ -827,6 +835,19 @@ pub enum Output {
         name: String,
         orders: Vec<(u32, EntityOrder)>,
     },
+    /// API 78: `entity-ai.register-class`: a custom class definition to install
+    /// in the live game as `<mod id>:<name>`.
+    EntityClass {
+        mod_id: String,
+        class: entity_ai_host::EntityClass,
+    },
+    /// API 78: `entity-ai.remove-class`: remove one of the mod's classes.
+    EntityClassRemoved {
+        mod_id: String,
+        name: String,
+    },
+    /// API 79: runtime registry edits changed (or a mod's edits were removed).
+    RegistryEditsChanged,
     /// `entities.spawn`: a content mod's mob to spawn, persistent, with data stored on it.
     Spawn {
         name: String,
@@ -1146,6 +1167,7 @@ struct Running {
     /// API 58: the mod's `tooltip-events.lines` export.
     tooltip: tooltip_host::TooltipCallbacks,
     lifecycle: lifecycle_host::Callbacks,
+    entity_ai: entity_ai_host::Callbacks,
     browser_events: browser_events_host::Callbacks,
     hooks: Hooks,
     /// It imports `game.raycast`.
@@ -1426,6 +1448,8 @@ struct State {
     shared_budget: (Option<u64>, usize),
     shared_events: Vec<SharedChange>,
     shared_allowed: bool,
+    /// API 78: custom entity classes, goals and the per-tick goal callback budget.
+    entity_ai: entity_ai_host::EntityAiState,
     /// API 68: server-state subscription and capability gate.
     server_state_allowed: bool,
     server_state_subscriptions: (bool, bool, bool),
@@ -1457,6 +1481,10 @@ struct State {
     lookup: LookupDirectory,
     displays: displays_host::DisplaySlot,
     registries: registries_host::RegistrySlot,
+    /// API 79: runtime registry edits shared by all mods and the game.
+    registry_edits: registries_host::RegistryEditSlot,
+    registry_edit_allowed: bool,
+    registry_edit_budget: (Option<u64>, usize),
     advancement_budget: (Option<u64>, usize),
     registry_budget: (Option<u64>, usize),
     /// API 49: block entity calls this tick (64) and the tick rotation.
@@ -1503,6 +1531,8 @@ pub struct Mods {
     shared_events: Vec<SharedChange>,
     displays: displays_host::DisplaySlot,
     registries: registries_host::RegistrySlot,
+    /// API 79: runtime registry edits owned by running mods.
+    registry_edits: registries_host::RegistryEditSlot,
     /// API 44: shared energy reservations for this tick.
     energy_ledger: EnergyLedger,
     fluid_ledger: fluids_host::Ledger,
@@ -1880,9 +1910,10 @@ impl Mods {
     pub fn wants_entities(&self) -> bool {
         self.entries.iter().any(|e| {
             e.status == Status::Running
-                && e.manifest
-                    .as_ref()
-                    .is_some_and(|m| m.capabilities.contains(&crate::Capability::Entities))
+                && e.manifest.as_ref().is_some_and(|m| {
+                    m.capabilities.contains(&crate::Capability::Entities)
+                        || m.capabilities.contains(&crate::Capability::EntityAi)
+                })
         })
     }
     /// Lends the game's world to capability `world` for the calls until
@@ -1958,7 +1989,10 @@ impl Mods {
                                     entry.run = run;
                                     Status::Running
                                 }
-                                Err(e) => Status::Failed(e),
+                                Err(e) => {
+                                    mods.clear_registry_edits(&package.manifest.id);
+                                    Status::Failed(e)
+                                }
                             };
                     }
                 }
@@ -2116,6 +2150,9 @@ impl Mods {
             shared_allowed: m
                 .capabilities
                 .contains(&crate::Capability::SharedAttachments),
+            entity_ai: entity_ai_host::EntityAiState::new(
+                server && m.capabilities.contains(&crate::Capability::EntityAi),
+            ),
             server_state_allowed: m.capabilities.contains(&crate::Capability::ServerState),
             server_state_subscriptions: (false, false, false),
             server_block_ticks_allowed: m
@@ -2139,6 +2176,10 @@ impl Mods {
             lookup: self.lookup.clone(),
             displays: self.displays.clone(),
             registries: self.registries.clone(),
+            registry_edits: self.registry_edits.clone(),
+            registry_edit_allowed: server
+                && m.capabilities.contains(&crate::Capability::RegistriesEdit),
+            registry_edit_budget: (None, 0),
             advancement_budget: (None, 0),
             registry_budget: (None, 0),
             block_entity_budget: (None, 0),
@@ -2211,6 +2252,7 @@ impl Mods {
             tooltip_host::TooltipCallbacks::default()
         };
         let lifecycle = lifecycle_host::Callbacks::new(&mut store, &instance, m, server);
+        let entity_ai = entity_ai_host::Callbacks::new(&mut store, &instance, m, server);
         let browser_events = browser_events_host::Callbacks::new(
             &mut store,
             &instance,
@@ -2275,6 +2317,7 @@ impl Mods {
             http,
             tooltip,
             lifecycle,
+            entity_ai,
             browser_events,
             hooks,
             raycasts: functions
@@ -2509,6 +2552,7 @@ impl Mods {
                     entry.last_fuel,
                 );
                 let name = run.store.data().name.clone();
+                let mod_id = run.store.data().id.clone();
                 self.out.push(Output::Stopped {
                     name,
                     reason: reason.clone(),
@@ -2526,6 +2570,8 @@ impl Mods {
                 entry.status = Status::Failed(reason);
                 entry.run = None;
                 self.generation += 1;
+                // API 79: a stopped mod's runtime registry edits go with it.
+                self.clear_registry_edits(&mod_id);
                 None
             }
         };
@@ -2602,6 +2648,7 @@ impl Mods {
     /// A server tick.
     pub fn server_tick(&mut self, tick: u64) {
         self.each_server(FUEL_TICK, |h| h.tick, |m, s| m.call_tick(s, tick));
+        self.run_entity_ai_goals();
     }
     /// `player` joined the server (they are in the snapshot's players).
     pub fn player_joined(&mut self, player: &ServerPlayer) {
@@ -3257,6 +3304,7 @@ impl Mods {
     pub fn reload_changed(&mut self, reserved: impl Fn(&str) -> bool) -> bool {
         let mut any = false;
         for i in 0..self.entries.len() {
+            let old_id = self.entries[i].manifest.as_ref().map(|m| m.id.clone());
             let entry = &self.entries[i];
             let now = modified(&entry.path);
             let was_on = !matches!(entry.status, Status::Off | Status::Elsewhere);
@@ -3270,16 +3318,22 @@ impl Mods {
             // data dir) is still known: a reload must not lose them.
             self.save_attachments();
             self.entries[i].run = None;
+            if let Some(id) = &old_id {
+                self.clear_registry_edits(id);
+            }
             let path = self.entries[i].path.clone();
             let started = Package::read(&path).and_then(|p| {
                 self.entries[i].manifest = Some(p.manifest.clone());
                 self.start(&path, &p, &reserved)
             });
-            let entry = &mut self.entries[i];
-            let id = entry.manifest.as_ref().map_or("?", |m| m.id.as_str());
+            let id = self.entries[i]
+                .manifest
+                .as_ref()
+                .map_or_else(|| "?".to_string(), |m| m.id.clone());
             match started {
                 Ok(run) => {
                     log::info!("Horizon: mod {id} reloaded");
+                    let entry = &mut self.entries[i];
                     entry.run = run;
                     if let Some(run) = &mut entry.run {
                         run.store.data_mut().ui.drain(i, &mut self.out);
@@ -3288,7 +3342,8 @@ impl Mods {
                 }
                 Err(e) => {
                     log::warn!("Horizon: mod {id} did not reload: {e}");
-                    entry.status = Status::Failed(e);
+                    self.clear_registry_edits(&id);
+                    self.entries[i].status = Status::Failed(e);
                 }
             }
         }
@@ -3312,6 +3367,8 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     lifecycle_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    entity_ai_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    registry_edit_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     server_bindings::horizon::mods::fake_player::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
@@ -3360,14 +3417,12 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     .map_err(|e| e.to_string())?;
     atmosphere_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
-
     client_chat_host::client_chat::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
     hud_host::client_hud::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
 
     audio_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
-
 
     client_fx_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
@@ -3783,7 +3838,10 @@ impl browser_ext::Host for State {
                             return (r, None);
                         };
                         let pos = |p: u32| {
-                            ((p % layout.width * 18) as i32, (p / layout.width * 18) as i32)
+                            (
+                                (p % layout.width * 18) as i32,
+                                (p / layout.width * 18) as i32,
+                            )
                         };
                         let geometry = CustomGeometry {
                             width: layout.width * 18,
@@ -5281,7 +5339,9 @@ impl entities::Host for State {
         if spawned.count() >= SPAWNS_PER_CALL {
             return Err(format!("at most {SPAWNS_PER_CALL} spawns per call"));
         }
-        if !own_kind(&kind) || !self.snapshot.mob_kinds.contains(&kind) {
+        if !own_kind(&kind)
+            || (!self.snapshot.mob_kinds.contains(&kind) && !self.entity_ai.owns(&self.id, &kind))
+        {
             return Err(format!("{kind} is not a content mod's mob"));
         }
         if !finite(&at) || !yaw.is_finite() {
@@ -6461,6 +6521,7 @@ mod entity_tests {
             shared_budget: (None, 0),
             shared_events: Vec::new(),
             shared_allowed: false,
+            entity_ai: entity_ai_host::EntityAiState::new(false),
             server_state_allowed: false,
             server_state_subscriptions: (false, false, false),
             server_block_ticks_allowed: false,
@@ -6482,6 +6543,9 @@ mod entity_tests {
             lookup: Default::default(),
             displays: Default::default(),
             registries: Default::default(),
+            registry_edits: Default::default(),
+            registry_edit_allowed: false,
+            registry_edit_budget: (None, 0),
             advancement_budget: (None, 0),
             registry_budget: (None, 0),
             block_entity_budget: (None, 0),
@@ -6667,14 +6731,12 @@ mod entity_tests {
             let instance = linker.instantiate(&mut store, &component).unwrap();
             HorizonServerMod::new(&mut store, &instance).unwrap();
         }
-
     }
 
     #[test]
 
     fn api74_pre_audio_browser_mod_still_links() {
         older_components_still_link(75);
-
     }
 
     #[test]

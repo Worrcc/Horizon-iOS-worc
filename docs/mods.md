@@ -117,6 +117,8 @@ These experimental, capability-gated interfaces are available to server mods:
 | `energy` (API 39, API 44 transfer) | Host-saved shared energy storage on content blocks, with bounded deferred insert/extract and atomic transfer operations. Fresh blocks report an empty store so capacity can be initialized once. This is an energy contract, not a fluid API or automatic compatibility layer for Fabric energy mods. |
 | `lookup` (API 39) | A directory of which mod provides a named API for a block, item or entity. It does not dynamically invoke providers. |
 | `server-hooks` lifecycle (API 40) | Opt-in server tick start/end, player respawn, and before/after save callbacks. |
+| `entity-ai` (API 78) | Custom server-side entity classes cloned from loaded mob templates, with size, category, combat stats and ordered per-tick AI goals; see API level 78 below. |
+| `registries-edit` (API 79) | Runtime registry id registration and tag membership edits layered over the game's loaded registries, visible to `registries-read` and mod-visible tag caches; see API level 79 below. |
 | machine hooks (API 41/44) | Opt-in tick callbacks for watched content blocks with or without containers; exact ids match blocks with state properties, and the 32-calls-per-tick cap rotates fairly. |
 | `attachments` (API 41) | Host-managed private bytes attached to entity, chunk, world and block identifiers, saved beside that mod's storage. |
 | `net` (API 42) | Registered, bounded cross-mod messages on a Horizon server, delivered on the next tick. This is separate from `channel`, which connects a mod's own client and server halves. |
@@ -1998,9 +2000,9 @@ not load chunks or recursively tick entities.
 
 The behavioral fixture is `fixtures/ports/world-events60`; tests call all nine
 symbols with two independent mods, a pre-60 export surface, opt-ins, budgets,
-invalid replies, cancellation, composition and trap/fuel isolation. The entity
-catalog row stays partial because custom entity classes/arbitrary AI goals need
-separate engine support.
+invalid replies, cancellation, composition and trap/fuel isolation. Custom
+entity classes and arbitrary AI goals are the separate API level 78 contract
+below.
 
 
 ### Shared provider transfers (API 61)
@@ -2087,3 +2089,110 @@ components through `horizon-server-mod` only, so it does not instantiate the
 `server-state-mod` world or deliver these callbacks. Do not depend on callback
 behavior in this release. Boss-bar observation is not part of this callback
 contract yet.
+
+
+## API level 78: entity AI
+
+Experimental server capability `entity-ai` adds the `entity-ai` import and an
+optional `entity-ai-events` export in the SDK's `entity-ai-mod` world. The
+legacy `horizon-server-mod` and other server worlds do not mention either
+interface, so existing components keep instantiating; a pre-78 mod simply has
+no `entity-ai-events` export, which the host treats as silent. Add `entity-ai`
+to both `capabilities` and `experimental` in the manifest. The server-only
+capability requires the mod's imports; missing capability fails the import
+check with `uses capability entity-ai`.
+
+A mod registers up to 32 custom entity classes with
+`entity-ai.register-class(EntityClass)`, replaces one by registering the same
+local name, or removes one with `remove-class`. Each class is cloned from a
+loaded mob template (vanilla or content) or a previously registered class of
+the same mod, and installed in the live game as `<mod id>:<local name>`. Local
+names and goal names must match `[a-z0-9_-]{1,64}`. Class templates must be
+valid resource ids and cannot be the class itself; a template is checked
+against the current snapshot's loaded templates once the world is open (during
+`init`, before a snapshot, any valid template id is queued and applied when the
+game can resolve it). Sizes are finite: width and height 0.0625..=16,
+eye-height 0..=height; categories are the eight vanilla entity categories
+(`creature`, `monster`, `ambient`, `axolotls`,
+`underground_water_creature`, `water_creature`, `water_ambient`, `misc`);
+max health and attack damage 1..=1024 and 0..=1024, movement speed 0..=4,
+follow range 1..=128. Registration and removal queue `EntityClass` /
+`EntityClassRemoved` outputs for the game; a stopped mod's classes are removed
+from the live game. The class's base stats are also exposed as the normal
+`minecraft:max_health`, `minecraft:movement_speed`, `minecraft:attack_damage`
+and `minecraft:follow_range` attributes. Spawning uses `entities.spawn` with
+the class's own kind; a mod may spawn its own registered class even before the
+game snapshot lists it, and normal content-mod mob kinds continue to work.
+
+`entity-ai.set-goals(class, list<goal>)` replaces a class's goal list
+atomically (at most 16 goals, unique names, priority 0..=10, `flag-bits` using
+bits 0..=3); `goals(class)` reads it back and `classes()` lists this mod's
+class names in registration order. Each server tick, for every loaded entity
+whose kind is one of that mod's classes, the host sorts goals by priority then
+name and invokes the mod's optional
+`entity-ai-events.goal-tick(mob, goal, active) -> bool` callback. `active` is
+the goal's kept state from the previous tick. The return value is the new
+active state. The first kept goal locks each flag bit it uses, so later goals
+sharing any of those bits are skipped (and marked inactive) for that tick;
+goals with no flags never conflict. The callback receives a snapshot entity
+and can issue ordinary entities orders through the existing `entities` API.
+At most 32 goal callbacks fire per mod per tick; excess goals are skipped
+until the next tick, and active state is pruned for dead entities. A trapping
+or overrunning callback discards that callback's output, stops only that mod
+(its remaining goals and hooks do not run), and other mods keep running.
+
+The behavioral fixture is `fixtures/ports/entity-ai78`; tests cover class
+registration/replacement/removal and query outputs, prioritized goals,
+flag-conflict exclusion, active-state transitions, orders from a goal, own
+class spawning, `entities.near` queries, capability-denied loading, a pre-78
+component without the optional export, and trap/fuel isolation with a second
+independent mod.
+
+## API level 79: runtime registry edits
+
+Experimental server capability `registries-edit` adds the `registries-edit`
+import in the SDK's `registries-edit-mod` world. The legacy
+`horizon-server-mod` and other server worlds do not mention it, so existing
+components keep instantiating. Add both `registries-edit` and
+`experimental = ["registries-edit"]` to the manifest; a component importing
+it without the capability fails the manifest import check. The server-only
+capability needs the mod's imports. No `registries-read` capability is needed
+by the edit functions themselves.
+
+The edit API is an additive overlay over the immutable registry snapshot the
+game supplies; the base game tables are never mutated. A mod can:
+
+- `register-id(kind, id)` a new block, item or entity id in its own
+  manifest-id namespace (`<mod id>:...`); valid resource id required, already
+  present in the base registry or any running mod's edits is an error. At most
+  256 registered ids per mod.
+- `unregister-id(kind, id)` remove an id this mod registered, also dropping
+  that mod's tag membership edits for it. It cannot remove base ids or another
+  mod's ids.
+- `set-tag-member(kind, tag, id, present)` add or remove an existing effective
+  registry id in a tag. `present = true` creates an unknown tag;
+  `present = false` requires a known tag. It returns whether effective membership
+  changed (repeating the same state returns `false`). At most 1024 tag
+  membership edits per mod, counting tag/id pairs.
+- `clear()` drop all of this mod's registered ids and tag membership edits,
+  returning whether it had any.
+
+Every call, including invalid attempts, counts against 64 edit calls per mod
+per tick. Ids and tags must be valid resource ids (at most 256 bytes, no
+leading `#` on tags); unknown ids and tags are errors. All running mods' edits
+are combined in manifest-id order, so later mods override earlier membership
+changes for the same tag/id pair. Edits are visible immediately to
+`registries-read.list-ids`, `tag-contains` and `tag-members`, and the game
+refreshes the mod-visible item and block tag caches from the same combined
+overlay. Successful changes queue `RegistryEditsChanged` for the game.
+
+Edits do not add real block, item or entity definitions, models, drops,
+recipes, mob behaviour or persistence across a world reload; they change
+registry queries and mod-visible tags only. Edits belong to the running mod and
+are removed when it stops, traps or reloads; a trap discards the call's output,
+stops only that mod and rolls its edits back, while other mods keep running.
+The behavioral fixture is `fixtures/ports/registries79`; tests cover init and
+command edits, read-after-edit, tag creation/removal, unregister and clear,
+invalid/foreign/duplicate ids, budget exhaustion, capability-denied loading,
+old-mod instantiation without the import, and trap rollback with a second
+independent mod.

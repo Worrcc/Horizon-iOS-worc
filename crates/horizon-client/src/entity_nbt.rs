@@ -1495,7 +1495,18 @@ pub fn mob_from_nbt(
     id: u32,
     registry: Option<&BlockRegistry>,
 ) -> Option<Mob> {
-    let kind = types.get(&self::kind(tag)?)?.clone();
+    mob_from_nbt_with(tag, |kind| types.get(kind).cloned(), id, registry)
+}
+
+/// Like [`mob_from_nbt`], with a caller-provided mob type lookup (for
+/// example, including a server mod's custom entity classes).
+pub fn mob_from_nbt_with(
+    tag: &Tag,
+    lookup: impl FnOnce(&str) -> Option<Arc<MobType>>,
+    id: u32,
+    registry: Option<&BlockRegistry>,
+) -> Option<Mob> {
+    let kind = lookup(&self::kind(tag)?)?;
     let position = position(tag)?;
     let [yaw, pitch] = rotation(tag);
     let mut m = Mob::new(id, kind, position, yaw);

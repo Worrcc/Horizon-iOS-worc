@@ -29,7 +29,28 @@ impl Mods {
         match kind {
             "minecraft:tnt" => config.tnt,
             "minecraft:falling_block" => config.falling_blocks,
-            k if k.contains("arrow") || matches!(k, "minecraft:snowball" | "minecraft:egg" | "minecraft:ender_pearl" | "minecraft:trident" | "minecraft:potion" | "minecraft:experience_bottle" | "minecraft:firework_rocket" | "minecraft:fireball" | "minecraft:small_fireball" | "minecraft:dragon_fireball" | "minecraft:wither_skull" | "minecraft:llama_spit" | "minecraft:shulker_bullet" | "minecraft:wind_charge" | "minecraft:breeze_wind_charge") => config.projectiles,
+            k if k.contains("arrow")
+                || matches!(
+                    k,
+                    "minecraft:snowball"
+                        | "minecraft:egg"
+                        | "minecraft:ender_pearl"
+                        | "minecraft:trident"
+                        | "minecraft:potion"
+                        | "minecraft:experience_bottle"
+                        | "minecraft:firework_rocket"
+                        | "minecraft:fireball"
+                        | "minecraft:small_fireball"
+                        | "minecraft:dragon_fireball"
+                        | "minecraft:wither_skull"
+                        | "minecraft:llama_spit"
+                        | "minecraft:shulker_bullet"
+                        | "minecraft:wind_charge"
+                        | "minecraft:breeze_wind_charge"
+                ) =>
+            {
+                config.projectiles
+            }
             _ => false,
         }
     }
@@ -277,10 +298,22 @@ mod entity_family_tests {
         config.tnt = true;
         assert!(Mods::entity_family_enabled(&config, "minecraft:tnt", true));
         assert!(Mods::entity_family_enabled(&config, "minecraft:tnt", false));
-        assert!(!Mods::entity_family_enabled(&config, "minecraft:zombie", true));
+        assert!(!Mods::entity_family_enabled(
+            &config,
+            "minecraft:zombie",
+            true
+        ));
         config.projectiles = true;
-        assert!(Mods::entity_family_enabled(&config, "minecraft:arrow", true));
-        assert!(!Mods::entity_family_enabled(&config, "minecraft:zombie", true));
+        assert!(Mods::entity_family_enabled(
+            &config,
+            "minecraft:arrow",
+            true
+        ));
+        assert!(!Mods::entity_family_enabled(
+            &config,
+            "minecraft:zombie",
+            true
+        ));
     }
 }
 

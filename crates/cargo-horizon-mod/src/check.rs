@@ -442,7 +442,9 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
             Output::PlayerPush { player, .. } => format!("pushed {player}"),
             Output::PlayerTeleport { player, .. } => format!("teleported {player}"),
             Output::PlaySound { sound, .. } => format!("played {}", sound.name),
-            Output::ClientFxParticles { sprite_set, count, .. } => {
+            Output::ClientFxParticles {
+                sprite_set, count, ..
+            } => {
                 format!("spawned {count} particle(s) of {sprite_set}")
             }
             Output::ClientFxSound { event, .. } => format!("played {event}"),
@@ -464,6 +466,16 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
                 format!("placed structure {id} at {} {} {}", pos.0, pos.1, pos.2)
             }
             Output::Orders { orders, .. } => format!("gave {} mob order(s)", orders.len()),
+            Output::EntityClass { mod_id, class } => {
+                format!(
+                    "registered entity class {mod_id}:{} from {}",
+                    class.name, class.template
+                )
+            }
+            Output::EntityClassRemoved { mod_id, name } => {
+                format!("removed entity class {mod_id}:{name}")
+            }
+            Output::RegistryEditsChanged => "registry edits changed".to_string(),
             Output::Spawn { kind, .. } => format!("spawned {kind}"),
             Output::OpenScreen { .. } => "opened a screen".to_string(),
             Output::CloseScreen { .. } => "closed its screen".to_string(),

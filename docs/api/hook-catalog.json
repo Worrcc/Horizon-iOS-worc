@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 77,
+ "reviewed_api_level": 79,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -501,7 +501,7 @@
      "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_callbacks_follow_tick_and_save_order",
      "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_traps_and_fuel_overruns_are_isolated_and_discard_output",
      "crates/horizon-mods/tests/gap_lifecycle.rs::old_server_mod_without_save_begin_export_stays_running_and_silent",
-        "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_import_is_denied_without_world_capability",
+     "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_import_is_denied_without_world_capability",
      "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_traps_and_fuel_overruns_stop_the_mod_and_discard_outputs",
      "crates/horizon-mods/tests/lifecycle59/mod.rs::old_server_mod_without_lifecycle_exports_still_loads_and_runs"
     ]
@@ -875,7 +875,13 @@
     "entity-attributes.value",
     "server-hooks.set-world-hooks",
     "server-events.entity-spawned",
-    "server-events.entity-untracked"
+    "server-events.entity-untracked",
+    "entity-ai.register-class",
+    "entity-ai.remove-class",
+    "entity-ai.set-goals",
+    "entity-ai.goals",
+    "entity-ai.classes",
+    "entity-ai-events.goal-tick"
    ],
    "side": "server",
    "phase": "after admission / tracking removal",
@@ -886,14 +892,15 @@
    "gates": [
     "entities",
     "entity-attributes",
-    "world"
+    "world",
+    "entity-ai"
    ],
-   "api_floor": 60,
-   "status": "partial",
-   "limitations": "Opt-in level-tracking join/leave bus now includes TNT, falling blocks, and fired projectiles; no per-player pairing. Custom entity classes and arbitrary AI goals remain engine prerequisites.",
-   "residual": "Engine prerequisite: custom entity classes and arbitrary AI goals.",
-   "contract": "docs/mods.md#api-level-60-server-world-events",
-   "fixture": "fixtures/ports/world-events60",
+   "api_floor": 78,
+   "status": "supported",
+   "limitations": "Opt-in level-tracking join/leave bus now includes TNT, falling blocks, and fired projectiles; no per-player pairing. API 78 adds custom entity classes cloned from loaded templates (size, category, fire immunity, max health, speed, attack damage and follow range) and arbitrary per-tick AI goal callbacks ordered by priority with flag-bit exclusion. Goals run at most 32 guest callbacks per mod per tick; a trap discards that callback's output and stops only that mod.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-78-entity-ai",
+   "fixture": "fixtures/ports/entity-ai78",
    "test": {
     "state": "verified",
     "refs": [
@@ -901,7 +908,9 @@
      "crates/horizon-mods/tests/api50/mod.rs::api50_attribute_reads_and_prefixed_modifier_writes",
      "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
      "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
-     "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion"
+     "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion",
+     "crates/horizon-mods/tests/entity_ai78.rs::api78_entity_ai_registers_classes_runs_prioritized_goals_and_isolates_traps",
+     "crates/horizon-mods/tests/entity_ai78.rs::api78_entity_ai_spawns_own_class_queries_near_and_rejects_capability_denied"
     ]
    }
   },
@@ -918,29 +927,41 @@
     "registries-read.list-ids",
     "registries-read.tag-contains",
     "registries-read.tag-members",
-    "world.give-item-with-components"
+    "world.give-item-with-components",
+    "registries-edit.register-id",
+    "registries-edit.unregister-id",
+    "registries-edit.set-tag-member",
+    "registries-edit.clear"
    ],
    "side": "server",
    "phase": "data / read",
    "powers": [
-    "observe"
+    "observe",
+    "modify"
    ],
    "gates": [
     "registries-read",
-    "world"
+    "world",
+    "registries-edit"
    ],
-   "api_floor": 47,
-   "status": "partial",
-   "limitations": "Data-driven content and registry reads; no arbitrary runtime registry mutation.",
-   "residual": "Out of scope: arbitrary runtime registry mutation.",
+   "api_floor": 79,
+   "status": "supported",
+   "limitations": "Runtime edits are an additive overlay ordered by manifest id: mods may register or unregister ids only in their own namespace, change tag membership through set-tag-member, and clear their own edits. No native block, item or entity definitions, no gameplay behaviour and no persistence across world reload; base game tables are unchanged. Edits are visible to registries-read and to the game's mod-visible item and block tag caches. Limits: 64 edit calls per mod per tick, 256 registered ids and 1024 tag membership edits per mod. Successful changes queue RegistryEditsChanged; stop, reload and trap remove that mod's edits.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/registries79",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/advancements47/mod.rs::api47_registry_list_ids",
      "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_members",
-     "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains"
+     "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains",
+     "crates/horizon-mods/tests/gap_services.rs::give_item_with_components_and_set_loot_table_queue_exact_outputs",
+     "crates/horizon-mods/src/runtime/registries_host.rs::api79_overlay_edits_apply_and_clear_with_limits",
+     "crates/horizon-mods/tests/registries79.rs::api79_registry_edit_adds_removes_and_tags_round_trip",
+     "crates/horizon-mods/tests/registries79.rs::api79_trap_rolls_back_edits_and_keeps_other_mods_running",
+     "crates/horizon-mods/tests/registries79.rs::api79_capability_denied_and_old_mod_instantiate",
+     "crates/horizon-client/src/game/server_mod_registries.rs::api79_tag_overlay_applies_adds_and_removals_without_mutating_base"
     ]
    }
   },

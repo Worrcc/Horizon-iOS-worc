@@ -321,12 +321,7 @@ fn watch_all_blocks_vetoes_an_unlisted_block() {
     let pos = BlockPos { x: 0, y: 64, z: 0 };
     assert!(mods.block_breaking(&player(), pos, "minecraft:dirt"));
     assert_eq!(messages(&mut mods), ["gap_world breaking minecraft:dirt"]);
-    assert!(mods.block_placing(
-        &player(),
-        pos,
-        "minecraft:dirt",
-        "minecraft:barrier"
-    ));
+    assert!(mods.block_placing(&player(), pos, "minecraft:dirt", "minecraft:barrier"));
     assert_eq!(messages(&mut mods), ["gap_world placing minecraft:barrier"]);
     assert!(mods.block_interacted(
         &player(),

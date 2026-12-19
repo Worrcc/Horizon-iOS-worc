@@ -97,7 +97,14 @@ impl Fixture {
     }
     fn load(&self, count: usize) -> Mods {
         let mut mods = Mods::load_for(Runs::Server, &self.paths[..count], |_| true, |_| false);
-        assert!(mods.entries().iter().all(|e| e.status == Status::Running), "entries: {:?}", mods.entries().iter().map(|e| (e.path.display().to_string(), e.status.clone())).collect::<Vec<_>>());
+        assert!(
+            mods.entries().iter().all(|e| e.status == Status::Running),
+            "entries: {:?}",
+            mods.entries()
+                .iter()
+                .map(|e| (e.path.display().to_string(), e.status.clone()))
+                .collect::<Vec<_>>()
+        );
         mods.set_snapshot(Snapshot {
             tick: 7,
             players: vec![player()],
@@ -156,7 +163,10 @@ fn dispatch(name: &str) -> CommandDispatch {
 fn the_hook_fires_for_every_dispatch_with_its_source() {
     let fixture = Fixture::new(false);
     let mut mods = fixture.load(1);
-    assert!(matches!(mods.command_dispatching(&dispatch("say")), D::Allow));
+    assert!(matches!(
+        mods.command_dispatching(&dispatch("say")),
+        D::Allow
+    ));
     assert_eq!(
         lines(&mut mods),
         [(
@@ -192,7 +202,9 @@ fn mods_are_called_in_load_order_and_an_allow_defers() {
     ));
     let out = lines(&mut mods);
     assert_eq!(
-        out.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
+        out.iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
         ["first", "second"]
     );
 }
@@ -219,7 +231,10 @@ fn a_reply_answers_the_source_instead_of_running() {
     ));
     assert_eq!(
         lines(&mut mods),
-        [("first".into(), "dispatch reply65 now player alice mod-registered false".into())]
+        [(
+            "first".into(),
+            "dispatch reply65 now player alice mod-registered false".into()
+        )]
     );
     // Over 256 characters or with control characters: discarded, and the
     // command still does not run.
@@ -258,7 +273,9 @@ fn a_trap_stops_only_its_mod() {
     ));
     let out = lines(&mut mods);
     assert_eq!(
-        out.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
+        out.iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
         ["second"],
         "only the first mod trapped; the second still answered"
     );

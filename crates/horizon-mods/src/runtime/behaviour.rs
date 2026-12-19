@@ -198,8 +198,18 @@ impl BehaviourFamily {
             Self::DimensionChanged => b.world.player_changed_dimension,
             Self::ChunkLoaded => b.world.chunk_loaded,
             Self::ChunkUnloaded => b.world.chunk_unloaded,
-            Self::EntitySpawned => b.world.entity_spawned || b.world.tnt || b.world.falling_blocks || b.world.projectiles,
-            Self::EntityUntracked => b.world.entity_untracked || b.world.tnt || b.world.falling_blocks || b.world.projectiles,
+            Self::EntitySpawned => {
+                b.world.entity_spawned
+                    || b.world.tnt
+                    || b.world.falling_blocks
+                    || b.world.projectiles
+            }
+            Self::EntityUntracked => {
+                b.world.entity_untracked
+                    || b.world.tnt
+                    || b.world.falling_blocks
+                    || b.world.projectiles
+            }
             Self::LivingDamage => b.world.living_damage,
             Self::LivingDamaged => b.world.living_damaged,
             Self::EntityLoot => b.world.entity_loot,

@@ -138,7 +138,10 @@ impl Game<'_> {
                 return;
             }
             budget.1 += 1;
-            self.mods.channel.incoming.push((uuid, id, name, packet, data));
+            self.mods
+                .channel
+                .incoming
+                .push((uuid, id, name, packet, data));
         }
     }
     pub(super) fn run_wasm_channels(&mut self, players: &[horizon_mods::ServerPlayer]) {
@@ -182,7 +185,9 @@ impl Game<'_> {
             let snapshot = self.mod_snapshot_with(Vec::new());
             self.mods.mods.set_snapshot(snapshot);
             self.lend_client_world(false);
-            self.with_mod_container(|mods| mods.channel_message(&id, None, packet as u64, &name, &data));
+            self.with_mod_container(|mods| {
+                mods.channel_message(&id, None, packet as u64, &name, &data)
+            });
             self.return_client_world();
             self.show_mod_output();
         }

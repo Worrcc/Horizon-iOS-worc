@@ -249,8 +249,7 @@ impl Mods {
 mod tests {
     use super::*;
     use bindings::horizon::mods::client_hud::{
-        FillShape as HudFill, ItemShape as HudItem, SpriteShape as HudSprite,
-        TextShape as HudText,
+        FillShape as HudFill, ItemShape as HudItem, SpriteShape as HudSprite, TextShape as HudText,
     };
 
     fn fill(x: f32, color: u32) -> HudShape {

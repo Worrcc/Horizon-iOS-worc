@@ -1,0 +1,7 @@
+id = "registry79"
+name = "Registry edits 79"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "registries-read", "registries-edit"]
+experimental = ["players", "registries-read", "registries-edit"]

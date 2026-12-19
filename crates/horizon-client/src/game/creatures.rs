@@ -457,7 +457,12 @@ impl Game<'_> {
         } else {
             format!("minecraft:{kind}")
         };
-        let t = self.res.mob_types().get(&kind).cloned()?;
+        let t = self
+            .mods
+            .custom_mob_types
+            .get(&kind)
+            .cloned()
+            .or_else(|| self.res.mob_types().get(&kind).cloned())?;
         self.next_entity += 1;
         let yaw = self.world.random.next_float() * 360.0;
         let mut mob = Mob::new(self.next_entity, t, Vec3::new(at[0], at[1], at[2]), yaw);

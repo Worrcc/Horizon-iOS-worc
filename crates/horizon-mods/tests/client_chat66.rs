@@ -101,7 +101,11 @@ impl Fixture {
         for (id, component) in [("first", first), ("second", second)] {
             let path = dir.join(id);
             fs::create_dir(&path).unwrap();
-            let manifest = if component == 2 { OLD_MANIFEST } else { MANIFEST };
+            let manifest = if component == 2 {
+                OLD_MANIFEST
+            } else {
+                MANIFEST
+            };
             fs::write(
                 path.join("horizon-mod.toml"),
                 manifest.replace("{id}", &format!("{id}_mod")),
@@ -189,7 +193,10 @@ fn incoming_chains_filters_in_load_order_and_a_cancel_is_final() {
 
     // A replacement is the next mod's plain text, in load order.
     let decision = mods.client_incoming_chat(message("replace66"));
-    assert!(matches!(decision, D::Replace(ref t) if t == "replaced66"), "{decision:?}");
+    assert!(
+        matches!(decision, D::Replace(ref t) if t == "replaced66"),
+        "{decision:?}"
+    );
     let out = lines(&mut mods);
     assert_eq!(
         out[0].1,
@@ -221,10 +228,14 @@ fn a_replacement_is_the_line_unless_a_later_mod_cancels() {
     assert!(mods.command("cc66 replace"));
     assert!(lines(&mut mods).is_empty());
     let mut decision = mods.client_incoming_chat(message("hello"));
-    assert!(matches!(decision, D::Replace(ref t) if t == "replaced66"), "{decision:?}");
+    assert!(
+        matches!(decision, D::Replace(ref t) if t == "replaced66"),
+        "{decision:?}"
+    );
     let out = lines(&mut mods);
     assert!(
-        out.iter().any(|(m, t)| m == "second_mod" && t.starts_with("incoming replaced66 ")),
+        out.iter()
+            .any(|(m, t)| m == "second_mod" && t.starts_with("incoming replaced66 ")),
         "{out:?}"
     );
     // A replacement is not final: a later cancel still hides the line.
@@ -294,7 +305,10 @@ fn sends_ride_the_hook_trimmed_and_past_the_budget_are_refused() {
     // past its own). The old mod has no `client-chat` capability.
     let fixture = Fixture::new(0, 2);
     let mut mods = fixture.load(false);
-    assert!(matches!(mods.client_incoming_chat(message("rate66")), D::Allow));
+    assert!(matches!(
+        mods.client_incoming_chat(message("rate66")),
+        D::Allow
+    ));
     let (mut verdicts, mut sent) = (Vec::new(), Vec::new());
     for o in mods.drain() {
         match o {
@@ -338,9 +352,7 @@ fn a_component_without_the_export_and_an_old_mod_are_silent() {
     assert!(matches!(mods.client_incoming_chat(message("hi")), D::Allow));
     assert!(mods.drain().is_empty());
     assert!(
-        mods.entries()
-            .iter()
-            .all(|e| e.status == Status::Running),
+        mods.entries().iter().all(|e| e.status == Status::Running),
         "both components instantiated"
     );
     // The full copy next to an old mod: only the new one hears the line.

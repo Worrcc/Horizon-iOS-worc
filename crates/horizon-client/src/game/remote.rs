@@ -1338,7 +1338,9 @@ impl Game<'_> {
             cancelled
         };
         #[cfg(feature = "mods")]
-        if cancelled { return; }
+        if cancelled {
+            return;
+        }
         self.send(packet);
         #[cfg(feature = "mods")]
         self.show_mod_output();
@@ -7502,12 +7504,15 @@ impl Game<'_> {
         };
         let state = self.world.block(pos[0], pos[1], pos[2]);
         self.tutorial_destroy(state, -1.0);
-        self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
-            action: 2,
-            pos,
-            direction: 0,
-            sequence: 0,
-        }));
+        self.send_cancellable(
+            "player-action",
+            S::PlayerAction(play::PlayerAction {
+                action: 2,
+                pos,
+                direction: 0,
+                sequence: 0,
+            }),
+        );
         self.reset_attack_strength();
         true
     }
@@ -7554,12 +7559,15 @@ impl Game<'_> {
             if !debug_stick {
                 self.predict_break(hit.pos, state, seq);
             }
-            self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
-                action: 0,
-                pos: hit.pos,
-                direction: face,
-                sequence: seq,
-            }));
+            self.send_cancellable(
+                "player-action",
+                S::PlayerAction(play::PlayerAction {
+                    action: 0,
+                    pos: hit.pos,
+                    direction: face,
+                    sequence: seq,
+                }),
+            );
             if let Some(r) = self.remote.as_mut() {
                 r.destroy_delay = 5;
             }
@@ -7599,20 +7607,26 @@ impl Game<'_> {
             if let Some((old, _, _)) = aborted {
                 let old_state = self.world.block(old[0], old[1], old[2]);
                 self.tutorial_destroy(old_state, -1.0);
-                self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
-                    action: 2,
-                    pos: old,
-                    direction: face,
-                    sequence: 0,
-                }));
+                self.send_cancellable(
+                    "player-action",
+                    S::PlayerAction(play::PlayerAction {
+                        action: 2,
+                        pos: old,
+                        direction: face,
+                        sequence: 0,
+                    }),
+                );
             }
             let seq = self.next_sequence();
-            self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
-                action: 0,
-                pos: hit.pos,
-                direction: face,
-                sequence: seq,
-            }));
+            self.send_cancellable(
+                "player-action",
+                S::PlayerAction(play::PlayerAction {
+                    action: 0,
+                    pos: hit.pos,
+                    direction: face,
+                    sequence: seq,
+                }),
+            );
             self.tutorial_destroy(state, 0.0);
             // startDestroyBlock: BlockState.attack on the client, so a redstone
             // ore's dust (RedStoneOreBlock.attack) comes before the break.
@@ -7652,12 +7666,15 @@ impl Game<'_> {
             if !debug_stick {
                 self.predict_break(pos, state, seq);
             }
-            self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
-                action: 3,
-                pos,
-                direction: face,
-                sequence: seq,
-            }));
+            self.send_cancellable(
+                "player-action",
+                S::PlayerAction(play::PlayerAction {
+                    action: 3,
+                    pos,
+                    direction: face,
+                    sequence: seq,
+                }),
+            );
             if let Some(r) = self.remote.as_mut() {
                 // `destroyBlockPos` remains the last target after the break;
                 // if that position is filled again before the next pick, a
@@ -7669,12 +7686,15 @@ impl Game<'_> {
             self.mining = None;
         } else {
             if last_face != face {
-                self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
-                    action: 1,
-                    pos,
-                    direction: face,
-                    sequence: 0,
-                }));
+                self.send_cancellable(
+                    "player-action",
+                    S::PlayerAction(play::PlayerAction {
+                        action: 1,
+                        pos,
+                        direction: face,
+                        sequence: 0,
+                    }),
+                );
             }
             if let Some(r) = self.remote.as_mut() {
                 r.destroying = Some((pos, face, done));
@@ -7828,12 +7848,15 @@ impl Game<'_> {
             if response.is_none() && hand == Hand::Off && !passes {
                 return false;
             }
-            self.send_cancellable("interact", S::Interact(play::Interact {
-                id: hit.id,
-                hand: hand_id(hand),
-                location: hit.location,
-                secondary: sneaking,
-            }));
+            self.send_cancellable(
+                "interact",
+                S::Interact(play::Interact {
+                    id: hit.id,
+                    hand: hand_id(hand),
+                    location: hit.location,
+                    secondary: sneaking,
+                }),
+            );
             if passes {
                 return false;
             }
@@ -7865,12 +7888,15 @@ impl Game<'_> {
             && self.before_block(distance)
         {
             let id = self.mobs[i].id as i32;
-            self.send_cancellable("interact", S::Interact(play::Interact {
-                id,
-                hand: hand_id(hand),
-                location: [0.0, 1.0, 0.0],
-                secondary: sneaking,
-            }));
+            self.send_cancellable(
+                "interact",
+                S::Interact(play::Interact {
+                    id,
+                    hand: hand_id(hand),
+                    location: [0.0, 1.0, 0.0],
+                    secondary: sneaking,
+                }),
+            );
             // Player.interactOn: another player passes, and so does a mob
             // the held item means nothing to: the item is used instead.
             let player = self
@@ -8002,15 +8028,18 @@ impl Game<'_> {
                 (hit.point[1] - f64::from(hit.pos[1])) as f32,
                 (hit.point[2] - f64::from(hit.pos[2])) as f32,
             ];
-            self.send_cancellable("use-item-on", S::UseItemOn(play::UseItemOn {
-                hand: hand_id(hand),
-                pos: hit.pos,
-                face: i32::from(face_direction(hit.face)),
-                cursor,
-                inside: hit.face == [0; 3],
-                world_border: false,
-                sequence: seq,
-            }));
+            self.send_cancellable(
+                "use-item-on",
+                S::UseItemOn(play::UseItemOn {
+                    hand: hand_id(hand),
+                    pos: hit.pos,
+                    face: i32::from(face_direction(hit.face)),
+                    cursor,
+                    inside: hit.face == [0; 3],
+                    world_border: false,
+                    sequence: seq,
+                }),
+            );
             // MultiPlayerGameMode.performUseItemOn: a spectator's use predicts
             // nothing and ends the click (CONSUME, no swing); the server opens
             // the block's menu.
@@ -8554,12 +8583,15 @@ impl Game<'_> {
             return false;
         }
         let seq = self.next_sequence();
-        self.send_cancellable("use-item", S::UseItem(play::UseItem {
-            hand: hand_id(hand),
-            sequence: seq,
-            yaw: self.yaw,
-            pitch: self.pitch,
-        }));
+        self.send_cancellable(
+            "use-item",
+            S::UseItem(play::UseItem {
+                hand: hand_id(hand),
+                sequence: seq,
+                yaw: self.yaw,
+                pitch: self.pitch,
+            }),
+        );
         let Some(info) = self.items().get(&held.item).cloned() else {
             return false;
         };
@@ -8895,12 +8927,15 @@ impl Game<'_> {
                 self.brush_dust(hit, slot == super::shield::OFFHAND_SLOT);
             }
             if hit.is_none() && in_hand {
-                self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
-                    action: 6,
-                    pos: [0; 3],
-                    direction: 0,
-                    sequence: 0,
-                }));
+                self.send_cancellable(
+                    "player-action",
+                    S::PlayerAction(play::PlayerAction {
+                        action: 6,
+                        pos: [0; 3],
+                        direction: 0,
+                        sequence: 0,
+                    }),
+                );
             }
             self.using = hit.and(Some((slot, elapsed))).filter(|_| elapsed < 200);
             return;
@@ -9147,12 +9182,15 @@ impl Game<'_> {
         // again.
         if let Some(kinetic) = spear {
             // ServerboundPlayerActionPacket.Action.STAB.
-            self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
-                action: 8,
-                pos: [0; 3],
-                direction: 0,
-                sequence: 0,
-            }));
+            self.send_cancellable(
+                "player-action",
+                S::PlayerAction(play::PlayerAction {
+                    action: 8,
+                    pos: [0; 3],
+                    direction: 0,
+                    sequence: 0,
+                }),
+            );
             self.hand_strength.reset_attack();
             self.swing_hand(Hand::Main, kinetic.attack_animation());
             self.play_at_feet(kinetic.attack_sound);
@@ -9420,12 +9458,15 @@ impl Game<'_> {
     /// player itself). Vanilla reaches it both when the use key is let go and,
     /// in the same tick, when a keybind opens a screen.
     fn release_remote_use(&mut self) {
-        self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
-            action: 6,
-            pos: [0; 3],
-            direction: 0,
-            sequence: 0,
-        }));
+        self.send_cancellable(
+            "player-action",
+            S::PlayerAction(play::PlayerAction {
+                action: 6,
+                pos: [0; 3],
+                direction: 0,
+                sequence: 0,
+            }),
+        );
         // a mod's Stop may skip the item's release, and a mod's own release follows.
         let hand = self.used_hand();
         if let Some((slot, ticks)) = self.using.take()
@@ -9465,12 +9506,15 @@ impl Game<'_> {
     pub(super) fn remote_drop(&mut self, all: bool) {
         let dropped =
             horizon_client::items::take_held_drop(&mut self.inventory[self.selected], all, false);
-        self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
-            action: if all { 4 } else { 5 },
-            pos: [0; 3],
-            direction: 0,
-            sequence: 0,
-        }));
+        self.send_cancellable(
+            "player-action",
+            S::PlayerAction(play::PlayerAction {
+                action: if all { 4 } else { 5 },
+                pos: [0; 3],
+                direction: 0,
+                sequence: 0,
+            }),
+        );
         if dropped.is_some() {
             self.swing_hand(Hand::Main, SwingAnimation::DEFAULT);
         }
@@ -9479,12 +9523,15 @@ impl Game<'_> {
     /// (ServerboundPlayerActionPacket SWAP_ITEM_WITH_OFFHAND at BlockPos.ZERO, facing down) and
     /// sends both slots back; nothing is predicted.
     pub(super) fn remote_swap_hands(&mut self) {
-        self.send_cancellable("player-action", S::PlayerAction(play::PlayerAction {
-            action: 7,
-            pos: [0; 3],
-            direction: 0,
-            sequence: 0,
-        }));
+        self.send_cancellable(
+            "player-action",
+            S::PlayerAction(play::PlayerAction {
+                action: 7,
+                pos: [0; 3],
+                direction: 0,
+                sequence: 0,
+            }),
+        );
         // Equal stacks swap with no slot update to wait for.
         let (main, off) = (self.stack_in(self.selected), self.offhand.as_ref());
         let moves = !super::hand::matches_for_swap(main, off);

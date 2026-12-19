@@ -266,8 +266,15 @@ fn the_hook_catalog_is_well_formed() {
             assert!(root().join(f).exists(), "{id}: fixture {f} doesn't exist");
         }
 
-        assert!(["verified", "partial", "unverified", "none"].contains(&r.test.state.as_str()), "{id}: test state");
-        assert_eq!(matches!(r.test.state.as_str(), "none" | "unverified"), r.test.refs.is_empty(), "{id}: test refs and state disagree");
+        assert!(
+            ["verified", "partial", "unverified", "none"].contains(&r.test.state.as_str()),
+            "{id}: test state"
+        );
+        assert_eq!(
+            matches!(r.test.state.as_str(), "none" | "unverified"),
+            r.test.refs.is_empty(),
+            "{id}: test refs and state disagree"
+        );
 
         for t in &r.test.refs {
             let (path, name) = t
@@ -280,27 +287,46 @@ fn the_hook_catalog_is_well_formed() {
     }
     // The registry's own bookkeeping the catalog depends on.
     assert!(c.reviewed_api_level <= LEVEL);
-    assert!(EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n)) && EVENT_TYPES.len() == 18 && FUNCTIONS.len() > 100);
+    assert!(
+        EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n))
+            && EVENT_TYPES.len() == 18
+            && FUNCTIONS.len() > 100
+    );
+    let entities = c.rows.iter().find(|r| r.id == "server-entities").unwrap();
+    assert_eq!(entities.api_floor, 78);
+    assert_eq!(floor(&entities.symbols), 78);
     assert_eq!(level_of("block-watch-ext.watch-all-blocks"), Some(70));
-
 }
-
 
 /// C1 reviews shared rows; the API batches review their own rows.
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 77);
-    assert_eq!(LEVEL, 77, "API level moved: review the next batch's catalog scope");
+    assert_eq!(c.reviewed_api_level, 79);
+    assert_eq!(
+        LEVEL, 79,
+        "API level moved: review the next batch's catalog scope"
+    );
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
     assert_eq!(level_of("browser-ext.set-layout"), Some(72));
     assert_eq!(level_of("container-server-clicks.veto"), Some(73));
     assert_eq!(level_of("client-fx.spawn-particle"), Some(76));
     assert_eq!(level_of("input.focused"), Some(77));
+    assert_eq!(level_of("entity-ai.register-class"), Some(78));
+    assert_eq!(level_of("registries-edit.register-id"), Some(79));
+    assert_eq!(level_of("registries-edit.clear"), Some(79));
+    let entities = c.rows.iter().find(|r| r.id == "server-entities").unwrap();
+    assert_eq!(entities.api_floor, 78);
+    assert_eq!(entities.status, "supported");
+    assert_eq!(entities.test.state, "verified");
     let fx = c.rows.iter().find(|r| r.id == "client-fx").unwrap();
     assert_eq!(fx.api_floor, 76);
     assert_eq!(fx.status, "partial");
-    let render = c.rows.iter().find(|r| r.id == "client-render-engines").unwrap();
+    let render = c
+        .rows
+        .iter()
+        .find(|r| r.id == "client-render-engines")
+        .unwrap();
     assert_eq!(render.api_floor, 54);
     assert_eq!(render.status, "partial");
     assert!(render.limitations.contains("renderer output is not covered"));
@@ -311,7 +337,6 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("shared-attachments", 63),
         ("server-recipes-loot", 64),
         ("server-commands", 65),
-
         ("client-chat", 66),
         ("client-hud", 66),
         ("shared-messaging", 67),
@@ -319,12 +344,12 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-state", 68),
         ("server-use", 68),
         ("server-block-ticks", 68),
-
         ("server-lifecycle", 69),
         ("server-worldgen", 71),
         ("client-containers", 73),
         ("client-fx", 76),
-
+        ("server-entities", 78),
+        ("server-registries", 79),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }
@@ -370,6 +395,50 @@ fn server_state_world_keeps_legacy_shape_and_has_no_boss_bar_subscription() {
         .unwrap();
     assert!(!row.symbols.iter().any(|s| s.starts_with("bossbars.")));
     assert!(!row.gates.iter().any(|g| g == "bossbars"));
+}
+
+#[test]
+fn entity_ai_is_an_additive_world_for_legacy_components() {
+    let (all, _) = contract();
+    for symbol in [
+        "entity-ai.register-class",
+        "entity-ai.remove-class",
+        "entity-ai.set-goals",
+        "entity-ai.goals",
+        "entity-ai.classes",
+        "entity-ai-events.goal-tick",
+    ] {
+        assert!(all.contains(symbol), "{symbol}");
+    }
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve
+        .push_dir(root().join("crates/horizon-mod-sdk/wit"))
+        .unwrap();
+    let package = &resolve.packages[pkg];
+    let has = |world: &wit_parser::World, name: &str, imports: bool| {
+        let items = if imports {
+            &world.imports
+        } else {
+            &world.exports
+        };
+        items.values().any(|item| match item {
+            WorldItem::Interface { id, .. } => {
+                resolve.interfaces[*id].name.as_deref() == Some(name)
+            }
+            _ => false,
+        })
+    };
+    for name in ["horizon-server-mod", "container-server-mod"] {
+        let world = &resolve.worlds[package.worlds[name]];
+        assert!(!has(world, "entity-ai", true), "{name}");
+        assert!(!has(world, "entity-ai-events", false), "{name}");
+    }
+    let world = &resolve.worlds[package.worlds["entity-ai-mod"]];
+    assert!(has(world, "entity-ai", true));
+    assert!(has(world, "entity-ai-events", false));
+    let host = &resolve.worlds[package.worlds["entity-ai-host"]];
+    assert!(has(host, "entity-ai", true));
+    assert!(has(host, "entity-ai-events", false));
 }
 
 #[test]
@@ -429,7 +498,11 @@ fn server_block_ticks_are_an_additive_world_for_legacy_components() {
 #[test]
 fn server_block_ticks_catalog_names_unimplemented_runtime_behaviour() {
     let c = catalog();
-    let row = c.rows.iter().find(|r| r.id == "server-block-ticks").unwrap();
+    let row = c
+        .rows
+        .iter()
+        .find(|r| r.id == "server-block-ticks")
+        .unwrap();
     assert_eq!(row.status, "partial");
     assert!(row.residual.contains("event budgets"));
     assert!(row.residual.contains("trap isolation/rollback"));
@@ -438,13 +511,84 @@ fn server_block_ticks_catalog_names_unimplemented_runtime_behaviour() {
 }
 
 #[test]
-fn server_registries_catalog_includes_tag_contains() {
+fn server_registries_catalog_covers_reads_edits_and_components() {
     let c = catalog();
     let row = c.rows.iter().find(|r| r.id == "server-registries").unwrap();
-    assert!(row.symbols.iter().any(|s| s == "registries-read.tag-contains"));
-    assert!(row.test.refs.iter().any(|t| t == "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains"));
+    assert_eq!(row.status, "supported");
+    assert_eq!(row.test.state, "verified");
+    assert_eq!(row.residual, "");
+    assert_eq!(row.api_floor, 79);
+    for symbol in [
+        "registries-read.list-ids",
+        "registries-read.tag-contains",
+        "registries-read.tag-members",
+        "world.give-item-with-components",
+        "registries-edit.register-id",
+        "registries-edit.unregister-id",
+        "registries-edit.set-tag-member",
+        "registries-edit.clear",
+    ] {
+        assert!(row.symbols.iter().any(|s| s == symbol), "{symbol}");
+    }
+    assert_eq!(row.fixture.as_deref(), Some("fixtures/ports/registries79"));
+    assert!(
+        row.test
+            .refs
+            .iter()
+            .any(|t| t == "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains")
+    );
+    assert!(
+        row.test
+            .refs
+            .iter()
+            .any(|t| t.ends_with("::api79_registry_edit_adds_removes_and_tags_round_trip"))
+    );
 }
 
+#[test]
+fn registries_edit_is_an_additive_world_for_legacy_components() {
+    let (all, _) = contract();
+    for symbol in [
+        "registries-edit.register-id",
+        "registries-edit.unregister-id",
+        "registries-edit.set-tag-member",
+        "registries-edit.clear",
+    ] {
+        assert!(all.contains(symbol), "{symbol}");
+    }
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve
+        .push_dir(root().join("crates/horizon-mod-sdk/wit"))
+        .unwrap();
+    let package = &resolve.packages[pkg];
+    let has = |world: &wit_parser::World, name: &str, imports: bool| {
+        let items = if imports {
+            &world.imports
+        } else {
+            &world.exports
+        };
+        items.values().any(|item| match item {
+            WorldItem::Interface { id, .. } => {
+                resolve.interfaces[*id].name.as_deref() == Some(name)
+            }
+            _ => false,
+        })
+    };
+    for name in [
+        "horizon-server-mod",
+        "horizon-mod",
+        "worldgen-mod",
+        "entity-ai-mod",
+        "container-server-mod",
+    ] {
+        let world = &resolve.worlds[package.worlds[name]];
+        assert!(!has(world, "registries-edit", true), "{name}");
+    }
+    let world = &resolve.worlds[package.worlds["registries-edit-mod"]];
+    assert!(has(world, "registries-edit", true));
+    let host = &resolve.worlds[package.worlds["registries-edit-host"]];
+    assert!(has(host, "registries-edit", true));
+}
 
 #[test]
 
@@ -466,8 +610,6 @@ fn server_container_veto_stays_partial_without_game_path_coverage() {
     assert!(row.test.refs.iter().any(|r| r == "crates/horizon-mods/tests/sandbox.rs::server_container_veto_refuses_and_old_mods_click"));
     assert!(row.residual.contains("LAN ContainerClick behavioral test"));
 }
-
-
 
 #[test]
 fn the_hook_catalog_doc_is_up_to_date() {

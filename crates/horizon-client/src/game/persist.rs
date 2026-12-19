@@ -354,7 +354,8 @@ impl Game<'_> {
                 // Whatever was added since the last tick joins before this one.
                 self.native_joins_flush(false, 0);
                 let kind = entity_nbt::kind(&tag).unwrap_or_default();
-                let is_mob = self.res.mob_types().contains_key(kind.as_str());
+                let is_mob = self.res.mob_types().contains_key(kind.as_str())
+                    || self.mods.custom_mob_types.contains_key(kind.as_str());
                 drop_unleashable_leash(&mut tag, &kind, is_mob);
                 let uuid = entity_nbt::uuid(&tag);
                 if uuid.is_some_and(|u| self.restored_vehicle(u).is_some()) {
@@ -803,9 +804,15 @@ impl Game<'_> {
             finalize = c.remove(&"horizon:finalize".into()).is_some();
         }
         let riders = self.take_mob_passengers(&mut tag);
-        let mut m = entity_nbt::mob_from_nbt(
+        let mut m = entity_nbt::mob_from_nbt_with(
             &tag,
-            self.res.mob_types(),
+            |kind| {
+                self.mods
+                    .custom_mob_types
+                    .get(kind)
+                    .or_else(|| self.res.mob_types().get(kind))
+                    .cloned()
+            },
             self.next_entity,
             Some(self.pack.assets.registry),
         )?;
@@ -870,8 +877,10 @@ impl Game<'_> {
         {
             let mut unknown = Vec::new();
             for p in list {
-                let known =
-                    entity_nbt::kind(&p).is_some_and(|k| self.res.mob_types().contains_key(&k));
+                let known = entity_nbt::kind(&p).is_some_and(|k| {
+                    self.res.mob_types().contains_key(&k)
+                        || self.mods.custom_mob_types.contains_key(&k)
+                });
                 if known {
                     riders.push(p);
                 } else {
@@ -1074,6 +1083,7 @@ impl Game<'_> {
         let root_uuid = entity_nbt::uuid(&tag)?;
         let kind = entity_nbt::kind(&tag)?;
         if !self.res.mob_types().contains_key(&kind)
+            && !self.mods.custom_mob_types.contains_key(&kind)
             && super::boats::any_boat_wood(&kind).is_none()
             && super::minecarts::CartKind::from_id(&kind).is_none()
         {

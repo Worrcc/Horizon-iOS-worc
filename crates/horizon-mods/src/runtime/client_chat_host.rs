@@ -58,9 +58,7 @@ impl ChatRate {
 /// or with control characters (a multi-line paste collapses them before it
 /// is sent; a mod's line does not, so it is refused rather than rewritten).
 fn text_ok(text: &str) -> bool {
-    !text.is_empty()
-        && text.encode_utf16().count() <= 256
-        && !text.chars().any(char::is_control)
+    !text.is_empty() && text.encode_utf16().count() <= 256 && !text.chars().any(char::is_control)
 }
 
 #[derive(Default)]
@@ -249,7 +247,10 @@ mod tests {
         );
         state.client_chat_allowed = true;
         for bad in ["", "\n", &"x".repeat(257)] {
-            assert!(client_chat::Host::send(&mut state, bad.into()).is_err(), "{bad:?}");
+            assert!(
+                client_chat::Host::send(&mut state, bad.into()).is_err(),
+                "{bad:?}"
+            );
         }
         assert!(client_chat::Host::send(&mut state, "   ".into()).is_err());
         // The slash belongs to the game, not the mod.

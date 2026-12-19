@@ -1590,9 +1590,21 @@ pub(super) mod run {
                     vehicles.extend(mobs.iter().filter_map(|m| Some((m.id, m.extra.mount?))));
                 }
                 snapshot.vehicles = vehicles.into();
-                let kinds = self.res.mob_types().keys();
-                let kinds = kinds.filter(|k| !k.starts_with("minecraft:")).cloned();
+                let kinds = self
+                    .res
+                    .mob_types()
+                    .keys()
+                    .chain(self.mods.custom_mob_types.keys())
+                    .filter(|k| !k.starts_with("minecraft:"))
+                    .cloned();
                 snapshot.mob_kinds = kinds.collect::<Vec<_>>().into();
+                let templates = self
+                    .res
+                    .mob_types()
+                    .keys()
+                    .chain(self.mods.custom_mob_types.keys())
+                    .cloned();
+                snapshot.entity_templates = templates.collect::<Vec<_>>().into();
             }
             if self.mods.mods.wants_attributes() {
                 let parked = self.levels.all_parked_mobs().flat_map(|(_, ms)| ms.iter());
@@ -3027,8 +3039,63 @@ pub(super) mod run {
                         );
                     }
                 }
+                Output::EntityClass { mod_id, class } => {
+                    self.apply_mod_entity_class(&mod_id, &class);
+                }
+                Output::EntityClassRemoved { mod_id, name } => {
+                    self.mods
+                        .custom_mob_types
+                        .remove(&format!("{mod_id}:{name}"));
+                }
+                Output::RegistryEditsChanged => {
+                    self.apply_mod_registry_overlay();
+                }
                 _ => {}
             }
+        }
+
+        /// API 78: install a registered custom class as a cloned template mob
+        /// type under `<mod id>:<name>`, with the class's size and stats.
+        fn apply_mod_entity_class(&mut self, mod_id: &str, class: &horizon_mods::EntityClass) {
+            let template = self
+                .res
+                .mob_types()
+                .get(&class.template)
+                .or_else(|| self.mods.custom_mob_types.get(&class.template))
+                .cloned();
+            let Some(mut t) = template.map(|t| (*t).clone()) else {
+                log::warn!(
+                    "Horizon: mod {mod_id}'s class {} uses unknown template {}",
+                    class.name,
+                    class.template
+                );
+                return;
+            };
+            t.id = format!("{mod_id}:{}", class.name);
+            t.width = class.width;
+            t.height = class.height;
+            t.eye_height = class.eye_height;
+            t.category = class.category.clone();
+            t.flags.fire_immune = class.fire_immune;
+            t.max_health = class.max_health as f32;
+            t.speed = class.movement_speed;
+            t.attack_damage = class.attack_damage as f32;
+            t.follow_range = class.follow_range;
+            let attrs = std::sync::Arc::make_mut(&mut t.attributes);
+            attrs.insert("minecraft:max_health".into(), class.max_health);
+            attrs.insert("minecraft:movement_speed".into(), class.movement_speed);
+            attrs.insert("minecraft:attack_damage".into(), class.attack_damage);
+            attrs.insert("minecraft:follow_range".into(), class.follow_range);
+            self.mods
+                .custom_mob_types
+                .insert(t.id.clone(), std::sync::Arc::new(t));
+        }
+
+        pub(in crate::game) fn remove_mod_entity_classes(&mut self, mod_id: &str) {
+            let prefix = format!("{mod_id}:");
+            self.mods
+                .custom_mob_types
+                .retain(|kind, _| !kind.starts_with(&prefix));
         }
     }
 }
