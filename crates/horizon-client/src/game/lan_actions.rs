@@ -1986,215 +1986,220 @@ impl Game<'_> {
                     return;
                 }
                 match a.action {
-                0 => {
-                    host.hub.ack(conn, a.sequence);
-                    if spectator {
-                        return;
-                    }
-                    if !host.hub.guests[gi].may_reach_block(a.pos) {
-                        return;
-                    }
-                    // ServerPlayerGameMode.handleBlockBreakAction: no dig starts
-                    // under spawn protection (the ack puts the block back).
-                    if self.under_spawn_protection(host, gi, a.pos) {
-                        self.spawn_protection_message(host, conn, a.pos);
-                        return;
-                    }
-                    // mayInteract: a block outside the world border can't be
-                    // dug (the ack puts it back on the client).
-                    if !self
-                        .border
-                        .contains(f64::from(a.pos[0]), f64::from(a.pos[2]))
-                    {
-                        return;
-                    }
-                    let face = direction(i32::from(a.direction));
-                    // Native mods, once the dig may start: a canceled click
-                    // attacks, digs and breaks nothing (the ack puts the
-                    // block back on the client).
-                    let canceled = self.as_guest(host, conn, |g| {
-                        let state = g.world.block(a.pos[0], a.pos[1], a.pos[2]);
-                        let mut canceled = false;
-                        g.native_left_click_block(a.pos, face, state, &mut canceled);
-                        canceled
-                    });
-                    if canceled == Some(true) {
-                        return;
-                    }
-                    let play = host.play.entry(conn).or_default();
-                    play.digging = Some((a.pos, face));
-                    play.dig_start = host.hub.ticks;
-                    play.last_progress = -1;
-                    // The pause between two blocks is the client's (MultiPlayerGameMode's
-                    // destroyDelay); the server digs from the START it receives.
-                    play.destroy_delay = 0;
-                    // ServerPlayerGameMode.handleBlockBreakAction: a creative START
-                    // destroys the block at once (destroyAndAck "creative destroy"),
-                    // so a UseItemOn sent behind it in the same tick (both buttons
-                    // at once, #3006) replaces the air it left. A survival START
-                    // attacks the block at once, so a tap released in the same tick
-                    // still plays a note. The dig is marked begun for tick_mining.
-                    let pos = a.pos;
-                    let destroyed = self.as_guest(host, conn, |g| {
-                        if g.creative {
-                            let _ = g.break_block(pos);
-                            return true;
-                        }
-                        if !g.block_action_restricted(pos) {
-                            let _ = g.attack_block(pos);
-                            g.mining = Some(Mining {
-                                pos,
-                                progress: 0.0,
-                                ticks: 0,
-                            });
-                        }
-                        false
-                    });
-                    if destroyed == Some(true)
-                        && let Some(play) = host.play.get_mut(&conn)
-                    {
-                        play.digging = None;
-                    }
-                    // ServerPlayerGameMode.handleBlockBreakAction writes `destroyPos`
-                    // only for a dig that takes more than one hit: a creative START
-                    // and an instant one leave no block behind for a later STOP.
-                    if destroyed != Some(true) {
-                        let one_hit = self
-                            .as_guest(host, conn, |g| g.destroy_progress(pos))
-                            .is_some_and(|p| p >= 1.0);
-                        if !one_hit && let Some(play) = host.play.get_mut(&conn) {
-                            play.destroy_pos = Some(pos);
-                        }
-                    }
-                }
-                1 => {}
-                3 => {
-                    host.hub.ack(conn, a.sequence);
-                    if !host.hub.guests[gi].may_reach_block(a.pos) {
-                        // Too far (handleBlockBreakAction's "too far"): the ack has the client
-                        // undo its prediction, and only the dig drops — `destroy_pos` and the
-                        // ticks since its START stay, so a STOP for the same block after the
-                        // guest comes back into reach counts them (#4124).
-                        host.play.entry(conn).or_default().dig_ended();
-                        return;
-                    }
-                    self.guest_stop_digging(host, conn, a.pos);
-                }
-                2 => {
-                    host.hub.ack(conn, a.sequence);
-                    // ServerPlayerGameMode.abortDestroyBlock clears the dig and the crack; the
-                    // clock `destroy_pos` names is left to the next START (#4124).
-                    host.play.entry(conn).or_default().dig_ended();
-                    let state = self.world.block(a.pos[0], a.pos[1], a.pos[2]).0 as i32;
-                    host.hub.send_to(
-                        conn,
-                        &C::BlockUpdate(play::BlockUpdate { pos: a.pos, state }),
-                    );
-                    self.destroy_block_progress(host.hub.guests[gi].entity_id, a.pos, -1);
-                    host.hub.broadcast_near(
-                        [
-                            f64::from(a.pos[0]),
-                            f64::from(a.pos[1]),
-                            f64::from(a.pos[2]),
-                        ],
-                        64.0,
-                        &C::BlockDestruction(play::BlockDestruction {
-                            id: host.hub.guests[gi].entity_id,
-                            pos: a.pos,
-                            progress: 255,
-                        }),
-                        Some(conn),
-                    );
-                    let guest = &host.hub.guests[gi];
-                    self.native_block_damage_abort(guest.uuid, &guest.name, a.pos);
-                }
-                4 | 5 => {
-                    if !spectator {
-                        self.as_guest(host, conn, |g| g.drop_held(a.action == 4));
-                        #[cfg(feature = "mods")]
-                        if self
-                            .mods
-                            .mods
-                            .wants_behaviour(horizon_mods::BehaviourFamily::ItemDropped, "")
-                        {
-                            host.hub.send_inventory(gi);
-                        }
-                    }
-                }
-                // RELEASE_USE_ITEM: ServerPlayer.releaseUsingItem, with the
-                // hand of the item in use acting.
-                6 => {
-                    let listening = !horizon_client::mod_api::mods().is_empty();
-                    let (uuid, name) = if listening {
-                        let guest = &host.hub.guests[gi];
-                        (guest.uuid, guest.name.clone())
-                    } else {
-                        (0, String::new())
-                    };
-                    self.as_guest(host, conn, |g| {
-                        let Some(hand) = g.used_hand() else {
+                    0 => {
+                        host.hub.ack(conn, a.sequence);
+                        if spectator {
                             return;
-                        };
-                        g.with_hand(hand, |g| {
-                            if let Some((slot, ticks)) = g.using.take()
-                                && let Some(stack) = g.stack_in(slot).cloned()
-                            {
-                                if listening
-                                    && &*stack.item == "minecraft:bow"
-                                    && let Some(arrow) = g
-                                        .projectile_slot("minecraft:bow")
-                                        .and_then(|slot| g.stack_in(slot).map(|s| s.item.clone()))
-                                {
-                                    g.native_player_ready_arrow(uuid, &name, &arrow);
-                                }
-                                g.release_used_item(&stack, ticks, false);
-                                if listening {
-                                    g.native_player_stop_using_item(uuid, &name);
-                                }
-                            }
+                        }
+                        if !host.hub.guests[gi].may_reach_block(a.pos) {
+                            return;
+                        }
+                        // ServerPlayerGameMode.handleBlockBreakAction: no dig starts
+                        // under spawn protection (the ack puts the block back).
+                        if self.under_spawn_protection(host, gi, a.pos) {
+                            self.spawn_protection_message(host, conn, a.pos);
+                            return;
+                        }
+                        // mayInteract: a block outside the world border can't be
+                        // dug (the ack puts it back on the client).
+                        if !self
+                            .border
+                            .contains(f64::from(a.pos[0]), f64::from(a.pos[2]))
+                        {
+                            return;
+                        }
+                        let face = direction(i32::from(a.direction));
+                        // Native mods, once the dig may start: a canceled click
+                        // attacks, digs and breaks nothing (the ack puts the
+                        // block back on the client).
+                        let canceled = self.as_guest(host, conn, |g| {
+                            let state = g.world.block(a.pos[0], a.pos[1], a.pos[2]);
+                            let mut canceled = false;
+                            g.native_left_click_block(a.pos, face, state, &mut canceled);
+                            canceled
                         });
-                    });
-                }
-                // SWAP_ITEM_WITH_OFFHAND: the hands swap and the item in use stops
-                // (ServerGamePacketListenerImpl.handlePlayerAction), not for spectators.
-                7 if !spectator => {
-                    // The mods hear the swap first, and may stop it: the
-                    // client, which swapped at once, gets its slots back.
-                    let (uuid, name) = {
-                        let g = &host.hub.guests[gi];
-                        (g.uuid, g.name.clone())
-                    };
-                    // With the player's state swapped in, so that the helpers
-                    // reach them.
-                    let cancel = self
-                        .as_guest(host, conn, |g| {
-                            let mut cancel = false;
-                            g.native_player_swap_hands(uuid, &name, &mut cancel);
-                            cancel
-                        })
-                        .unwrap_or(false);
-                    if cancel {
-                        host.hub.send_inventory(gi);
-                        return;
+                        if canceled == Some(true) {
+                            return;
+                        }
+                        let play = host.play.entry(conn).or_default();
+                        play.digging = Some((a.pos, face));
+                        play.dig_start = host.hub.ticks;
+                        play.last_progress = -1;
+                        // The pause between two blocks is the client's (MultiPlayerGameMode's
+                        // destroyDelay); the server digs from the START it receives.
+                        play.destroy_delay = 0;
+                        // ServerPlayerGameMode.handleBlockBreakAction: a creative START
+                        // destroys the block at once (destroyAndAck "creative destroy"),
+                        // so a UseItemOn sent behind it in the same tick (both buttons
+                        // at once, #3006) replaces the air it left. A survival START
+                        // attacks the block at once, so a tap released in the same tick
+                        // still plays a note. The dig is marked begun for tick_mining.
+                        let pos = a.pos;
+                        let destroyed = self.as_guest(host, conn, |g| {
+                            if g.creative {
+                                let _ = g.break_block(pos);
+                                return true;
+                            }
+                            if !g.block_action_restricted(pos) {
+                                let _ = g.attack_block(pos);
+                                g.mining = Some(Mining {
+                                    pos,
+                                    progress: 0.0,
+                                    ticks: 0,
+                                });
+                            }
+                            false
+                        });
+                        if destroyed == Some(true)
+                            && let Some(play) = host.play.get_mut(&conn)
+                        {
+                            play.digging = None;
+                        }
+                        // ServerPlayerGameMode.handleBlockBreakAction writes `destroyPos`
+                        // only for a dig that takes more than one hit: a creative START
+                        // and an instant one leave no block behind for a later STOP.
+                        if destroyed != Some(true) {
+                            let one_hit = self
+                                .as_guest(host, conn, |g| g.destroy_progress(pos))
+                                .is_some_and(|p| p >= 1.0);
+                            if !one_hit && let Some(play) = host.play.get_mut(&conn) {
+                                play.destroy_pos = Some(pos);
+                            }
+                        }
                     }
-                    let g = &mut host.hub.guests[gi];
-                    let slot = g.selected;
-                    std::mem::swap(&mut g.inventory[slot], &mut g.offhand);
-                    let (offhand, main) = (g.offhand.clone(), g.inventory[slot].clone());
-                    if let Some(play) = host.play.get_mut(&conn) {
-                        play.using = None;
+                    1 => {}
+                    3 => {
+                        host.hub.ack(conn, a.sequence);
+                        if !host.hub.guests[gi].may_reach_block(a.pos) {
+                            // Too far (handleBlockBreakAction's "too far"): the ack has the client
+                            // undo its prediction, and only the dig drops — `destroy_pos` and the
+                            // ticks since its START stay, so a STOP for the same block after the
+                            // guest comes back into reach counts them (#4124).
+                            host.play.entry(conn).or_default().dig_ended();
+                            return;
+                        }
+                        self.guest_stop_digging(host, conn, a.pos);
                     }
-                    // setItemInHand: the off hand, then the main hand.
-                    self.as_guest(host, conn, |g| {
-                        g.player_on_equip("offhand", main.as_ref(), offhand.as_ref());
-                        g.player_on_equip("mainhand", offhand.as_ref(), main.as_ref());
-                    });
-                    let guest = &host.hub.guests[gi];
-                    self.native_player_swap_with_equipment_slot(guest.uuid, &guest.name, "offhand");
-                }
-                // STAB: `PiercingWeapon.attack` of a left click with a spear.
-                8 if !spectator => self.guest_jab(host, conn),
-                _ => {}
+                    2 => {
+                        host.hub.ack(conn, a.sequence);
+                        // ServerPlayerGameMode.abortDestroyBlock clears the dig and the crack; the
+                        // clock `destroy_pos` names is left to the next START (#4124).
+                        host.play.entry(conn).or_default().dig_ended();
+                        let state = self.world.block(a.pos[0], a.pos[1], a.pos[2]).0 as i32;
+                        host.hub.send_to(
+                            conn,
+                            &C::BlockUpdate(play::BlockUpdate { pos: a.pos, state }),
+                        );
+                        self.destroy_block_progress(host.hub.guests[gi].entity_id, a.pos, -1);
+                        host.hub.broadcast_near(
+                            [
+                                f64::from(a.pos[0]),
+                                f64::from(a.pos[1]),
+                                f64::from(a.pos[2]),
+                            ],
+                            64.0,
+                            &C::BlockDestruction(play::BlockDestruction {
+                                id: host.hub.guests[gi].entity_id,
+                                pos: a.pos,
+                                progress: 255,
+                            }),
+                            Some(conn),
+                        );
+                        let guest = &host.hub.guests[gi];
+                        self.native_block_damage_abort(guest.uuid, &guest.name, a.pos);
+                    }
+                    4 | 5 => {
+                        if !spectator {
+                            self.as_guest(host, conn, |g| g.drop_held(a.action == 4));
+                            #[cfg(feature = "mods")]
+                            if self
+                                .mods
+                                .mods
+                                .wants_behaviour(horizon_mods::BehaviourFamily::ItemDropped, "")
+                            {
+                                host.hub.send_inventory(gi);
+                            }
+                        }
+                    }
+                    // RELEASE_USE_ITEM: ServerPlayer.releaseUsingItem, with the
+                    // hand of the item in use acting.
+                    6 => {
+                        let listening = !horizon_client::mod_api::mods().is_empty();
+                        let (uuid, name) = if listening {
+                            let guest = &host.hub.guests[gi];
+                            (guest.uuid, guest.name.clone())
+                        } else {
+                            (0, String::new())
+                        };
+                        self.as_guest(host, conn, |g| {
+                            let Some(hand) = g.used_hand() else {
+                                return;
+                            };
+                            g.with_hand(hand, |g| {
+                                if let Some((slot, ticks)) = g.using.take()
+                                    && let Some(stack) = g.stack_in(slot).cloned()
+                                {
+                                    if listening
+                                        && &*stack.item == "minecraft:bow"
+                                        && let Some(arrow) =
+                                            g.projectile_slot("minecraft:bow").and_then(|slot| {
+                                                g.stack_in(slot).map(|s| s.item.clone())
+                                            })
+                                    {
+                                        g.native_player_ready_arrow(uuid, &name, &arrow);
+                                    }
+                                    g.release_used_item(&stack, ticks, false);
+                                    if listening {
+                                        g.native_player_stop_using_item(uuid, &name);
+                                    }
+                                }
+                            });
+                        });
+                    }
+                    // SWAP_ITEM_WITH_OFFHAND: the hands swap and the item in use stops
+                    // (ServerGamePacketListenerImpl.handlePlayerAction), not for spectators.
+                    7 if !spectator => {
+                        // The mods hear the swap first, and may stop it: the
+                        // client, which swapped at once, gets its slots back.
+                        let (uuid, name) = {
+                            let g = &host.hub.guests[gi];
+                            (g.uuid, g.name.clone())
+                        };
+                        // With the player's state swapped in, so that the helpers
+                        // reach them.
+                        let cancel = self
+                            .as_guest(host, conn, |g| {
+                                let mut cancel = false;
+                                g.native_player_swap_hands(uuid, &name, &mut cancel);
+                                cancel
+                            })
+                            .unwrap_or(false);
+                        if cancel {
+                            host.hub.send_inventory(gi);
+                            return;
+                        }
+                        let g = &mut host.hub.guests[gi];
+                        let slot = g.selected;
+                        std::mem::swap(&mut g.inventory[slot], &mut g.offhand);
+                        let (offhand, main) = (g.offhand.clone(), g.inventory[slot].clone());
+                        if let Some(play) = host.play.get_mut(&conn) {
+                            play.using = None;
+                        }
+                        // setItemInHand: the off hand, then the main hand.
+                        self.as_guest(host, conn, |g| {
+                            g.player_on_equip("offhand", main.as_ref(), offhand.as_ref());
+                            g.player_on_equip("mainhand", offhand.as_ref(), main.as_ref());
+                        });
+                        let guest = &host.hub.guests[gi];
+                        self.native_player_swap_with_equipment_slot(
+                            guest.uuid,
+                            &guest.name,
+                            "offhand",
+                        );
+                    }
+                    // STAB: `PiercingWeapon.attack` of a left click with a spear.
+                    8 if !spectator => self.guest_jab(host, conn),
+                    _ => {}
                 }
             }
             // handleSetCarriedItem: a new slot stops a main-hand use.
@@ -2323,6 +2328,16 @@ impl Game<'_> {
                         self.guest_mod_block_used(host, conn, &hit, hand);
                     let logged = self.world.block_log.as_ref().map_or(0, Vec::len);
                     let heard = self.audio.capture.as_ref().map_or(0, Vec::len);
+                    #[cfg(feature = "mods")]
+                    let before_state = crate::game::server_mods::run::state_string(
+                        self.pack.assets.registry,
+                        self.world.block(p.pos[0], p.pos[1], p.pos[2]),
+                    );
+                    #[cfg(feature = "mods")]
+                    let acting_id = host
+                        .hub
+                        .guest(conn)
+                        .map(|g| crate::game::server_mods::run::uuid_string(g.uuid));
                     let used = self.as_guest(host, conn, |g| {
                         let attempt = g.was_block_placement_attempt(hand);
                         g.forced_hit = Some(hit);
@@ -2346,18 +2361,52 @@ impl Game<'_> {
                                 g.trigger_any_block_use(p.pos, &stack);
                             });
                         }
+                        let held_item = if hand == Hand::Off {
+                            g.offhand.as_ref()
+                        } else {
+                            g.inventory.get(g.selected).and_then(Option::as_ref)
+                        };
+                        let item = held_item
+                            .map(|s| s.item.to_string())
+                            .unwrap_or_else(|| "minecraft:air".into());
                         g.forced_hit = None;
                         g.guest_use = None;
-                        (g.swings_started != swings, consumed, attempt)
+                        (g.swings_started != swings, consumed, attempt, item)
                     });
-                    let swung = used.map(|u| u.0);
+                    #[cfg(feature = "mods")]
+                    {
+                        let after_state = crate::game::server_mods::run::state_string(
+                            self.pack.assets.registry,
+                            self.world.block(p.pos[0], p.pos[1], p.pos[2]),
+                        );
+                        if let Some(id) = acting_id.as_deref() {
+                            self.server_use_after_interact(
+                                Some(host),
+                                id,
+                                p.pos,
+                                &before_state,
+                                before_state != after_state,
+                            );
+                            if let Some((_, consumed, _, item)) = &used {
+                                if item != "minecraft:air" {
+                                    self.server_use_after_use(
+                                        Some(host),
+                                        Some(id),
+                                        item,
+                                        *consumed,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    let swung = used.as_ref().map(|u| u.0);
                     self.lan_swing_back(host, conn, swung);
                     self.guest_use_sounds(host, conn, logged, heard);
                     // A placement that did nothing at the top or bottom of the
                     // world says why. Vanilla asks twice for the top (once
                     // before the swing, once in the check that also has the
                     // bottom), so a player there is told twice.
-                    if let Some((_, false, true)) = used {
+                    if let Some((_, false, true, _)) = used {
                         if p.face == 1 && p.pos[1] >= max_y {
                             self.build_limit_message(host, conn, true, max_y);
                             self.build_limit_message(host, conn, true, max_y);

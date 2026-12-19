@@ -1,0 +1,7 @@
+id = "server_use_fixture"
+name = "Server use fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-use"]
+experimental = ["players", "server-use"]

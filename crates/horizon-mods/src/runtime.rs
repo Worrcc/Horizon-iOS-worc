@@ -22,9 +22,9 @@ mod container_host;
 mod entity_ai_host;
 mod http_host;
 mod hud_host;
-mod render_stages_host;
 mod lifecycle_host;
 mod registry_edit_host;
+mod render_stages_host;
 mod tooltip_host;
 pub use http_host::{
     Fetcher, HttpRequest, RawResponse, RequestFetcher, set_http_fetcher, set_http_request_fetcher,
@@ -64,6 +64,9 @@ mod server_state_bindings {
 }
 mod server_block_ticks_bindings {
     wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-block-ticks-host" });
+}
+mod server_use_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-use-host" });
 }
 /// Capability `ui`'s world beyond `horizon-mod` (docs/mods.md): a second
 /// world, so mods built before it (no `ui-events` export) still instantiate
@@ -180,10 +183,12 @@ pub use block_ticks_host::{
 
 mod browser_events_host;
 mod server_state;
+mod server_use;
+pub use server_use::{SERVER_USE_CALLS_PER_TICK, ServerUseContext, ServerUseDecision};
 
 mod events;
-mod messaging_host;
 mod messaging_ext_host;
+mod messaging_host;
 pub use messaging_ext_host::MessagingVersions;
 mod net_host;
 mod player_world;
@@ -203,8 +208,8 @@ mod atmosphere_host;
 mod audio_host;
 
 mod client_fx_host;
-mod wearables_host;
 mod screens_host;
+mod wearables_host;
 pub use screens_host::{
     SCREEN_MUTATIONS_PER_CALL, SCREEN_TEXT_CHARS, SCREEN_WIDGETS, ScreenSnapshot, ScreenWidget,
     ScreenWidgetKind,
@@ -1574,6 +1579,10 @@ struct State {
     server_state_budget: (Option<u64>, usize),
     server_state_score_budget: (Option<u64>, usize),
     server_state_scores: Vec<server_state::ScoreChange>,
+    /// API 68: raw server-use subscription, capability gate and call budget.
+    server_use_allowed: bool,
+    server_use_subscriptions: (bool, bool, bool),
+    server_use_budget: (Option<u64>, usize),
     server_block_ticks_allowed: bool,
     server_block_tick_watches: Vec<String>,
     server_block_tick_subscriptions: (bool, bool, bool),
@@ -2305,6 +2314,9 @@ impl Mods {
             server_state_budget: (None, 0),
             server_state_score_budget: (None, 0),
             server_state_scores: Vec::new(),
+            server_use_allowed: server && m.capabilities.contains(&crate::Capability::ServerUse),
+            server_use_subscriptions: (false, false, false),
+            server_use_budget: (None, 0),
             server_block_ticks_allowed: m
                 .capabilities
                 .contains(&crate::Capability::ServerBlockTicks),
@@ -2431,11 +2443,17 @@ impl Mods {
         store.data_mut().messaging_ext_callback = messaging_ext_callback;
         store.data_mut().messaging_action_callback = messaging_action_callback;
         let (mut hooks, ui) = if server {
-            let mut exports = HorizonServerMod::new(&mut store, &instance).map_err(|e| reason(&e))?;
+            let mut exports =
+                HorizonServerMod::new(&mut store, &instance).map_err(|e| reason(&e))?;
             exports.bind_server_state(
                 &mut store,
                 &instance,
                 m.capabilities.contains(&crate::Capability::ServerState),
+            );
+            exports.bind_server_use(
+                &mut store,
+                &instance,
+                m.capabilities.contains(&crate::Capability::ServerUse),
             );
             let r = exports
                 .horizon_mods_server_events()
@@ -3546,6 +3564,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     messaging_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     messaging_ext_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     state_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    server_use::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     lifecycle_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
@@ -6722,6 +6741,9 @@ mod entity_tests {
             server_state_budget: (None, 0),
             server_state_score_budget: (None, 0),
             server_state_scores: Vec::new(),
+            server_use_allowed: false,
+            server_use_subscriptions: (false, false, false),
+            server_use_budget: (None, 0),
             server_block_ticks_allowed: false,
             server_block_tick_watches: Vec::new(),
             server_block_tick_subscriptions: (false, false, false),
@@ -6899,7 +6921,12 @@ mod entity_tests {
     fn legacy_and_server_state_server_worlds_instantiate() {
         use wit_parser::{ManglingAndAbi, Resolve};
 
-        for world_name in ["horizon-server-mod", "server-state-mod", "wearables-mod"] {
+        for world_name in [
+            "horizon-server-mod",
+            "server-state-mod",
+            "server-use-mod",
+            "wearables-mod",
+        ] {
             let mut resolve = Resolve::default();
             let package = resolve
                 .push_str(
@@ -6975,7 +7002,12 @@ mod entity_tests {
             widget(6, ScreenWidgetKind::Slot, "Slot", true),
         ];
         while widgets.len() < 70 {
-            widgets.push(widget(widgets.len() as u32, ScreenWidgetKind::Button, "x", true));
+            widgets.push(widget(
+                widgets.len() as u32,
+                ScreenWidgetKind::Button,
+                "x",
+                true,
+            ));
         }
         s.snapshot = Arc::new(Snapshot {
             screen: Some(ScreenSnapshot {
@@ -7069,8 +7101,7 @@ mod entity_tests {
         for (_, interface) in resolve.interfaces.iter_mut() {
             let prefix = interface.name.clone().unwrap_or_default();
             interface.functions.retain(|name, _| {
-                crate::api_level::level_of(&format!("{prefix}.{name}"))
-                    .is_none_or(|l| l < 84)
+                crate::api_level::level_of(&format!("{prefix}.{name}")).is_none_or(|l| l < 84)
             });
         }
         let world = resolve
@@ -7082,8 +7113,7 @@ mod entity_tests {
             matches!(item, WorldItem::Interface { id, .. }
                 if interfaces[*id].name.as_deref() == Some("client-fx"))
         });
-        let mut module =
-            wit_component::dummy_module(&resolve, world, ManglingAndAbi::Standard32);
+        let mut module = wit_component::dummy_module(&resolve, world, ManglingAndAbi::Standard32);
         wit_component::embed_component_metadata(
             &mut module,
             &resolve,

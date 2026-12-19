@@ -2126,6 +2126,36 @@ The runtime fixtures
 refusals, score batching, trap isolation, missing capability and legacy
 instantiation. Boss-bar observation is not part of this callback contract.
 
+### API level 68: raw server use callbacks
+
+Experimental server capability `server-use` is an additive server-use import
+and optional `server-use-events` export in the SDK's `server-use-mod` world
+(enable Cargo feature `server-use-mod` with `export_server_use_mod!`). It is
+separate from `horizon-server-mod`, so legacy server components keep their
+import and export lists and still instantiate. A server mod whose manifest
+lists `server-use` (in both `capabilities` and `experimental`) has the
+callback exports bound only when the component uses the additive world; a
+component importing `server-use` without the manifest capability is refused
+at load.
+
+`server-use.subscribe(use, interact, attack)` selects the use
+(`before-use`/`after-use`), block-interaction (`after-interact`) and attack
+(`before-attack`) families independently with no item or block watch list.
+`before-use(player, item, block, entity, ctx)` receives the item, optional
+block `(state, x, y, z)` or entity id, and context `(hand, sneaking, hit,
+face)`; `before-attack(player, entity, item)` runs before an attack. Both run
+in load order and return `allow`, `cancel` (stop the action and later mods)
+or `finish` (allow the action and stop consulting later mods). A trap, fuel
+overrun or callback budget overrun (256 callbacks per mod per tick across all
+four callbacks) allows the action, stops only that mod and discards its
+outputs. `after-use(player, item, consumed)` and
+`after-interact(player, block, changed)` observe completed vanilla effects; a
+trap stops only that mod. The runtime fixtures `fixtures/ports/server-use`
+and `fixtures/ports/server-use-legacy` and
+`crates/horizon-mods/tests/server_use.rs` cover each callback, subscription
+filtering, decisions, trap isolation, budget, missing capability and legacy
+instantiation.
+
 ## API level 78: entity AI
 
 Experimental server capability `entity-ai` adds the `entity-ai` import and an

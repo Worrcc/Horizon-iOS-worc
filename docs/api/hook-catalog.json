@@ -700,18 +700,29 @@
     "server-use"
    ],
    "api_floor": 68,
-   "status": "partial",
-   "limitations": "API 68 declares an additive raw-action contract and the server-use capability; runtime dispatch still uses legacy watched-item/block callbacks.",
-   "residual": "The loader does not select server-use-mod for opted-in components or retain its optional callbacks. Wire subscription and before/after callbacks into server use, block interaction and attack paths; traps must allow the action, stop that mod and discard its outputs. Add behavioral coverage for each callback, capability denial and legacy component instantiation before promotion.",
+   "status": "supported",
+   "limitations": "Experimental additive API 68 server-use capability. subscribe selects independent use (before-use/after-use), interact (after-interact) and attack (before-attack) families with no item or block watch list. before-use and before-attack run in load order: cancel stops the action and later mods, finish allows it and stops consulting later mods, allow continues. after-use and after-interact observe completed vanilla effects. Traps and callbacks past 256 per mod per tick allow the action, stop only the offending mod and discard its outputs. Legacy watched items, blocks and server-events callbacks stay for pre-68 and current legacy mods.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/gap-world",
+   "fixture": "fixtures/ports/server-use",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
+     "crates/horizon-mods/tests/server_use.rs::all_callbacks_deliver_exact_arguments_and_decisions",
+     "crates/horizon-mods/tests/server_use.rs::subscriptions_filter_families_and_short_circuit_decisions",
+     "crates/horizon-mods/tests/server_use.rs::before_use_trap_allows_action_stops_only_that_mod_and_discards_outputs",
+     "crates/horizon-mods/tests/server_use.rs::after_use_trap_stops_only_that_mod_and_discards_outputs",
+     "crates/horizon-mods/tests/server_use.rs::before_attack_trap_allows_action_stops_only_that_mod_and_discards_outputs",
+     "crates/horizon-mods/tests/server_use.rs::after_interact_trap_stops_only_that_mod_and_discards_outputs",
+     "crates/horizon-mods/tests/server_use.rs::budget_overrun_stops_mod_and_allows_action",
+     "crates/horizon-mods/tests/server_use.rs::missing_server_use_capability_is_refused_at_load",
+     "crates/horizon-mods/tests/server_use.rs::legacy_component_still_instantiates_and_runs_alongside_server_use",
+     "crates/horizon-mods/src/runtime/server_use.rs::subscribe_requires_server_capability_and_server",
      "crates/horizon-mods/tests/behaviour/mod.rs::api29_item_hooks_match_items_and_cancel_independently_with_full_context",
      "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets",
      "crates/horizon-mods/tests/behaviour/mod.rs::api29_interaction_preserves_context_and_has_its_own_filter_and_budget",
-     "crates/horizon-mods/tests/gap_world.rs::item_use_finished_fires_for_watched_items_only"
+     "crates/horizon-mods/tests/gap_world.rs::item_use_finished_fires_for_watched_items_only",
+     "crates/horizon-mods/tests/hook_catalog.rs::server_use_is_an_additive_world_for_legacy_components"
     ]
    }
   },

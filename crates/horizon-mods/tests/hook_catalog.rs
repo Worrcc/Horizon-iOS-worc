@@ -1,7 +1,7 @@
 //! docs/api/hook-catalog.json: the Java-mod-hook to Horizon-symbol catalog, checked against the WIT
 //! contract and the API registry, and docs/api/hook-catalog.md generated from it. Update the markdown with:
 //! `HORIZON_WRITE_DOCS=1 cargo test -p horizon-mods --features pack --test hook_catalog`.
-use horizon_mods::api_level::{level_of, EVENT_EXPORTS, EVENT_TYPES, FUNCTIONS, LEVEL};
+use horizon_mods::api_level::{EVENT_EXPORTS, EVENT_TYPES, FUNCTIONS, LEVEL, level_of};
 use serde::Deserialize;
 use std::{collections::BTreeSet, fmt::Write, path::Path};
 use wit_parser::{Resolve, WorldItem};
@@ -561,6 +561,30 @@ fn server_block_ticks_are_an_additive_world_for_legacy_components() {
 }
 
 #[test]
+fn server_use_catalog_has_behavioural_coverage() {
+    let c = catalog();
+    let row = c.rows.iter().find(|r| r.id == "server-use").unwrap();
+    assert_eq!(row.status, "supported");
+    assert_eq!(row.test.state, "verified");
+    assert!(row.residual.is_empty());
+    assert_eq!(row.fixture.as_deref(), Some("fixtures/ports/server-use"));
+    for name in [
+        "all_callbacks_deliver_exact_arguments_and_decisions",
+        "before_use_trap_allows_action_stops_only_that_mod_and_discards_outputs",
+        "after_use_trap_stops_only_that_mod_and_discards_outputs",
+        "before_attack_trap_allows_action_stops_only_that_mod_and_discards_outputs",
+        "after_interact_trap_stops_only_that_mod_and_discards_outputs",
+        "missing_server_use_capability_is_refused_at_load",
+        "legacy_component_still_instantiates_and_runs_alongside_server_use",
+    ] {
+        assert!(
+            row.test.refs.iter().any(|t| t.contains(name)),
+            "missing server-use test ref {name}"
+        );
+    }
+}
+
+#[test]
 fn server_block_ticks_catalog_has_behavioural_coverage() {
     let c = catalog();
     let row = c
@@ -575,16 +599,18 @@ fn server_block_ticks_catalog_has_behavioural_coverage() {
         row.fixture.as_deref(),
         Some("fixtures/ports/server-block-ticks")
     );
-    assert!(row
-        .test
-        .refs
-        .iter()
-        .any(|t| t.contains("server_block_ticks68.rs::all_four_events")));
-    assert!(row
-        .test
-        .refs
-        .iter()
-        .any(|t| t.contains("server_block_ticks68.rs::reschedule_shortens")));
+    assert!(
+        row.test
+            .refs
+            .iter()
+            .any(|t| t.contains("server_block_ticks68.rs::all_four_events"))
+    );
+    assert!(
+        row.test
+            .refs
+            .iter()
+            .any(|t| t.contains("server_block_ticks68.rs::reschedule_shortens"))
+    );
 }
 
 #[test]
@@ -608,16 +634,18 @@ fn server_registries_catalog_covers_reads_edits_and_components() {
         assert!(row.symbols.iter().any(|s| s == symbol), "{symbol}");
     }
     assert_eq!(row.fixture.as_deref(), Some("fixtures/ports/registries79"));
-    assert!(row
-        .test
-        .refs
-        .iter()
-        .any(|t| t == "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains"));
-    assert!(row
-        .test
-        .refs
-        .iter()
-        .any(|t| t.ends_with("::api79_registry_edit_adds_removes_and_tags_round_trip")));
+    assert!(
+        row.test
+            .refs
+            .iter()
+            .any(|t| t == "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains")
+    );
+    assert!(
+        row.test
+            .refs
+            .iter()
+            .any(|t| t.ends_with("::api79_registry_edit_adds_removes_and_tags_round_trip"))
+    );
 }
 
 #[test]

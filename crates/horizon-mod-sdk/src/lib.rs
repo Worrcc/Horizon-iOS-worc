@@ -201,8 +201,8 @@ pub use server_state_api::__Guest as __ServerStateEventsGuest;
 /// Capability `server-state` is required for the `server-state` import.
 pub mod server_state {
     pub use crate::server_state_api::exports::horizon::mods::server_state_events::Guest as __Guest;
-    pub use crate::server_state_api::horizon::mods::server_state::{Team, subscribe};
     pub use crate::server_state_api::horizon::mods::server_state;
+    pub use crate::server_state_api::horizon::mods::server_state::{Team, subscribe};
 }
 
 /// Encodes the full `server-state-mod` world for component metadata. Kept behind
@@ -488,10 +488,7 @@ pub mod client_fx_burst {
         }
     }
     /// API 84: one sound category's gain multiplier (0..=2) for `set-mixer`.
-    pub fn mixer_gain(
-        source: client_fx::SoundSource,
-        gain: f32,
-    ) -> client_fx::MixerGain {
+    pub fn mixer_gain(source: client_fx::SoundSource, gain: f32) -> client_fx::MixerGain {
         client_fx::MixerGain { source, gain }
     }
 }
@@ -1120,9 +1117,7 @@ macro_rules! __impl_messaging_ext_server_guest {
             fn action(packet: u64, player: String, name: String) -> bool {
                 let mut cancel = false;
                 with(|m| {
-                    cancel = $crate::server::ServerMod::messaging_action(
-                        m, packet, &player, &name,
-                    )
+                    cancel = $crate::server::ServerMod::messaging_action(m, packet, &player, &name)
                 });
                 cancel
             }
@@ -1825,6 +1820,33 @@ pub mod server {
             _value: Option<i32>,
         ) {
         }
+        /// API 68, capability `server-use`: before an item use (on a block,
+        /// an entity or in the air). Return `cancel` to stop the action or
+        /// `finish` to allow it without asking later mods.
+        fn before_use(
+            &mut self,
+            _player: &str,
+            _item: &str,
+            _block: Option<(&str, i32, i32, i32)>,
+            _entity: Option<i32>,
+            _ctx: &crate::server_use::UseContext,
+        ) -> crate::server_use::Decision {
+            crate::server_use::Decision::Allow
+        }
+        /// API 68: observe a completed use after vanilla effects.
+        fn after_use(&mut self, _player: &str, _item: &str, _consumed: bool) {}
+        /// API 68: before an attack; same decisions as [`Self::before_use`].
+        fn before_attack(
+            &mut self,
+            _player: &str,
+            _entity: i32,
+            _item: &str,
+        ) -> crate::server_use::Decision {
+            crate::server_use::Decision::Allow
+        }
+        /// API 68: observe a block interaction after vanilla effects.
+        fn after_interact(&mut self, _player: &str, _block: (&str, i32, i32, i32), _changed: bool) {
+        }
     }
 
     impl Registration {
@@ -2001,6 +2023,25 @@ macro_rules! __export_server_state_mod_cabi {
 
 #[doc(hidden)]
 #[macro_export]
+macro_rules! __export_server_use_mod_cabi {
+    ($ty:ident) => {
+        $crate::__export_horizon_mods_server_use_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server_use_api::exports::horizon::mods::server_use_events
+        );
+        $crate::__export_horizon_mods_server_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::server_events
+        );
+        $crate::__export_horizon_mods_net_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::net_events
+        );
+        $crate::__export_horizon_mods_server_reload_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::server_reload_events
+        );
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
 macro_rules! __export_wearables_mod_cabi {
     ($ty:ident) => {
         $crate::__export_horizon_mods_server_events_0_1_0_cabi!(
@@ -2021,434 +2062,481 @@ macro_rules! __export_wearables_mod_cabi {
     };
 }
 
-/// API 68 declarative server-use callback contract. Runtime delivery is pending.
-#[cfg(feature = "server-use")]
+/// API 68 server-use imports and callback types (`server-use-host` bindings).
+/// Capability `server-use` is required for the `server-use` import.
+pub mod server_use_api {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "server-use-host",
+        pub_export_macro: true,
+        export_macro_name: "__export_server_use_host",
+        default_bindings_module: "horizon_mod_sdk::server_use_api",
+    });
+    pub use exports::horizon::mods::server_use_events::Guest as __Guest;
+}
+pub use server_use_api::__Guest as __ServerUseEventsGuest;
+
+/// API 68 raw server-use subscriptions, context and decisions.
 pub mod server_use {
+    pub use crate::server_use_api::exports::horizon::mods::server_use_events::Decision;
+    pub use crate::server_use_api::horizon::mods::server_use::{UseContext, subscribe};
+}
+
+/// Encodes the full `server-use-mod` world for component metadata. Kept behind
+/// a feature so legacy server components don't inherit this world's metadata.
+#[cfg(any(feature = "server-use", feature = "server-use-mod"))]
+mod server_use_world_metadata {
     wit_bindgen::generate!({
         path: "wit",
         world: "server-use-mod",
-        default_bindings_module: "horizon_mod_sdk::server_use",
+        pub_export_macro: false,
+        default_bindings_module: "horizon_mod_sdk::server_use_world_metadata",
         with: {
             "horizon:mods/log@0.1.0": crate::log,
             "horizon:mods/storage@0.1.0": crate::storage,
+            "horizon:mods/server-events@0.1.0":
+                crate::server::exports::horizon::mods::server_events,
+            "horizon:mods/net-events@0.1.0":
+                crate::server::exports::horizon::mods::net_events,
+            "horizon:mods/server-reload-events@0.1.0":
+                crate::server::exports::horizon::mods::server_reload_events,
+            "horizon:mods/server-use@0.1.0": crate::server_use_api::horizon::mods::server_use,
+            "horizon:mods/server-use-events@0.1.0":
+                crate::server_use_api::exports::horizon::mods::server_use_events,
+            "horizon:mods/loot-tables@0.1.0": crate::server::horizon::mods::loot_tables,
+            "horizon:mods/entity-attributes@0.1.0": crate::server::horizon::mods::entity_attributes,
+            "horizon:mods/fake-player@0.1.0": crate::server::horizon::mods::fake_player,
+            "horizon:mods/block-entities@0.1.0": crate::server::horizon::mods::block_entities,
+            "horizon:mods/advancements@0.1.0": crate::server::horizon::mods::advancements,
+            "horizon:mods/registries-read@0.1.0": crate::server::horizon::mods::registries_read,
+            "horizon:mods/bossbars@0.1.0": crate::server::horizon::mods::bossbars,
+            "horizon:mods/scoreboard@0.1.0": crate::server::horizon::mods::scoreboard,
+            "horizon:mods/teams@0.1.0": crate::server::horizon::mods::teams,
+            "horizon:mods/players@0.1.0": crate::server::horizon::mods::players,
+            "horizon:mods/server-events@0.1.0/login-decision": crate::server::LoginDecision,
+            "horizon:mods/server-events@0.1.0/chunk-coord": crate::server::ChunkCoord,
+            "horizon:mods/server-events@0.1.0/loot-edit": crate::server::LootEdit,
+            "horizon:mods/server-events@0.1.0/loot-decision": crate::server::LootDecision,
+            "horizon:mods/server-events@0.1.0/death-point": crate::server::DeathPoint,
+            "horizon:mods/server-events@0.1.0/death-stack": crate::server::DeathStack,
+            "horizon:mods/server-events@0.1.0/block-pos": crate::server::BlockPos,
+            "horizon:mods/server-events@0.1.0/argument-kind": crate::server::ArgumentKind,
+            "horizon:mods/server-events@0.1.0/argument": crate::server::Argument,
+            "horizon:mods/server-events@0.1.0/server-command": crate::server::ServerCommand,
+            "horizon:mods/server-events@0.1.0/argument-value": crate::server::ArgumentValue,
+            "horizon:mods/server-events@0.1.0/registration": crate::server::Registration,
+            "horizon:mods/server-events@0.1.0/decision": crate::server::Decision,
+            "horizon:mods/server-events@0.1.0/hand": crate::server::exports::horizon::mods::server_events::Hand,
+            "horizon:mods/server-events@0.1.0/chat-decision": crate::server::ChatDecision,
+            "horizon:mods/server-events@0.1.0/damage-decision": crate::server::DamageDecision,
+            "horizon:mods/server-events@0.1.0/command-decision": crate::server::CommandDecision,
+            "horizon:mods/server-events@0.1.0/command-source": crate::server::CommandSource,
+            "horizon:mods/server-events@0.1.0/command-dispatch": crate::server::CommandDispatch,
+            "horizon:mods/server-events@0.1.0/dispatch-decision": crate::server::DispatchDecision,
+            "horizon:mods/world@0.1.0": crate::server::horizon::mods::world,
+            "horizon:mods/menus@0.1.0": crate::server::horizon::mods::menus,
+            "horizon:mods/entities@0.1.0": crate::server::horizon::mods::entities,
+            "horizon:mods/energy@0.1.0": crate::server::horizon::mods::energy,
+            "horizon:mods/fluids@0.1.0": crate::server::horizon::mods::fluids,
+            "horizon:mods/lookup@0.1.0": crate::server::horizon::mods::lookup,
+            "horizon:mods/attachment-types@0.1.0": crate::server::horizon::mods::attachment_types,
+            "horizon:mods/attachments@0.1.0": crate::server::horizon::mods::attachments,
+            "horizon:mods/shared-attachments@0.1.0": crate::server::horizon::mods::shared_attachments,
+            "horizon:mods/net@0.1.0": crate::server::horizon::mods::net,
+            "horizon:mods/worldgen@0.1.0": crate::server::horizon::mods::worldgen,
+            "horizon:mods/server-hooks@0.1.0": crate::server::horizon::mods::server_hooks,
+            "horizon:mods/block-watch-ext@0.1.0": crate::server::horizon::mods::block_watch_ext,
+            "horizon:mods/channel@0.1.0": crate::server::horizon::mods::channel,
+            "horizon:mods/text@0.1.0": crate::server::horizon::mods::text,
         },
     });
-    pub use exports::horizon::mods::server_use_events::{Decision, Guest as __Guest, UseContext};
 }
 
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __impl_server_mod_guest {
     ($t:ty, $Export:ident) => {
-            impl $crate::server::__EntityAiEventsGuest for $Export {
-                fn goal_tick(
-                    mob: $crate::server::__EntityAiMob,
-                    goal: String,
-                    active: bool,
-                ) -> bool {
-                    let mob = $crate::server::Entity {
-                        id: mob.id,
-                        kind: mob.kind,
-                        dimension: mob.dimension,
-                        x: mob.x,
-                        y: mob.y,
-                        z: mob.z,
-                        yaw: mob.yaw,
-                        health: mob.health,
-                        max_health: mob.max_health,
-                        on_ground: mob.on_ground,
-                        target: mob.target,
-                        target_player: mob.target_player,
-                        scale: mob.scale,
-                        data: mob.data,
-                        age: mob.age,
-                        animation: mob.animation,
-                        texture: mob.texture,
-                        rider: mob.rider.map(|r| $crate::server::Rider {
-                            player: r.player,
-                            forward: r.forward,
-                            strafe: r.strafe,
-                            jumping: r.jumping,
-                            sprinting: r.sprinting,
-                            yaw: r.yaw,
-                            pitch: r.pitch,
-                        }),
-                    };
-                    let mut keep = false;
-                    with(|m| keep = $crate::server::ServerMod::goal_tick(m, &mob, &goal, active));
-                    keep
-                }
+        impl $crate::server::__EntityAiEventsGuest for $Export {
+            fn goal_tick(mob: $crate::server::__EntityAiMob, goal: String, active: bool) -> bool {
+                let mob = $crate::server::Entity {
+                    id: mob.id,
+                    kind: mob.kind,
+                    dimension: mob.dimension,
+                    x: mob.x,
+                    y: mob.y,
+                    z: mob.z,
+                    yaw: mob.yaw,
+                    health: mob.health,
+                    max_health: mob.max_health,
+                    on_ground: mob.on_ground,
+                    target: mob.target,
+                    target_player: mob.target_player,
+                    scale: mob.scale,
+                    data: mob.data,
+                    age: mob.age,
+                    animation: mob.animation,
+                    texture: mob.texture,
+                    rider: mob.rider.map(|r| $crate::server::Rider {
+                        player: r.player,
+                        forward: r.forward,
+                        strafe: r.strafe,
+                        jumping: r.jumping,
+                        sprinting: r.sprinting,
+                        yaw: r.yaw,
+                        pitch: r.pitch,
+                    }),
+                };
+                let mut keep = false;
+                with(|m| keep = $crate::server::ServerMod::goal_tick(m, &mob, &goal, active));
+                keep
             }
-            impl $crate::server::__ServerLifecycleGuest for $Export {
-                fn save_begin() {
-                    with(|m| m.save_begin())
-                }
+        }
+        impl $crate::server::__ServerLifecycleGuest for $Export {
+            fn save_begin() {
+                with(|m| m.save_begin())
             }
-            impl $crate::server::__ReloadEventsGuest for $Export {
-                fn reloaded(version: u64) {
-                    with(|m| m.reloaded(version))
-                }
+        }
+        impl $crate::server::__ReloadEventsGuest for $Export {
+            fn reloaded(version: u64) {
+                with(|m| m.reloaded(version))
             }
-            impl $crate::server::__NetGuest for $Export {
-                fn request(from: String, method: String, data: Vec<u8>) -> Option<Vec<u8>> {
-                    let mut result = None;
-                    with(|m| result = m.request(&from, &method, &data));
-                    result
-                }
-                fn net_message(from: String, name: String, data: Vec<u8>) {
-                    with(|m| m.net_message(&from, &name, &data));
-                }
+        }
+        impl $crate::server::__NetGuest for $Export {
+            fn request(from: String, method: String, data: Vec<u8>) -> Option<Vec<u8>> {
+                let mut result = None;
+                with(|m| result = m.request(&from, &method, &data));
+                result
             }
+            fn net_message(from: String, name: String, data: Vec<u8>) {
+                with(|m| m.net_message(&from, &name, &data));
+            }
+        }
 
-            impl $crate::__MessagingEventsGuest for $Export {
-                fn message(packet: u64, name: String, data: Vec<u8>) {
-                    with(|m| $crate::server::ServerMod::messaging_message(m, packet, &name, &data))
-                }
-                fn outgoing(name: String) -> bool {
-                    let mut cancel = false;
-                    with(|m| cancel = $crate::server::ServerMod::messaging_outgoing(m, &name));
-                    cancel
-                }
+        impl $crate::__MessagingEventsGuest for $Export {
+            fn message(packet: u64, name: String, data: Vec<u8>) {
+                with(|m| $crate::server::ServerMod::messaging_message(m, packet, &name, &data))
             }
-            $crate::__impl_messaging_ext_server_guest!($t, $Export);
-            impl $crate::server::__ContainerServerClicksGuest for $Export {
-                fn veto(
-                    player: String,
-                    container_id: u32,
-                    slot: u32,
-                    button: u32,
-                    mode: i32,
-                ) -> bool {
-                    let mut vetoed = false;
-                    with(|m| {
-                        vetoed = m.container_click_veto(&player, container_id, slot, button, mode)
-                    });
-                    vetoed
-                }
+            fn outgoing(name: String) -> bool {
+                let mut cancel = false;
+                with(|m| cancel = $crate::server::ServerMod::messaging_outgoing(m, &name));
+                cancel
             }
-            impl $crate::server::__Guest for $Export {
-                fn init() -> Result<Registration, String> {
-                    let (m, registration) = <$t as ServerMod>::init()?;
-                    STATE.with(|s| *s.borrow_mut() = Some(m));
-                    Ok(registration)
-                }
-                fn tick(tick: u64) {
-                    with(|m| m.tick(tick))
-                }
-                fn player_joined(player: Player) {
-                    with(|m| m.player_joined(&player))
-                }
-                fn player_left(player: Player) {
-                    with(|m| m.player_left(&player))
-                }
-                fn chat(player: Player, text: String) {
-                    with(|m| m.chat(&player, &text))
-                }
-                fn command(
-                    player: Player,
-                    name: String,
-                    args: String,
-                    values: Vec<(String, ArgumentValue)>,
-                ) -> Result<Option<String>, String> {
-                    let mut out = Err("The mod is not running".to_string());
-                    let args = Args::new(args, values);
-                    with(|m| out = m.command(&player, &name, &args));
-                    out
-                }
-                fn block_neighbour_changed(
-                    dimension: String,
-                    pos: BlockPos,
-                    state: String,
-                    from: String,
-                ) {
-                    with(|m| m.block_neighbour_changed(&dimension, pos, &state, &from))
-                }
-                fn block_random_tick(dimension: String, pos: BlockPos, state: String) {
-                    with(|m| m.block_random_tick(&dimension, pos, &state))
-                }
-                fn menu_clicked(player: Player, slot: i32, button: i32, mode: i32) {
-                    with(|m| m.menu_clicked(&player, slot, button, mode))
-                }
-                fn menu_closed(player: Player) {
-                    with(|m| m.menu_closed(&player))
-                }
-                fn block_scheduled_tick(dimension: String, pos: BlockPos, state: String) {
-                    with(|m| m.block_scheduled_tick(&dimension, pos, &state))
-                }
-                fn item_used_on_block(
-                    player: Player,
-                    item: String,
-                    pos: BlockPos,
-                    state: String,
-                    face: i32,
-                ) -> $crate::server::Decision {
-                    let mut answer = $crate::server::Decision::Allow;
-                    with(|m| answer = m.item_used_on_block(&player, &item, pos, &state, face));
-                    answer
-                }
-                fn item_used(player: Player, item: String) -> $crate::server::Decision {
-                    let mut answer = $crate::server::Decision::Allow;
-                    with(|m| answer = m.item_used(&player, &item));
-                    answer
-                }
-                fn item_hit_entity(
-                    player: Player,
-                    item: String,
-                    entity_kind: String,
-                    entity_id: i32,
-                ) -> $crate::server::Decision {
-                    let mut answer = $crate::server::Decision::Allow;
-                    with(|m| answer = m.item_hit_entity(&player, &item, &entity_kind, entity_id));
-                    answer
-                }
-                fn item_use_finished(player: Player, item: String) {
-                    with(|m| m.item_use_finished(&player, &item));
-                }
-                fn item_picked_up(player: Player, item: String) -> $crate::server::Decision {
-                    let mut answer = $crate::server::Decision::Allow;
-                    with(|m| answer = m.item_picked_up(&player, &item));
-                    answer
-                }
-                fn player_damage(
-                    player: Player,
-                    attacker: Option<i32>,
-                    amount: f32,
-                    damage_type: String,
-                ) -> $crate::server::DamageDecision {
-                    let mut answer = $crate::server::DamageDecision::Allow;
-                    with(|m| answer = m.player_damage(&player, attacker, amount, &damage_type));
-                    answer
-                }
-                fn command_executing(
-                    player: Option<Player>,
-                    text: String,
-                ) -> $crate::server::CommandDecision {
-                    let mut answer = $crate::server::CommandDecision::Allow;
-                    with(|m| answer = m.command_executing(player.as_ref(), &text));
-                    answer
-                }
-                fn command_dispatching(
-                    dispatch: $crate::server::CommandDispatch,
-                ) -> $crate::server::DispatchDecision {
-                    let mut answer = $crate::server::DispatchDecision::Allow;
-                    with(|m| answer = m.command_dispatching(&dispatch));
-                    answer
-                }
-                fn craft_executing(
-                    player: Player,
-                    recipe: String,
-                    grid: Vec<Option<$crate::server::DeathStack>>,
-                ) -> $crate::server::Decision {
-                    let mut answer = $crate::server::Decision::Allow;
-                    with(|m| answer = m.craft_executing(&player, &recipe, &grid));
-                    answer
-                }
-                fn item_dropped(
-                    player: Player,
-                    stack: $crate::server::DeathStack,
-                ) -> $crate::server::Decision {
-                    let mut answer = $crate::server::Decision::Allow;
-                    with(|m| answer = m.item_dropped(&player, &stack));
-                    answer
-                }
-                fn entity_died(dimension: String, entity_id: i32, entity_kind: String) {
-                    with(|m| m.entity_died(&dimension, entity_id, &entity_kind));
-                }
-                fn shared_changed(
-                    target: $crate::server::SharedAttachmentTarget,
-                    key: String,
-                    writer: String,
-                ) {
-                    with(|m| m.shared_changed(&target, &key, &writer));
-                }
-                fn chat_sent_filter(player: Player, text: String) -> $crate::server::ChatDecision {
-                    let mut answer = $crate::server::ChatDecision::Allow;
-                    with(|m| answer = m.chat_sent_filter(&player, &text));
-                    answer
-                }
-                fn block_used(
-                    player: Player,
-                    pos: BlockPos,
-                    state: String,
-                    sneaking: bool,
-                ) -> bool {
-                    let mut consumed = false;
-                    with(|m| consumed = m.block_used(&player, pos, &state, sneaking));
-                    consumed
-                }
-                fn block_interacted(
-                    player: Player,
-                    pos: BlockPos,
-                    state: String,
-                    face: i32,
-                    hit_x: f64,
-                    hit_y: f64,
-                    hit_z: f64,
-                    hand: $crate::server::BehaviourHand,
-                    item: String,
-                    sneaking: bool,
-                ) -> $crate::server::Decision {
-                    let mut answer = $crate::server::Decision::Allow;
-                    with(|m| {
-                        answer = m.block_interacted(
-                            &player, pos, &state, face, hit_x, hit_y, hit_z, hand, &item, sneaking,
-                        )
-                    });
-                    answer
-                }
-                fn block_breaking(
-                    player: Player,
-                    pos: BlockPos,
-                    state: String,
-                ) -> $crate::server::Decision {
-                    let mut answer = $crate::server::Decision::Allow;
-                    with(|m| answer = m.block_breaking(&player, pos, &state));
-                    answer
-                }
-                fn block_placing(
-                    player: Player,
-                    pos: BlockPos,
-                    state: String,
-                    item: String,
-                ) -> $crate::server::Decision {
-                    let mut answer = $crate::server::Decision::Allow;
-                    with(|m| answer = m.block_placing(&player, pos, &state, &item));
-                    answer
-                }
-                fn player_died(
-                    player: Player,
-                    dimension: String,
-                    at: $crate::server::DeathPoint,
-                    drops: Vec<$crate::server::DeathStack>,
-                ) -> bool {
-                    let mut claimed = false;
-                    with(|m| claimed = m.player_died(&player, &dimension, at, &drops));
-                    claimed
-                }
-                fn machine_ticked(dimension: String, pos: BlockPos, state: String) {
-                    with(|m| m.machine_ticked(&dimension, pos, &state))
-                }
-                fn block_entity_ticked(dimension: String, pos: BlockPos, state: String) {
-                    with(|m| m.block_entity_ticked(&dimension, pos, &state))
-                }
-                fn server_tick_start(tick: u64) {
-                    with(|m| m.server_tick_start(tick))
-                }
-                fn server_tick_end(tick: u64) {
-                    with(|m| m.server_tick_end(tick))
-                }
-                fn player_logging_in(
-                    name: String,
-                    address: String,
-                ) -> $crate::server::LoginDecision {
-                    let mut answer = $crate::server::LoginDecision::Allow;
-                    with(|m| answer = m.player_logging_in(&name, &address));
-                    answer
-                }
-                fn player_changed_dimension(
-                    player: Player,
-                    from: String,
-                    to: String,
-                    at: $crate::server::DeathPoint,
-                ) {
-                    with(|m| m.player_changed_dimension(&player, &from, &to, at))
-                }
-                fn chunk_loaded(
-                    dimension: String,
-                    chunk: $crate::server::ChunkCoord,
-                    generated: bool,
-                ) {
-                    with(|m| m.chunk_loaded(&dimension, chunk, generated))
-                }
-                fn chunk_unloaded(dimension: String, chunk: $crate::server::ChunkCoord) {
-                    with(|m| m.chunk_unloaded(&dimension, chunk))
-                }
-                fn entity_spawned(
-                    dimension: String,
-                    entity_id: i32,
-                    entity_kind: String,
-                    loaded_from_disk: bool,
-                ) {
-                    with(|m| {
-                        m.entity_spawned(&dimension, entity_id, &entity_kind, loaded_from_disk)
-                    })
-                }
-                fn entity_untracked(dimension: String, entity_id: i32, entity_kind: String) {
-                    with(|m| m.entity_untracked(&dimension, entity_id, &entity_kind))
-                }
-                fn living_damage(
-                    dimension: String,
-                    entity_id: i32,
-                    entity_kind: String,
-                    attacker: Option<i32>,
-                    amount: f32,
-                    damage_type: String,
-                ) -> $crate::server::DamageDecision {
-                    let mut answer = $crate::server::DamageDecision::Allow;
-                    with(|m| {
-                        answer = m.living_damage(
-                            &dimension,
-                            entity_id,
-                            &entity_kind,
-                            attacker,
-                            amount,
-                            &damage_type,
-                        )
-                    });
-                    answer
-                }
-                fn living_damaged(
-                    dimension: String,
-                    entity_id: i32,
-                    entity_kind: String,
-                    attacker: Option<i32>,
-                    amount: f32,
-                    damage_type: String,
-                ) {
-                    with(|m| {
-                        m.living_damaged(
-                            &dimension,
-                            entity_id,
-                            &entity_kind,
-                            attacker,
-                            amount,
-                            &damage_type,
-                        )
-                    })
-                }
-                fn entity_loot(
-                    dimension: String,
-                    entity_id: i32,
-                    entity_kind: String,
-                    drops: Vec<$crate::server::DeathStack>,
-                ) -> $crate::server::LootDecision {
-                    let mut answer = $crate::server::LootDecision::Allow;
-                    with(|m| answer = m.entity_loot(&dimension, entity_id, &entity_kind, &drops));
-                    answer
-                }
-                fn player_respawned(
-                    player: Player,
-                    dimension: String,
-                    at: $crate::server::DeathPoint,
-                ) {
-                    with(|m| m.player_respawned(&player, &dimension, at))
-                }
-                fn before_save() {
-                    with(|m| m.before_save())
-                }
-                fn after_save(saved: bool) {
-                    with(|m| m.after_save(saved))
-                }
-                fn channel_message(player: Player, name: String, data: Vec<u8>) {
-                    with(|m| m.channel_message(&player, &name, &data))
-                }
-                fn block_broken(player: Player, pos: BlockPos, state: String) {
-                    with(|m| m.block_broken(&player, pos, &state))
-                }
-                fn block_placed(player: Player, pos: BlockPos, state: String) {
-                    with(|m| m.block_placed(&player, pos, &state))
-                }
+        }
+        $crate::__impl_messaging_ext_server_guest!($t, $Export);
+        impl $crate::server::__ContainerServerClicksGuest for $Export {
+            fn veto(player: String, container_id: u32, slot: u32, button: u32, mode: i32) -> bool {
+                let mut vetoed = false;
+                with(|m| {
+                    vetoed = m.container_click_veto(&player, container_id, slot, button, mode)
+                });
+                vetoed
             }
+        }
+        impl $crate::server::__Guest for $Export {
+            fn init() -> Result<Registration, String> {
+                let (m, registration) = <$t as ServerMod>::init()?;
+                STATE.with(|s| *s.borrow_mut() = Some(m));
+                Ok(registration)
+            }
+            fn tick(tick: u64) {
+                with(|m| m.tick(tick))
+            }
+            fn player_joined(player: Player) {
+                with(|m| m.player_joined(&player))
+            }
+            fn player_left(player: Player) {
+                with(|m| m.player_left(&player))
+            }
+            fn chat(player: Player, text: String) {
+                with(|m| m.chat(&player, &text))
+            }
+            fn command(
+                player: Player,
+                name: String,
+                args: String,
+                values: Vec<(String, ArgumentValue)>,
+            ) -> Result<Option<String>, String> {
+                let mut out = Err("The mod is not running".to_string());
+                let args = Args::new(args, values);
+                with(|m| out = m.command(&player, &name, &args));
+                out
+            }
+            fn block_neighbour_changed(
+                dimension: String,
+                pos: BlockPos,
+                state: String,
+                from: String,
+            ) {
+                with(|m| m.block_neighbour_changed(&dimension, pos, &state, &from))
+            }
+            fn block_random_tick(dimension: String, pos: BlockPos, state: String) {
+                with(|m| m.block_random_tick(&dimension, pos, &state))
+            }
+            fn menu_clicked(player: Player, slot: i32, button: i32, mode: i32) {
+                with(|m| m.menu_clicked(&player, slot, button, mode))
+            }
+            fn menu_closed(player: Player) {
+                with(|m| m.menu_closed(&player))
+            }
+            fn block_scheduled_tick(dimension: String, pos: BlockPos, state: String) {
+                with(|m| m.block_scheduled_tick(&dimension, pos, &state))
+            }
+            fn item_used_on_block(
+                player: Player,
+                item: String,
+                pos: BlockPos,
+                state: String,
+                face: i32,
+            ) -> $crate::server::Decision {
+                let mut answer = $crate::server::Decision::Allow;
+                with(|m| answer = m.item_used_on_block(&player, &item, pos, &state, face));
+                answer
+            }
+            fn item_used(player: Player, item: String) -> $crate::server::Decision {
+                let mut answer = $crate::server::Decision::Allow;
+                with(|m| answer = m.item_used(&player, &item));
+                answer
+            }
+            fn item_hit_entity(
+                player: Player,
+                item: String,
+                entity_kind: String,
+                entity_id: i32,
+            ) -> $crate::server::Decision {
+                let mut answer = $crate::server::Decision::Allow;
+                with(|m| answer = m.item_hit_entity(&player, &item, &entity_kind, entity_id));
+                answer
+            }
+            fn item_use_finished(player: Player, item: String) {
+                with(|m| m.item_use_finished(&player, &item));
+            }
+            fn item_picked_up(player: Player, item: String) -> $crate::server::Decision {
+                let mut answer = $crate::server::Decision::Allow;
+                with(|m| answer = m.item_picked_up(&player, &item));
+                answer
+            }
+            fn player_damage(
+                player: Player,
+                attacker: Option<i32>,
+                amount: f32,
+                damage_type: String,
+            ) -> $crate::server::DamageDecision {
+                let mut answer = $crate::server::DamageDecision::Allow;
+                with(|m| answer = m.player_damage(&player, attacker, amount, &damage_type));
+                answer
+            }
+            fn command_executing(
+                player: Option<Player>,
+                text: String,
+            ) -> $crate::server::CommandDecision {
+                let mut answer = $crate::server::CommandDecision::Allow;
+                with(|m| answer = m.command_executing(player.as_ref(), &text));
+                answer
+            }
+            fn command_dispatching(
+                dispatch: $crate::server::CommandDispatch,
+            ) -> $crate::server::DispatchDecision {
+                let mut answer = $crate::server::DispatchDecision::Allow;
+                with(|m| answer = m.command_dispatching(&dispatch));
+                answer
+            }
+            fn craft_executing(
+                player: Player,
+                recipe: String,
+                grid: Vec<Option<$crate::server::DeathStack>>,
+            ) -> $crate::server::Decision {
+                let mut answer = $crate::server::Decision::Allow;
+                with(|m| answer = m.craft_executing(&player, &recipe, &grid));
+                answer
+            }
+            fn item_dropped(
+                player: Player,
+                stack: $crate::server::DeathStack,
+            ) -> $crate::server::Decision {
+                let mut answer = $crate::server::Decision::Allow;
+                with(|m| answer = m.item_dropped(&player, &stack));
+                answer
+            }
+            fn entity_died(dimension: String, entity_id: i32, entity_kind: String) {
+                with(|m| m.entity_died(&dimension, entity_id, &entity_kind));
+            }
+            fn shared_changed(
+                target: $crate::server::SharedAttachmentTarget,
+                key: String,
+                writer: String,
+            ) {
+                with(|m| m.shared_changed(&target, &key, &writer));
+            }
+            fn chat_sent_filter(player: Player, text: String) -> $crate::server::ChatDecision {
+                let mut answer = $crate::server::ChatDecision::Allow;
+                with(|m| answer = m.chat_sent_filter(&player, &text));
+                answer
+            }
+            fn block_used(player: Player, pos: BlockPos, state: String, sneaking: bool) -> bool {
+                let mut consumed = false;
+                with(|m| consumed = m.block_used(&player, pos, &state, sneaking));
+                consumed
+            }
+            fn block_interacted(
+                player: Player,
+                pos: BlockPos,
+                state: String,
+                face: i32,
+                hit_x: f64,
+                hit_y: f64,
+                hit_z: f64,
+                hand: $crate::server::BehaviourHand,
+                item: String,
+                sneaking: bool,
+            ) -> $crate::server::Decision {
+                let mut answer = $crate::server::Decision::Allow;
+                with(|m| {
+                    answer = m.block_interacted(
+                        &player, pos, &state, face, hit_x, hit_y, hit_z, hand, &item, sneaking,
+                    )
+                });
+                answer
+            }
+            fn block_breaking(
+                player: Player,
+                pos: BlockPos,
+                state: String,
+            ) -> $crate::server::Decision {
+                let mut answer = $crate::server::Decision::Allow;
+                with(|m| answer = m.block_breaking(&player, pos, &state));
+                answer
+            }
+            fn block_placing(
+                player: Player,
+                pos: BlockPos,
+                state: String,
+                item: String,
+            ) -> $crate::server::Decision {
+                let mut answer = $crate::server::Decision::Allow;
+                with(|m| answer = m.block_placing(&player, pos, &state, &item));
+                answer
+            }
+            fn player_died(
+                player: Player,
+                dimension: String,
+                at: $crate::server::DeathPoint,
+                drops: Vec<$crate::server::DeathStack>,
+            ) -> bool {
+                let mut claimed = false;
+                with(|m| claimed = m.player_died(&player, &dimension, at, &drops));
+                claimed
+            }
+            fn machine_ticked(dimension: String, pos: BlockPos, state: String) {
+                with(|m| m.machine_ticked(&dimension, pos, &state))
+            }
+            fn block_entity_ticked(dimension: String, pos: BlockPos, state: String) {
+                with(|m| m.block_entity_ticked(&dimension, pos, &state))
+            }
+            fn server_tick_start(tick: u64) {
+                with(|m| m.server_tick_start(tick))
+            }
+            fn server_tick_end(tick: u64) {
+                with(|m| m.server_tick_end(tick))
+            }
+            fn player_logging_in(name: String, address: String) -> $crate::server::LoginDecision {
+                let mut answer = $crate::server::LoginDecision::Allow;
+                with(|m| answer = m.player_logging_in(&name, &address));
+                answer
+            }
+            fn player_changed_dimension(
+                player: Player,
+                from: String,
+                to: String,
+                at: $crate::server::DeathPoint,
+            ) {
+                with(|m| m.player_changed_dimension(&player, &from, &to, at))
+            }
+            fn chunk_loaded(dimension: String, chunk: $crate::server::ChunkCoord, generated: bool) {
+                with(|m| m.chunk_loaded(&dimension, chunk, generated))
+            }
+            fn chunk_unloaded(dimension: String, chunk: $crate::server::ChunkCoord) {
+                with(|m| m.chunk_unloaded(&dimension, chunk))
+            }
+            fn entity_spawned(
+                dimension: String,
+                entity_id: i32,
+                entity_kind: String,
+                loaded_from_disk: bool,
+            ) {
+                with(|m| m.entity_spawned(&dimension, entity_id, &entity_kind, loaded_from_disk))
+            }
+            fn entity_untracked(dimension: String, entity_id: i32, entity_kind: String) {
+                with(|m| m.entity_untracked(&dimension, entity_id, &entity_kind))
+            }
+            fn living_damage(
+                dimension: String,
+                entity_id: i32,
+                entity_kind: String,
+                attacker: Option<i32>,
+                amount: f32,
+                damage_type: String,
+            ) -> $crate::server::DamageDecision {
+                let mut answer = $crate::server::DamageDecision::Allow;
+                with(|m| {
+                    answer = m.living_damage(
+                        &dimension,
+                        entity_id,
+                        &entity_kind,
+                        attacker,
+                        amount,
+                        &damage_type,
+                    )
+                });
+                answer
+            }
+            fn living_damaged(
+                dimension: String,
+                entity_id: i32,
+                entity_kind: String,
+                attacker: Option<i32>,
+                amount: f32,
+                damage_type: String,
+            ) {
+                with(|m| {
+                    m.living_damaged(
+                        &dimension,
+                        entity_id,
+                        &entity_kind,
+                        attacker,
+                        amount,
+                        &damage_type,
+                    )
+                })
+            }
+            fn entity_loot(
+                dimension: String,
+                entity_id: i32,
+                entity_kind: String,
+                drops: Vec<$crate::server::DeathStack>,
+            ) -> $crate::server::LootDecision {
+                let mut answer = $crate::server::LootDecision::Allow;
+                with(|m| answer = m.entity_loot(&dimension, entity_id, &entity_kind, &drops));
+                answer
+            }
+            fn player_respawned(player: Player, dimension: String, at: $crate::server::DeathPoint) {
+                with(|m| m.player_respawned(&player, &dimension, at))
+            }
+            fn before_save() {
+                with(|m| m.before_save())
+            }
+            fn after_save(saved: bool) {
+                with(|m| m.after_save(saved))
+            }
+            fn channel_message(player: Player, name: String, data: Vec<u8>) {
+                with(|m| m.channel_message(&player, &name, &data))
+            }
+            fn block_broken(player: Player, pos: BlockPos, state: String) {
+                with(|m| m.block_broken(&player, pos, &state))
+            }
+            fn block_placed(player: Player, pos: BlockPos, state: String) {
+                with(|m| m.block_placed(&player, pos, &state))
+            }
+        }
     };
 }
 
@@ -2494,14 +2582,7 @@ macro_rules! export_server_mod {
                 ) {
                     with(|m| m.block_tick_neighbour(&dimension, x, y, z, &state, &from))
                 }
-                fn ticked(
-                    dimension: String,
-                    x: i32,
-                    y: i32,
-                    z: i32,
-                    state: String,
-                    late: u32,
-                ) {
+                fn ticked(dimension: String, x: i32, y: i32, z: i32, state: String, late: u32) {
                     with(|m| m.block_tick_ticked(&dimension, x, y, z, &state, late))
                 }
             }
@@ -2525,7 +2606,9 @@ macro_rules! export_server_mod {
 #[macro_export]
 macro_rules! __impl_server_state_guest {
     ($t:ty, $Export:ident) => {
-        impl $crate::server_state_api::exports::horizon::mods::server_state_events::Guest for $Export {
+        impl $crate::server_state_api::exports::horizon::mods::server_state_events::Guest
+            for $Export
+        {
             fn advancement_added(
                 player: String,
                 advancement: String,
@@ -2605,6 +2688,89 @@ macro_rules! export_server_state_mod {
 
             #[cfg(target_arch = "wasm32")]
             $crate::__export_server_state_mod_cabi!(Export);
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = Export;
+        };
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __impl_server_use_guest {
+    ($t:ty, $Export:ident) => {
+        impl $crate::server_use_api::exports::horizon::mods::server_use_events::Guest for $Export {
+            fn before_use(
+                player: String,
+                item: String,
+                block: Option<(String, i32, i32, i32)>,
+                entity: Option<i32>,
+                ctx: $crate::server_use::UseContext,
+            ) -> $crate::server_use::Decision {
+                let block_ref = block
+                    .as_ref()
+                    .map(|(state, x, y, z)| (state.as_str(), *x, *y, *z));
+                let mut result = $crate::server_use::Decision::Allow;
+                with(|m| {
+                    result = $crate::server::ServerMod::before_use(
+                        m, &player, &item, block_ref, entity, &ctx,
+                    );
+                });
+                result
+            }
+            fn after_use(player: String, item: String, consumed: bool) {
+                with(|m| $crate::server::ServerMod::after_use(m, &player, &item, consumed))
+            }
+            fn before_attack(
+                player: String,
+                entity: i32,
+                item: String,
+            ) -> $crate::server_use::Decision {
+                let mut result = $crate::server_use::Decision::Allow;
+                with(|m| {
+                    result = $crate::server::ServerMod::before_attack(m, &player, entity, &item);
+                });
+                result
+            }
+            fn after_interact(player: String, block: (String, i32, i32, i32), changed: bool) {
+                let (state, x, y, z) = block;
+                with(|m| {
+                    $crate::server::ServerMod::after_interact(
+                        m,
+                        &player,
+                        (&state, x, y, z),
+                        changed,
+                    )
+                })
+            }
+        }
+    };
+}
+
+/// Exports a [`ServerMod`](server::ServerMod) built against the
+/// `server-use-mod` world (capability `server-use`), including its
+/// `server-use-events` callbacks.
+#[macro_export]
+macro_rules! export_server_use_mod {
+    ($t:ty) => {
+        const _: () = {
+            use ::std::cell::RefCell;
+            use $crate::server::{Args, ArgumentValue, BlockPos, Player, Registration, ServerMod};
+            ::std::thread_local! {
+                static STATE: RefCell<Option<$t>> = const { RefCell::new(None) };
+            }
+            fn with(f: impl FnOnce(&mut $t)) {
+                STATE.with(|s| {
+                    if let Some(m) = s.borrow_mut().as_mut() {
+                        f(m)
+                    }
+                })
+            }
+            struct Export;
+            $crate::__impl_server_mod_guest!($t, Export);
+            $crate::__impl_server_use_guest!($t, Export);
+
+            #[cfg(target_arch = "wasm32")]
+            $crate::__export_server_use_mod_cabi!(Export);
             #[cfg(not(target_arch = "wasm32"))]
             let _ = Export;
         };
