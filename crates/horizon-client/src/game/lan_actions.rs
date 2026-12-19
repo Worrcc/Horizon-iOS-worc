@@ -6204,3 +6204,309 @@ mod spin_target_tests {
         );
     }
 }
+
+/// API 73 through the engine's own LAN `ContainerClick` path: the server veto
+/// runs before the menu engine, so a veto leaves the guest's inventory,
+/// carried stack and the container's contents unchanged and resends the whole
+/// authoritative menu; traps and mods without the capability allow the click.
+#[cfg(all(test, feature = "mods"))]
+mod container_click_engine_tests {
+    use super::{Game, S, play};
+    use crate::game::execution_role::ExecutionRole;
+    use crate::game::lan::LanHost;
+    use crate::game::server_mods::engine_test_support::server_game_with;
+    use horizon_client::{
+        chunk::Chunk,
+        containers::BlockEntity,
+        items::ItemStack,
+        lan::{Out, menu::Slots},
+    };
+    use horizon_mods::{GameMode, Package, ServerPlayer, Snapshot, Status};
+    use std::{
+        path::{Path, PathBuf},
+        process::Command,
+        sync::{Arc, OnceLock, mpsc::Receiver},
+    };
+
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    /// Builds the server container-veto fixture once.
+    fn package() -> &'static Path {
+        static HMOD: OnceLock<PathBuf> = OnceLock::new();
+        HMOD.get_or_init(|| {
+            let root = root();
+            let output = Command::new(env!("CARGO"))
+                .current_dir(root.join("fixtures/ports/container73"))
+                .args(["run", "--offline", "--quiet", "--manifest-path"])
+                .arg(root.join("Cargo.toml"))
+                .args(["-p", "cargo-horizon-mod", "--", "horizon-mod", "build"])
+                .env("CARGO_NET_OFFLINE", "true")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()))
+                .join("horizon-mod/container73.hmod")
+        })
+        .as_path()
+    }
+
+    fn server_command(game: &mut Game<'_>, line: &str) {
+        let player = ServerPlayer {
+            id: "alex".into(),
+            name: "Alex".into(),
+            dimension: "minecraft:overworld".into(),
+            x: 0.,
+            y: 64.,
+            z: 0.,
+            game_mode: GameMode::Survival,
+            health: 20.,
+        };
+        game.mods.mods.set_snapshot(Snapshot {
+            tick: 1,
+            players: vec![player.clone()],
+            ..Default::default()
+        });
+        assert!(
+            game.mods.mods.server_command(&player, line),
+            "fixture command {line}"
+        );
+        game.mods.mods.drain();
+    }
+
+    /// The guest's received `ContainerSetContent` packets since the last call.
+    fn set_contents(rx: &Receiver<Out>) -> Vec<play::ContainerSetContent> {
+        use horizon_protocol::{buf::Reader, packets::play::Clientbound as C};
+        let mut out = Vec::new();
+        while let Ok(o) = rx.try_recv() {
+            let bodies = match o {
+                Out::Packet(body) => vec![body],
+                Out::Packets(bodies) => bodies,
+                Out::Disconnect(tag) => panic!("the guest was disconnected: {tag:?}"),
+            };
+            for body in bodies {
+                let mut r = Reader::new(&body);
+                let id = r.varint().unwrap();
+                if let Ok(C::ContainerSetContent(p)) = C::decode(id, r.rest()) {
+                    out.push(p);
+                }
+            }
+        }
+        out
+    }
+
+    struct Chest {
+        rx: Receiver<Out>,
+        window: i32,
+        key: (i32, i32, i32),
+        initial: play::ContainerSetContent,
+        diamonds: ItemStack,
+        stone: ItemStack,
+    }
+
+    /// A guest "Alex" with a chest open: slot 0 holds 5 diamonds, slot 1
+    /// holds 4 iron ingots, and the guest's inventory slot 9 holds 3 stone.
+    fn open_chest(game: &mut Game<'static>) -> Chest {
+        let mut host = LanHost::engine_test_host(true);
+        let rx = host.connect_engine_test_guest(1, "Alex", 2);
+        game.lan = Some(host);
+        game.world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        let chest_state = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:chest")
+            .unwrap();
+        game.world.set(0, 64, 2, chest_state).unwrap();
+        let key = (0, 64, 2);
+        let diamonds = ItemStack::new("minecraft:diamond", 5);
+        let stone = ItemStack::new("minecraft:stone", 3);
+        let mut chest_items = vec![None; 27];
+        chest_items[0] = Some(diamonds.clone());
+        chest_items[1] = Some(ItemStack::new("minecraft:iron_ingot", 4));
+        game.world
+            .block_entities
+            .insert(key, BlockEntity::Chest(chest_items.clone()));
+        let host = game.lan.as_mut().unwrap();
+        host.hub.guests[0].inventory[9] = Some(stone.clone());
+        host.hub.open_container(
+            1,
+            "minecraft:generic_9x3",
+            horizon_protocol::text::translatable("container.chest", &[]),
+            key,
+            Slots::Block(key),
+            chest_items,
+            None,
+        );
+        let window = host.hub.guests[0].menu.as_ref().unwrap().window;
+        // The open packets: OpenScreen and the initial menu contents.
+        let initial = set_contents(&rx).pop().expect("the initial menu contents");
+        Chest {
+            rx,
+            window,
+            key,
+            initial,
+            diamonds,
+            stone,
+        }
+    }
+
+    /// A left-click on chest slot 0 that predicts picking up the diamonds.
+    fn pickup_click(game: &Game<'static>, chest: &Chest) -> play::ContainerClick {
+        let state = game.lan.as_ref().unwrap().hub.guests[0]
+            .menu
+            .as_ref()
+            .unwrap()
+            .state;
+        play::ContainerClick {
+            container: chest.window,
+            state,
+            slot: 0,
+            button: 0,
+            input: 0,
+            changed: vec![(0, None)],
+            carried: None,
+        }
+    }
+
+    fn click(game: &mut Game<'static>, click: play::ContainerClick) {
+        let mut host = game.lan.take().unwrap();
+        game.lan_guest_packet(&mut host, 1, S::ContainerClick(click));
+        game.lan = Some(host);
+    }
+
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+    fn a_lan_container_click_veto_keeps_items_and_resends_the_authoritative_menu() {
+        let mut game = server_game_with(ExecutionRole::IntegratedServer, &[package().into()]);
+        server_command(&mut game, "container73 veto");
+        let chest = open_chest(&mut game);
+
+        let before = pickup_click(&game, &chest);
+        click(&mut game, before.clone());
+
+        // The chest, inventory and cursor are exactly as they were.
+        let host = game.lan.as_ref().unwrap();
+        let guest = &host.hub.guests[0];
+        assert_eq!(guest.carried, None, "nothing is on the cursor");
+        assert_eq!(guest.inventory[9], Some(chest.stone.clone()));
+        let slots = game.world.block_entities.get(&chest.key).unwrap().slots();
+        assert_eq!(slots[0], Some(chest.diamonds.clone()));
+        assert_eq!(
+            slots[1],
+            Some(ItemStack::new("minecraft:iron_ingot", 4)),
+            "the other container slots are unchanged"
+        );
+
+        // The veto resends the whole authoritative menu even though the click
+        // named the current state and only claimed slot 0 changed.
+        let resent = set_contents(&chest.rx);
+        assert_eq!(resent.len(), 1, "one full menu packet after the veto");
+        let p = &resent[0];
+        assert_eq!(p.container, chest.window);
+        assert_ne!(p.state, before.state, "the menu state advanced");
+        assert_eq!(p.items, chest.initial.items, "every slot is authoritative");
+        assert_eq!(p.carried, chest.initial.carried);
+        assert_eq!(p.items.len(), 27 + 36);
+        assert_eq!(p.items[0].as_ref().map(|s| s.count), Some(5));
+        assert_eq!(p.items[1].as_ref().map(|s| s.count), Some(4));
+        assert_eq!(
+            p.items[27].as_ref().map(|s| s.count),
+            Some(3),
+            "the guest's inventory slot 9 is resent too"
+        );
+
+        // Control: with the veto off the same click moves the diamonds.
+        server_command(&mut game, "container73 off");
+        let allowed = pickup_click(&game, &chest);
+        click(&mut game, allowed);
+        let host = game.lan.as_ref().unwrap();
+        let guest = &host.hub.guests[0];
+        assert_eq!(guest.carried, Some(chest.diamonds.clone()));
+        assert_eq!(guest.inventory[9], Some(chest.stone.clone()));
+        let slots = game.world.block_entities.get(&chest.key).unwrap().slots();
+        assert_eq!(slots[0], None);
+        assert_eq!(slots[1], Some(ItemStack::new("minecraft:iron_ingot", 4)));
+    }
+
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+    fn a_trapped_lan_veto_fails_open_and_discards_its_output() {
+        let mut game = server_game_with(ExecutionRole::IntegratedServer, &[package().into()]);
+        server_command(&mut game, "container73 trap");
+        let chest = open_chest(&mut game);
+        let c = pickup_click(&game, &chest);
+        click(&mut game, c);
+
+        // The trapped mod is stopped after its output is discarded; the click
+        // goes through untouched.
+        assert!(matches!(
+            game.mods.mods.entries()[0].status,
+            Status::Failed(_)
+        ));
+        let output = game.mods.mods.drain();
+        assert!(
+            !output.iter().any(|o| matches!(o,
+                horizon_mods::Output::Tell { text, .. }
+                    if text == "container veto trapped output"
+            )),
+            "trapped output is discarded: {output:?}"
+        );
+        let host = game.lan.as_ref().unwrap();
+        let guest = &host.hub.guests[0];
+        assert_eq!(guest.carried, Some(chest.diamonds.clone()));
+        let slots = game.world.block_entities.get(&chest.key).unwrap().slots();
+        assert_eq!(slots[0], None, "the allowed click moved the diamonds");
+        assert_eq!(guest.inventory[9], Some(chest.stone.clone()));
+    }
+
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+    fn a_lan_veto_without_the_container_capability_allows_the_click() {
+        let source = package();
+        let package = Package::read(source).unwrap();
+        let manifest =
+            std::fs::read_to_string(root().join("fixtures/ports/container73/horizon-mod.toml"))
+                .unwrap();
+        assert!(manifest.contains("\"container\""));
+        let denied = manifest
+            .replace("\"world\", \"container\"", "\"world\"")
+            .replace("\"world\", \"container\"", "\"world\"");
+        let path = std::env::temp_dir().join(format!(
+            "horizon-container73-denied-{}-{}.hmod",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            Package::write(&denied, package.wasm.as_deref().unwrap()).unwrap(),
+        )
+        .unwrap();
+        let mut game = server_game_with(ExecutionRole::IntegratedServer, &[path.clone()]);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(game.mods.mods.entries()[0].status, Status::Running);
+        server_command(&mut game, "container73 veto");
+        let chest = open_chest(&mut game);
+        let c = pickup_click(&game, &chest);
+        click(&mut game, c);
+        let host = game.lan.as_ref().unwrap();
+        let guest = &host.hub.guests[0];
+        assert_eq!(guest.carried, Some(chest.diamonds.clone()));
+        assert_eq!(guest.inventory[9], Some(chest.stone.clone()));
+        assert_eq!(
+            game.world.block_entities.get(&chest.key).unwrap().slots()[0],
+            None,
+            "a mod without capability container cannot veto clicks"
+        );
+    }
+}
