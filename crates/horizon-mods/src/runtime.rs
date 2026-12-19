@@ -6507,6 +6507,23 @@ mod entity_tests {
     }
 
     #[test]
+    fn block_tick_reschedule_requires_the_server_capability_before_validation() {
+        use server_block_ticks_bindings::horizon::mods::server_block_ticks::Host;
+
+        let mut state = state();
+        assert_eq!(
+            Host::reschedule(&mut state, ("minecraft:overworld".into(), 0, 0, 0), 0),
+            Err("server-block-ticks capability required on server".into())
+        );
+        state.server = true;
+        state.server_block_ticks_allowed = true;
+        assert_eq!(
+            Host::reschedule(&mut state, ("minecraft:overworld".into(), 0, 0, 0), 0),
+            Err("delay must be 1..=72000".into())
+        );
+    }
+
+    #[test]
     fn chat_prefill_is_bounded_and_drained_after_screen_requests() {
         let mut s = state();
         chat::Host::open(&mut s, "first".into());

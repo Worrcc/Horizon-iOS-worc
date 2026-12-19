@@ -518,3 +518,23 @@ fn old_server_mod_without_save_begin_export_stays_running_and_silent() {
     assert_eq!(mods.entries()[0].status, Status::Running);
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn save_begin_import_is_denied_without_world_capability() {
+    let dir = temp_dir("lifecycle69-denied");
+    let path = copy_package(&dir, "denied");
+    let manifest = fs::read_to_string(path.join("horizon-mod.toml")).unwrap();
+    fs::write(
+        path.join("horizon-mod.toml"),
+        manifest.replace(
+            "capabilities = [\"players\", \"world\"]",
+            "capabilities = [\"players\"]",
+        ),
+    )
+    .unwrap();
+
+    let mods = Mods::load_for(Runs::Server, &[path], |_| true, |_| false);
+    assert_eq!(mods.entries().len(), 1);
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+    fs::remove_dir_all(&dir).unwrap();
+}

@@ -427,13 +427,13 @@ fn server_block_ticks_are_an_additive_world_for_legacy_components() {
 }
 
 #[test]
-fn server_block_ticks_catalog_stays_partial_until_runtime_behaviour_exists() {
+fn server_block_ticks_catalog_names_unimplemented_runtime_behaviour() {
     let c = catalog();
     let row = c.rows.iter().find(|r| r.id == "server-block-ticks").unwrap();
     assert_eq!(row.status, "partial");
     assert!(row.residual.contains("event budgets"));
-    assert!(row.residual.contains("trap output rollback"));
-    assert!(row.residual.contains("scheduler integration"));
+    assert!(row.residual.contains("trap isolation/rollback"));
+    assert!(row.residual.contains("not integrated with the vanilla scheduler"));
     assert_eq!(row.test.state, "partial");
 }
 
@@ -448,6 +448,16 @@ fn server_registries_catalog_includes_tag_contains() {
 
 #[test]
 
+fn server_block_placing_stays_partial_without_game_path_coverage() {
+    let c = catalog();
+    let row = c.rows.iter().find(|r| r.id == "server-blocks").unwrap();
+    assert_eq!(row.status, "partial");
+    assert!(row.residual.contains("before BlockItem.place"));
+    assert!(row.test.refs.iter().any(|t| t == "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets"));
+    assert!(row.test.refs.iter().any(|t| t == "crates/horizon-mods/tests/gap_world.rs::cancelled_placing_sends_no_block_placed_but_allowed_does"));
+}
+
+#[test]
 fn server_container_veto_stays_partial_without_game_path_coverage() {
     let c = catalog();
     let row = c.rows.iter().find(|r| r.id == "client-containers").unwrap();

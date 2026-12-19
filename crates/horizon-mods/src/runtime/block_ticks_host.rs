@@ -17,6 +17,9 @@ impl server_block_ticks::Host for State {
     }
 
     fn reschedule(&mut self, _pos: (String, i32, i32, i32), delay: u32) -> Result<(), String> {
+        if !self.server || !self.server_block_ticks_allowed {
+            return Err("server-block-ticks capability required on server".into());
+        }
         if !(1..=72000).contains(&delay) {
             return Err("delay must be 1..=72000".into());
         }

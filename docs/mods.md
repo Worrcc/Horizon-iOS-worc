@@ -106,7 +106,7 @@ name (the mod reads it as `args`; API 0.1 has no way to declare argument types).
 
 ### API 68 server block ticks (experimental)
 
-`server-block-ticks` is an additive, server-only experimental capability. A mod can configure up to 64 watched block ids and select scheduled, neighbour and random tick events, but callback delivery is unavailable. `reschedule` always returns an error because scheduler integration is unavailable. The planned limits are 256 pending requests, 64 reschedule calls and 32 delivered events per mod per tick; they are not enforced. Trap and budget-overrun handling is not implemented. Add `server-block-ticks` to both `capabilities` and `experimental`.
+`server-block-ticks` is an additive, server-only experimental capability. A mod can configure up to 64 watched block ids and select scheduled, neighbour and random tick events, but those settings are not connected to vanilla tick execution and no callbacks are delivered. `reschedule` checks the server capability and a 1–72000 tick delay, then returns an error because scheduler integration is unavailable. The planned limits are 256 pending requests, 64 reschedule calls and 32 delivered events per mod per tick; they are not enforced. Trap and budget-overrun handling is not implemented. Add `server-block-ticks` to both `capabilities` and `experimental`.
 
 ### Server APIs added for Afterlight ports (API 39–43)
 

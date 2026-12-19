@@ -404,8 +404,8 @@
    ],
    "api_floor": 66,
    "status": "partial",
-   "limitations": "Incoming text filters, replacements and cancellation are behaviourally tested; sends are queued only and client routing is unverified.",
-   "residual": "End-to-end client send/refusal behavior, including packet signing, command validation and Chat Delay, lacks a client-path test.",
+   "limitations": "Incoming text filters, replacements and cancellation are behaviourally tested. Send calls are behaviorally tested through the WASM host, while their game-side routing is implemented but lacks a client-path behavioral test.",
+   "residual": "A client-path behavioral test must verify signed chat packet creation, unsigned command validation and refusal under Chat Delay/chat restrictions before this row can be fully supported.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/client-chat",
    "test": {
@@ -490,7 +490,7 @@
    "api_floor": 69,
    "status": "partial",
    "limitations": "Save outcome after save; these callbacks do not cancel saving. save-begin precedes every level save, including an idle level eviction.",
-   "residual": "No behavioural test calls Game::tick_server and Game::save_level to prove game-loop ordering and idle-level eviction wiring; current lifecycle tests invoke Mods callbacks directly.",
+   "residual": "No behavioural test invokes Game::tick_server and Game::save_level to prove game-loop ordering and idle-level eviction wiring; Mods-level tests cover callback behavior, trapping, capability denial, and legacy exports.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/lifecycle69",
    "test": {
@@ -501,6 +501,7 @@
      "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_callbacks_follow_tick_and_save_order",
      "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_traps_and_fuel_overruns_are_isolated_and_discard_output",
      "crates/horizon-mods/tests/gap_lifecycle.rs::old_server_mod_without_save_begin_export_stays_running_and_silent",
+        "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_import_is_denied_without_world_capability",
      "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_traps_and_fuel_overruns_stop_the_mod_and_discard_outputs",
      "crates/horizon-mods/tests/lifecycle59/mod.rs::old_server_mod_without_lifecycle_exports_still_loads_and_runs"
     ]
@@ -618,8 +619,8 @@
    ],
    "api_floor": 70,
    "status": "partial",
-   "limitations": "Pre-hooks target watched blocks; test cancel before consuming items or spawning drops.",
-   "residual": "Host prerequisite: unwatched-block interception.",
+   "limitations": "Break cancellation is wired before destruction; placement cancellation has no game-side pre-placement call. The direct mod-runtime tests do not prove engine item consumption or drop ordering.",
+   "residual": "Host prerequisite: wire server-events.block-placing before BlockItem.place, with candidate state and item, so cancel preserves the world and hand.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/shared-a",
    "test": {
@@ -667,8 +668,8 @@
    ],
    "api_floor": 68,
    "status": "partial",
-   "limitations": "API 68 adds an additive raw-action contract; existing runtime hooks still use watched IDs.",
-   "residual": "Runtime callbacks, game action wiring, trap rollback and behavior tests remain to be implemented.",
+   "limitations": "API 68 declares an additive raw-action contract and the server-use capability; runtime dispatch still uses legacy watched-item/block callbacks.",
+   "residual": "The loader does not select server-use-mod for opted-in components or retain its optional callbacks. Wire subscription and before/after callbacks into server use, block interaction and attack paths; traps must allow the action, stop that mod and discard its outputs. Add behavioral coverage for each callback, capability denial and legacy component instantiation before promotion.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/gap-world",
    "test": {
@@ -716,14 +717,15 @@
    ],
    "api_floor": 68,
    "status": "partial",
-   "limitations": "API 68 adds a capability-gated additive contract; runtime event delivery and scheduler integration are incomplete.",
-   "residual": "Event callbacks, event budgets, trap output rollback, and vanilla scheduler integration remain unimplemented.",
+   "limitations": "API 68 adds an additive server-only capability contract. `watch` records at most 64 ids, `subscribe` records flags, and `reschedule` currently reports that no pending tick exists; these settings are not connected to vanilla tick execution.",
+   "residual": "No API 68 callbacks are delivered; event budgets and trap isolation/rollback are absent; watch and subscribe state does not filter vanilla neighbour, random, scheduled, or ticked events; reschedule is not integrated with the vanilla scheduler. Keep partial until all four callbacks and rescheduling are exercised through a running server mod, including capability denial, traps, and legacy-world instantiation.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
     "state": "partial",
     "refs": [
-     "crates/horizon-mods/tests/hook_catalog.rs::server_block_ticks_are_an_additive_world_for_legacy_components"
+     "crates/horizon-mods/tests/hook_catalog.rs::server_block_ticks_are_an_additive_world_for_legacy_components",
+     "crates/horizon-mods/src/runtime.rs::block_tick_reschedule_requires_the_server_capability_before_validation"
     ]
    }
   },
