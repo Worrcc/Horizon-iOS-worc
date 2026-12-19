@@ -203,6 +203,8 @@ mod audio_host;
 mod client_fx_host;
 mod wearables_host;
 
+pub use client_fx_host::{ClientFxParticleAnimation, ClientFxParticleStyle};
+
 pub use atmosphere_host::{AtmosphereEmitter, AtmosphereMix, AtmosphereScene, EyeMedium};
 /// Canvas-screen pointer actions (API level 18).
 pub use ui_bindings::exports::horizon::mods::ui_events::PointerKind;
@@ -882,9 +884,12 @@ pub enum Output {
         owner: usize,
     },
     /// API 66: `client-fx.spawn-particle`, drawn by the game as the mod's sprite set.
+    /// API 83: `style` is the host-owned renderer of a kind registered through
+    /// `client-fx.register-particle-renderer`.
     ClientFxParticles {
         mod_id: String,
         sprite_set: String,
+        style: Option<ClientFxParticleStyle>,
         at: (f64, f64, f64),
         delta: (f64, f64, f64),
         count: u32,
@@ -903,6 +908,12 @@ pub enum Output {
         mod_id: String,
         event: Option<String>,
         volume: f32,
+    },
+    /// API 83: `client-fx.set-mixer`; gain multipliers over the player's volume
+    /// options for the 11 sound categories in settings order (master first).
+    ClientFxMixer {
+        mod_id: String,
+        gains: [f32; 11],
     },
     /// `render.shake`: strength 0 to 1, fading out over `seconds` (≤ 10).
     Shake {
@@ -6880,6 +6891,67 @@ mod entity_tests {
     #[test]
     fn api82_pre_http_send_components_still_link() {
         older_components_still_link(82);
+    }
+
+    #[test]
+    fn api83_pre_client_fx_additive_functions_still_link() {
+        use wit_parser::{ManglingAndAbi, Resolve, WorldItem};
+        let mut resolve = Resolve::default();
+        let package = resolve
+            .push_str(
+                "horizon.wit",
+                include_str!("../../horizon-mod-sdk/wit/horizon.wit"),
+            )
+            .unwrap();
+        for (_, interface) in resolve.interfaces.iter_mut() {
+            let prefix = interface.name.clone().unwrap_or_default();
+            interface.functions.retain(|name, _| {
+                crate::api_level::level_of(&format!("{prefix}.{name}"))
+                    .is_none_or(|l| l < 83)
+            });
+        }
+        let world = resolve
+            .select_world(&[package], Some("horizon-ui-mod"))
+            .unwrap();
+        resolve.worlds[world].exports.clear();
+        let interfaces = &resolve.interfaces;
+        resolve.worlds[world].imports.retain(|_, item| {
+            matches!(item, WorldItem::Interface { id, .. }
+                if interfaces[*id].name.as_deref() == Some("client-fx"))
+        });
+        let mut module =
+            wit_component::dummy_module(&resolve, world, ManglingAndAbi::Standard32);
+        wit_component::embed_component_metadata(
+            &mut module,
+            &resolve,
+            world,
+            wit_component::StringEncoding::UTF8,
+        )
+        .unwrap();
+        let wasm = wit_component::ComponentEncoder::default()
+            .module(&module)
+            .unwrap()
+            .encode()
+            .unwrap();
+        // The old client-fx import carries only the five API 76 functions.
+        assert!(
+            crate::api_level::needed(
+                crate::api_level::imports(&wasm)
+                    .unwrap()
+                    .iter()
+                    .map(String::as_str)
+            )
+            .0 < 83
+        );
+        let cache = engine::Cache::new(LimitMode::Fuel);
+        let engine::Compiled {
+            engine,
+            linker,
+            component,
+        } = cache.compile_env(&wasm).unwrap();
+        let mut store = Store::new(engine, state());
+        LimitMode::Fuel.start(&mut store, FUEL_INIT).unwrap();
+        linker.instantiate(&mut store, &component).unwrap();
     }
 
     #[test]

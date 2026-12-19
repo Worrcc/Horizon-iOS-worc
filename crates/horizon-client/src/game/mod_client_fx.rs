@@ -1,21 +1,31 @@
-//! Capability `client-fx` (API level 66) in the game: a client mod's own
-//! particle kinds and mixer sounds, spawned and played with the game's own
-//! engine code. Particles are the particles' sprite-set path
-//! (`ParticleOptions::named`, as native mods use), sounds go through
-//! [`horizon_client::audio::Audio::play`] and an ambient layer through
-//! [`horizon_client::audio::Audio::play_ambient_layer`], kept by its
-//! instance id and stopped when the mod clears or stops it.
+//! Capability `client-fx` (API level 76; renderer and mixer API 83) in the
+//! game: a client mod's own particle kinds and mixer sounds, spawned and
+//! played with the game's own engine code. Particles are the particles'
+//! sprite-set path (`ParticleOptions::named`, as native mods use) with an
+//! optional host-owned renderer style (`ParticleStyle`), sounds go through
+//! [`horizon_client::audio::Audio::play`], an ambient layer through
+//! [`horizon_client::audio::Audio::play_ambient_layer`], kept by its instance
+//! id and stopped when the mod clears or stops it, and the per-mod mixer goes
+//! through [`horizon_client::audio::Audio::set_mod_mixer`] (the first running
+//! mod in load order with a mixer wins).
 #![cfg(feature = "mods")]
 use super::Game;
-use horizon_client::particles::ParticleOptions;
+use horizon_client::particles::{ParticleAnimation, ParticleOptions, ParticleStyle};
 use horizon_client::sound_engine::InstanceId;
 use horizon_core::random::RandomSource;
+use horizon_mods::{ClientFxParticleAnimation, ClientFxParticleStyle};
 use std::collections::HashMap;
 
 /// One running mod's looping ambient layer.
 #[derive(Default)]
 pub(super) struct ModAmbient {
     layers: HashMap<String, ModAmbientLayer>,
+}
+
+/// API 83: running mods' mixer gains, by mod id.
+#[derive(Default)]
+pub(super) struct ModMixer {
+    gains: HashMap<String, [f32; 11]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,6 +55,7 @@ impl Game<'_> {
     pub(super) fn mod_particle_burst(
         &mut self,
         sprite_set: &str,
+        style: Option<&ClientFxParticleStyle>,
         at: (f64, f64, f64),
         delta: (f64, f64, f64),
         count: u32,
@@ -53,7 +64,8 @@ impl Game<'_> {
         if self.player.is_none() || self.title.is_some() {
             return;
         }
-        let options = ParticleOptions::named(sprite_set);
+        let mut options = ParticleOptions::named(sprite_set);
+        options.mod_style = style.map(particle_style);
         let delta = [delta.0, delta.1, delta.2];
         let n = count.max(1);
         for _ in 0..n {
@@ -118,6 +130,46 @@ impl Game<'_> {
         }
     }
 
+    /// API 83 `client-fx.set-mixer`: keep the mod's gains and apply the first
+    /// running mod's mixer, if any.
+    pub(super) fn mod_set_mixer(&mut self, mod_id: &str, gains: [f32; 11]) {
+        self.mods.mixer.gains.insert(mod_id.to_owned(), gains);
+        self.apply_mod_mixer();
+    }
+
+    /// API 83: a stopped or reloaded mod's mixer goes with it; `None` clears
+    /// all mods' mixers (the mods are restarting).
+    pub(super) fn clear_mod_mixer(&mut self, mod_id: Option<&str>) {
+        match mod_id {
+            Some(id) => {
+                self.mods.mixer.gains.remove(id);
+            }
+            None => self.mods.mixer.gains.clear(),
+        }
+        self.apply_mod_mixer();
+    }
+
+    /// Apply the first running mod's mixer in load order, or neutral gains
+    /// when none has one.
+    fn apply_mod_mixer(&mut self) {
+        let gains = {
+            let mixers = &self.mods.mixer.gains;
+            self.mods
+                .mods
+                .entries()
+                .iter()
+                .find_map(|entry| {
+                    if entry.status != horizon_mods::Status::Running {
+                        return None;
+                    }
+                    let id = &entry.manifest.as_ref()?.id;
+                    mixers.get(id).copied()
+                })
+                .unwrap_or([1.0; 11])
+        };
+        self.audio.set_mod_mixer(gains);
+    }
+
     /// A stopped or reloaded mod's ambient layer goes with it; `None` stops
     /// every layer (the mods are restarting).
     pub(super) fn clear_mod_ambient(&mut self, mod_id: Option<&str>) {
@@ -135,5 +187,27 @@ impl Game<'_> {
         for id in ids {
             self.audio.stop_held(id);
         }
+    }
+}
+
+/// Convert the host's validated renderer record into the particle engine's
+/// style (all bounds were already checked by `client-fx.register-particle-renderer`).
+fn particle_style(style: &ClientFxParticleStyle) -> ParticleStyle {
+    ParticleStyle {
+        animation: match style.animation {
+            ClientFxParticleAnimation::Age => ParticleAnimation::Age,
+            ClientFxParticleAnimation::Loop => ParticleAnimation::Loop,
+            ClientFxParticleAnimation::Random => ParticleAnimation::Random,
+            ClientFxParticleAnimation::First => ParticleAnimation::First,
+        },
+        frame_ticks: style.frame_ticks,
+        lifetime: style.lifetime,
+        gravity: style.gravity,
+        friction: style.friction,
+        velocity: style.velocity,
+        velocity_jitter: style.velocity_jitter,
+        size: style.size,
+        alpha: style.alpha,
+        full_bright: style.full_bright,
     }
 }

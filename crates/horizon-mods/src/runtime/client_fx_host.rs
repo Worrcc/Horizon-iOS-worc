@@ -1,9 +1,10 @@
-//! Capability `client-fx` (API level 66): a client mod's own particle kinds
-//! and mixer sounds, named by the sprite sets and `sounds.json` events its
-//! pack already loads. The host checks names and budgets and queues
-//! [`Output::ClientFxParticles`], [`Output::ClientFxSound`] and
-//! [`Output::ClientFxAmbient`]; the game draws and mixes with its own code
-//! (`ParticleOptions::named`, `Audio::play`, `Audio::play_ambient_layer`).
+//! Capability `client-fx` (API level 76, API 83 renderer and mixer): a client
+//! mod's own particle kinds and mixer sounds, named by the sprite sets and
+//! `sounds.json` events its pack already loads. The host checks names and
+//! budgets and queues [`Output::ClientFxParticles`], [`Output::ClientFxSound`],
+//! [`Output::ClientFxAmbient`] and [`Output::ClientFxMixer`]; the game draws
+//! and mixes with its own code (`ParticleOptions`, `Audio::play`,
+//! `Audio::play_ambient_layer`, `Audio::set_mod_mixer`).
 use super::player_world::{self, PARTICLES};
 use super::{Mods, Output, State, Status};
 use crate::atmosphere_fx::sprite_namespace;
@@ -17,7 +18,7 @@ mod bindings {
 }
 use bindings::horizon::mods::client_fx;
 
-/// Particle kinds and sounds one mod may register.
+/// Particle kinds (including renderers) and sounds one mod may register.
 pub const KINDS_PER_MOD: usize = 16;
 /// Spawn, play and ambient calls, and registrations, per mod per tick.
 pub const CALLS_PER_TICK: usize = 64;
@@ -30,11 +31,42 @@ pub(super) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> 
     client_fx::add_to_linker::<State, HasSelf<State>>(linker, |s| s)
 }
 
-/// One registered particle kind: the sprite set it draws.
+/// How a [`ClientFxParticleStyle`] walks its sprite set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientFxParticleAnimation {
+    /// Ages from the first sprite to the last over the lifetime.
+    Age,
+    /// Cycles the set every `frame_ticks` ticks.
+    Loop,
+    /// Keeps one sprite picked at spawn.
+    Random,
+    /// Draws the first sprite.
+    First,
+}
+
+/// API 83: the host-owned renderer style the game's particle engine applies
+/// to a mod kind. Every field is bounds-checked on registration.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientFxParticleStyle {
+    pub animation: ClientFxParticleAnimation,
+    pub frame_ticks: Option<u16>,
+    pub lifetime: Option<u32>,
+    pub gravity: Option<f32>,
+    pub friction: Option<f32>,
+    pub velocity: Option<[f32; 3]>,
+    pub velocity_jitter: Option<[f32; 3]>,
+    pub size: Option<[f32; 2]>,
+    pub alpha: Option<[f32; 2]>,
+    pub full_bright: bool,
+}
+
+/// One registered particle kind: the sprite set it draws and an optional
+/// host-owned renderer style.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Kind {
     name: String,
     sprite_set: String,
+    style: Option<ClientFxParticleStyle>,
 }
 
 /// One registered sound: its `sounds.json` event, volume and pitch.
@@ -53,6 +85,8 @@ pub(super) struct ClientFxState {
     namespaces: Vec<String>,
     kinds: Vec<Kind>,
     sounds: Vec<Sound>,
+    /// API 83: the mod's last accepted mixer gains, if any.
+    mixer: Option<[f32; 11]>,
     /// First tick of the current budget window and the calls in it.
     calls: (Option<u64>, usize),
     /// A caught API budget error still stops the mod after its hook returns.
@@ -81,6 +115,19 @@ impl ClientFxState {
     pub fn sprite_set(&self, name: &str) -> Option<&str> {
         self.kind(name).map(|k| k.sprite_set.as_str())
     }
+
+    /// API 83: the host-owned renderer style of a mod's kind, when registered
+    /// through `register-particle-renderer`.
+    #[cfg(test)]
+    pub fn style(&self, name: &str) -> Option<&ClientFxParticleStyle> {
+        self.kind(name).and_then(|k| k.style.as_ref())
+    }
+
+    /// API 83: the mod's accepted mixer gains, if it set any.
+    #[cfg(test)]
+    pub fn mixer(&self) -> Option<[f32; 11]> {
+        self.mixer
+    }
 }
 
 /// A mod-local name: `[a-z0-9_.-]{1,32}`.
@@ -96,6 +143,101 @@ fn position_ok(p: (f64, f64, f64)) -> bool {
     [p.0, p.1, p.2]
         .iter()
         .all(|c| c.is_finite() && c.abs() <= POSITION_MAX)
+}
+
+/// API 83: validate a renderer declaration and return its sprite set and
+/// bounded style. Every rule matches the particle engine's own `horizon:behaviour`
+/// bounds, plus `full-bright` and the explicit animation choice.
+fn renderer_ok(
+    renderer: client_fx::ParticleRenderer,
+) -> Result<(String, ClientFxParticleStyle), String> {
+    let animation = match renderer.animation {
+        client_fx::ParticleAnimation::Age => ClientFxParticleAnimation::Age,
+        client_fx::ParticleAnimation::Loop => ClientFxParticleAnimation::Loop,
+        client_fx::ParticleAnimation::Random => ClientFxParticleAnimation::Random,
+        client_fx::ParticleAnimation::First => ClientFxParticleAnimation::First,
+    };
+    if renderer.frame_ticks.is_some() && animation != ClientFxParticleAnimation::Loop {
+        return Err("renderer frame-ticks is only allowed for loop animation".into());
+    }
+    if renderer
+        .frame_ticks
+        .is_some_and(|v| !(1..=200).contains(&v))
+    {
+        return Err("renderer frame-ticks must be 1..200".into());
+    }
+    if renderer.lifetime.is_some_and(|v| !(1..=12000).contains(&v)) {
+        return Err("renderer lifetime must be 1..12000 ticks".into());
+    }
+    if renderer
+        .gravity
+        .is_some_and(|v| !v.is_finite() || v.abs() > 100.0)
+    {
+        return Err("renderer gravity must be finite and within +/-100".into());
+    }
+    if renderer
+        .friction
+        .is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v))
+    {
+        return Err("renderer friction must be 0..1".into());
+    }
+    let axis_ok = |t: (f32, f32, f32), max: f32, min: f32| {
+        [t.0, t.1, t.2]
+            .iter()
+            .all(|v| v.is_finite() && (*v >= min && *v <= max))
+    };
+    if renderer.velocity.is_some_and(|v| !axis_ok(v, 16.0, -16.0)) {
+        return Err("renderer velocity must be finite and within +/-16".into());
+    }
+    if renderer
+        .velocity_jitter
+        .is_some_and(|v| !axis_ok(v, 16.0, 0.0))
+    {
+        return Err("renderer velocity-jitter must be finite and within 0..16".into());
+    }
+    let pair_ok = |t: (f32, f32), max: f32| {
+        [t.0, t.1]
+            .iter()
+            .all(|v| v.is_finite() && (0.0..=max).contains(v))
+    };
+    if renderer.size.is_some_and(|v| !pair_ok(v, 16.0)) {
+        return Err("renderer size must be finite and within 0..16".into());
+    }
+    if renderer.alpha.is_some_and(|v| !pair_ok(v, 1.0)) {
+        return Err("renderer alpha must be finite and within 0..1".into());
+    }
+    Ok((
+        renderer.sprite_set,
+        ClientFxParticleStyle {
+            animation,
+            frame_ticks: renderer.frame_ticks,
+            lifetime: renderer.lifetime,
+            gravity: renderer.gravity,
+            friction: renderer.friction,
+            velocity: renderer.velocity.map(|v| [v.0, v.1, v.2]),
+            velocity_jitter: renderer.velocity_jitter.map(|v| [v.0, v.1, v.2]),
+            size: renderer.size.map(|v| [v.0, v.1]),
+            alpha: renderer.alpha.map(|v| [v.0, v.1]),
+            full_bright: renderer.full_bright,
+        },
+    ))
+}
+
+/// API 83: the WIT sound category as the settings/audio index (0..=10).
+fn source_index(source: client_fx::SoundSource) -> usize {
+    match source {
+        client_fx::SoundSource::Master => 0,
+        client_fx::SoundSource::Music => 1,
+        client_fx::SoundSource::Record => 2,
+        client_fx::SoundSource::Weather => 3,
+        client_fx::SoundSource::Block => 4,
+        client_fx::SoundSource::Hostile => 5,
+        client_fx::SoundSource::Neutral => 6,
+        client_fx::SoundSource::Player => 7,
+        client_fx::SoundSource::Ambient => 8,
+        client_fx::SoundSource::Voice => 9,
+        client_fx::SoundSource::Ui => 10,
+    }
 }
 
 impl State {
@@ -162,6 +304,40 @@ impl client_fx::Host for State {
         self.client_fx.kinds.push(Kind {
             name,
             sprite_set: kind.sprite_set,
+            style: None,
+        });
+        Ok(self.client_fx.kinds.len() as u32)
+    }
+
+    fn register_particle_renderer(
+        &mut self,
+        name: String,
+        renderer: client_fx::ParticleRenderer,
+    ) -> Result<u32, String> {
+        if self.server {
+            return Err("client-fx is client only".into());
+        }
+        if !name_ok(&name) {
+            return Err("particle name must be [a-z0-9_.-]{1,32}".into());
+        }
+        if self.client_fx.has(&name) {
+            return Err(format!("{name} is already registered"));
+        }
+        if self.client_fx.kinds.len() >= KINDS_PER_MOD {
+            return Err(format!("at most {KINDS_PER_MOD} particle kinds per mod"));
+        }
+        let (sprite_set, style) = renderer_ok(renderer)?;
+        let sets = self.snapshot.particle_sets.clone();
+        self.owns_fx_resource(&sprite_set, &|r| sets.contains(r))?;
+        if !self.spend_fx_call() {
+            return Err(format!(
+                "at most {CALLS_PER_TICK} client-fx calls per mod per tick"
+            ));
+        }
+        self.client_fx.kinds.push(Kind {
+            name,
+            sprite_set,
+            style: Some(style),
         });
         Ok(self.client_fx.kinds.len() as u32)
     }
@@ -174,11 +350,11 @@ impl client_fx::Host for State {
         if self.server {
             return Err("client-fx is client only".into());
         }
-        let sprite_set = self
+        let (sprite_set, style) = self
             .client_fx
-            .sprite_set(&name)
-            .ok_or_else(|| format!("no particle kind {name}"))?
-            .to_owned();
+            .kind(&name)
+            .map(|k| (k.sprite_set.clone(), k.style.clone()))
+            .ok_or_else(|| format!("no particle kind {name}"))?;
         if self.snapshot.atmosphere.is_none() {
             return Err("no world loaded".into());
         }
@@ -214,6 +390,7 @@ impl client_fx::Host for State {
         self.out.push(Output::ClientFxParticles {
             mod_id: self.id.clone(),
             sprite_set,
+            style,
             at: burst.at,
             delta: burst.delta,
             count: burst.count,
@@ -322,6 +499,39 @@ impl client_fx::Host for State {
         });
         Ok(())
     }
+
+    fn set_mixer(&mut self, gains: Vec<client_fx::MixerGain>) -> Result<(), String> {
+        if self.server {
+            return Err("client-fx is client only".into());
+        }
+        if gains.len() > 11 {
+            return Err("at most 11 mixer gains per call".into());
+        }
+        let mut mixer = [1.0f32; 11];
+        let mut seen = [false; 11];
+        for entry in gains {
+            let index = source_index(entry.source);
+            if seen[index] {
+                return Err("each mixer sound source may appear once".into());
+            }
+            if !(entry.gain.is_finite() && (0.0..=2.0).contains(&entry.gain)) {
+                return Err("mixer gain must be finite and within 0..2".into());
+            }
+            seen[index] = true;
+            mixer[index] = entry.gain;
+        }
+        if !self.spend_fx_call() {
+            return Err(format!(
+                "at most {CALLS_PER_TICK} client-fx calls per mod per tick"
+            ));
+        }
+        self.client_fx.mixer = Some(mixer);
+        self.out.push(Output::ClientFxMixer {
+            mod_id: self.id.clone(),
+            gains: mixer,
+        });
+        Ok(())
+    }
 }
 
 impl Mods {
@@ -415,6 +625,26 @@ mod tests {
         }
     }
 
+    fn renderer(set: &str) -> client_fx::ParticleRenderer {
+        client_fx::ParticleRenderer {
+            sprite_set: set.into(),
+            animation: client_fx::ParticleAnimation::Loop,
+            frame_ticks: Some(2),
+            lifetime: Some(6),
+            gravity: Some(-0.5),
+            friction: Some(0.8),
+            velocity: Some((0.0, 1.0, 0.0)),
+            velocity_jitter: Some((0.1, 0.0, 0.1)),
+            size: Some((0.2, 0.8)),
+            alpha: Some((1.0, 0.0)),
+            full_bright: true,
+        }
+    }
+
+    fn gain(source: client_fx::SoundSource, gain: f32) -> client_fx::MixerGain {
+        client_fx::MixerGain { source, gain }
+    }
+
     #[test]
     fn a_registered_kind_spawns_the_mods_own_sprite_set() {
         let mut s = state();
@@ -435,10 +665,9 @@ mod tests {
                 "{name} {set}"
             );
         }
-        assert!(
-            s.register_particle("sparkle".into(), kind("mymod:spark"))
-                .is_err()
-        );
+        assert!(s
+            .register_particle("sparkle".into(), kind("mymod:spark"))
+            .is_err());
         assert_eq!(s.client_fx.kinds.len(), 1);
         assert_eq!(s.spawn_particle("sparkle".into(), burst()), Ok(()));
         assert_eq!(
@@ -446,6 +675,7 @@ mod tests {
             [Output::ClientFxParticles {
                 mod_id: "mymod".into(),
                 sprite_set: "mymod:spark".into(),
+                style: None,
                 at: (1.0, 64.0, -3.0),
                 delta: (0.25, 0.5, 0.25),
                 count: 12,
@@ -493,10 +723,9 @@ mod tests {
         let before = s.out.len();
         assert!(s.spawn_particle("sparkle".into(), burst()).is_err());
         assert!(s.client_fx.overrun);
-        assert!(
-            s.register_sound("ping".into(), sound("mymod:ping"))
-                .is_err()
-        );
+        assert!(s
+            .register_sound("ping".into(), sound("mymod:ping"))
+            .is_err());
         assert_eq!(s.out.len(), before);
         // A new tick starts a new window.
         let snapshot = Arc::get_mut(&mut s.snapshot).unwrap();
@@ -508,10 +737,9 @@ mod tests {
     fn sounds_play_where_asked_and_among_the_loaded_events() {
         let mut s = state();
         assert_eq!(s.register_sound("ping".into(), sound("mymod:ping")), Ok(1));
-        assert!(
-            s.register_sound("note".into(), sound("minecraft:block.note_block.pling"))
-                .is_err()
-        );
+        assert!(s
+            .register_sound("note".into(), sound("minecraft:block.note_block.pling"))
+            .is_err());
         assert!(s.register_sound("no".into(), sound("mymod:none")).is_err());
         let loud = client_fx::Sound {
             volume: 1.5,
@@ -527,10 +755,9 @@ mod tests {
         assert_eq!(s.play_sound("ping".into(), Some((0.0, 70.0, 0.0))), Ok(()));
         assert!(s.play_sound("note".into(), None).is_err());
         assert!(s.play_sound("nope".into(), None).is_err());
-        assert!(
-            s.play_sound("ping".into(), Some((f64::NAN, 0.0, 0.0)))
-                .is_err()
-        );
+        assert!(s
+            .play_sound("ping".into(), Some((f64::NAN, 0.0, 0.0)))
+            .is_err());
         assert_eq!(
             s.out,
             [Output::ClientFxSound {
@@ -580,6 +807,199 @@ mod tests {
     }
 
     #[test]
+    fn a_registered_renderer_spawns_with_its_validated_style() {
+        let mut s = state();
+        assert_eq!(
+            s.register_particle_renderer("styled".into(), renderer("mymod:spark")),
+            Ok(1)
+        );
+        assert!(s.out.is_empty());
+        let style = s.client_fx.style("styled").unwrap().clone();
+        assert_eq!(style.animation, ClientFxParticleAnimation::Loop);
+        assert_eq!(style.frame_ticks, Some(2));
+        assert_eq!(style.lifetime, Some(6));
+        assert_eq!(style.gravity, Some(-0.5));
+        assert_eq!(style.friction, Some(0.8));
+        assert_eq!(style.velocity, Some([0.0, 1.0, 0.0]));
+        assert_eq!(style.velocity_jitter, Some([0.1, 0.0, 0.1]));
+        assert_eq!(style.size, Some([0.2, 0.8]));
+        assert_eq!(style.alpha, Some([1.0, 0.0]));
+        assert!(style.full_bright);
+        assert_eq!(s.client_fx.sprite_set("styled"), Some("mymod:spark"));
+        assert_eq!(s.spawn_particle("styled".into(), burst()), Ok(()));
+        assert_eq!(
+            s.out,
+            [Output::ClientFxParticles {
+                mod_id: "mymod".into(),
+                sprite_set: "mymod:spark".into(),
+                style: Some(style.clone()),
+                at: (1.0, 64.0, -3.0),
+                delta: (0.25, 0.5, 0.25),
+                count: 12,
+                speed: 0.1,
+            }]
+        );
+        let queued = s.out.len();
+        // Every bound and the shared name table reject without changing state.
+        for invalid in [
+            client_fx::ParticleRenderer {
+                animation: client_fx::ParticleAnimation::Age,
+                ..renderer("mymod:spark")
+            },
+            client_fx::ParticleRenderer {
+                frame_ticks: Some(0),
+                ..renderer("mymod:spark")
+            },
+            client_fx::ParticleRenderer {
+                frame_ticks: Some(201),
+                ..renderer("mymod:spark")
+            },
+            client_fx::ParticleRenderer {
+                lifetime: Some(0),
+                ..renderer("mymod:spark")
+            },
+            client_fx::ParticleRenderer {
+                lifetime: Some(12001),
+                ..renderer("mymod:spark")
+            },
+            client_fx::ParticleRenderer {
+                gravity: Some(101.0),
+                ..renderer("mymod:spark")
+            },
+            client_fx::ParticleRenderer {
+                gravity: Some(f32::NAN),
+                ..renderer("mymod:spark")
+            },
+            client_fx::ParticleRenderer {
+                friction: Some(1.1),
+                ..renderer("mymod:spark")
+            },
+            client_fx::ParticleRenderer {
+                friction: Some(-0.1),
+                ..renderer("mymod:spark")
+            },
+            client_fx::ParticleRenderer {
+                velocity: Some((17.0, 0.0, 0.0)),
+                ..renderer("mymod:spark")
+            },
+            client_fx::ParticleRenderer {
+                velocity_jitter: Some((-0.1, 0.0, 0.0)),
+                ..renderer("mymod:spark")
+            },
+            client_fx::ParticleRenderer {
+                size: Some((0.0, 17.0)),
+                ..renderer("mymod:spark")
+            },
+            client_fx::ParticleRenderer {
+                alpha: Some((1.0, 1.1)),
+                ..renderer("mymod:spark")
+            },
+            renderer("other:spark"),
+            renderer("mymod:missing"),
+        ] {
+            assert!(s
+                .register_particle_renderer("another".into(), invalid)
+                .is_err());
+        }
+        assert!(s
+            .register_particle_renderer("styled".into(), renderer("mymod:spark"))
+            .is_err());
+        assert!(s
+            .register_particle_renderer("Bad Name".into(), renderer("mymod:spark"))
+            .is_err());
+        assert!(s
+            .register_particle("sparkle".into(), kind("mymod:spark"))
+            .is_ok());
+        assert!(s
+            .register_particle_renderer("sparkle".into(), renderer("mymod:spark"))
+            .is_err());
+        assert_eq!(s.out.len(), queued);
+        assert_eq!(s.client_fx.kinds.len(), 2);
+        // Renderers and plain kinds share the 16-kind limit.
+        for i in 2..KINDS_PER_MOD {
+            s.client_fx.calls = (Some(7), 0);
+            assert!(s
+                .register_particle(format!("p{i}").into(), kind("mymod:spark"))
+                .is_ok());
+        }
+        s.client_fx.calls = (Some(7), 0);
+        assert!(s
+            .register_particle_renderer(
+                format!("r{}", KINDS_PER_MOD).into(),
+                renderer("mymod:spark")
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn mixer_gains_are_bounded_unique_and_replace_atomically() {
+        let mut s = state();
+        assert!(s.out.is_empty());
+        assert_eq!(
+            s.set_mixer(vec![
+                gain(client_fx::SoundSource::Music, 0.5),
+                gain(client_fx::SoundSource::Player, 1.5),
+                gain(client_fx::SoundSource::Ui, 0.0),
+            ]),
+            Ok(())
+        );
+        let mut expected = [1.0; 11];
+        expected[1] = 0.5;
+        expected[7] = 1.5;
+        expected[10] = 0.0;
+        assert_eq!(s.client_fx.mixer(), Some(expected));
+        assert_eq!(
+            s.out,
+            [Output::ClientFxMixer {
+                mod_id: "mymod".into(),
+                gains: expected,
+            }]
+        );
+        let queued = s.out.len();
+        let over = (0..12)
+            .map(|_| gain(client_fx::SoundSource::Master, 1.0))
+            .collect();
+        for invalid in [
+            vec![
+                gain(client_fx::SoundSource::Music, 0.5),
+                gain(client_fx::SoundSource::Music, 0.7),
+            ],
+            vec![gain(client_fx::SoundSource::Music, -0.1)],
+            vec![gain(client_fx::SoundSource::Ui, 2.1)],
+            vec![gain(client_fx::SoundSource::Ui, f32::NAN)],
+            vec![gain(client_fx::SoundSource::Ui, f32::INFINITY)],
+            over,
+        ] {
+            assert!(s.set_mixer(invalid).is_err());
+        }
+        assert_eq!(s.client_fx.mixer(), Some(expected));
+        assert_eq!(s.out.len(), queued);
+        // An empty list clears the mixer to neutral gains, not an error.
+        assert_eq!(s.set_mixer(Vec::new()), Ok(()));
+        assert_eq!(s.client_fx.mixer(), Some([1.0; 11]));
+        assert_eq!(
+            s.out.last(),
+            Some(&Output::ClientFxMixer {
+                mod_id: "mymod".into(),
+                gains: [1.0; 11],
+            })
+        );
+        // Mixer calls share the per-tick call budget.
+        s.client_fx.calls = (Some(7), CALLS_PER_TICK);
+        assert!(s
+            .set_mixer(vec![gain(client_fx::SoundSource::Music, 0.5)])
+            .is_err());
+        assert!(s.client_fx.overrun);
+        assert_eq!(s.client_fx.mixer(), Some([1.0; 11]));
+        let snapshot = Arc::get_mut(&mut s.snapshot).unwrap();
+        snapshot.tick = 8;
+        assert_eq!(
+            s.set_mixer(vec![gain(client_fx::SoundSource::Music, 0.5)]),
+            Ok(())
+        );
+    }
+
+    #[test]
     fn a_title_screen_or_a_server_has_nothing_to_draw_or_mix() {
         let mut s = state();
         Arc::get_mut(&mut s.snapshot).unwrap().atmosphere = None;
@@ -595,16 +1015,33 @@ mod tests {
         assert_eq!(s.set_ambient(Some("ping".into()), 0.2), Ok(()));
         let mut server = state();
         server.server = true;
-        assert!(
-            server
-                .register_particle("s".into(), kind("mymod:spark"))
-                .is_err()
-        );
-        assert!(
-            server
-                .register_sound("p".into(), sound("mymod:ping"))
-                .is_err()
-        );
+        assert!(server
+            .register_particle("s".into(), kind("mymod:spark"))
+            .is_err());
+        assert!(server
+            .register_sound("p".into(), sound("mymod:ping"))
+            .is_err());
         assert!(server.set_ambient(None, 0.0).is_err());
+        // A title screen has packs and audio, so a renderer registers and a
+        // mixer applies; a server has no client audio or particle engine.
+        let title = state();
+        let mut title = title;
+        Arc::get_mut(&mut title.snapshot).unwrap().atmosphere = None;
+        assert_eq!(
+            title.register_particle_renderer("menu".into(), renderer("mymod:spark")),
+            Ok(1)
+        );
+        assert_eq!(
+            title.set_mixer(vec![gain(client_fx::SoundSource::Music, 0.5)]),
+            Ok(())
+        );
+        assert_eq!(
+            server.register_particle_renderer("menu".into(), renderer("mymod:spark")),
+            Err("client-fx is client only".into())
+        );
+        assert_eq!(
+            server.set_mixer(vec![gain(client_fx::SoundSource::Music, 0.5)]),
+            Err("client-fx is client only".into())
+        );
     }
 }

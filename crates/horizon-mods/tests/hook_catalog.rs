@@ -1,7 +1,7 @@
 //! docs/api/hook-catalog.json: the Java-mod-hook to Horizon-symbol catalog, checked against the WIT
 //! contract and the API registry, and docs/api/hook-catalog.md generated from it. Update the markdown with:
 //! `HORIZON_WRITE_DOCS=1 cargo test -p horizon-mods --features pack --test hook_catalog`.
-use horizon_mods::api_level::{EVENT_EXPORTS, EVENT_TYPES, FUNCTIONS, LEVEL, level_of};
+use horizon_mods::api_level::{level_of, EVENT_EXPORTS, EVENT_TYPES, FUNCTIONS, LEVEL};
 use serde::Deserialize;
 use std::{collections::BTreeSet, fmt::Write, path::Path};
 use wit_parser::{Resolve, WorldItem};
@@ -302,9 +302,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 82);
+    assert_eq!(c.reviewed_api_level, 83);
     assert_eq!(
-        LEVEL, 82,
+        LEVEL, 83,
         "API level moved: review the next batch's catalog scope"
     );
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
@@ -327,9 +327,24 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     assert_eq!(http.api_floor, 82);
     assert_eq!(http.status, "supported");
     assert_eq!(http.test.state, "verified");
+    assert_eq!(level_of("client-fx.register-particle-renderer"), Some(83));
+    assert_eq!(level_of("client-fx.set-mixer"), Some(83));
     let fx = c.rows.iter().find(|r| r.id == "client-fx").unwrap();
-    assert_eq!(fx.api_floor, 76);
-    assert_eq!(fx.status, "partial");
+    assert_eq!(fx.api_floor, 83);
+    assert_eq!(fx.status, "supported");
+    assert_eq!(fx.test.state, "verified");
+    assert!(fx.residual.is_empty());
+    for symbol in [
+        "client-fx.register-particle",
+        "client-fx.register-particle-renderer",
+        "client-fx.spawn-particle",
+        "client-fx.register-sound",
+        "client-fx.play-sound",
+        "client-fx.set-ambient",
+        "client-fx.set-mixer",
+    ] {
+        assert!(fx.symbols.iter().any(|s| s == symbol), "{symbol}");
+    }
     let render = c
         .rows
         .iter()
@@ -337,8 +352,12 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         .unwrap();
     assert_eq!(render.api_floor, 54);
     assert_eq!(render.status, "partial");
-    assert!(render.limitations.contains("renderer output is not covered"));
-    assert!(render.residual.contains("do not verify that the client renderer consumes those outputs"));
+    assert!(render
+        .limitations
+        .contains("renderer output is not covered"));
+    assert!(render
+        .residual
+        .contains("do not verify that the client renderer consumes those outputs"));
     for (id, level) in [
         ("shared-transfer", 61),
         ("shared-fluids", 62),
@@ -355,7 +374,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-lifecycle", 69),
         ("server-worldgen", 71),
         ("client-containers", 73),
-        ("client-fx", 76),
+        ("client-fx", 83),
         ("server-entities", 78),
         ("server-registries", 79),
         ("shared-wearables", 80),
@@ -519,18 +538,16 @@ fn server_block_ticks_catalog_has_behavioural_coverage() {
         row.fixture.as_deref(),
         Some("fixtures/ports/server-block-ticks")
     );
-    assert!(
-        row.test
-            .refs
-            .iter()
-            .any(|t| t.contains("server_block_ticks68.rs::all_four_events"))
-    );
-    assert!(
-        row.test
-            .refs
-            .iter()
-            .any(|t| t.contains("server_block_ticks68.rs::reschedule_shortens"))
-    );
+    assert!(row
+        .test
+        .refs
+        .iter()
+        .any(|t| t.contains("server_block_ticks68.rs::all_four_events")));
+    assert!(row
+        .test
+        .refs
+        .iter()
+        .any(|t| t.contains("server_block_ticks68.rs::reschedule_shortens")));
 }
 
 #[test]
@@ -554,18 +571,16 @@ fn server_registries_catalog_covers_reads_edits_and_components() {
         assert!(row.symbols.iter().any(|s| s == symbol), "{symbol}");
     }
     assert_eq!(row.fixture.as_deref(), Some("fixtures/ports/registries79"));
-    assert!(
-        row.test
-            .refs
-            .iter()
-            .any(|t| t == "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains")
-    );
-    assert!(
-        row.test
-            .refs
-            .iter()
-            .any(|t| t.ends_with("::api79_registry_edit_adds_removes_and_tags_round_trip"))
-    );
+    assert!(row
+        .test
+        .refs
+        .iter()
+        .any(|t| t == "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains"));
+    assert!(row
+        .test
+        .refs
+        .iter()
+        .any(|t| t.ends_with("::api79_registry_edit_adds_removes_and_tags_round_trip")));
 }
 
 #[test]
@@ -685,7 +700,11 @@ fn messaging_is_an_additive_world_for_legacy_components() {
             world.exports.iter(),
             "messaging-events"
         ));
-        assert!(!has_interface(&resolve, world.imports.iter(), "messaging-ext"));
+        assert!(!has_interface(
+            &resolve,
+            world.imports.iter(),
+            "messaging-ext"
+        ));
         assert!(!has_interface(
             &resolve,
             world.exports.iter(),
@@ -700,7 +719,11 @@ fn messaging_is_an_additive_world_for_legacy_components() {
         "messaging-events"
     ));
     let world = &resolve.worlds[package.worlds["messaging-ext-host"]];
-    assert!(has_interface(&resolve, world.imports.iter(), "messaging-ext"));
+    assert!(has_interface(
+        &resolve,
+        world.imports.iter(),
+        "messaging-ext"
+    ));
     assert!(has_interface(
         &resolve,
         world.exports.iter(),
@@ -708,7 +731,11 @@ fn messaging_is_an_additive_world_for_legacy_components() {
     ));
     for name in ["messaging-ext-client-mod", "messaging-ext-server-mod"] {
         let world = &resolve.worlds[package.worlds[name]];
-        assert!(has_interface(&resolve, world.imports.iter(), "messaging-ext"));
+        assert!(has_interface(
+            &resolve,
+            world.imports.iter(),
+            "messaging-ext"
+        ));
         assert!(has_interface(
             &resolve,
             world.exports.iter(),

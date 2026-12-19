@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 82,
+ "reviewed_api_level": 83,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -1545,18 +1545,21 @@
   {
    "id": "client-fx",
    "group": "client",
-   "family": "Mod particle kinds, sounds and ambient loops",
+   "family": "Mod particle kinds, renderers, sounds, ambient loops and mixer gains",
    "java": [
     "Loader particle provider registration",
     "Loader sound event registration",
-    "SoundInstance ambient loops"
+    "SoundInstance ambient loops",
+    "SoundSource category volumes"
    ],
    "symbols": [
     "client-fx.register-particle",
+    "client-fx.register-particle-renderer",
     "client-fx.spawn-particle",
     "client-fx.register-sound",
     "client-fx.play-sound",
-    "client-fx.set-ambient"
+    "client-fx.set-ambient",
+    "client-fx.set-mixer"
    ],
    "side": "client",
    "phase": "actions",
@@ -1566,23 +1569,30 @@
    "gates": [
     "client-fx"
    ],
-   "api_floor": 76,
-   "status": "partial",
-   "limitations": "Particles and sounds are the mod's own pack resources (a loaded sprite set, an event in its sounds.json); one looping ambient layer per mod. No gameplay effects (those stay world-side), no sound files it does not pack, no mixer replacement.",
-   "residual": "Host prerequisite: arbitrary particle renderers and a general audio mixer (client-render-engines); a hook alone cannot provide them.",
+   "api_floor": 83,
+   "status": "supported",
+   "limitations": "Particles and sounds are the mod's own loaded pack resources (sprite sets and sounds.json events); particle renderers are bounded host-owned motion, animation, size/alpha curves and full-bright light applied by the game's engine, with no guest code per particle; one looping ambient layer per mod; mixer gains multiply the player's sound category options by 0..2 and the first mod in load order wins. No gameplay effects (those stay world-side), no sound files the mod does not pack, no custom shaders or engine code.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md#client-fx",
-   "fixture": null,
+   "fixture": "fixtures/ports/client-fx66",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_kind_spawns_the_mods_own_sprite_set",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_renderer_spawns_with_its_validated_style",
      "crates/horizon-mods/src/runtime/client_fx_host.rs::spawn_checks_the_name_ranges_and_budget_without_queuing",
      "crates/horizon-mods/src/runtime/client_fx_host.rs::sounds_play_where_asked_and_among_the_loaded_events",
      "crates/horizon-mods/src/runtime/client_fx_host.rs::ambient_loops_a_registered_sound_and_none_stops_it",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::mixer_gains_are_bounded_unique_and_replace_atomically",
      "crates/horizon-mods/src/runtime/client_fx_host.rs::a_title_screen_or_a_server_has_nothing_to_draw_or_mix",
      "crates/horizon-mods/src/api_level.rs::api76_client_fx_has_an_additive_level",
+     "crates/horizon-mods/src/api_level.rs::api83_client_fx_renderer_and_mixer_have_an_additive_level",
      "crates/horizon-mods/src/manifest.rs::client_fx_is_an_experimental_client_capability",
+     "crates/horizon-client-render/src/particles.rs::mod_renderer_style_overrides_pack_behaviour_and_sets_light",
+     "crates/horizon-client-render/src/audio.rs::mod_mixer_multiplies_player_volumes_and_neutral_restores_them",
      "crates/horizon-mods/tests/fixture_client.rs::client_fx_actions_reach_the_host_particle_and_audio_engines",
+     "crates/horizon-mods/tests/fixture_client.rs::client_fx_mixer_can_be_cleared_to_neutral_gains",
+     "crates/horizon-mods/tests/fixture_client.rs::client_fx_requires_the_capability_in_the_manifest",
      "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
      "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx"
     ]

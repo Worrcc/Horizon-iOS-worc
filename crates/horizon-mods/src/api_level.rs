@@ -8,14 +8,16 @@
 
 /// The newest level this Horizon serves.
 
-pub const LEVEL: u32 = 82;
+pub const LEVEL: u32 = 83;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
 
-pub const FUNCTIONS: [(&str, u32); 348] = [
+pub const FUNCTIONS: [(&str, u32); 350] = [
+    ("client-fx.register-particle-renderer", 83),
+    ("client-fx.set-mixer", 83),
     ("messaging-ext.set-schema-version", 81),
     ("messaging-ext.server-schema-version", 81),
     ("messaging-ext.player-schema-version", 81),
@@ -50,13 +52,11 @@ pub const FUNCTIONS: [(&str, u32); 348] = [
     ("client-fx.play-sound", 76),
     ("client-fx.set-ambient", 76),
     ("input.focused", 77),
-
     ("wearables.register-slot", 80),
     ("wearables.unregister-slot", 80),
     ("wearables.slots", 80),
     ("wearables.equip", 80),
     ("wearables.unequip", 80),
-
     ("loot-tables.set-table-order", 64),
     ("world.generated-chunks", 11),
     ("shared-attachments.set-shared", 63),
@@ -510,7 +510,7 @@ pub fn too_new(level: u32, function: Option<&str>) -> Option<String> {
 #[cfg(any(feature = "runtime", feature = "index"))]
 pub fn imports(wasm: &[u8]) -> Result<Vec<String>, String> {
     use wasmparser::{
-        Parser, Payload, Validator, WasmFeatures, component_types::ComponentEntityType,
+        component_types::ComponentEntityType, Parser, Payload, Validator, WasmFeatures,
     };
     let types = Validator::new_with_features(WasmFeatures::all())
         .validate_all(wasm)
@@ -556,12 +556,10 @@ mod tests {
                 "{name} twice"
             );
         }
-        assert!(
-            FUNCTIONS
-                .iter()
-                .chain(EVENT_EXPORTS.iter())
-                .any(|&(_, level)| level == LEVEL)
-        );
+        assert!(FUNCTIONS
+            .iter()
+            .chain(EVENT_EXPORTS.iter())
+            .any(|&(_, level)| level == LEVEL));
     }
 
     #[test]
@@ -620,8 +618,11 @@ mod tests {
             needed(["atmosphere.define-effect"]),
             (33, Some("atmosphere.define-effect"))
         );
-        assert_eq!(needed(["game.world-id", "input.focused"]), (77, Some("input.focused")));
-        assert_eq!(LEVEL, 82);
+        assert_eq!(
+            needed(["game.world-id", "input.focused"]),
+            (77, Some("input.focused"))
+        );
+        assert_eq!(LEVEL, 83);
         assert_eq!(too_new(76, None), None);
         assert_eq!(too_new(77, None), None);
         assert_eq!(too_new(78, None), None);
@@ -656,7 +657,7 @@ mod tests {
         ] {
             assert_eq!(needed(["game.world-id", name]), (79, Some(name)));
         }
-        assert_eq!(LEVEL, 82);
+        assert_eq!(LEVEL, 83);
         assert_eq!(too_new(79, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
         assert_eq!(level_of("registries-read.tag-contains"), Some(47));
@@ -673,7 +674,7 @@ mod tests {
         ] {
             assert_eq!(needed(["game.world-id", name]), (80, Some(name)));
         }
-        assert_eq!(LEVEL, 82);
+        assert_eq!(LEVEL, 83);
         assert_eq!(too_new(80, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -692,20 +693,45 @@ mod tests {
         ] {
             assert_eq!(needed(["game.world-id", name]), (81, Some(name)));
         }
-        assert_eq!(needed(["messaging.define-packet"]), (67, Some("messaging.define-packet")));
+        assert_eq!(
+            needed(["messaging.define-packet"]),
+            (67, Some("messaging.define-packet"))
+        );
         assert_eq!(needed(["channel.send"]), (28, Some("channel.send")));
-        assert_eq!(LEVEL, 82);
+        assert_eq!(LEVEL, 83);
         assert_eq!(too_new(81, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
 
     #[test]
     fn api82_http_send_has_an_additive_level() {
-        assert_eq!(needed(["game.world-id", "http.send"]), (82, Some("http.send")));
+        assert_eq!(
+            needed(["game.world-id", "http.send"]),
+            (82, Some("http.send"))
+        );
         assert_eq!(needed(["http.fetch"]), (67, Some("http.fetch")));
         assert_eq!(needed(["http.get"]), (57, Some("http.get")));
         assert_eq!(level_of("http.send"), Some(82));
-        assert_eq!(LEVEL, 82);
+        assert_eq!(LEVEL, 83);
+    }
+
+    #[test]
+    fn api83_client_fx_renderer_and_mixer_have_an_additive_level() {
+        for name in [
+            "client-fx.register-particle-renderer",
+            "client-fx.set-mixer",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (83, Some(name)));
+            assert_eq!(level_of(name), Some(83));
+        }
+        assert_eq!(
+            needed(["client-fx.spawn-particle"]),
+            (76, Some("client-fx.spawn-particle"))
+        );
+        assert_eq!(level_of("client-fx.spawn-particle"), Some(76));
+        assert_eq!(LEVEL, 83);
+        assert_eq!(too_new(83, None), None);
+        assert!(too_new(84, None).is_some());
     }
 
     #[test]

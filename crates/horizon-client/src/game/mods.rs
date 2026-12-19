@@ -102,6 +102,9 @@ pub(super) struct ModsState {
     /// Capability `client-fx`'s looping ambient layers, by mod.
     #[cfg(feature = "mods")]
     pub(super) ambient: super::mod_client_fx::ModAmbient,
+    /// API 83: capability `client-fx`'s mixer gains, by mod.
+    #[cfg(feature = "mods")]
+    pub(super) mixer: super::mod_client_fx::ModMixer,
     /// `--dev-mod PATH`: always on, reloaded when rebuilt.
     pub(super) dev: Vec<PathBuf>,
     /// When dev mods were last checked for a rebuild.
@@ -982,6 +985,7 @@ impl Game<'_> {
         // `init` may define particle effects, checked against the loaded sprite sets,
         // and register its own particle kinds and sounds (`client-fx`).
         self.clear_mod_ambient(None);
+        self.clear_mod_mixer(None);
         let particle_sets = self.mod_particle_sets();
         let sound_events = Arc::new(self.audio.engine.registry.names().cloned().collect());
         self.mods.mods.set_snapshot(Snapshot {
@@ -1661,6 +1665,7 @@ impl Game<'_> {
                         if self.mod_ambient_has(id) {
                             self.clear_mod_ambient(Some(id));
                         }
+                        self.clear_mod_mixer(Some(id));
                         self.remove_mod_entity_classes(id);
                     }
                     let line = format!("Mod {name} stopped: {reason}");
@@ -1672,12 +1677,20 @@ impl Game<'_> {
                 Output::ClientFxParticles {
                     mod_id: _,
                     sprite_set,
+                    style,
                     at,
                     delta,
                     count,
                     speed,
                 } => {
-                    self.mod_particle_burst(&sprite_set, at, delta, count, speed);
+                    self.mod_particle_burst(
+                        &sprite_set,
+                        style.as_ref(),
+                        at,
+                        delta,
+                        count,
+                        speed,
+                    );
                     continue;
                 }
                 Output::ClientFxSound {
@@ -1696,6 +1709,10 @@ impl Game<'_> {
                     volume,
                 } => {
                     self.mod_set_ambient(&mod_id, event.as_deref(), volume);
+                    continue;
+                }
+                Output::ClientFxMixer { mod_id, gains } => {
+                    self.mod_set_mixer(&mod_id, gains);
                     continue;
                 }
                 server @ (Output::Tell { .. }

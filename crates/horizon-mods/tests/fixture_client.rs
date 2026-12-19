@@ -1,7 +1,7 @@
 //! Client port contract checks; no reload callback exists to exercise.
 use horizon_mods::{
-    AtmosphereScene, EyeMedium, HttpRequest, ItemInfo, Mods, Output, Package, RawResponse,
-    Snapshot, Status, manifest::componentize, set_http_fetcher, set_http_request_fetcher,
+    manifest::componentize, set_http_fetcher, set_http_request_fetcher, AtmosphereScene, EyeMedium,
+    HttpRequest, ItemInfo, Mods, Output, Package, RawResponse, Snapshot, Status,
 };
 use std::{
     collections::HashSet,
@@ -102,6 +102,39 @@ fn client_fx_actions_reach_the_host_particle_and_audio_engines() {
         Output::ClientFxParticles { sprite_set, at, count, .. }
             if sprite_set == "client_fx66:spark" && *at == (4.0, 70.0, 4.0) && *count == 3
     )));
+    let styled = output
+        .iter()
+        .find_map(|o| match o {
+            Output::ClientFxParticles {
+                sprite_set, style, ..
+            } if sprite_set == "client_fx66:spark" && style.is_some() => style.as_ref(),
+            _ => None,
+        })
+        .expect("the styled particle reached the host");
+    assert_eq!(
+        styled.animation,
+        horizon_mods::ClientFxParticleAnimation::Loop
+    );
+    assert_eq!(styled.frame_ticks, Some(2));
+    assert_eq!(styled.lifetime, Some(6));
+    assert_eq!(styled.gravity, Some(-0.5));
+    assert_eq!(styled.friction, Some(0.8));
+    assert_eq!(styled.velocity, Some([0.0, 1.0, 0.0]));
+    assert_eq!(styled.velocity_jitter, Some([0.1, 0.0, 0.1]));
+    assert_eq!(styled.size, Some([0.2, 0.8]));
+    assert_eq!(styled.alpha, Some([1.0, 0.0]));
+    assert!(styled.full_bright);
+    let mixer = output
+        .iter()
+        .find_map(|o| match o {
+            Output::ClientFxMixer { mod_id, gains } if mod_id == "client_fx66" => Some(*gains),
+            _ => None,
+        })
+        .expect("the mixer reached the host");
+    let mut expected = [1.0; 11];
+    expected[1] = 0.5;
+    expected[7] = 1.5;
+    assert_eq!(mixer, expected);
     assert!(output.iter().any(|o| matches!(o,
         Output::ClientFxSound { event, at: Some((4.0, 70.0, 4.0)), .. }
             if event == "client_fx66:ping"
@@ -113,6 +146,77 @@ fn client_fx_actions_reach_the_host_particle_and_audio_engines() {
         Output::ClientFxAmbient { event: Some(event), volume, .. }
             if event == "client_fx66:ping" && *volume == 0.25
     )));
+    let chats: Vec<&str> = output
+        .iter()
+        .filter_map(|o| match o {
+            Output::Chat { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(chats.contains(&"renderer ok2 refused true"), "{chats:?}");
+    assert!(chats.contains(&"mixer ok refused true"), "{chats:?}");
+}
+
+#[test]
+fn client_fx_mixer_can_be_cleared_to_neutral_gains() {
+    let mut mods = load(client_fx_fixture());
+    mods.set_snapshot(Snapshot {
+        particle_sets: Arc::new(HashSet::from(["client_fx66:spark".into()])),
+        sound_events: Arc::new(HashSet::from(["client_fx66:ping".into()])),
+        atmosphere: Some(AtmosphereScene {
+            rain: 0.0,
+            thunder: 0.0,
+            day_time: 0,
+            moon_phase: 0,
+            camera_x: 0.0,
+            camera_y: 64.0,
+            camera_z: 0.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            eye: EyeMedium::Air,
+            sky_light: 15,
+            block_light: 0,
+            sky_visible: true,
+        }),
+        ..Snapshot::default()
+    });
+    assert!(mods.command("fx66 clear"));
+    let output = mods.drain();
+    let mixers: Vec<[f32; 11]> = output
+        .iter()
+        .filter_map(|o| match o {
+            Output::ClientFxMixer { gains, .. } => Some(*gains),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(mixers.len(), 2);
+    assert_eq!(mixers[1], [1.0; 11]);
+}
+
+#[test]
+fn client_fx_requires_the_capability_in_the_manifest() {
+    let package = Package::read(client_fx_fixture()).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/ports/client-fx66");
+    let manifest = std::fs::read_to_string(root.join("horizon-mod.toml")).unwrap();
+    let mut lines: Vec<&str> = manifest
+        .lines()
+        .filter(|line| !line.starts_with("capabilities") && !line.starts_with("experimental"))
+        .collect();
+    lines.push("capabilities = [\"chat\"]");
+    let manifest = format!("{}\n", lines.join("\n"));
+    let path = target().join("horizon-mod/client-fx66-no-capability.hmod");
+    std::fs::write(
+        &path,
+        Package::write(&manifest, package.wasm.as_deref().unwrap()).unwrap(),
+    )
+    .unwrap();
+    let mods = Mods::load(&[path], |_| true, |_| false);
+    assert_eq!(mods.entries().len(), 1);
+    assert!(
+        matches!(&mods.entries()[0].status, Status::Failed(reason) if reason.contains("capability client-fx")),
+        "{:?}",
+        mods.entries()[0].status
+    );
 }
 
 #[test]
@@ -264,7 +368,10 @@ fn touch_controller_focus_context_and_removal() {
 fn input_focus_query_tracks_gameplay_and_discards_trapped_output() {
     let mut mods = load(fixture());
     assert_eq!(chat(&mut mods, "client_focus"), ["input-focused false"]);
-    mods.set_snapshot(Snapshot { input_focused: true, ..Default::default() });
+    mods.set_snapshot(Snapshot {
+        input_focused: true,
+        ..Default::default()
+    });
     assert_eq!(chat(&mut mods, "client_focus"), ["input-focused true"]);
     mods.touch_key(0, "focus", true);
     assert_eq!(chat(&mut mods, "client_poll"), ["down focus"]);
@@ -275,19 +382,23 @@ fn input_focus_query_tracks_gameplay_and_discards_trapped_output() {
 
     assert!(mods.command("client_focus_trap"));
     let output = mods.drain();
-    assert!(output.iter().any(|item| matches!(item, Output::Stopped { .. })));
-    assert!(!output.iter().any(|item| matches!(item, Output::Chat { text, .. } if text == "discard trapped focus output")));
+    assert!(output
+        .iter()
+        .any(|item| matches!(item, Output::Stopped { .. })));
+    assert!(!output.iter().any(
+        |item| matches!(item, Output::Chat { text, .. } if text == "discard trapped focus output")
+    ));
 }
 
 #[test]
 fn focus_query_requires_input_capability_and_old_mod_still_loads() {
     let manifest = horizon_mods::Manifest::parse(
         "id = \"focus\"\nname = \"Focus\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = []\n",
-    ).unwrap();
-    assert!(manifest.check_code_imports(
-        ["horizon:mods/input@0.1.0"],
-        &["input.focused".into()],
-    ).is_err());
+    )
+    .unwrap();
+    assert!(manifest
+        .check_code_imports(["horizon:mods/input@0.1.0"], &["input.focused".into()],)
+        .is_err());
     assert_eq!(load(fixture()).entries()[0].status, Status::Running);
 }
 
@@ -318,11 +429,9 @@ fn audio_query_trap_stops_mod_and_discards_outputs() {
     let mut mods = load(fixture());
     assert!(mods.command("client_audio_trap"));
     let outputs = mods.drain();
-    assert!(
-        outputs
-            .iter()
-            .any(|out| matches!(out, Output::Stopped { .. }))
-    );
+    assert!(outputs
+        .iter()
+        .any(|out| matches!(out, Output::Stopped { .. })));
     assert!(!outputs.iter().any(
         |out| matches!(out, Output::Chat { text, .. } if text == "discard trapped audio output")
     ));
@@ -522,16 +631,12 @@ fn http_response_trap_stops_mod_and_discards_callback_output() {
         }
     }
     set_http_fetcher(None);
-    assert!(
-        !outputs
-            .iter()
-            .any(|item| matches!(item, Output::Chat { .. }))
-    );
-    assert!(
-        outputs
-            .iter()
-            .any(|item| matches!(item, Output::Stopped { .. }))
-    );
+    assert!(!outputs
+        .iter()
+        .any(|item| matches!(item, Output::Chat { .. })));
+    assert!(outputs
+        .iter()
+        .any(|item| matches!(item, Output::Stopped { .. })));
     assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
 }
 
@@ -581,16 +686,12 @@ fn http_chunk_trap_stops_mod_and_discards_chunk_output() {
         }
     }
     set_http_request_fetcher(None);
-    assert!(
-        !outputs
-            .iter()
-            .any(|item| matches!(item, Output::Chat { .. }))
-    );
-    assert!(
-        outputs
-            .iter()
-            .any(|item| matches!(item, Output::Stopped { .. }))
-    );
+    assert!(!outputs
+        .iter()
+        .any(|item| matches!(item, Output::Chat { .. })));
+    assert!(outputs
+        .iter()
+        .any(|item| matches!(item, Output::Stopped { .. })));
     assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
 }
 
