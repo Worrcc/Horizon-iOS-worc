@@ -107,9 +107,9 @@
     "input"
    ],
    "api_floor": 77,
-   "status": "partial",
-   "limitations": "Use actions, not raw keycodes. `input.focused` reports gameplay focus; host adapters still need an integration test for screen-owned focus.",
-   "residual": "Host routing is guarded by gameplay focus and runtime touch/controller lifecycle is tested; no Game-window integration test yet proves the adapters suppress presses while a screen owns focus.",
+   "status": "supported",
+   "limitations": "Use actions, not raw keycodes. `input.focused` reports gameplay focus.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/client",
    "test": {
@@ -120,7 +120,8 @@
      "crates/horizon-mods/src/runtime.rs::api25_context_validation_is_atomic_and_matches_both_conditions",
      "crates/horizon-mods/tests/fixture_client.rs::touch_controller_focus_context_and_removal",
      "crates/horizon-mods/tests/fixture_client.rs::input_focus_query_tracks_gameplay_and_discards_trapped_output",
-     "crates/horizon-mods/tests/fixture_client.rs::focus_query_requires_input_capability_and_old_mod_still_loads"
+     "crates/horizon-mods/tests/fixture_client.rs::focus_query_requires_input_capability_and_old_mod_still_loads",
+     "crates/horizon-client/src/game/mod_input.rs::game_window_adapters_suppress_presses_while_a_screen_owns_focus"
     ]
    }
   },

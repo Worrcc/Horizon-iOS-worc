@@ -23,6 +23,31 @@ const GAME_POST: PostSample = PostSample {
     saturation: 1.0,
 };
 
+/// The renderer's post setters, so [`AtmosphereBlend::apply_post`] can be
+/// tested without a GPU.
+pub(super) trait PostSink {
+    fn set_bloom_scale(&mut self, scale: f32);
+    fn set_post_grade(&mut self, grade: PostGrade);
+    fn set_shadow_strength(&mut self, strength: f32);
+    fn set_shadow_softness(&mut self, softness: f32);
+}
+
+// Inherent methods win path resolution, so these call the renderer's own setters.
+impl PostSink for Renderer {
+    fn set_bloom_scale(&mut self, scale: f32) {
+        Renderer::set_bloom_scale(self, scale);
+    }
+    fn set_post_grade(&mut self, grade: PostGrade) {
+        Renderer::set_post_grade(self, grade);
+    }
+    fn set_shadow_strength(&mut self, strength: f32) {
+        Renderer::set_shadow_strength(self, strength);
+    }
+    fn set_shadow_softness(&mut self, softness: f32) {
+        Renderer::set_shadow_softness(self, softness);
+    }
+}
+
 /// This frame's mod atmosphere: each profile's weight and sample; vanilla
 /// takes what the weights leave. Empty: the frame is vanilla.
 #[derive(Default)]
@@ -57,7 +82,7 @@ impl AtmosphereBlend {
     /// Hands this frame's post values to the renderer, which applies them only within the
     /// player's Bloom and Shadows settings (an effect set Off stays off); a vanilla frame sets
     /// the game's own back.
-    pub(super) fn apply_post(&self, renderer: &mut Renderer) {
+    pub(super) fn apply_post(&self, renderer: &mut impl PostSink) {
         let p = self.post();
         renderer.set_bloom_scale(p.bloom_intensity);
         renderer.set_post_grade(PostGrade {
@@ -359,6 +384,68 @@ mod tests {
         // A quarter of the profile, a quarter of fog only, half the game's.
         let mixed = AtmosphereBlend::new(vec![(0.25, bright), (0.25, red_profile())]).post();
         near(mixed.to_array(), [1.5, 1.25, 0.125, 0.625, 0.25, 0.75]);
+    }
+
+    #[derive(Default)]
+    struct Sink {
+        bloom: f32,
+        grade: Option<PostGrade>,
+        shadow: (f32, f32),
+    }
+    impl PostSink for Sink {
+        fn set_bloom_scale(&mut self, scale: f32) {
+            self.bloom = scale;
+        }
+        fn set_post_grade(&mut self, grade: PostGrade) {
+            self.grade = Some(grade);
+        }
+        fn set_shadow_strength(&mut self, strength: f32) {
+            self.shadow.0 = strength;
+        }
+        fn set_shadow_softness(&mut self, softness: f32) {
+            self.shadow.1 = softness;
+        }
+    }
+
+    #[test]
+    fn post_values_reach_the_renderer_blended_and_vanilla_frames_restore_the_game() {
+        use horizon_mods::atmosphere::PostKeyIn;
+        let bright = Profile::post_only(&[PostKeyIn {
+            day_time: 0,
+            exposure: 3.0,
+            bloom_intensity: 2.0,
+            bloom_threshold: 0.5,
+            shadow_strength: 1.0,
+            shadow_softness: 1.0,
+            saturation: 0.0,
+        }])
+        .unwrap()
+        .sample(0.0, 1.0);
+        let mut sink = Sink::default();
+        AtmosphereBlend::new(vec![(0.5, bright)]).apply_post(&mut sink);
+        assert_eq!(sink.bloom, 1.5);
+        assert_eq!(
+            sink.grade,
+            Some(PostGrade {
+                threshold: 0.25,
+                exposure: 2.0,
+                saturation: 0.5,
+            })
+        );
+        // Half of the profile's 1.0 and half of the game's default.
+        assert_eq!(sink.shadow, (0.75, 0.5));
+        // A vanilla frame sets the game's own values back.
+        AtmosphereBlend::default().apply_post(&mut sink);
+        assert_eq!(sink.bloom, GAME_POST.bloom_intensity);
+        assert_eq!(
+            sink.grade,
+            Some(PostGrade {
+                threshold: 0.0,
+                exposure: 1.0,
+                saturation: 1.0,
+            })
+        );
+        assert_eq!(sink.shadow, (DEFAULT_SHADOW_STRENGTH, 0.0));
     }
 
     #[test]

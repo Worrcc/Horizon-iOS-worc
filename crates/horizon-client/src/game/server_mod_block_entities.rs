@@ -9,6 +9,7 @@ use horizon_client::{
     },
     fast_hash::FxHashMap,
     items::ItemStack,
+    mesher::Vertex,
     mobs::{Part, anim::Poses, keyframes::Animation},
     mod_api::NativeUseTarget,
     world::World,
@@ -154,6 +155,31 @@ fn load_attached_model(root: &Path, model: &str) -> Result<Part, String> {
     Ok(part)
 }
 
+/// API 54: `part` posed by `animation` (played from `file`, when that holds its
+/// name) at game time `now` plus `partial`, then drawn at `base` into `out`. A
+/// name not in the file draws the model in its rest pose.
+#[allow(clippy::too_many_arguments)]
+fn draw_attached(
+    part: &Part,
+    file: Option<&ModelAnimations>,
+    animation: Option<&AttachedAnimation>,
+    now: i64,
+    partial: f32,
+    base: Mat4,
+    uv: [f32; 4],
+    light: u32,
+    out: &mut Vec<Vertex>,
+) {
+    let mut poses = Poses::new(part);
+    if let (Some(a), Some(file)) = (animation, file)
+        && let Some((anim, mode)) = file.get(&a.name)
+        && let Some(ms) = animation_millis(a, *mode, anim.length, now, partial)
+    {
+        anim.apply(ms, 1.0, &mut poses);
+    }
+    horizon_client::mobs::render::draw(part, base, &poses, uv, 0xFFFF_FFFF, light, 0, out);
+}
+
 /// API 51: where a block entity's model sits in the block (blocks from its
 /// lower north-west corner): the Bedrock origin at the middle of its floor,
 /// x mirrored as GeckoLib draws, in vanilla's y-down model space.
@@ -296,36 +322,31 @@ impl Game<'_> {
         let Some(part) = part.clone() else {
             return false;
         };
-        let mut poses = Poses::new(&part);
         let animated = animation.is_some();
-        if let Some(a) = animation {
+        let mut file = None;
+        if animation.is_some() {
             if animations.len() >= MODELS_KEPT && !animations.contains_key(&model) {
                 animations.clear();
             }
-            let file = animations.entry(model).or_insert_with_key(|model| {
+            // The file loads (or fails) once per model.
+            let loaded = animations.entry(model).or_insert_with_key(|model| {
                 load_model_animations(root, model)
                     .inspect_err(|e| log::warn!("Horizon: block entity animations {model}: {e}"))
                     .ok()
                     .map(Arc::new)
             });
-            // A name not in the file draws the model still; the file loaded (or not) once.
-            if let Some((anim, mode)) = file.as_ref().and_then(|f| f.get(&a.name))
-                && let Some(ms) =
-                    animation_millis(&a, *mode, anim.length, draw.game_time, draw.partial)
-            {
-                anim.apply(ms, 1.0, &mut poses);
-            }
+            file = loaded.clone();
         }
         let base = draw.pose() * attached_model_base();
-        let light = draw.light;
-        horizon_client::mobs::render::draw(
+        draw_attached(
             &part,
+            file.as_deref(),
+            animation.as_ref(),
+            draw.game_time,
+            draw.partial,
             base,
-            &poses,
             [r.u0, r.v0, r.u1, r.v1],
-            0xFFFF_FFFF,
-            light,
-            0,
+            draw.light,
             draw.vertices_mut(),
         );
         animated
@@ -1148,6 +1169,69 @@ mod tests {
         assert!(at("cat", 2000)[0].abs() < 1e-5);
         // Between keys a spline overshoots a straight line's midpoint.
         assert!(at("cat", 500)[0] > 2.0);
+    }
+    #[test]
+    fn api54_the_posed_model_moves_with_its_animation_and_strangers_stay_at_rest() {
+        let root = std::env::temp_dir().join(format!("horizon-be-posed-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("assets/demo/geo")).unwrap();
+        std::fs::create_dir_all(root.join("assets/demo/animations")).unwrap();
+        std::fs::write(root.join("horizon-mod-content.json"), br#"["demo"]"#).unwrap();
+        let cube = serde_json::json!([{"name": "body", "pivot": [0, 0, 0],
+            "cubes": [{"origin": [-8, 0, -8], "size": [16, 16, 16], "uv": [0, 0]}]}]);
+        std::fs::write(root.join("assets/demo/geo/forge.geo.json"), geo(cube)).unwrap();
+        // One second: 0 to 90 degrees about the pivot, which is the cube's centre in x and z.
+        let spin = serde_json::json!({"animations": {"spin": {"animation_length": 1.0, "loop": true,
+            "bones": {"body": {"rotation": {"0": [0, 0, 0], "1": [0, 90, 0]}}}}}});
+        std::fs::write(
+            root.join("assets/demo/animations/forge.animation.json"),
+            serde_json::to_vec(&spin).unwrap(),
+        )
+        .unwrap();
+        let part = load_attached_model(&root, "demo:forge").unwrap();
+        let file = load_model_animations(&root, "demo:forge").unwrap();
+        let draw = |animation: Option<&AttachedAnimation>, now: i64| {
+            let mut out = Vec::new();
+            draw_attached(
+                &part,
+                Some(&file),
+                animation,
+                now,
+                0.0,
+                attached_model_base(),
+                [0.0, 0.0, 1.0, 1.0],
+                0,
+                &mut out,
+            );
+            out
+        };
+        // The x extent of the drawn cube, in blocks: a full cube is 1, a 45-degree turn is sqrt 2.
+        let x_extent = |out: &[Vertex]| {
+            let lo = out.iter().map(|v| v.pos[0]).fold(f32::MAX, f32::min);
+            let hi = out.iter().map(|v| v.pos[0]).fold(f32::MIN, f32::max);
+            hi - lo
+        };
+        let played_spin = |name: &str| AttachedAnimation {
+            name: name.into(),
+            start: 100,
+            speed: 1.0,
+            mode: 0,
+        };
+        let rest = draw(None, 0);
+        assert!((x_extent(&rest) - 1.0).abs() < 1e-5);
+        // Start of the animation is rest; 10 ticks (half a second) is a 45-degree turn.
+        let positions = |out: &[Vertex]| out.iter().map(|v| v.pos).collect::<Vec<_>>();
+        assert_eq!(
+            positions(&draw(Some(&played_spin("spin")), 100)),
+            positions(&rest)
+        );
+        let half = draw(Some(&played_spin("spin")), 110);
+        assert!((x_extent(&half) - std::f32::consts::SQRT_2).abs() < 1e-4);
+        // A name the file lacks draws the model at rest, as does a model with no animation file.
+        assert_eq!(
+            positions(&draw(Some(&played_spin("missing")), 110)),
+            positions(&rest)
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
     #[test]
     fn api54_an_animation_needs_a_model_starts_now_is_saved_and_stops_with_it() {
