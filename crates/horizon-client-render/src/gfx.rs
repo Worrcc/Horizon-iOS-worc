@@ -8636,19 +8636,23 @@ impl Renderer {
             frame.weather,
             frame.weather_time,
         );
-        // Native mods' world primitives, drawn as the world is: its jittered projection, the
-        // line widths in the frame's pixels as the gizmo lines'.
-        let world_primitives = !frame.title && {
-            let (uploads, encoder) = (&mut self.uploads, &mut encoder);
-            self.world_primitives.prepare(
-                &self.device,
-                &mut |buffer, bytes| uploads.buffer(encoder, buffer, 0, bytes),
-                &frame.world_primitives,
-                jittered,
-                [self.config.width, self.config.height],
-                &self.entity_atlas,
-            )
-        };
+        // Native mods' and API 85 render-stage primitives, drawn as the world is: its
+        // jittered projection, the line widths in the frame's pixels as the gizmo lines'.
+        let mut world_stage_prepared = [false; 6];
+        if !frame.title {
+            for (stage, batch) in frame.world_primitives.stages.iter().enumerate() {
+                let (uploads, encoder) = (&mut self.uploads, &mut encoder);
+                world_stage_prepared[stage] = self.world_primitives.prepare_at(
+                    stage,
+                    &self.device,
+                    &mut |buffer, bytes| uploads.buffer(encoder, buffer, 0, bytes),
+                    batch,
+                    jittered,
+                    [self.config.width, self.config.height],
+                    &self.entity_atlas,
+                );
+            }
+        }
         let outline_edges = frame.outline.len().min(MAX_OUTLINE_EDGES as usize);
         if outline_edges > 0 {
             // The same per-line colour and pixel width layout as the gizmo lines. A high
@@ -9870,6 +9874,11 @@ impl Renderer {
                     pass.draw(0..3, 0..1);
                 }
             }
+            if world_stage_prepared[0] {
+                self.world_primitives.draw_at(0, &mut pass);
+                pass.set_bind_group(0, &self.group, &[]);
+                pack_frame(&mut pass);
+            }
             let terrain_pass =
                 |encoder: &mut wgpu::CommandEncoder, surface: &wgpu::TextureView, clear: bool| {
                     // Its lifetime forgotten: a closure cannot tie it to `encoder`'s.
@@ -10173,6 +10182,11 @@ impl Renderer {
             if surface.is_some() {
                 drop(pass);
                 pass = plain_pass(&mut encoder);
+            }
+            if world_stage_prepared[1] {
+                self.world_primitives.draw_at(1, &mut pass);
+                pass.set_bind_group(0, &self.group, &[]);
+                pack_frame(&mut pass);
             }
             if static_entity_quads > 0 {
                 pass.set_pipeline(&self.static_entity_pipeline);
@@ -10718,16 +10732,27 @@ impl Renderer {
                     0..1,
                 );
             }
-            // Native mods' primitives: after the entities and the rest of the world, into its
-            // targets (its resolution, reversed depth and TAA), before the hand.
-            if world_primitives {
-                self.world_primitives.draw(&mut pass);
+            // API 85 engine stages: entities after weather and see-through, world where native
+            // mods' primitives draw, then hand and camera-stage world shapes after the hand.
+            for stage in [2usize, 3] {
+                if world_stage_prepared[stage] {
+                    self.world_primitives.draw_at(stage, &mut pass);
+                    pass.set_bind_group(0, &self.group, &[]);
+                    pack_frame(&mut pass);
+                }
             }
             if hand_in_world {
                 pass.set_pipeline(&self.depth_reset);
                 pass.set_bind_group(0, &self.group, &[]);
                 pass.draw(0..3, 0..1);
                 self.draw_hand(&mut pass, hand_quads, world_quads + additive_quads);
+            }
+            for stage in [4usize, 5] {
+                if world_stage_prepared[stage] {
+                    self.world_primitives.draw_at(stage, &mut pass);
+                    pass.set_bind_group(0, &self.group, &[]);
+                    pack_frame(&mut pass);
+                }
             }
         }
         if let Some((color, depth)) = &scaled

@@ -9083,6 +9083,10 @@ impl Game<'_> {
         let spectator = self.spectator();
         let (wi, hi) = (w as i32, h as i32);
         let show_hud = !self.ui.hide_gui;
+        if show_hud {
+            // API 85: camera-pass layers, over the world and under the HUD.
+            self.mod_camera_stage(&mut batch);
+        }
         #[cfg(feature = "mods")]
         {
             use horizon_mods::HudStage;
@@ -13330,7 +13334,10 @@ impl Game<'_> {
     }
     fn close_world(&mut self) -> Result<()> {
         #[cfg(feature = "mods")]
-        self.mods.mods.clear_world_lines();
+        {
+            self.mods.mods.clear_world_lines();
+            self.mods.mods.clear_render_stages();
+        }
         // A recording cannot cross into another world, and a replay feeding the
         // title screen is nonsense.
         self.repro_world_closed();
@@ -16612,8 +16619,8 @@ impl Game<'_> {
             Vec::new()
         };
         let view = horizon_client::camera::view_matrix(view_yaw, view_pitch);
-        let world_primitives = if self.title.is_none() {
-            self.world_primitive_geometry(camera, alpha, view)
+        let world_primitives = if !self.shows_panorama() {
+            self.render_stage_geometry(camera, alpha, view)
         } else {
             Default::default()
         };
@@ -16982,7 +16989,7 @@ impl Game<'_> {
             },
             additive: &additive,
             see_through: &see_through,
-            world_primitives: world_primitives.batch(),
+            world_primitives: world_primitives::stages_batch(&world_primitives),
             shadow_only: &shadow_only,
             celestial: if self.settings.horizon.sky || title {
                 &celestial

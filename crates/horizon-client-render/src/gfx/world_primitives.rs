@@ -12,6 +12,26 @@ use glam::Mat4;
 /// beacon beam sprite) and lines as `gizmos::camera_relative` gives them. `*_through` ones are
 /// seen through walls: no depth test.
 #[derive(Clone, Copy, Debug, Default)]
+pub struct StageBatch<'a> {
+    pub quads: &'a [Vertex],
+    pub quads_through: &'a [Vertex],
+    pub lines: &'a [[f32; 8]],
+    pub lines_through: &'a [[f32; 8]],
+    /// Only the fragments hidden by the world (reversed depth: less).
+    pub lines_hidden: &'a [[f32; 8]],
+}
+
+impl StageBatch<'_> {
+    pub fn is_empty(&self) -> bool {
+        self.quads.is_empty()
+            && self.quads_through.is_empty()
+            && self.lines.is_empty()
+            && self.lines_through.is_empty()
+            && self.lines_hidden.is_empty()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Batch<'a> {
     pub quads: &'a [Vertex],
     pub quads_through: &'a [Vertex],
@@ -19,6 +39,9 @@ pub struct Batch<'a> {
     pub lines_through: &'a [[f32; 8]],
     /// Only the fragments hidden by the world (reversed depth: less).
     pub lines_hidden: &'a [[f32; 8]],
+    /// API 85: the six engine render stages, each drawn at its own point in
+    /// the world pass (0 sky, 1 terrain, 2 entities, 3 world, 4 hand, 5 camera).
+    pub stages: [StageBatch<'a>; 6],
 }
 
 impl Batch<'_> {
@@ -38,21 +61,28 @@ struct Globals {
     viewport: [f32; 4],
 }
 
-/// The pipelines and buffers that draw a [`Batch`].
+/// The per-stage buffers and bind group of one [`Batch`].
+struct Slot {
+    globals: wgpu::Buffer,
+    quads: wgpu::Buffer,
+    lines: wgpu::Buffer,
+    group: Option<wgpu::BindGroup>,
+    /// Quads depth tested/through walls; lines depth tested/through walls/hidden.
+    counts: [u32; 5],
+}
+
+/// The pipelines and buffers that draw a [`Batch`]. One renderer keeps a
+/// slot per engine render stage so the game can draw the stages at their own
+/// points in the world/camera pass.
 pub struct WorldPrimitives {
     /// Depth tested, seen through walls, then (lines only) hidden fragments.
     quad_pipelines: [wgpu::RenderPipeline; 2],
     line_pipelines: [wgpu::RenderPipeline; 3],
     layout: wgpu::BindGroupLayout,
-    globals: wgpu::Buffer,
     sampler: wgpu::Sampler,
-    quads: wgpu::Buffer,
-    lines: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_quads: u32,
-    group: Option<wgpu::BindGroup>,
-    /// Quads depth tested/through walls; lines depth tested/through walls/hidden.
-    counts: [u32; 5],
+    slots: Vec<Slot>,
 }
 
 /// Writes bytes into a buffer as part of the frame (the renderer's staging uploads, or the
@@ -214,41 +244,80 @@ impl WorldPrimitives {
         Self {
             quad_pipelines,
             line_pipelines,
-            globals: buffer(
-                "World primitive globals",
-                std::mem::size_of::<Globals>() as u64,
-                wgpu::BufferUsages::UNIFORM,
-            ),
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("World primitives"),
                 ..Default::default()
             }),
             layout,
-            quads: buffer("World primitive quads", 0, wgpu::BufferUsages::VERTEX),
-            lines: buffer("World primitive lines", 0, wgpu::BufferUsages::VERTEX),
             indices: buffer("World primitive indices", 0, wgpu::BufferUsages::INDEX),
             index_quads: 0,
-            group: None,
-            counts: [0; 5],
+            slots: Vec::new(),
         }
     }
 
-    /// Uploads this frame's `batch`, drawn with `view_proj` (camera-relative world to clip,
-    /// jittered as the world is) into a frame `viewport` pixels big, sampling `atlas`. Whether
-    /// there is anything to draw.
-    pub fn prepare(
+    fn buffer(
+        device: &wgpu::Device,
+        label: &str,
+        size: u64,
+        usage: wgpu::BufferUsages,
+    ) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size,
+            usage: usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+
+    fn ensure_slot(&mut self, device: &wgpu::Device, index: usize) {
+        while self.slots.len() <= index {
+            self.slots.push(Slot {
+                globals: Self::buffer(
+                    device,
+                    "World primitive globals",
+                    std::mem::size_of::<Globals>() as u64,
+                    wgpu::BufferUsages::UNIFORM,
+                ),
+                quads: Self::buffer(
+                    device,
+                    "World primitive quads",
+                    0,
+                    wgpu::BufferUsages::VERTEX,
+                ),
+                lines: Self::buffer(
+                    device,
+                    "World primitive lines",
+                    0,
+                    wgpu::BufferUsages::VERTEX,
+                ),
+                group: None,
+                counts: [0; 5],
+            });
+        }
+    }
+
+    /// Uploads this frame's `batch` into slot `index`, drawn with `view_proj` (camera-relative
+    /// world to clip, jittered as the world is) into a frame `viewport` pixels big, sampling
+    /// `atlas`. Whether there is anything to draw.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_at(
         &mut self,
+        index: usize,
         device: &wgpu::Device,
         upload: Upload<'_>,
-        batch: &Batch<'_>,
+        batch: &StageBatch<'_>,
         view_proj: Mat4,
         viewport: [u32; 2],
         atlas: &wgpu::TextureView,
     ) -> bool {
+        self.ensure_slot(device, index);
         let quads = [batch.quads, batch.quads_through].map(|q| (q.len() / 4) as u32);
         let lines = [batch.lines, batch.lines_through, batch.lines_hidden].map(|l| l.len() as u32);
-        self.counts = [quads[0], quads[1], lines[0], lines[1], lines[2]];
+        let counts = [quads[0], quads[1], lines[0], lines[1], lines[2]];
         if batch.is_empty() {
+            let slot = &mut self.slots[index];
+            slot.counts = [0; 5];
+            slot.group = None;
             return false;
         }
         let grow = |buffer: &mut wgpu::Buffer, bytes: u64| {
@@ -269,8 +338,9 @@ impl WorldPrimitives {
                 .copied()
                 .collect();
             let bytes: &[u8] = bytemuck::cast_slice(&vertices);
-            grow(&mut self.quads, bytes.len() as u64);
-            upload(&self.quads, bytes);
+            let slot = &mut self.slots[index];
+            grow(&mut slot.quads, bytes.len() as u64);
+            upload(&slot.quads, bytes);
             if total_quads > self.index_quads {
                 self.index_quads = total_quads.next_power_of_two();
                 let indices: Vec<u32> = (0..self.index_quads)
@@ -290,21 +360,23 @@ impl WorldPrimitives {
                 .copied()
                 .collect();
             let bytes: &[u8] = bytemuck::cast_slice(&all);
-            grow(&mut self.lines, bytes.len() as u64);
-            upload(&self.lines, bytes);
+            let slot = &mut self.slots[index];
+            grow(&mut slot.lines, bytes.len() as u64);
+            upload(&slot.lines, bytes);
         }
         let globals = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             viewport: [viewport[0] as f32, viewport[1] as f32, 0.0, 0.0],
         };
-        upload(&self.globals, bytemuck::bytes_of(&globals));
-        self.group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let slot = &mut self.slots[index];
+        upload(&slot.globals, bytemuck::bytes_of(&globals));
+        slot.group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("World primitives"),
             layout: &self.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: self.globals.as_entire_binding(),
+                    resource: slot.globals.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -316,16 +388,40 @@ impl WorldPrimitives {
                 },
             ],
         }));
+        slot.counts = counts;
         true
     }
 
-    /// Draws what [`Self::prepare`] uploaded into a pass over the world's colour and depth:
+    /// Uploads slot 0 (the legacy single-batch entry point).
+    pub fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        upload: Upload<'_>,
+        batch: &Batch<'_>,
+        view_proj: Mat4,
+        viewport: [u32; 2],
+        atlas: &wgpu::TextureView,
+    ) -> bool {
+        let batch = StageBatch {
+            quads: batch.quads,
+            quads_through: batch.quads_through,
+            lines: batch.lines,
+            lines_through: batch.lines_through,
+            lines_hidden: batch.lines_hidden,
+        };
+        self.prepare_at(0, device, upload, &batch, view_proj, viewport, atlas)
+    }
+
+    /// Draws slot `index`'s uploaded primitives into a pass over the world's colour and depth:
     /// the depth-tested quads and lines, then those seen through walls over everything.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        let Some(group) = &self.group else {
+    pub fn draw_at(&self, index: usize, pass: &mut wgpu::RenderPass<'_>) {
+        let Some(slot) = self.slots.get(index) else {
             return;
         };
-        let [quads, quads_through, lines, lines_through, lines_hidden] = self.counts;
+        let Some(group) = &slot.group else {
+            return;
+        };
+        let [quads, quads_through, lines, lines_through, lines_hidden] = slot.counts;
         pass.set_bind_group(0, group, &[]);
         for (through, (quad_range, line_range)) in [
             (0..quads, 0..lines),
@@ -340,16 +436,21 @@ impl WorldPrimitives {
         {
             if !quad_range.is_empty() {
                 pass.set_pipeline(&self.quad_pipelines[through]);
-                pass.set_vertex_buffer(0, self.quads.slice(..));
+                pass.set_vertex_buffer(0, slot.quads.slice(..));
                 pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(quad_range.start * 6..quad_range.end * 6, 0, 0..1);
             }
             if !line_range.is_empty() {
                 pass.set_pipeline(&self.line_pipelines[through]);
-                pass.set_vertex_buffer(0, self.lines.slice(..));
+                pass.set_vertex_buffer(0, slot.lines.slice(..));
                 pass.draw(0..4, line_range);
             }
         }
+    }
+
+    /// Draws slot 0 (the legacy single-batch entry point).
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_at(0, pass);
     }
 }
 
@@ -493,6 +594,7 @@ mod tests {
                 line(view_proj, [half, full], 24.0, 10.0, MAGENTA_ARGB),
                 line(view_proj, [half, full], 28.0, 2.0, MAGENTA_ARGB),
             ],
+            ..Default::default()
         };
 
         let mut primitives = WorldPrimitives::new(&device, format);

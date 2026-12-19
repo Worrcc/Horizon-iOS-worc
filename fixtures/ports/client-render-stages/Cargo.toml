@@ -1,0 +1,12 @@
+[package]
+name = "port-client-render-stages"
+version = "0.1.0"
+edition = "2024"
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+horizon-mod-sdk = { path = "../../../crates/horizon-mod-sdk" }
+[workspace]
+[profile.release]
+opt-level = "s"
+lto = true

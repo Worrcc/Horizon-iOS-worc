@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 84);
+    assert_eq!(c.reviewed_api_level, 85);
     assert_eq!(
-        LEVEL, 84,
+        LEVEL, 85,
         "API level moved: review the next batch's catalog scope"
     );
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
@@ -342,6 +342,26 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     assert_eq!(http.api_floor, 82);
     assert_eq!(http.status, "supported");
     assert_eq!(http.test.state, "verified");
+    assert_eq!(level_of("client-render-stages.subscribe"), Some(85));
+    assert_eq!(level_of("client-render-stages.set-world-layer"), Some(85));
+    assert_eq!(level_of("client-render-stages.set-camera-layer"), Some(85));
+    assert_eq!(level_of("client-render-stages-events.frame"), Some(85));
+    let hud = c.rows.iter().find(|r| r.id == "client-hud").unwrap();
+    assert_eq!(hud.api_floor, 85);
+    assert_eq!(hud.status, "supported");
+    assert_eq!(hud.test.state, "verified");
+    assert!(hud.residual.is_empty());
+    for symbol in [
+        "client-hud.subscribe",
+        "client-hud.set-layer",
+        "client-hud-events.frame",
+        "client-render-stages.subscribe",
+        "client-render-stages.set-world-layer",
+        "client-render-stages.set-camera-layer",
+        "client-render-stages-events.frame",
+    ] {
+        assert!(hud.symbols.iter().any(|s| s == symbol), "{symbol}");
+    }
     assert_eq!(level_of("client-fx.register-particle-renderer"), Some(84));
     assert_eq!(level_of("client-fx.set-mixer"), Some(84));
     let fx = c.rows.iter().find(|r| r.id == "client-fx").unwrap();
@@ -382,7 +402,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-recipes-loot", 64),
         ("server-commands", 65),
         ("client-chat", 66),
-        ("client-hud", 66),
+        ("client-hud", 85),
         ("shared-messaging", 81),
         ("shared-http", 82),
         ("server-state", 68),

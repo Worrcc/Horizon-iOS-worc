@@ -107,6 +107,9 @@
 //! [`client_fx::set_ambient`] layer). Level 84 adds host-owned particle renderers
 //! ([`client_fx::register_particle_renderer`], builder [`client_fx_burst::renderer`]) and
 //! per-mod sound category gains ([`client_fx::set_mixer`], [`client_fx_burst::mixer_gain`]).
+//! Level 85 adds [`client_render_stages`] (experimental capability `client-render-stages`):
+//! per-stage engine render callbacks ([`Mod::render_stage`]) and layers of world-space and
+//! camera-space shapes drawn in the world and camera passes.
 //! Level 78 adds [`server::entity_ai`] (server mods, experimental capability
 //! `entity-ai`): custom entity classes based on loaded mob templates and
 //! arbitrary ordered AI goals, answered per tick through
@@ -376,6 +379,7 @@ pub mod server_block_ticks {
 
 pub use client_chat::{__ClientChatEventsGuest, ClientChatDecision, ClientChatMessage};
 pub use client_hud::__ClientHudEventsGuest;
+pub use client_render_stages::__ClientRenderStagesEventsGuest;
 
 pub use exports::horizon::mods::browser_events::Guest as __BrowserEventsGuest;
 
@@ -751,6 +755,11 @@ pub trait Mod: Sized + 'static {
     /// trap or work overrun lets the frame draw without this mod and stops
     /// it, layers and all.
     fn hud_frame(&mut self, _stage: client_hud::Stage) {}
+    /// API 85, capability `client-render-stages`: one subscribed, dirty engine
+    /// render stage's callback (`sky`, `terrain`, `entities`, `world`, `hand`
+    /// or `camera`), called before the game draws that stage's layers. A trap
+    /// or work overrun discards this mod's outputs and stops it.
+    fn render_stage(&mut self, _stage: client_render_stages::Stage) {}
     /// API 67, capability `shared-messaging`: a subscribed, schema-valid
     /// message from this mod's negotiated channel.
     fn messaging_message(&mut self, _packet: u64, _name: &str, _data: &[u8]) {}
@@ -924,6 +933,13 @@ macro_rules! export_mod {
                     with(|m| $crate::Mod::hud_frame(m, $crate::client_hud::of_raw(stage)))
                 }
             }
+            impl $crate::__ClientRenderStagesEventsGuest for Export {
+                fn frame(
+                    stage: $crate::client_render_stages::exports::horizon::mods::client_render_stages_events::RenderStage,
+                ) {
+                    with(|m| $crate::Mod::render_stage(m, $crate::client_render_stages::of_raw(stage)))
+                }
+            }
             impl $crate::__MessagingEventsGuest for Export {
                 fn message(packet: u64, name: String, data: Vec<u8>) {
                     with(|m| $crate::Mod::messaging_message(m, packet, &name, &data))
@@ -1046,6 +1062,8 @@ macro_rules! export_mod {
             #[cfg(target_arch = "wasm32")]
             $crate::client_hud::__export_hud_host!(Export);
             #[cfg(target_arch = "wasm32")]
+            $crate::client_render_stages::__export_render_stages_host!(Export);
+            #[cfg(target_arch = "wasm32")]
             $crate::messaging_api::__export_messaging_host!(Export);
             $crate::__export_messaging_ext_guest!(Export);
             #[cfg(target_arch = "wasm32")]
@@ -1058,6 +1076,7 @@ macro_rules! export_mod {
                 <Export as $crate::__ContainerClicksGuest>::veto,
                 <Export as $crate::__ClientChatEventsGuest>::incoming,
                 <Export as $crate::__ClientHudEventsGuest>::frame,
+                <Export as $crate::__ClientRenderStagesEventsGuest>::frame,
                 <Export as $crate::__HttpChunkEventsGuest>::chunk,
                 <Export as $crate::__MessagingEventsGuest>::message,
                 <Export as $crate::__BrowserEventsGuest>::panel_opened,
@@ -1240,6 +1259,95 @@ pub mod client_hud {
     /// game's next draw of it. Errors without the `client-hud` capability.
     pub fn set_layer(stage: Stage, layer: u32, shapes: &[Shape]) -> Result<(), String> {
         raw::set_layer(into_raw(stage), layer, shapes)
+    }
+}
+
+/// Capability `client-render-stages` (API level 85, experimental): callbacks at
+/// named engine render stages and layers of world-space and camera-space
+/// shapes drawn in the engine's world and camera passes. A client mod imports
+/// `client-render-stages` for [`subscribe`], [`set_world_layer`] and
+/// [`set_camera_layer`] and may export the optional
+/// `client-render-stages-events` callback through [`Mod::render_stage`]. The
+/// component exports both worlds' pieces: the game finds the callback by
+/// name, so mods built before API 85 load unchanged.
+pub mod client_render_stages {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "render-stages-host",
+        pub_export_macro: true,
+        export_macro_name: "__export_render_stages_host",
+        default_bindings_module: "horizon_mod_sdk::client_render_stages",
+    });
+
+    pub use exports::horizon::mods::client_render_stages_events::Guest as __ClientRenderStagesEventsGuest;
+    use horizon::mods::client_render_stages as raw;
+    pub use horizon::mods::client_render_stages::{
+        CameraShape, FillShape, ItemShape, Point, Point3, QuadShape, Rect, SpriteShape, TextShape,
+        WorldBeam, WorldBoxOutline, WorldFilledBox, WorldLine, WorldShape, WorldText,
+    };
+
+    /// The engine render stage, in the game's draw order: `Sky` first, then
+    /// `Terrain`, `Entities`, `World`, `Hand` and `Camera`.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Stage {
+        Sky,
+        Terrain,
+        Entities,
+        World,
+        Hand,
+        Camera,
+    }
+
+    #[doc(hidden)]
+    pub fn into_raw(stage: Stage) -> raw::RenderStage {
+        match stage {
+            Stage::Sky => raw::RenderStage::Sky,
+            Stage::Terrain => raw::RenderStage::Terrain,
+            Stage::Entities => raw::RenderStage::Entities,
+            Stage::World => raw::RenderStage::World,
+            Stage::Hand => raw::RenderStage::Hand,
+            Stage::Camera => raw::RenderStage::Camera,
+        }
+    }
+    #[doc(hidden)]
+    pub fn of_raw(
+        stage: exports::horizon::mods::client_render_stages_events::RenderStage,
+    ) -> Stage {
+        match stage {
+            exports::horizon::mods::client_render_stages_events::RenderStage::Sky => Stage::Sky,
+            exports::horizon::mods::client_render_stages_events::RenderStage::Terrain => {
+                Stage::Terrain
+            }
+            exports::horizon::mods::client_render_stages_events::RenderStage::Entities => {
+                Stage::Entities
+            }
+            exports::horizon::mods::client_render_stages_events::RenderStage::World => Stage::World,
+            exports::horizon::mods::client_render_stages_events::RenderStage::Hand => Stage::Hand,
+            exports::horizon::mods::client_render_stages_events::RenderStage::Camera => {
+                Stage::Camera
+            }
+        }
+    }
+
+    /// Replaces which engine stages the mod hears [`Mod::render_stage`] for.
+    /// A stage newly subscribed is dirty: the next frame calls the callback
+    /// for it once. Errors without the `client-render-stages` capability.
+    pub fn subscribe(stages: &[Stage]) -> Result<(), String> {
+        raw::subscribe(&stages.iter().map(|s| into_raw(*s)).collect::<Vec<_>>())
+    }
+    /// Replaces one world layer for `stage` (an empty list removes it): at
+    /// most 16 layers per stage, 64 shapes per layer and 64 per stage and
+    /// mod; a call past a budget drops this mod's whole stage and errs. The
+    /// stage is dirty again. Errors without the capability.
+    pub fn set_world_layer(stage: Stage, layer: u32, shapes: &[WorldShape]) -> Result<(), String> {
+        raw::set_world_layer(into_raw(stage), layer, shapes)
+    }
+    /// Replaces one camera layer of screen-space shapes (an empty list
+    /// removes it): at most 16 layers and 64 shapes per mod; a call past a
+    /// budget drops all this mod's camera layers and errs. Marks the `camera`
+    /// stage dirty. Errors without the capability.
+    pub fn set_camera_layer(layer: u32, shapes: &[CameraShape]) -> Result<(), String> {
+        raw::set_camera_layer(layer, shapes)
     }
 }
 

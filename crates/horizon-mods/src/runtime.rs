@@ -22,6 +22,7 @@ mod container_host;
 mod entity_ai_host;
 mod http_host;
 mod hud_host;
+mod render_stages_host;
 mod lifecycle_host;
 mod registry_edit_host;
 mod tooltip_host;
@@ -91,6 +92,7 @@ use bindings::{
 pub use chat_host::{IncomingChat, IncomingChatDecision};
 pub use client_chat_host::{ClientChatDecision, ClientChatMessage};
 pub use hud_host::HudStage;
+pub use render_stages_host::{RenderStage, WorldShape};
 pub use server_bindings::{
     exports::horizon::mods::server_events::{
         Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, ChunkCoord, CommandDecision,
@@ -1233,6 +1235,8 @@ struct Running {
     client_chat: client_chat_host::ClientChatCallbacks,
     /// API 66: the mod's `client-hud-events.frame` export.
     hud: hud_host::HudCallbacks,
+    /// API 85: the mod's `client-render-stages-events.frame` export.
+    render_stages: render_stages_host::RenderStageCallbacks,
     /// API 57: the mod's `http-events.response` export.
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
@@ -1482,6 +1486,9 @@ struct State {
     screen_calls: u32,
     /// API 66: the mod's subscribed HUD stages, dirty flags and layers.
     hud: hud_host::HudState,
+    /// API 85: capability `client-render-stages`'s gate and engine-stage layers.
+    client_render_stages_allowed: bool,
+    render_stages: render_stages_host::RenderStagesState,
     /// API 66: send budgets (4 messages and 1 command per second, burst 8).
     client_chat_sends: client_chat_host::ChatRate,
     client_chat_commands: client_chat_host::ChatRate,
@@ -2230,6 +2237,10 @@ impl Mods {
             client_chat_sends: client_chat_host::ChatRate::new(4.0),
             client_chat_commands: client_chat_host::ChatRate::new(1.0),
             client_hud_allowed: m.capabilities.contains(&crate::Capability::ClientHud),
+            client_render_stages_allowed: m
+                .capabilities
+                .contains(&crate::Capability::ClientRenderStages),
+            render_stages: Default::default(),
             screens_allowed: m.capabilities.contains(&crate::Capability::Screens),
             screen_calls: 0,
             hud: Default::default(),
@@ -2384,6 +2395,14 @@ impl Mods {
         } else {
             hud_host::HudCallbacks::default()
         };
+        let render_stages = if !server
+            && m.capabilities
+                .contains(&crate::Capability::ClientRenderStages)
+        {
+            render_stages_host::RenderStageCallbacks::new(&mut store, &instance)
+        } else {
+            render_stages_host::RenderStageCallbacks::default()
+        };
         let http = if !server && m.capabilities.contains(&crate::Capability::Http) {
             http_host::HttpCallbacks::new(&mut store, &instance)
         } else {
@@ -2466,6 +2485,7 @@ impl Mods {
             chat,
             client_chat,
             hud,
+            render_stages,
             http,
             tooltip,
             lifecycle,
@@ -3583,6 +3603,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
         .map_err(|e| e.to_string())?;
     hud_host::client_hud::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
+    render_stages_host::add_to_linker(&mut linker)?;
 
     audio_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
@@ -6640,6 +6661,8 @@ mod entity_tests {
             client_chat_commands: client_chat_host::ChatRate::new(1.0),
             client_hud_allowed: false,
             screens_allowed: false,
+            client_render_stages_allowed: false,
+            render_stages: Default::default(),
             screen_calls: 0,
             hud: Default::default(),
             tooltip_hook: false,

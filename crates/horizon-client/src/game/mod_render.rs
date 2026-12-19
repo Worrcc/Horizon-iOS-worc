@@ -77,6 +77,7 @@ impl Shake {
 #[cfg(not(feature = "mods"))]
 impl Game<'_> {
     pub(super) fn draw_mod_shapes(&self, _batch: &mut HudBatch) {}
+    pub(super) fn mod_camera_stage(&mut self, _batch: &mut HudBatch) {}
     pub(super) fn shaken_view(&mut self, yaw: f32, pitch: f32) -> (f32, f32) {
         (yaw, pitch)
     }
@@ -97,6 +98,22 @@ impl Game<'_> {
     pub(super) fn mod_hud_stage(&mut self, batch: &mut HudBatch, stage: HudStage) {
         self.mods.mods.hud_frame(stage);
         let layers: Vec<Shape> = self.mods.mods.hud_stage_layers(stage).cloned().collect();
+        if layers.is_empty() {
+            return;
+        }
+        let start = batch.vertices.len();
+        self.draw_shapes(batch, &layers, (0.0, 0.0));
+        let (w, h) = self.gui_size();
+        batch.clip_since(start, 0.0, 0.0, w, h);
+    }
+    /// API 85: the camera-pass layers, in mod and layer order, clipped to the GUI rect.
+    pub(super) fn mod_camera_stage(&mut self, batch: &mut HudBatch) {
+        let layers: Vec<Shape> = self
+            .mods
+            .mods
+            .render_stage_camera_layers()
+            .cloned()
+            .collect();
         if layers.is_empty() {
             return;
         }

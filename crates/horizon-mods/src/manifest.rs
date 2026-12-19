@@ -205,9 +205,13 @@ pub enum Capability {
     /// API 83: observe and press the open vanilla screen's widgets, or close
     /// it (client mods; interface `screens`, experimental).
     Screens,
+    /// API 85: engine render-stage callbacks and world-space and camera-pass
+    /// layered drawing (client mods; interface `client-render-stages`,
+    /// experimental).
+    ClientRenderStages,
 }
 impl Capability {
-    pub const ALL: [Capability; 45] = [
+    pub const ALL: [Capability; 46] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -253,6 +257,7 @@ impl Capability {
         Capability::RegistriesEdit,
         Capability::Wearables,
         Capability::Screens,
+        Capability::ClientRenderStages,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -340,6 +345,7 @@ impl Capability {
             Capability::RegistriesEdit => "registries-edit",
             Capability::Wearables => "wearables",
             Capability::Screens => "screens",
+            Capability::ClientRenderStages => "client-render-stages",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -384,6 +390,7 @@ impl Capability {
                 | Capability::RegistriesEdit
                 | Capability::Wearables
                 | Capability::Screens
+                | Capability::ClientRenderStages
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -465,6 +472,9 @@ impl Capability {
             }
             Capability::Screens => {
                 "see the buttons and widgets of your open game screen, press them or close it"
+            }
+            Capability::ClientRenderStages => {
+                "draw in your game's world and camera render passes at engine stages"
             }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
@@ -603,6 +613,7 @@ impl fmt::Display for Capability {
             Capability::RegistriesEdit => "registries-edit",
             Capability::Wearables => "wearables",
             Capability::Screens => "screens",
+            Capability::ClientRenderStages => "client-render-stages",
         };
         f.write_str(name)
     }
@@ -1409,6 +1420,23 @@ side = "client"
         ))
         .unwrap();
         assert_eq!(m.experimental, [Capability::Ui]);
+        // API 85's client-render-stages is experimental too and maps from its import.
+        let err = Manifest::parse(&format!(
+            "{base}capabilities = [\"client-render-stages\"]\n"
+        ))
+        .unwrap_err();
+        assert!(
+            err.contains("experimental = [\"client-render-stages\"]"),
+            "{err}"
+        );
+        Manifest::parse(&format!(
+            "{base}capabilities = [\"client-render-stages\"]\nexperimental = [\"client-render-stages\"]\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/client-render-stages@0.1.0").unwrap(),
+            Some(Capability::ClientRenderStages)
+        );
         // A capability that is (or became) stable is fine in the list.
         Manifest::parse(&format!(
             "{base}capabilities = [\"hud\"]\nexperimental = [\"hud\"]\n"
