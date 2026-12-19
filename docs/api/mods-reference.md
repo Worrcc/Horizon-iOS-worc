@@ -47,7 +47,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-state` | [`server-state`](#server-state) | hear and refuse its changes to advancements and teams, and observe scores |
 | `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
-| `client-fx` | [`client-fx`](#client-fx) | show its own particles and play its own sounds and ambient loops |
+| `client-fx` | [`client-fx`](#client-fx) | show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains |
 | `entity-ai` | [`entity-ai`](#entity-ai) | add its own creatures and run their AI goals on the server |
 | `registries-edit` | [`registries-edit`](#registries-edit) | add its own registry ids and change tag membership at runtime |
 | `wearables` | [`wearables`](#wearables) | register extra equipment slots and move your items into and out of them |
@@ -4361,7 +4361,7 @@ API 69: optional server save observation, capability `world`. Missing or wrongly
 
 Access: capability `client-fx`.
 
-API 76, experimental. Requires client capability `client-fx` (see the manifest's `experimental` list). A client mod's own particle kinds and mixer sounds, named by the mod's own pack assets: `assets/<namespace>/particles/<path>.json` (the sprite set the game's particle engine already loads) and the event ids in the mod's `sounds.json` (the sound registry already loads them with their `.ogg` files). Nothing here is engine code or a file handle: the game draws and mixes with its own code. Names are local to the mod, `[a-z0-9_.-]{1,32}`. A sprite set or sound must belong to one of the mod's owned namespaces (its id or the manifest's `namespaces`) and be loaded in the tick's snapshot, so a mod cannot name vanilla's or another mod's resource. Registration is per mod and goes when the mod stops. Errors change nothing. Limits per mod: 16 particle kinds, 16 sounds, 64 spawn/play/ambient calls a tick (registration counts), 4096 particles a tick, 256 particles a call. A trap or an overrun stops that mod and discards its queued particle and sound work.
+API 76, experimental. Requires client capability `client-fx` (see the manifest's `experimental` list). A client mod's own particle kinds and mixer sounds, named by the mod's own pack assets: `assets/<namespace>/particles/<path>.json` (the sprite set the game's particle engine already loads) and the event ids in the mod's `sounds.json` (the sound registry already loads them with their `.ogg` files). Nothing here is engine code or a file handle: the game draws and mixes with its own code. Names are local to the mod, `[a-z0-9_.-]{1,32}`. A sprite set or sound must belong to one of the mod's owned namespaces (its id or the manifest's `namespaces`) and be loaded in the tick's snapshot, so a mod cannot name vanilla's or another mod's resource. Registration is per mod and goes when the mod stops. Errors change nothing. Limits per mod: 16 particle kinds (including renderers), 16 sounds, 64 spawn/play/ambient/registration/mixer calls a tick, 4096 particles a tick, 256 particles a call. API level 84 adds host-owned particle renderers (`register-particle-renderer`: bounded motion, animation, curves and light the game's own engine applies, with no guest code per particle) and a per-mod audio mixer (`set-mixer`: gain multipliers over the player's volume options for every sound category). A trap or an overrun stops that mod and discards its queued particle, sound and mixer work.
 
 ### record `particle-kind`
 
@@ -4392,10 +4392,68 @@ A registered sound: an event of the mod's `sounds.json`.
 | `volume` | `f32` | 0..1. |
 | `pitch` | `f32` | 0.5..2. |
 
+### enum `particle-animation`
+
+How a particle renderer walks its sprite set over the particle's life.
+
+| Case | |
+| --- | --- |
+| `age` | Ages through the set from first to last over the lifetime. |
+| `loop` | Cycles the set every `frame-ticks` ticks. |
+| `random` | Picks one sprite at spawn and keeps it. |
+| `first` | Draws the first sprite of the set. |
+
+### record `particle-renderer`
+
+API 84: a particle kind rendered and updated entirely by the game's own engine, with no guest code per particle. Absent fields keep the engine's defaults (a plain white billboard lasting 20..40 ticks). All values are bounded and finite; errors change nothing.
+
+| Field | Type | |
+| --- | --- | --- |
+| `sprite-set` | `string` | `namespace:path` of a loaded sprite set of the mod's own content. |
+| `animation` | `particle-animation` | How the sprite set walks over the particle's life. |
+| `frame-ticks` | `option<u16>` | For `loop`: ticks per sprite frame, 1..=200 (default 2); absent otherwise. |
+| `lifetime` | `option<u32>` | Ticks before the particle fades away, 1..=12000. |
+| `gravity` | `option<f32>` | Gravity in blocks per tick squared, -100..=100. |
+| `friction` | `option<f32>` | Per-tick velocity multiplier, 0..=1. |
+| `velocity` | `option<tuple<f32, f32, f32>>` | Added spawn velocity per axis, each -16..=16. |
+| `velocity-jitter` | `option<tuple<f32, f32, f32>>` | Random extra spawn velocity per axis, each 0..=16. |
+| `size` | `option<tuple<f32, f32>>` | Start and end size, each 0..=16. |
+| `alpha` | `option<tuple<f32, f32>>` | Start and end alpha, each 0..=1. |
+| `full-bright` | `bool` | Draw at full brightness (emissive). |
+
+### enum `sound-source`
+
+A sound category, in the order of the game's volume options (`master`, `music`, `record`, `weather`, `block`, `hostile`, `neutral`, `player`, `ambient`, `voice`, `ui`).
+
+| Case | |
+| --- | --- |
+| `master` |  |
+| `music` |  |
+| `record` |  |
+| `weather` |  |
+| `block` |  |
+| `hostile` |  |
+| `neutral` |  |
+| `player` |  |
+| `ambient` |  |
+| `voice` |  |
+| `ui` |  |
+
+### record `mixer-gain`
+
+One category's mixer gain multiplier.
+
+| Field | Type | |
+| --- | --- | --- |
+| `source` | `sound-source` | The category this gain applies to. |
+| `gain` | `f32` | Gain multiplier over the player's option, 0..=2. |
+
 | Function | Signature | What it does |
 | --- | --- | --- |
-| `register-particle` | `func(name: string, kind: particle-kind) -> result<u32, string>` | Register a particle kind (at most 16); returns its id, 1 and up. |
+| `register-particle` | `func(name: string, kind: particle-kind) -> result<u32, string>` | Register a particle kind (at most 16 kinds and renderers together); returns its id, 1 and up. |
+| `register-particle-renderer` | `func(name: string, renderer: particle-renderer) -> result<u32, string>` | API 84: register a particle kind with a host-owned renderer (shares the 16-kind cap); returns its id, 1 and up. The game's engine updates and draws it. |
 | `spawn-particle` | `func(name: string, burst: particle-burst) -> result<_, string>` | Spawn a registered kind's particles. Errors outside a world or for an unknown name. |
 | `register-sound` | `func(name: string, sound: sound) -> result<u32, string>` | Register a sound (at most 16); returns its id, 1 and up. |
 | `play-sound` | `func(name: string, at: option<tuple<f64, f64, f64>>) -> result<_, string>` | Play a registered sound: at a world position, or to the player only when none. |
 | `set-ambient` | `func(name: option<string>, volume: f32) -> result<_, string>` | The mod's ambient layer: one looping sound at `volume` 0..1, or none when the name is none or empty, which stops it. Replaces the layer it had. |
+| `set-mixer` | `func(gains: list<mixer-gain>) -> result<_, string>` | API 84: set this mod's mixer: gain multipliers 0..=2 over the player's volume options for the named categories, unlisted categories 1. An empty list clears the mod's mixer. At most 11 entries, no category twice; errors change nothing. When several mods set one, the first in load order wins. Applies until cleared or the mod stops. |

@@ -1,6 +1,8 @@
 use horizon_mod_sdk::server::*;
 
-const TABLE: &str = "minecraft:chests/simple_dungeon";
+// The same table the api64 sandbox guest edits, so the two-mod test sees one
+// table's edits from two mods.
+const TABLE: &str = "minecraft:chests/a";
 
 struct Port {
     mode: String,
@@ -86,14 +88,22 @@ impl ServerMod for Port {
         Ok(None)
     }
 
-    fn craft_executing(&mut self, player: &Player, recipe: &str, grid: &[Option<DeathStack>]) -> Decision {
+    fn craft_executing(
+        &mut self,
+        player: &Player,
+        recipe: &str,
+        grid: &[Option<DeathStack>],
+    ) -> Decision {
         let sizes: Vec<String> = (grid.iter())
             .map(|s| match s {
                 Some(s) => format!("{}x{}", s.item, s.count),
                 None => "-".into(),
             })
             .collect();
-        self.event("craft", format!("{recipe} {} {}", player.name, sizes.join(",")));
+        self.event(
+            "craft",
+            format!("{recipe} {} {}", player.name, sizes.join(",")),
+        );
         if self.mode.starts_with("craft-cancel") {
             Decision::Cancel
         } else {

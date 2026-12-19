@@ -2502,3 +2502,212 @@ mod location_check_biome_tests {
         assert!(!drops(&data, Some("minecraft:savanna")));
     }
 }
+
+#[cfg(test)]
+mod mod_loot_tests {
+    use super::*;
+
+    /// A [`RandomSource`] answering `next_float` from a script (the Java
+    /// engines themselves are pinned by the parity harnesses; this one makes
+    /// the edit contract's draws exact).
+    #[derive(Clone, Debug)]
+    struct Scripted {
+        floats: std::collections::VecDeque<f32>,
+    }
+    impl Scripted {
+        fn new(floats: &[f32]) -> Self {
+            Self {
+                floats: floats.iter().copied().collect(),
+            }
+        }
+    }
+    impl RandomSource for Scripted {
+        type Positional = LegacyPositional;
+        fn set_seed(&mut self, _: i64) {}
+        fn next_int(&mut self) -> i32 {
+            unimplemented!("apply_mod_loot draws floats only")
+        }
+        fn next_int_bound(&mut self, _: i32) -> Result<i32, horizon_core::random::InvalidBound> {
+            unimplemented!("apply_mod_loot draws floats only")
+        }
+        fn next_long(&mut self) -> i64 {
+            unimplemented!("apply_mod_loot draws floats only")
+        }
+        fn next_boolean(&mut self) -> bool {
+            unimplemented!("apply_mod_loot draws floats only")
+        }
+        fn next_float(&mut self) -> f32 {
+            self.floats.pop_front().expect("no more scripted floats")
+        }
+        fn next_double(&mut self) -> f64 {
+            unimplemented!("apply_mod_loot draws floats only")
+        }
+        fn next_gaussian(&mut self) -> f64 {
+            unimplemented!("apply_mod_loot draws floats only")
+        }
+        fn fork_positional(&mut self) -> LegacyPositional {
+            LegacyPositional
+        }
+        fn fork(&mut self) -> Self {
+            self.clone()
+        }
+    }
+
+    /// The positional half of [`Scripted`]: nothing [`apply_mod_loot`] does
+    /// forks a roll.
+    #[derive(Clone, Copy, Debug)]
+    struct LegacyPositional;
+    impl horizon_core::random::PositionalRandom for LegacyPositional {
+        type Source = Scripted;
+        fn at(&self, _: horizon_core::position::BlockPos) -> Scripted {
+            Scripted::new(&[])
+        }
+        fn from_seed(&self, _: i64) -> Scripted {
+            Scripted::new(&[])
+        }
+        fn from_hash_of(&self, _: &str) -> Scripted {
+            Scripted::new(&[])
+        }
+        fn from_hash_of_utf16(&self, _: &[u16]) -> Scripted {
+            Scripted::new(&[])
+        }
+    }
+
+    /// One edit as the game hands it out: what leaves (the `remove` items)
+    /// and what joins it (the `add` (item, count, chance)s).
+    fn edit(remove: &[&str], add: &[(&str, i32, f32)]) -> ModLootEdit {
+        ModLootEdit {
+            remove: remove.iter().map(|s| (*s).to_owned()).collect(),
+            add: add
+                .iter()
+                .map(|(i, c, p)| ((*i).to_owned(), *c, *p))
+                .collect(),
+        }
+    }
+
+    /// Rolls `table` with the edits as the game set them, item ids with
+    /// counts folded in. Returns the rolls and how many floats were drawn.
+    fn roll(
+        edits: &[(String, Vec<ModLootEdit>)],
+        table: &str,
+        floats: &[f32],
+    ) -> (Vec<String>, usize) {
+        set_mod_loot_edits(edits.iter().cloned().collect());
+        let mut random = Scripted::new(floats);
+        let mut out: Vec<String> = vec![
+            "minecraft:bone".to_owned(),
+            "minecraft:rotten_flesh".to_owned(),
+        ];
+        apply_mod_loot(
+            table,
+            &mut out,
+            &mut random,
+            |s| s.as_str(),
+            |item, count| format!("{item}x{count}"),
+        );
+        let drawn = floats.len() - random.floats.len();
+        (out, drawn)
+    }
+
+    /// A table no mod edits (or an edit on another table) draws nothing and
+    /// leaves the roll as it was.
+    #[test]
+    fn a_roll_without_a_mod_edit_draws_nothing() {
+        let mut out = vec!["minecraft:bone".to_owned()];
+        set_mod_loot_edits(Default::default());
+        let mut random = Scripted::new(&[0.99]);
+        apply_mod_loot(
+            "minecraft:chests/a",
+            &mut out,
+            &mut random,
+            |s| s.as_str(),
+            |item, count| format!("{item}x{count}"),
+        );
+        assert_eq!(out, ["minecraft:bone"]);
+        assert_eq!(random.floats.len(), 1);
+        // An edit for another table stays off this roll.
+        set_mod_loot_edits(
+            [(
+                "minecraft:chests/b".to_owned(),
+                vec![edit(&[], &[("minecraft:diamond", 1, 1.0)])],
+            )]
+            .into_iter()
+            .collect(),
+        );
+        apply_mod_loot(
+            "minecraft:chests/a",
+            &mut out,
+            &mut random,
+            |s| s.as_str(),
+            |item, count| format!("{item}x{count}"),
+        );
+        assert_eq!(out, ["minecraft:bone"]);
+        assert_eq!(random.floats.len(), 1);
+    }
+
+    /// The list the game builds from the ordered handout is the apply order:
+    /// a later edit's removal takes what an earlier one added, and the
+    /// reverse keeps it.
+    #[test]
+    fn mod_edits_apply_on_a_roll_in_the_handed_out_order() {
+        let adds_diamond = (
+            "minecraft:chests/a".to_owned(),
+            vec![edit(&[], &[("minecraft:diamond", 1, 1.0)])],
+        );
+        let removes_diamond = (
+            "minecraft:chests/a".to_owned(),
+            vec![edit(&["minecraft:diamond"], &[])],
+        );
+        // Diamond first (the smaller order), then taken away: gone.
+        let (out, drawn) = roll(
+            &[adds_diamond.clone(), removes_diamond.clone()],
+            "minecraft:chests/a",
+            &[],
+        );
+        assert_eq!(out, ["minecraft:bone", "minecraft:rotten_flesh"]);
+        assert_eq!(drawn, 0, "chance 1 additions draw no float");
+        // The same edits in the other order keep the diamond.
+        let (out, _) = roll(&[removes_diamond, adds_diamond], "minecraft:chests/a", &[]);
+        assert_eq!(
+            out,
+            [
+                "minecraft:bone",
+                "minecraft:rotten_flesh",
+                "minecraft:diamondx1"
+            ]
+        );
+    }
+
+    /// Each addition below chance 1 draws exactly one float, in edit order;
+    /// a draw at or above the chance joins the roll and one above does not.
+    #[test]
+    fn a_chancy_addition_draws_one_float_per_roll_in_edit_order() {
+        let edits = [(
+            "minecraft:chests/a".to_owned(),
+            vec![
+                edit(&["minecraft:bone"], &[("minecraft:iron_ingot", 2, 0.5)]),
+                edit(&[], &[("minecraft:gold_ingot", 1, 0.25)]),
+            ],
+        )];
+        // Both under their chances (the second edit's removal saw the first
+        // edit's world): the bone left, both metals joined, two draws.
+        let (out, drawn) = roll(&edits, "minecraft:chests/a", &[0.25, 0.2]);
+        assert_eq!(
+            out,
+            [
+                "minecraft:rotten_flesh",
+                "minecraft:iron_ingotx2",
+                "minecraft:gold_ingotx1"
+            ]
+        );
+        assert_eq!(drawn, 2);
+        // 0.75 misses the 0.5 chance and keeps drawing for the next addition.
+        let (out, drawn) = roll(&edits, "minecraft:chests/a", &[0.75, 0.2]);
+        assert_eq!(out, ["minecraft:rotten_flesh", "minecraft:gold_ingotx1"]);
+        assert_eq!(drawn, 2);
+        // Both misses: the roll is only what the edits removed.
+        let (out, drawn) = roll(&edits, "minecraft:chests/a", &[0.75, 0.5]);
+        assert_eq!(out, ["minecraft:rotten_flesh"]);
+        assert_eq!(drawn, 2);
+    }
+}

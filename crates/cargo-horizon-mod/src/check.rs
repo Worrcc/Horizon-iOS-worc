@@ -452,6 +452,9 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
                 Some(event) => format!("looped {event}"),
                 None => "stopped its ambient layer".to_string(),
             },
+            Output::ClientFxMixer { gains, .. } => {
+                format!("set mixer gains {gains:?}")
+            }
             Output::Ride { rider, vehicle } => match vehicle {
                 Some(v) => format!("seated mob {rider} on mob {v}"),
                 None => format!("let mob {rider} off its vehicle"),

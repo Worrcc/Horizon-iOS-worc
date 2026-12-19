@@ -104,7 +104,9 @@
 //! particle kinds, named by a sprite set from its pack ([`client_fx::register_particle`],
 //! [`client_fx::spawn_particle`], builders in [`client_fx_burst`]), and its mixer sounds
 //! ([`client_fx::register_sound`], [`client_fx::play_sound`], a looping
-//! [`client_fx::set_ambient`] layer).
+//! [`client_fx::set_ambient`] layer). Level 84 adds host-owned particle renderers
+//! ([`client_fx::register_particle_renderer`], builder [`client_fx_burst::renderer`]) and
+//! per-mod sound category gains ([`client_fx::set_mixer`], [`client_fx_burst::mixer_gain`]).
 //! Level 78 adds [`server::entity_ai`] (server mods, experimental capability
 //! `entity-ai`): custom entity classes based on loaded mob templates and
 //! arbitrary ordered AI goals, answered per tick through
@@ -422,7 +424,8 @@ pub fn __tooltip_item(item: __TooltipItem) -> game::ItemInfo {
     }
 }
 
-/// Builders for [`client_fx`]'s records (experimental capability `client-fx`, API level 76).
+/// Builders for [`client_fx`]'s records (experimental capability `client-fx`, API level 76;
+/// renderer and mixer builders API level 84).
 pub mod client_fx_burst {
     use super::client_fx;
 
@@ -462,6 +465,30 @@ pub mod client_fx_burst {
             volume,
             pitch,
         }
+    }
+    /// API 84: a renderer over a sprite set of the mod's own content, with
+    /// engine defaults for motion, curves and light; change its fields as needed.
+    pub fn renderer(sprite_set: &str) -> client_fx::ParticleRenderer {
+        client_fx::ParticleRenderer {
+            sprite_set: sprite_set.into(),
+            animation: client_fx::ParticleAnimation::Age,
+            frame_ticks: None,
+            lifetime: None,
+            gravity: None,
+            friction: None,
+            velocity: None,
+            velocity_jitter: None,
+            size: None,
+            alpha: None,
+            full_bright: false,
+        }
+    }
+    /// API 84: one sound category's gain multiplier (0..=2) for `set-mixer`.
+    pub fn mixer_gain(
+        source: client_fx::SoundSource,
+        gain: f32,
+    ) -> client_fx::MixerGain {
+        client_fx::MixerGain { source, gain }
     }
 }
 

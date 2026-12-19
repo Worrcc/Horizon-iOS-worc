@@ -29,6 +29,81 @@ pub use horizon_items::firework::{DYE_FIREWORK_COLORS, FireworkExplosion, Firewo
 mod native;
 pub use native::{ParticleController, ParticleUpdate};
 
+/// API 84: how a host-owned mod particle renderer walks its sprite set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParticleAnimation {
+    /// Ages through the set from first to last over the lifetime.
+    Age,
+    /// Cycles the set every `frame_ticks` ticks.
+    Loop,
+    /// Keeps one sprite picked at spawn.
+    Random,
+    /// Draws the first sprite of the set.
+    First,
+}
+
+/// API 84: the host-owned renderer style the particle engine applies to a mod
+/// particle kind (`client-fx.register-particle-renderer`). The host validates
+/// these bounds before queueing them; absent fields keep the engine defaults.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParticleStyle {
+    pub animation: ParticleAnimation,
+    pub frame_ticks: Option<u16>,
+    pub lifetime: Option<u32>,
+    pub gravity: Option<f32>,
+    pub friction: Option<f32>,
+    pub velocity: Option<[f32; 3]>,
+    pub velocity_jitter: Option<[f32; 3]>,
+    pub size: Option<[f32; 2]>,
+    pub alpha: Option<[f32; 2]>,
+    pub full_bright: bool,
+}
+impl ParticleStyle {
+    /// The same effect as a pack's `horizon:behaviour`, plus `full_bright` and
+    /// an explicit animation choice. `spawn` is the burst velocity; declared
+    /// velocity adds to it and jitter is drawn from `random`.
+    fn apply(&self, particle: &mut Particle, spawn: [f64; 3], random: &mut LegacyRandom) {
+        if self.velocity.is_some() || self.velocity_jitter.is_some() {
+            let base = self.velocity.unwrap_or([0.0; 3]);
+            let jitter = self.velocity_jitter.unwrap_or([0.0; 3]);
+            for axis in 0..3 {
+                let spread = if jitter[axis] > 0.0 {
+                    f64::from(random.next_float() * 2.0 - 1.0) * f64::from(jitter[axis])
+                } else {
+                    0.0
+                };
+                particle.velocity[axis] = f64::from(base[axis]) + spawn[axis] + spread;
+            }
+        }
+        if let Some(gravity) = self.gravity {
+            particle.gravity = gravity;
+        }
+        if let Some(friction) = self.friction {
+            particle.friction = friction;
+        }
+        if let Some(lifetime) = self.lifetime {
+            particle.lifetime = lifetime as i32;
+        }
+        match self.animation {
+            ParticleAnimation::Loop => particle.frame_ticks = self.frame_ticks.unwrap_or(2),
+            ParticleAnimation::Age => {}
+            ParticleAnimation::Random | ParticleAnimation::First => particle.set = None,
+        }
+        if self.size.is_some() || self.alpha.is_some() {
+            let size = self.size.unwrap_or([particle.size; 2]);
+            let alpha = self.alpha.unwrap_or([particle.rgba[3]; 2]);
+            particle.size = size[0];
+            particle.rgba[3] = alpha[0];
+            particle.behaviour = Behaviour::Mod { size, alpha };
+        } else if matches!(self.animation, ParticleAnimation::Age | ParticleAnimation::Loop) {
+            particle.behaviour = Behaviour::Animated;
+        }
+        if self.full_bright {
+            particle.set_full_bright(true);
+        }
+    }
+}
+
 /// `ParticleOptions` with the parameters of the option classes used here.
 #[derive(Clone, Debug)]
 pub struct ParticleOptions {
@@ -56,6 +131,9 @@ pub struct ParticleOptions {
     /// A native mod's own particle type, by its namespaced name (`mymod:spark`):
     /// `SimpleParticleType` plus the provider `particles/<name>.json` names.
     pub mod_particle: Option<String>,
+    /// API 84: a host-owned renderer style for the mod particle kind, overriding
+    /// the pack's `horizon:behaviour`.
+    pub mod_style: Option<ParticleStyle>,
 }
 impl ParticleOptions {
     pub fn simple(ty: ParticleType) -> Self {
@@ -70,6 +148,7 @@ impl ParticleOptions {
             geyser: None,
             vibration: None,
             mod_particle: None,
+            mod_style: None,
         }
     }
     /// A native mod's `SimpleParticleType`: the sprite set of
@@ -2158,7 +2237,12 @@ impl ParticleEngine {
             q.sprite = Sprite::Index(
                 sprites[r.next_int_bound(sprites.len() as i32).unwrap_or(0) as usize],
             );
-            if let Some(behaviour) = behaviour {
+            if let Some(style) = &o.mod_style {
+                style.apply(&mut q, v, &mut r);
+                if style.animation == ParticleAnimation::First {
+                    q.sprite = Sprite::Index(sprites[0]);
+                }
+            } else if let Some(behaviour) = behaviour {
                 behaviour.apply(&mut q, v, &mut r);
                 if behaviour.animation == Some(ModAnimation::First) {
                     q.sprite = Sprite::Index(sprites[0]);
@@ -5188,6 +5272,171 @@ mod tests {
         }
         assert_eq!(custom.lifetime, 4);
         assert_eq!(custom.size, 0.25);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mod_renderer_style_overrides_pack_behaviour_and_sets_light() {
+        use horizon_world::{
+            DATA_VERSION,
+            collision::CachedCollisionRegistry,
+            nbt::Tag,
+            registry::{BlockRegistry, BlockStateId},
+        };
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-mod-renderer-{}",
+            std::process::id()
+        ));
+        let particles = dir.join("assets/mymod/particles");
+        std::fs::create_dir_all(&particles).unwrap();
+        std::fs::write(
+            particles.join("spark.json"),
+            br#"{"textures":["mymod:spark/1","mymod:spark/2"],"horizon:behaviour":{
+                "velocity":[0,0,0],"gravity":0,"friction":1,
+                "lifetime":100,"size":[1,1],"alpha":[1,1],"animation":"age"
+            }}"#,
+        )
+        .unwrap();
+        let mut engine = ParticleEngine::new(&dir, &HashMap::new(), &HashSet::new());
+        let (set, _) = *engine.mod_sets.get("mymod:spark").unwrap();
+        let mut style = ParticleStyle {
+            animation: ParticleAnimation::Loop,
+            frame_ticks: Some(2),
+            lifetime: Some(6),
+            gravity: Some(-0.5),
+            friction: Some(0.8),
+            velocity: Some([0.0, 1.0, 0.0]),
+            velocity_jitter: Some([0.0, 0.0, 0.0]),
+            size: Some([0.2, 0.8]),
+            alpha: Some([1.0, 0.0]),
+            full_bright: true,
+        };
+        let mut options = ParticleOptions::named("mymod:spark");
+        options.mod_style = Some(style.clone());
+        let made = engine.make(&options, [0.0; 3], [0.0; 3], 7).unwrap();
+        assert_eq!(made.velocity, [0.0, 1.0, 0.0]);
+        assert_eq!(made.gravity, -0.5);
+        assert_eq!(made.friction, 0.8);
+        assert_eq!(made.lifetime, 6);
+        assert_eq!(made.size, 0.2);
+        assert_eq!(made.rgba[3], 1.0);
+        assert_eq!(made.frame_ticks, 2);
+        assert_eq!(made.light, Light::FullBright);
+        assert_eq!(made.light_coords(0.0, 0, 0), (240, 240));
+
+        // `first` ignores the pack's animation and draws the first sprite.
+        style.animation = ParticleAnimation::First;
+        style.frame_ticks = None;
+        options.mod_style = Some(style.clone());
+        let first = engine.make(&options, [0.0; 3], [0.0; 3], 9).unwrap();
+        assert_eq!(first.set, None);
+        let Sprite::Index(first_index) = first.sprite else {
+            panic!("expected the set's first sprite");
+        };
+        assert_eq!(first_index, engine.set_sprites[set as usize][0]);
+
+        // `random` keeps the sprite chosen at spawn; deterministic per seed.
+        style.animation = ParticleAnimation::Random;
+        options.mod_style = Some(style);
+        let random = engine.make(&options, [0.0; 3], [0.0; 3], 9).unwrap();
+        assert_eq!(random.set, None);
+        let Sprite::Index(index) = random.sprite else {
+            panic!("expected a set sprite");
+        };
+        assert!(engine.set_sprites[set as usize].contains(&index));
+
+        let registry = BlockRegistry::from_nbt(&Tag::compound([
+            ("DataVersion", Tag::Int(DATA_VERSION)),
+            (
+                "states",
+                Tag::List(vec![Tag::String("minecraft:air".into())]),
+            ),
+            ("defaults", Tag::compound([("minecraft:air", Tag::Int(0))])),
+        ]))
+        .unwrap();
+        let cached = CachedCollisionRegistry::from_nbt(
+            &Tag::compound([
+                ("DataVersion", Tag::Int(DATA_VERSION)),
+                (
+                    "states",
+                    Tag::List(vec![Tag::String("minecraft:air".into())]),
+                ),
+                ("shapes", Tag::List(vec![])),
+                ("cached_shapes", Tag::IntArray(vec![-1])),
+            ]),
+            &registry,
+        )
+        .unwrap();
+        let collision = BlockCollisionRegistry::new(std::sync::Arc::new(cached)).unwrap();
+        let facts = BlockFacts {
+            states: vec![],
+            air: BlockStateId(0),
+            woods: HashMap::new(),
+        };
+        let world = World::new(BlockStateId(0), 0);
+        let level = ParticleLevel {
+            world: &world,
+            facts: &facts,
+            collision: &collision,
+            player: None,
+        };
+        let mut engine = ParticleEngine::new(Path::new(""), &HashMap::new(), &HashSet::new());
+        engine.set_sprites.push(vec![10, 11, 12]);
+        let mut curved = Particle::blank(ParticleType::Smoke, [0.0; 3]);
+        curved.has_physics = false;
+        ParticleStyle {
+            animation: ParticleAnimation::Age,
+            frame_ticks: None,
+            lifetime: Some(2),
+            gravity: Some(1.0),
+            friction: Some(0.5),
+            velocity: Some([1.0, 2.0, -1.0]),
+            velocity_jitter: None,
+            size: Some([0.25, 0.75]),
+            alpha: Some([1.0, 0.0]),
+            full_bright: true,
+        }
+        .apply(&mut curved, [0.0; 3], &mut LegacyRandom::new(1));
+        engine.tick_particle(&mut curved, &level);
+        assert_eq!(curved.position, [1.0, 1.96, -1.0]);
+        assert_eq!(curved.velocity, [0.5, 0.98, -0.5]);
+        assert_eq!(curved.size, 0.5);
+        assert_eq!(curved.rgba[3], 0.5);
+        assert_eq!(curved.light, Light::FullBright);
+        engine.tick_particle(&mut curved, &level);
+        assert_eq!(curved.size, 0.75);
+        assert_eq!(curved.rgba[3], 0.0);
+        assert_eq!(curved.light, Light::FullBright);
+        engine.tick_particle(&mut curved, &level);
+        assert!(curved.removed);
+
+        let mut looping = Particle::blank(ParticleType::Smoke, [0.0; 3]);
+        looping.has_physics = false;
+        looping.set = Some(0);
+        ParticleStyle {
+            animation: ParticleAnimation::Loop,
+            frame_ticks: Some(2),
+            lifetime: Some(100),
+            gravity: None,
+            friction: None,
+            velocity: None,
+            velocity_jitter: None,
+            size: None,
+            alpha: None,
+            full_bright: false,
+        }
+        .apply(&mut looping, [0.0; 3], &mut LegacyRandom::new(1));
+        assert_eq!(looping.frame_ticks, 2);
+        assert_eq!(looping.behaviour, Behaviour::Animated);
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            engine.tick_particle(&mut looping, &level);
+            seen.push(match looping.sprite {
+                Sprite::Index(i) => i,
+                Sprite::Named(_) => u32::MAX,
+            });
+        }
+        assert_eq!(seen, [10, 11, 11, 12]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

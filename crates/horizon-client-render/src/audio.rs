@@ -230,6 +230,9 @@ pub struct Audio {
     pub listener: [f64; 3],
     pub listener_yaw: f32,
     pub master: f32,
+    /// API 84: a mod's gain multipliers over the player's volume options for
+    /// the 11 sound categories, in settings order (master first).
+    mod_mixer: [f32; 11],
     /// Seeds of positional plays (the client level random's `nextLong`).
     random: LegacyRandom,
     /// A `SoundSource` index the next sound plays on (`/playsound`).
@@ -965,6 +968,7 @@ impl Audio {
             listener: [0.0; 3],
             listener_yaw: 0.0,
             master: 1.0,
+            mod_mixer: [1.0; 11],
             random: LegacyRandom::new(crate::sound_engine::unique_seed()),
             source_override: None,
             capture: None,
@@ -1124,6 +1128,7 @@ impl Audio {
             listener: [0.0; 3],
             listener_yaw: 0.0,
             master: self.master,
+            mod_mixer: self.mod_mixer,
             random: LegacyRandom::new(crate::sound_engine::unique_seed()),
             source_override: None,
             capture: None,
@@ -1141,12 +1146,29 @@ impl Audio {
             device_ticks: 0,
         }
     }
+    /// API 84: a mod's mixer gains (`client-fx.set-mixer`), multipliers over
+    /// the player's volume options for the 11 sound categories in settings
+    /// order (master first). Each is clamped to 0..2; the final sound volume
+    /// is still clamped by the engine as for any other sound.
+    pub fn set_mod_mixer(&mut self, gains: [f32; 11]) {
+        self.mod_mixer = gains.map(|g| {
+            if g.is_finite() {
+                g.clamp(0.0, 2.0)
+            } else {
+                1.0
+            }
+        });
+        self.sync_volumes();
+    }
     /// Sync the volume options, refreshing the categories that changed
     /// (the option sliders' `refreshCategoryVolume`).
     fn sync_volumes(&mut self) {
         let mut volumes = [self.master; 11];
         for (i, v) in volumes.iter_mut().enumerate().skip(1) {
             *v = crate::settings::source_volume(i);
+        }
+        for (v, gain) in volumes.iter_mut().zip(self.mod_mixer) {
+            *v *= gain;
         }
         for source in 0..11 {
             if self.engine.source_volumes[source] != volumes[source] {
@@ -1702,6 +1724,53 @@ mod tests {
                 .is_none()
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mod_mixer_multiplies_player_volumes_and_neutral_restores_them() {
+        let previous: [f32; 11] = std::array::from_fn(crate::settings::source_volume);
+        let player = [0.8, 0.4, 0.6, 0.5, 0.7, 0.9, 0.3, 0.2, 0.6, 0.8, 1.0];
+        crate::settings::set_source_volumes(player);
+        let mut audio = Audio::silent(Path::new("/nonexistent/horizon-test-audio"));
+        audio.master = 0.8;
+        let mut gains = [1.0; 11];
+        gains[0] = 0.5;
+        gains[1] = 1.5;
+        gains[7] = 2.0;
+        gains[10] = 0.0;
+        audio.set_mod_mixer(gains);
+        let mut expected = [0.8f32; 11];
+        for i in 1..11 {
+            expected[i] = player[i];
+        }
+        expected[0] *= 0.5;
+        expected[1] *= 1.5;
+        expected[7] *= 2.0;
+        expected[10] = 0.0;
+        assert_eq!(audio.engine.source_volumes, expected);
+        // Out-of-range and non-finite gains are clamped or neutralized.
+        let mut wild = [1.0; 11];
+        wild[2] = 5.0;
+        wild[3] = -1.0;
+        wild[4] = f32::NAN;
+        audio.set_mod_mixer(wild);
+        assert_eq!(audio.engine.source_volumes[2], 2.0 * player[2]);
+        assert_eq!(audio.engine.source_volumes[3], 0.0);
+        assert_eq!(audio.engine.source_volumes[4], player[4]);
+        // Neutral gains restore the player's own option volumes exactly.
+        audio.set_mod_mixer([1.0; 11]);
+        let mut neutral = [0.8f32; 11];
+        neutral[1..].copy_from_slice(&player[1..]);
+        assert_eq!(audio.engine.source_volumes, neutral);
+        // Changing the player's options while a mixer is active keeps the gain.
+        let mut music_gain = [1.0; 11];
+        music_gain[1] = 0.5;
+        audio.set_mod_mixer(music_gain);
+        crate::settings::set_source_volumes([0.5; 11]);
+        audio.sync_volumes();
+        assert_eq!(audio.engine.source_volumes[1], 0.25);
+        assert_eq!(audio.engine.source_volumes[4], 0.5);
+        crate::settings::set_source_volumes(previous);
     }
 
     #[test]

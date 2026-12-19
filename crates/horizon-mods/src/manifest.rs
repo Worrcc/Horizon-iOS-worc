@@ -188,7 +188,8 @@ pub enum Capability {
     /// API 68: observe watched block ticks and shorten their pending delays.
     ServerBlockTicks,
 
-    /// API 76: the mod's own particle kinds and sounds, made from its pack's
+    /// API 76 and 84: the mod's own particle kinds, host-owned particle
+    /// renderers, sounds and per-category mixer gains, made from its pack's
     /// sprite sets and `sounds.json` (client mods; interface `client-fx`,
     /// experimental).
     ClientFx,
@@ -457,7 +458,7 @@ impl Capability {
                 "watch blocks, receive server block tick events and shorten pending tick delays"
             }
             Capability::ClientFx => {
-                "show its own particles and play its own sounds and ambient loops"
+                "show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains"
             }
             Capability::Wearables => {
                 "register extra equipment slots and move your items into and out of them"

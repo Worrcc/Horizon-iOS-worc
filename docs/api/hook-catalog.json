@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 83,
+ "reviewed_api_level": 84,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -1059,13 +1059,13 @@
     "loot-tables"
    ],
    "api_floor": 64,
-   "status": "partial",
-   "limitations": "Recipe reads, loot-table edits with cross-mod ordering, and the craft-executing cancel hook; no recipe serializers.",
-   "residual": "The craft-executing callback is behaviour-tested for inputs, allow/cancel, legacy guests without the export, traps and fuel overruns; the engine-side crafting-menu rollback after cancellation remains untested. Loot ordering is unit-tested at the host only (guest error paths and real roll ordering undriven); two-client consistency is untested.",
+   "status": "supported",
+   "limitations": "Recipe reads, loot-table edits with cross-mod ordering, and the craft-executing cancel hook; no recipe serializers. The crafting-menu rollback after a cancelled craft is menu-tested (`put_back_take` through a real take), not driven end to end in a two-client game, and loot is not checked for two-client consistency.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/gap-services",
+   "fixture": "fixtures/ports/recipes-loot64",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api36_recipes_for_item_pages_and_resolves_ids",
      "crates/horizon-mods/tests/api50/mod.rs::api50_loot_edits_are_handed_out_once_and_go_with_the_mod",
@@ -1073,7 +1073,14 @@
      "crates/horizon-mods/tests/api64/mod.rs::api64_craft_hook_receives_context_and_can_cancel",
      "crates/horizon-mods/tests/api64/mod.rs::api64_craft_trap_and_fuel_overrun_allow_and_stop_only_that_mod",
      "crates/horizon-mods/tests/api64/mod.rs::api64_old_mod_without_export_keeps_crafting",
-     "crates/horizon-mods/src/runtime/loot_attributes_host.rs::api64_loot_order_needs_an_edit_and_is_bounded"
+     "crates/horizon-mods/tests/api64/mod.rs::api64_loot_order_guest_errors_bounds_and_cap",
+     "crates/horizon-mods/tests/api64/mod.rs::api64_loot_order_is_sorted_across_mods_and_goes_with_the_mod",
+     "crates/horizon-mods/src/runtime/loot_attributes_host.rs::api64_loot_order_needs_an_edit_and_is_bounded",
+     "crates/horizon-world/src/loot.rs::mod_edits_apply_on_a_roll_in_the_handed_out_order",
+     "crates/horizon-world/src/loot.rs::a_chancy_addition_draws_one_float_per_roll_in_edit_order",
+     "crates/horizon-world/src/loot.rs::a_roll_without_a_mod_edit_draws_nothing",
+     "crates/horizon-client/src/game/lan_crafting.rs::a_cancelled_take_leaves_no_result_on_the_cursor",
+     "crates/horizon-client/src/game/lan_crafting.rs::put_back_take_restores_the_cursor_it_was_given"
     ]
    }
   },
@@ -1564,18 +1571,21 @@
   {
    "id": "client-fx",
    "group": "client",
-   "family": "Mod particle kinds, sounds and ambient loops",
+   "family": "Mod particle kinds, renderers, sounds, ambient loops and mixer gains",
    "java": [
     "Loader particle provider registration",
     "Loader sound event registration",
-    "SoundInstance ambient loops"
+    "SoundInstance ambient loops",
+    "SoundSource category volumes"
    ],
    "symbols": [
     "client-fx.register-particle",
+    "client-fx.register-particle-renderer",
     "client-fx.spawn-particle",
     "client-fx.register-sound",
     "client-fx.play-sound",
-    "client-fx.set-ambient"
+    "client-fx.set-ambient",
+    "client-fx.set-mixer"
    ],
    "side": "client",
    "phase": "actions",
@@ -1585,23 +1595,30 @@
    "gates": [
     "client-fx"
    ],
-   "api_floor": 76,
-   "status": "partial",
-   "limitations": "Particles and sounds are the mod's own pack resources (a loaded sprite set, an event in its sounds.json); one looping ambient layer per mod. No gameplay effects (those stay world-side), no sound files it does not pack, no mixer replacement.",
-   "residual": "Host prerequisite: arbitrary particle renderers and a general audio mixer (client-render-engines); a hook alone cannot provide them.",
+   "api_floor": 84,
+   "status": "supported",
+   "limitations": "Particles and sounds are the mod's own loaded pack resources (sprite sets and sounds.json events); particle renderers are bounded host-owned motion, animation, size/alpha curves and full-bright light applied by the game's engine, with no guest code per particle; one looping ambient layer per mod; mixer gains multiply the player's sound category options by 0..2 and the first mod in load order wins. No gameplay effects (those stay world-side), no sound files the mod does not pack, no custom shaders or engine code.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md#client-fx",
-   "fixture": null,
+   "fixture": "fixtures/ports/client-fx66",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_kind_spawns_the_mods_own_sprite_set",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_renderer_spawns_with_its_validated_style",
      "crates/horizon-mods/src/runtime/client_fx_host.rs::spawn_checks_the_name_ranges_and_budget_without_queuing",
      "crates/horizon-mods/src/runtime/client_fx_host.rs::sounds_play_where_asked_and_among_the_loaded_events",
      "crates/horizon-mods/src/runtime/client_fx_host.rs::ambient_loops_a_registered_sound_and_none_stops_it",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::mixer_gains_are_bounded_unique_and_replace_atomically",
      "crates/horizon-mods/src/runtime/client_fx_host.rs::a_title_screen_or_a_server_has_nothing_to_draw_or_mix",
      "crates/horizon-mods/src/api_level.rs::api76_client_fx_has_an_additive_level",
+     "crates/horizon-mods/src/api_level.rs::api84_client_fx_renderer_and_mixer_have_an_additive_level",
      "crates/horizon-mods/src/manifest.rs::client_fx_is_an_experimental_client_capability",
+     "crates/horizon-client-render/src/particles.rs::mod_renderer_style_overrides_pack_behaviour_and_sets_light",
+     "crates/horizon-client-render/src/audio.rs::mod_mixer_multiplies_player_volumes_and_neutral_restores_them",
      "crates/horizon-mods/tests/fixture_client.rs::client_fx_actions_reach_the_host_particle_and_audio_engines",
+     "crates/horizon-mods/tests/fixture_client.rs::client_fx_mixer_can_be_cleared_to_neutral_gains",
+     "crates/horizon-mods/tests/fixture_client.rs::client_fx_requires_the_capability_in_the_manifest",
      "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
      "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx"
     ]
