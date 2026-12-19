@@ -4240,6 +4240,21 @@ interface wearables {
         /// Empty for none; count 0 for an empty stack.
         stack: option<stack>,
     }
+    /// API 85: one extra slot's synced content and the attribute modifiers the
+    /// host applies for a worn stack (slot group names from the game's item
+    /// component rules). Modifiers are cleared when the slot empties, the mod
+    /// stops, traps, or is removed.
+    record synced-slot {
+        kind: u32,
+        index: u32,
+        stack: option<stack>,
+        modifiers: list<synced-modifier>,
+    }
+    record synced-modifier {
+        attribute: string,
+        amount: f64,
+        operation: string,
+    }
     /// Register (or update) one of this mod's slot kinds; returns its stable
     /// id, 1 and up. Updating a kind that holds any item errors.
     register-slot: func(kind: slot-kind) -> result<u32, string>;
@@ -4256,6 +4271,14 @@ interface wearables {
     /// player's inventory, or drop overflow as the game does. Returns the
     /// stack moved.
     unequip: func(player: string, kind: string, index: u32, count: u32) -> result<stack, string>;
+    /// API 85: the player's extra slots as the host shows and syncs them to
+    /// that player's extra-slot UI (in this game's window, or over the LAN and
+    /// dedicated client sync protocol), with the kind's display name
+    /// (`<mod id>:<name>`) and each stack's decoded extra-slot attribute
+    /// modifiers (what the stack's vanilla attributes add while worn).
+    /// Refreshes after equip/unequip; modifiers are empty when the slot is
+    /// empty or the mod stopped.
+    synced-slots: func(player: string) -> result<list<synced-slot>, string>;
 }
 
 /// The game's side of capability `wearables` (imports only).

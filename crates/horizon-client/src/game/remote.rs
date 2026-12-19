@@ -3306,6 +3306,12 @@ impl Game<'_> {
             C::CustomPayload(p) if p.channel == horizon_protocol::attachment_sync::CHANNEL => {
                 self.remote_attachment_sync(&p.data);
             }
+            // API 85: the server's synced extra-slot view of this player.
+            C::CustomPayload(p) if p.channel == horizon_mods::wearables_sync::CHANNEL => {
+                if let Err(e) = self.mods.wearables_ui.apply_payload(&p.data) {
+                    log::debug!("Horizon: a bad wearables sync payload: {e}");
+                }
+            }
             // A mod menu type's block and its mod's bytes, just before the
             // menu's `OpenScreen`.
             C::CustomPayload(p) if p.channel == horizon_protocol::menu_extra::CHANNEL => {

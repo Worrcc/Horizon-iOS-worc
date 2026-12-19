@@ -20,6 +20,8 @@ pub mod manifest;
 pub mod modpack;
 #[cfg(feature = "runtime")]
 mod runtime;
+pub mod wearables_sync;
+pub use wearables_sync::*;
 #[cfg(feature = "runtime")]
 pub mod testing;
 pub mod zip_import;

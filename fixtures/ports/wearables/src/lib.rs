@@ -12,6 +12,27 @@ fn fmt_stack(stack: &wearables::Stack) -> String {
     format!("{} x{} {}", stack.item, stack.count, components)
 }
 
+fn fmt_synced(slots: &[wearables::SyncedSlot]) -> String {
+    slots
+        .iter()
+        .map(|slot| {
+            let stack = slot
+                .stack
+                .as_ref()
+                .map(fmt_stack)
+                .unwrap_or_default();
+            let mods = slot
+                .modifiers
+                .iter()
+                .map(|m| format!("{}={}:{}", m.attribute, m.amount, m.operation))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!("{}:{}={}[{}]", slot.kind, slot.index, stack, mods)
+        })
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
 fn fmt_slots(slots: &[wearables::Slot]) -> String {
     slots
         .iter()
@@ -36,6 +57,20 @@ impl ServerMod for Fixture {
     fn command(&mut self, _: &Player, _: &str, args: &Args) -> Result<Option<String>, String> {
         let mut parts = args.text().split_whitespace();
         let reply = match parts.next() {
+            Some("trapwear") => {
+                let _ = wearables::register_slot(&wearables::SlotKind {
+                    name: "trapcharm".into(),
+                    slots: 1,
+                    tags: Vec::new(),
+                    order: 0,
+                });
+                let _ = wearables::equip("alice", "trapcharm", 0, "minecraft:diamond_helmet", 1);
+                players::broadcast("trap output");
+                if cfg!(feature = "trap") {
+                    panic!("wearables trap");
+                }
+                "ok:no trap".to_owned()
+            }
             Some("trap") => {
                 players::broadcast("trap output");
                 if cfg!(feature = "trap") {
@@ -83,6 +118,10 @@ impl ServerMod for Fixture {
             }
             Some("slots") => match wearables::slots("alice") {
                 Ok(slots) => format!("ok:{}", fmt_slots(&slots)),
+                Err(e) => format!("err:{e}"),
+            },
+            Some("synced") => match wearables::synced_slots("alice") {
+                Ok(slots) => format!("ok:{}", fmt_synced(&slots)),
                 Err(e) => format!("err:{e}"),
             },
             Some("equip") => {

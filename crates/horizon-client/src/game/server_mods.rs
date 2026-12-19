@@ -1273,6 +1273,7 @@ pub(super) mod run {
             self.return_world();
             self.apply_server_block_tick_reschedules();
             self.return_mod_inventories(None);
+            self.sync_mod_wearables();
             self.mods.players = players;
             self.show_mod_output();
             self.apply_mod_block_writes();
@@ -3118,6 +3119,18 @@ pub(super) mod run {
                 }
                 Output::RegistryEditsChanged => {
                     self.apply_mod_registry_overlay();
+                }
+                Output::WearablesCleared { stacks, .. } => {
+                    // A stopped wearables mod's stored stacks go back to
+                    // their players; its slots and attributes are gone.
+                    for (player, stack) in stacks {
+                        if let Err(e) =
+                            self.apply_mod_give_components(&player, stack, host.as_deref_mut())
+                        {
+                            log::warn!("Horizon: could not return a stopped mod's wearable: {e}");
+                        }
+                    }
+                    self.mods.wearables_ui.clear();
                 }
                 _ => {}
             }

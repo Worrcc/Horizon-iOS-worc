@@ -270,7 +270,8 @@ mod server_state_world_metadata {
 }
 
 /// API 80 wearables imports (`wearables-host` bindings). Capability `wearables`
-/// is required for the `wearables` import.
+/// is required for the `wearables` import. API 85 adds `synced_slots` (host
+/// extra-slot client sync and attribute modifiers) to the same interface.
 pub mod wearables_api {
     wit_bindgen::generate!({
         path: "wit",

@@ -75,6 +75,12 @@ impl ModFrameGate {
 
 #[derive(Default)]
 pub(super) struct ModsState {
+    /// API 85: the extra-slot client view synced from the local host or a
+    /// remote server, drawn beside the inventory and used for UI clicks.
+    pub(super) wearables_ui: horizon_client::mod_wearables::WearablesUi,
+    /// API 85: the last synced extra-slot payload sent to each LAN guest.
+    #[cfg(feature = "mods")]
+    pub(super) wearables_sent: std::collections::HashMap<u32, Vec<u8>>,
     #[cfg(feature = "mods")]
     pub(super) consumed_uses: std::collections::HashMap<u32, u64>,
     #[cfg(feature = "mods")]
@@ -1899,6 +1905,7 @@ impl Game<'_> {
                 | Output::EntityClass { .. }
                 | Output::EntityClassRemoved { .. }
                 | Output::RegistryEditsChanged
+                | Output::WearablesCleared { .. }
                 | Output::Spawn { .. }) => {
                     self.route_server_output(host.as_deref_mut(), server);
                     continue;

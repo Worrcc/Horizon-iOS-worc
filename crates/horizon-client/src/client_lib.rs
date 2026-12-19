@@ -95,6 +95,7 @@ pub mod mod_content;
 mod mod_content_biome_tests;
 #[cfg(feature = "mods")]
 pub mod mod_players;
+pub mod mod_wearables;
 #[cfg(feature = "mods")]
 pub mod mod_world;
 pub mod motion;

@@ -580,12 +580,12 @@ A server chat message after vanilla decoration but before it is displayed.
 
 Access: capability `client-chat`.
 
-API level 66, experimental. Requires capability and experimental opt-in `client-chat`. The player's own chat, as the mod: send chat lines and commands with the player's voice and permissions, and decide the messages the player receives after the API-55 filters (capability `chat`) have run. Runs in the player's game only; it never touches the secure-chat signing chain or the session: sent lines are signed exactly as if the player had typed them, and `mark-processed` still runs for a line this mod hides. On apply, sends are dropped while Chat Delay is on or the Chat option hides them; a command is sent unsigned only after the server's command tree accepts it with no message arguments and no restricted node.
+API level 66, experimental. Requires capability and experimental opt-in `client-chat`. The player's own chat, as the mod: send chat lines and commands with the player's voice and permissions, and decide the messages the player receives after the API-55 filters (capability `chat`) have run. Runs in the player's game only; it never touches the secure-chat signing chain or the session: sent lines are signed exactly as if the player had typed them, and `mark-processed` still runs for a line this mod hides.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
-| `send` | `func(text: string) -> result<_, string>` | Sends `text` as the player's own chat line, as if they had typed it: trimmed and cut to the 256 UTF-16 units the packet holds, then signed with the chat session. Refused (an `Err`, nothing is sent) when it is empty, over 256 UTF-16 units, or the mod is over its rate: at most 4 messages per second with a burst of 8 (one second's credit to start, refilled at 4 per second up to 8 while the mod is idle). On apply, dropped without a packet while Chat Delay is on or the Chat option hides chat. |
-| `send-command` | `func(line: string) -> result<_, string>` | Sends `line` as a command with the player's permissions, without its slash: a leading `/` is refused, and so is an empty or over-256-UTF-16-unit line. The game runs it even when a client mod owns the name (the mod asked for this deliberately). At most 1 command per second with a burst of 8, on the same refill terms as `send`. On apply, dropped without a packet while Chat Delay is on or the Chat option hides commands, before the server's command tree arrives, or unless a fully valid unsigned parse has no message arguments and no restricted node. |
+| `send` | `func(text: string) -> result<_, string>` | Sends `text` as the player's own chat line, as if they had typed it: trimmed and cut to the 256 UTF-16 units the packet holds, then signed with the chat session. Refused (an `Err`, nothing is sent) when it is empty, over 256 UTF-16 units, or the mod is over its rate: at most 4 messages per second with a burst of 8 (one second's credit to start, refilled at 4 per second up to 8 while the mod is idle). |
+| `send-command` | `func(line: string) -> result<_, string>` | Sends `line` as a command with the player's permissions, without its slash: a leading `/` is refused, and so is an empty or over-256-UTF-16-unit line. The game runs it even when a client mod owns the name (the mod asked for this deliberately). At most 1 command per second with a burst of 8, on the same refill terms as `send`. |
 
 ## `client-chat-events`
 
@@ -4294,6 +4294,25 @@ One extra slot's content.
 | `index` | `u32` | Slot index within the kind, 0..slots-1. |
 | `stack` | `option<stack>` | Empty for none; count 0 for an empty stack. |
 
+### record `synced-modifier`
+
+| Field | Type | |
+| --- | --- | --- |
+| `attribute` | `string` |  |
+| `amount` | `f64` |  |
+| `operation` | `string` |  |
+
+### record `synced-slot`
+
+API 85: one extra slot's synced content and the attribute modifiers the host applies for a worn stack (slot group names from the game's item component rules). Modifiers are cleared when the slot empties, the mod stops, traps, or is removed.
+
+| Field | Type | |
+| --- | --- | --- |
+| `kind` | `u32` |  |
+| `index` | `u32` |  |
+| `stack` | `option<stack>` |  |
+| `modifiers` | `list<synced-modifier>` |  |
+
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `register-slot` | `func(kind: slot-kind) -> result<u32, string>` | Register (or update) one of this mod's slot kinds; returns its stable id, 1 and up. Updating a kind that holds any item errors. |
@@ -4301,6 +4320,7 @@ One extra slot's content.
 | `slots` | `func(player: string) -> result<list<slot>, string>` | Every slot of this mod's registered kinds for `player`, kinds by order then name, slots in index order. |
 | `equip` | `func(player: string, kind: string, index: u32, item: string, count: u32) -> result<stack, string>` | Move up to `count` (1..=99) of `item` from the online player's inventory into one empty slot, if the kind's tags accept it. Returns the stored stack. |
 | `unequip` | `func(player: string, kind: string, index: u32, count: u32) -> result<stack, string>` | Move up to `count` (1 and up) from the slot back to the online player's inventory, or drop overflow as the game does. Returns the stack moved. |
+| `synced-slots` | `func(player: string) -> result<list<synced-slot>, string>` | API 85: the player's extra slots as the host shows and syncs them to that player's extra-slot UI (in this game's window, or over the LAN and dedicated client sync protocol), with the kind's display name (`<mod id>:<name>`) and each stack's decoded extra-slot attribute modifiers (what the stack's vanilla attributes add while worn). Refreshes after equip/unequip; modifiers are empty when the slot is empty or the mod stopped. |
 
 ## `client-events`
 

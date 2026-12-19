@@ -885,6 +885,12 @@ pub enum Output {
     },
     /// API 79: runtime registry edits changed (or a mod's edits were removed).
     RegistryEditsChanged,
+    /// API 85: a stopped mod's extra-slot kinds, attributes and synced UI
+    /// entries are gone; stored stacks go back to their players.
+    WearablesCleared {
+        mod_id: String,
+        stacks: Vec<(String, MachineStack)>,
+    },
     /// `entities.spawn`: a content mod's mob to spawn, persistent, with data stored on it.
     Spawn {
         name: String,
@@ -2727,6 +2733,15 @@ impl Mods {
                     shared.save(&dirs);
                 }
                 entry.status = Status::Failed(reason);
+                if let Some(run) = &mut entry.run {
+                    let stacks = wearables_host::clear_on_stop(run.store.data_mut());
+                    if !stacks.is_empty() {
+                        self.out.push(Output::WearablesCleared {
+                            mod_id: mod_id.clone(),
+                            stacks,
+                        });
+                    }
+                }
                 entry.run = None;
                 self.generation += 1;
                 // API 79: a stopped mod's runtime registry edits go with it.

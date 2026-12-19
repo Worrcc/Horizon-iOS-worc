@@ -2253,12 +2253,32 @@ inventory (normal merge or overflow drops), preserving components. Failed
 calls change nothing; 64 calls per mod per tick are allowed. Slot state persists
 per mod in its data directory across reloads and restarts, saved atomically.
 
+API 85 adds `synced-slots(player)` to the same additive `wearables` interface
+(level 85, still capability `wearables`): each slot comes back with its
+mod-qualified display name (`<mod id>:<kind>`), stored stack and the decoded
+`minecraft:attribute_modifiers` of the worn stack. The host merges all running
+wearables mods into the per-player `wearables_sync::WearablesSync` snapshot,
+saves it per player across reloads, and sends it to Horizon clients over the
+`horizon:wearables` custom payload channel whenever it changes. The inventory
+screen draws those slots beside the vanilla panel; a local host window's clicks
+take a worn stack to the cursor or put the carried stack into an empty slot
+through the kind's item-tag check. Extra-slot attribute modifiers are applied
+to the player's attribute map and rebuilt from the current sync on every
+equipment refresh, so unequipping, a slot kind removal, a mod stop or trap
+clears both the modifiers and the synced UI entries (stored stacks return to
+their players on stop). Remote clients receive and draw the synced slots and
+their modifiers; slot-editing clicks stay with the host window's authoritative
+player.
+
 `fixtures/ports/wearables` and `crates/horizon-mods/tests/wearables.rs` verify
 transfers, tag refusal, component preservation, count splitting, reload
-persistence, trap output discard and mod isolation, missing capability refusal
-and coexistence with a legacy server component. Extra-slot UI, client sync and
-attribute cleanup remain out of scope; vanilla `players.equipment` still reads
-vanilla armor and hands only.
+persistence, trap output discard and mod isolation, missing capability refusal,
+coexistence with a legacy server component, synced slots with decoded
+attributes, protocol round-trip and limits, stop cleanup returning items, and
+the host UI put/take actions. `crates/horizon-client/src/mod_wearables.rs`
+tests the client payload/layout/hit model and client-side rejection of
+attribute-bearing empty slots. Vanilla `players.equipment` still reads vanilla
+armor and hands only.
 
 ### API level 81: shared messaging negotiation, raw payloads and action cancellation
 
