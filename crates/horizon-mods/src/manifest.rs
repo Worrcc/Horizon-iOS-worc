@@ -1018,6 +1018,47 @@ experimental = ["ui", "recipes"]
     }
 
     #[test]
+    fn client_audio_fx_symbols_each_require_their_manifest_capability() {
+        // Client mods with neither capability: world, atmosphere and audio-mix
+        // imports are each refused with the capability named.
+        let client = Manifest::parse(
+            "id = \"bare\"\nname = \"Bare\"\nversion = \"1\"\napi = \"0.1\"\nside = \"client\"\n",
+        )
+        .unwrap();
+        for (import, cap) in [
+            ("horizon:mods/world@0.1.0", "world"),
+            ("horizon:mods/atmosphere@0.1.0", "atmosphere"),
+            ("horizon:mods/audio-mix@0.1.0", "game-read"),
+        ] {
+            let err = client.check_imports([import]).unwrap_err();
+            assert!(
+                err.contains(&format!("uses capability {cap}, missing from horizon-mod.toml")),
+                "{import}: {err}"
+            );
+        }
+        // A server mod declaring `world` may import the world interface but
+        // has no client atmosphere or audio-mix.
+        let server = Manifest::parse(
+            "id = \"s\"\nname = \"S\"\nversion = \"0.1.0\"\napi = \"0.3\"\nside = \"server\"\n\
+             capabilities = [\"world\"]\nexperimental = [\"world\"]\n",
+        )
+        .unwrap();
+        assert!(
+            server
+                .check_code_imports(
+                    ["horizon:mods/world@0.1.0"],
+                    &[
+                        "world.play-sound".into(),
+                        "world.spawn-particles".into(),
+                    ]
+                )
+                .is_ok()
+        );
+        assert!(server.check_imports(["horizon:mods/atmosphere@0.1.0"]).is_err());
+        assert!(server.check_imports(["horizon:mods/audio-mix@0.1.0"]).is_err());
+    }
+
+    #[test]
     fn audio_mix_requires_game_read_capability() {
         let manifest = Manifest::parse(
             r#"

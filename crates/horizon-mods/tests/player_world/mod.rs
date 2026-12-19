@@ -1,6 +1,7 @@
 use super::*;
 use horizon_mods::{
-    ActiveEffect, BlastKind, BlockChangePos, EntityResources, EntitySound, ItemFilter, PlayerDeath,
+    ActiveEffect, BlastKind, BlockChangePos, EntityPoint, EntityResources, EntitySound, ItemFilter,
+    PlayerDeath,
     PlayerInventories, PlayerPoint, PlayerRespawn, PlayerVitals, WorldPoint, WorldView,
 };
 use std::sync::{Arc, Mutex};
@@ -297,6 +298,155 @@ fn api31_budgets_are_per_tick_and_reset_when_the_tick_advances() {
         assert_eq!(count(|o| matches!(o, Output::SpawnParticles { .. })), 16);
     }
     assert_eq!(calls.lock().unwrap().len(), 128);
+}
+
+#[test]
+fn api15_world_play_sound_queues_at_the_point_and_refuses_invalid_input() {
+    let (mut m, p, _) = setup();
+    let out = command(&mut m, &p, "sound");
+    assert_eq!(
+        out,
+        [
+            Output::PlaySound {
+                dimension: "minecraft:overworld".into(),
+                at: EntityPoint {
+                    x: 1.25,
+                    y: 64.0,
+                    z: -2.5
+                },
+                sound: EntitySound {
+                    name: "minecraft:entity.experience_orb.pickup".into(),
+                    volume: 1.5,
+                    pitch: 0.75
+                }
+            },
+            Output::Reply {
+                player: "alice".into(),
+                text: "pw31 checked".into(),
+                error: false
+            }
+        ]
+    );
+}
+
+#[test]
+fn world_audio_fx_traps_discard_queued_sound_and_particles_and_stop_only_that_mod() {
+    for (mode, marker, queued_particles) in [
+        ("sound_trap", "discard trapped world sound output", false),
+        ("particles_trap", "discard trapped world particles output", true),
+    ] {
+        let (mut m, p, _) = setup();
+        assert!(m.server_command(&p, &format!("pw31 {mode}")));
+        let out = m.drain();
+        assert!(
+            out.iter().any(|o| matches!(o, Output::Stopped { name, .. } if name == "API20 Server")),
+            "{mode}: {out:?}"
+        );
+        assert!(
+            !out.iter()
+                .any(|o| matches!(o, Output::Tell { text, .. } if text == marker)),
+            "{mode}: trapped output must be discarded: {out:?}"
+        );
+        if queued_particles {
+            assert!(
+                !out.iter().any(|o| matches!(o, Output::SpawnParticles { .. })),
+                "{mode}: {out:?}"
+            );
+        } else {
+            assert!(
+                !out.iter().any(|o| matches!(o, Output::PlaySound { .. })),
+                "{mode}: {out:?}"
+            );
+        }
+        assert!(matches!(m.entries()[0].status, Status::Failed(_)), "{mode}");
+        // The runtime is not wedged after the trap: a new tick drains nothing new.
+        m.set_snapshot(snapshot(2));
+        let out = m.drain();
+        assert!(
+            !out.iter().any(|o| matches!(
+                o,
+                Output::PlaySound { .. } | Output::SpawnParticles { .. } | Output::Tell { .. }
+            )),
+            "{mode}: {out:?}"
+        );
+        // Another, independent mod loaded beside the trapped one keeps running and
+        // answering commands in the same tick.
+        let pair_dir = std::env::temp_dir().join(format!(
+            "horizon-world-fx-trap-{}-{mode}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&pair_dir);
+        std::fs::create_dir_all(&pair_dir).unwrap();
+        std::fs::copy(
+            mods_dir().join("horizon_mods_test_api20_server_guest.hmod"),
+            pair_dir.join("a_trap.hmod"),
+        )
+        .unwrap();
+        std::fs::copy(
+            mods_dir().join("phase_c_demo.hmod"),
+            pair_dir.join("b_other.hmod"),
+        )
+        .unwrap();
+        let mut pair = Mods::load_for(
+            Runs::Server,
+            &[pair_dir.join("a_trap.hmod"), pair_dir.join("b_other.hmod")],
+            |_| true,
+            |_| false,
+        );
+        pair.set_snapshot(snapshot(1));
+        pair.lend_world(Box::new(View));
+        pair.drain();
+        assert!(pair.server_command(&p, &format!("pw31 {mode}")));
+        let out = pair.drain();
+        assert!(matches!(pair.entries()[0].status, Status::Failed(_)), "{mode}");
+        assert_eq!(pair.entries()[1].status, Status::Running, "{mode}: {out:?}");
+        assert!(pair.server_command(&p, "pcd vitals"), "{mode}");
+        let out = pair.drain();
+        assert!(
+            out.iter().any(|o| matches!(o, Output::Reply { text, error: false, .. }
+                if text.starts_with("food 17 (sat 3.5), level 4"))),
+            "{mode}: the other mod keeps answering: {out:?}"
+        );
+        let _ = std::fs::remove_dir_all(&pair_dir);
+    }
+}
+
+#[test]
+fn world_audio_fx_requires_world_capability_and_old_mods_load() {
+    let package =
+        Package::read(&mods_dir().join("horizon_mods_test_api20_server_guest.hmod")).unwrap();
+    let manifest = r#"
+id = "test_api20_server_no_world"
+name = "API20 Server without world"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "container", "channel", "energy", "lookup", "attachments", "net", "worldgen", "bossbars", "scoreboard", "teams", "advancements", "registries-read"]
+experimental = ["players", "container", "channel", "energy", "lookup", "attachments", "net", "worldgen", "bossbars", "scoreboard", "teams", "advancements", "registries-read"]
+"#;
+    let dir = std::env::temp_dir().join(format!("horizon-world-cap-denied-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let denied = dir.join("denied.hmod");
+    std::fs::write(
+        &denied,
+        Package::write(manifest, package.wasm.as_ref().unwrap()).unwrap(),
+    )
+    .unwrap();
+    let denied = Mods::load(&[denied], |_| true, |_| false);
+    assert!(
+        matches!(&denied.entries()[0].status, Status::Failed(why) if why.contains("capability world")),
+        "{:?}",
+        denied.entries()[0].status
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    // A mod from before these APIs still instantiates and runs.
+    let mut old = load("coords_hud.hmod");
+    assert_eq!(old.entries()[0].status, Status::Running);
+    old.set_snapshot(player());
+    assert!(old.command("where"));
+    old.drain();
+    assert_eq!(old.entries()[0].status, Status::Running);
 }
 
 #[test]

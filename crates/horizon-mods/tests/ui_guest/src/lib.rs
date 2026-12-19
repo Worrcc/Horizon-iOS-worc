@@ -152,6 +152,7 @@ impl Mod for Guest {
             "atmo_sky",
             "atmo_post",
             "atmo_post_trap",
+            "atmo_effect_trap",
             "zoom",
             "minimap",
             "far_terrain",
@@ -768,6 +769,16 @@ impl Mod for Guest {
                     let id = target.parse().unwrap_or(u32::MAX);
                     atmosphere::set_post_keys(id, &keys)?;
                 }
+            }
+            "atmo_effect_trap" => {
+                use horizon_mod_sdk::atmosphere_fx::{constant, effect, emitter, fade, particle};
+                let mut p = particle("minecraft:end_rod");
+                p.size = fade(constant(0.2), 0.2, 0.2);
+                let mut e = emitter(10.0);
+                e.max = 32;
+                atmosphere::define_effect(&effect(e, p))?;
+                chat::show("discard trapped effect output");
+                panic!("effect trap");
             }
             "atmo_post_trap" => {
                 use horizon_mod_sdk::atmosphere_post::key;

@@ -401,6 +401,50 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
 }
 
 #[test]
+fn client_audio_fx_catalog_is_supported_with_renderer_mixer_and_behavioural_coverage() {
+    let c = catalog();
+    let row = c
+        .rows
+        .iter()
+        .find(|r| r.id == "client-audio-fx")
+        .unwrap();
+    assert_eq!(row.api_floor, 84);
+    assert_eq!(row.status, "supported");
+    assert_eq!(row.test.state, "verified");
+    assert!(row.residual.is_empty());
+    for symbol in [
+        "world.play-sound",
+        "world.spawn-particles",
+        "atmosphere.define-effect",
+        "audio-mix.current",
+        "client-fx.register-particle",
+        "client-fx.register-particle-renderer",
+        "client-fx.spawn-particle",
+        "client-fx.register-sound",
+        "client-fx.play-sound",
+        "client-fx.set-ambient",
+        "client-fx.set-mixer",
+    ] {
+        assert!(row.symbols.iter().any(|s| s == symbol), "{symbol}");
+    }
+    for needle in [
+        "world_audio_fx_traps_discard_queued_sound_and_particles_and_stop_only_that_mod",
+        "world_audio_fx_requires_world_capability_and_old_mods_load",
+        "api33_effect_trap_discards_it_capability_is_denied_and_old_mods_load",
+        "an_old_client_mod_still_instantiates_without_client_fx",
+        "client_fx_requires_the_capability_in_the_manifest",
+        "client_fx_trap_discards_queued_work_and_stops_only_its_mod",
+        "a_registered_renderer_spawns_with_its_validated_style",
+        "mixer_gains_are_bounded_unique_and_replace_atomically",
+    ] {
+        assert!(
+            row.test.refs.iter().any(|r| r.contains(needle)),
+            "{needle} missing from client-audio-fx test refs"
+        );
+    }
+}
+
+#[test]
 
 fn server_state_world_keeps_legacy_shape_and_has_no_boss_bar_subscription() {
     let mut resolve = Resolve::default();

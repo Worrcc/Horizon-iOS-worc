@@ -131,6 +131,24 @@ pub fn run(player: &Player, mode: &str) -> Result<Option<String>, String> {
             world::explode(dim, p(0.0, 64.0, 0.0), 3.0, true, BlastKind::Tnt)?;
             world::make_block_fall(dim, sand, "minecraft:sand", p(0.0, 0.4, 0.0), true)?;
         }
+        "sound" => {
+            world::play_sound(dim, p(1.25, 64.0, -2.5), sound, 1.5, 0.75)?;
+            assert!(world::play_sound("x:none", p(0.0, 64.0, 0.0), sound, 1.0, 1.0).is_err());
+            assert!(world::play_sound(dim, p(f64::NAN, 0.0, 0.0), sound, 1.0, 1.0).is_err());
+            assert!(world::play_sound(dim, p(0.0, 64.0, 0.0), "minecraft:nope", 1.0, 1.0).is_err());
+            assert!(world::play_sound(dim, p(0.0, 64.0, 0.0), sound, -1.0, 1.0).is_err());
+            assert!(world::play_sound(dim, p(0.0, 64.0, 0.0), sound, 1.0, f32::NAN).is_err());
+        }
+        "sound_trap" => {
+            world::play_sound(dim, p(2.0, 65.0, 2.0), sound, 1.0, 1.0)?;
+            players::tell(id, "discard trapped world sound output");
+            panic!("pw31 sound trap");
+        }
+        "particles_trap" => {
+            world::spawn_particles(dim, &burst("minecraft:flame", 4))?;
+            players::tell(id, "discard trapped world particles output");
+            panic!("pw31 particles trap");
+        }
         "caps" => {
             for _ in 0..64 {
                 players::set_health(id, 10.0)?;

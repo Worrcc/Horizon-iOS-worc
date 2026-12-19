@@ -347,15 +347,26 @@
   {
    "id": "client-audio-fx",
    "group": "client",
-   "family": "Audio, particles, and atmosphere",
+   "family": "Audio, particles, atmosphere, particle renderers and audio mixers",
    "java": [
-    "Loader sound/particle registrations"
+    "Loader sound/particle registrations",
+    "Loader particle provider registration",
+    "Loader sound event registration",
+    "SoundInstance ambient loops",
+    "SoundSource category volumes"
    ],
    "symbols": [
     "world.play-sound",
     "world.spawn-particles",
     "atmosphere.define-effect",
-    "audio-mix.current"
+    "audio-mix.current",
+    "client-fx.register-particle",
+    "client-fx.register-particle-renderer",
+    "client-fx.spawn-particle",
+    "client-fx.register-sound",
+    "client-fx.play-sound",
+    "client-fx.set-ambient",
+    "client-fx.set-mixer"
    ],
    "side": "both",
    "phase": "actions",
@@ -365,30 +376,48 @@
    "gates": [
     "world",
     "atmosphere",
-    "game-read"
+    "game-read",
+    "client-fx"
    ],
-   "api_floor": 75,
-   "status": "partial",
-   "limitations": "Mod-owned sound events and particle sprite sets are played by the host audio and particle engines; audio-mix.current only reads local options. Mods cannot define mixer controls or particle update/render behavior.",
-   "residual": "A mod-defined particle renderer and general audio-mixer controls remain unavailable; the current API schedules sounds and sprite particles through the built-in engines.",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "crates/horizon-mods/tests/fixture_client.rs",
+   "api_floor": 84,
+   "status": "supported",
+   "limitations": "World-side world.play-sound and world.spawn-particles schedule sounds and vanilla sprite particles in a loaded dimension with bounded finite inputs and per-mod tick budgets; atmosphere.define-effect defines a mod-scoped particle effect over a loaded sprite set of the mod's own content (rate, max, size curves, capped and registered per mod). audio-mix.current reads the client's current master/music/sound/ambient/weather options (none on a server). API 84 adds experimental client capability client-fx for mod-owned particle kinds and sounds, host-owned particle renderers (bounded velocity, gravity, friction, lifetime, size/alpha curves, animation and full-bright light applied by the game's engine with no guest code per particle), one looping ambient layer per mod, and per-category mixer gains 0..2 over the player's volume options (first running mod in load order wins; an empty list clears). No gameplay effects, no sound files the mod does not pack, no custom shaders or engine code.",
+   "residual": "",
+   "contract": "docs/api/mods-reference.md#client-fx",
+   "fixture": "fixtures/ports/client-fx66",
    "test": {
     "state": "verified",
     "refs": [
      "crates/horizon-mods/src/runtime.rs::api15_sound_checks_registry_dimension_and_finite_values",
+     "crates/horizon-mods/tests/player_world/mod.rs::api15_world_play_sound_queues_at_the_point_and_refuses_invalid_input",
      "crates/horizon-mods/tests/player_world/mod.rs::api31_queue_has_the_exact_outputs",
+     "crates/horizon-mods/tests/player_world/mod.rs::world_audio_fx_traps_discard_queued_sound_and_particles_and_stop_only_that_mod",
+     "crates/horizon-mods/tests/player_world/mod.rs::world_audio_fx_requires_world_capability_and_old_mods_load",
      "crates/horizon-mods/tests/sandbox.rs::api33_atmosphere_effects_need_a_loaded_sprite_set_of_the_mods_own_and_are_capped",
+     "crates/horizon-mods/tests/sandbox.rs::api33_effect_trap_discards_it_capability_is_denied_and_old_mods_load",
+     "crates/horizon-mods/src/runtime/audio_host.rs::audio_mix_current_mirrors_the_snapshot_on_the_client_only",
+     "crates/horizon-mods/src/runtime/audio_host.rs::pre_audio_mix_components_still_link_and_current_is_additive",
      "crates/horizon-mods/tests/fixture_client.rs::audio_mix_mirrors_options",
      "crates/horizon-mods/tests/fixture_client.rs::audio_query_trap_stops_mod_and_discards_outputs",
      "crates/horizon-mods/tests/fixture_client.rs::client_fx_actions_reach_the_host_particle_and_audio_engines",
+     "crates/horizon-mods/tests/fixture_client.rs::client_fx_mixer_can_be_cleared_to_neutral_gains",
+     "crates/horizon-mods/tests/fixture_client.rs::client_fx_requires_the_capability_in_the_manifest",
      "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
      "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx",
      "crates/horizon-mods/src/manifest.rs::audio_mix_requires_game_read_capability",
+     "crates/horizon-mods/src/manifest.rs::client_audio_fx_symbols_each_require_their_manifest_capability",
      "crates/horizon-mods/src/manifest.rs::client_fx_is_an_experimental_client_capability",
      "crates/horizon-mods/src/runtime.rs::api74_pre_audio_browser_mod_still_links",
-     "crates/horizon-mods/tests/gap_world.rs::a_trap_stops_the_mod_and_discards_its_pending_output",
-     "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_traps_and_fuel_overruns_are_isolated_and_discard_output"
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_kind_spawns_the_mods_own_sprite_set",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_renderer_spawns_with_its_validated_style",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::spawn_checks_the_name_ranges_and_budget_without_queuing",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::sounds_play_where_asked_and_among_the_loaded_events",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::ambient_loops_a_registered_sound_and_none_stops_it",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::mixer_gains_are_bounded_unique_and_replace_atomically",
+     "crates/horizon-mods/src/runtime/client_fx_host.rs::a_title_screen_or_a_server_has_nothing_to_draw_or_mix",
+     "crates/horizon-mods/src/api_level.rs::api84_client_fx_renderer_and_mixer_have_an_additive_level",
+     "crates/horizon-client-render/src/particles.rs::mod_renderer_style_overrides_pack_behaviour_and_sets_light",
+     "crates/horizon-client-render/src/audio.rs::mod_mixer_multiplies_player_volumes_and_neutral_restores_them"
     ]
    }
   },
