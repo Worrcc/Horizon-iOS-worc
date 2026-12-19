@@ -1,5 +1,5 @@
 [[step]]
-expect.commands = ["client_context", "client_button", "client_remove", "client_poll"]
+expect.commands = ["client_context", "client_button", "client_remove", "client_poll", "client_focus", "client_focus_trap"]
 
 [[step]]
 command = "client_context"

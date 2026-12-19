@@ -288,7 +288,9 @@ interface client-chat-events {
 
 /// API level 66, experimental. Requires capability and experimental opt-in
 /// `client-hud`. Layers of shapes the mod keeps on the game's heads-up
-/// display, drawn by the game's own HUD renderer in six stages. The mod
+/// display, drawn by the game's own HUD renderer at six fixed insertion
+/// points. Arbitrary engine stages, world-space drawing and camera render
+/// passes are not exposed. The mod
 /// subscribes to the stages it wants `client-hud-events.frame` for and
 /// stores shapes per stage and layer; the game draws every stage's layers,
 /// each layer in layer order and each mod's in load order, clipped to the
@@ -296,13 +298,13 @@ interface client-chat-events {
 /// it, and `hud`'s and `render`'s drawings continue unchanged. Runs in the
 /// player's game only, and the hooks fire while a world is open.
 interface client-hud {
-    /// Where in the frame's draw order the game puts the mod's layers. All
-    /// stages draw in the HUD pass, so every layer sits over the 3D world:
-    /// `under-world` first, at the bottom of the pass, `world` after it
-    /// (over the scene, under everything vanilla draws), `under-hud` under
-    /// the vanilla HUD elements, `hud` over them (under chat and open
-    /// screens), `screen` over whatever screen is open, `overlay` over the
-    /// toasts. The HUD's visibility (F1) hides `under-hud` and `hud`; the
+    /// Where in the frame's draw order the game puts the mod's layers. These
+    /// are fixed GUI insertion points, not arbitrary engine render stages.
+    /// All stages draw in the HUD pass over the 3D world: `under-world` and
+    /// `world` draw before vanilla HUD elements, `under-hud` and `hud` bracket
+    /// the main HUD, `screen` draws over the screen and `overlay` over toasts.
+    /// World-space drawing and camera render passes are not exposed. The HUD's
+    /// visibility (F1) hides `under-hud` and `hud`; the
     /// other stages draw whatever it says. The same enum as
     /// `client-hud-events`'s, repeated so importing this interface never
     /// makes a mod export `client-hud-events` and exporting it never makes
@@ -677,6 +679,10 @@ interface container-server-clicks {
 interface input {
     use render.{corner};
     use game.{item-info};
+    /// API level 77: whether gameplay currently receives input. False while a
+    /// screen, title, sign editor or book has focus; touch/controller key
+    /// events are routed only while true.
+    focused: func() -> bool;
     /// API level 27: assistance for controller and touch look.
     record aim-assist {
         /// Entity ids, "*" (every mob but players) or "#hostile" (monsters); at most 32 entries.

@@ -120,6 +120,7 @@ impl Mod for Guest {
             "incoming_filter",
             "channel28",
             "ui_screen",
+            "ui_trap",
             "chat_open",
             "ui_settings",
             "ui_close",
@@ -412,6 +413,13 @@ impl Mod for Guest {
                 title: "Guest's screen".into(),
                 widgets: widgets(),
             }),
+            "ui_trap" => {
+                ui::open_screen(&Screen {
+                    title: "discard me".into(),
+                    widgets: vec![],
+                });
+                panic!("ui test trap");
+            }
             "chat_open" => chat::open(args),
             "ui_settings" => ui::set_settings(&widgets()),
             "ui_close" => ui::close_screen(),

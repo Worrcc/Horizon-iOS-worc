@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 76,
+ "reviewed_api_level": 77,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -95,7 +95,8 @@
     "input.register-key",
     "input.poll",
     "input.set-touch-button",
-    "input.set-touch-button-context"
+    "input.set-touch-button-context",
+    "input.focused"
    ],
    "side": "client",
    "phase": "register / poll",
@@ -105,10 +106,10 @@
    "gates": [
     "input"
    ],
-   "api_floor": 25,
+   "api_floor": 77,
    "status": "partial",
-   "limitations": "Use actions, not raw keycodes; controller bindings and touch focus checked separately.",
-   "residual": "Host prerequisite: focus-aware input routing proof on touch and controller.",
+   "limitations": "Use actions, not raw keycodes. `input.focused` reports gameplay focus; host adapters still need an integration test for screen-owned focus.",
+   "residual": "Host routing is guarded by gameplay focus and runtime touch/controller lifecycle is tested; no Game-window integration test yet proves the adapters suppress presses while a screen owns focus.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/client",
    "test": {
@@ -117,7 +118,9 @@
      "crates/horizon-mods/tests/sandbox.rs::input_claims_keys_and_events",
      "crates/horizon-mods/src/runtime.rs::api20_touch_buttons_validate_replace_remove_and_deliver_keys",
      "crates/horizon-mods/src/runtime.rs::api25_context_validation_is_atomic_and_matches_both_conditions",
-     "crates/horizon-mods/tests/fixture_client.rs::touch_controller_focus_context_and_removal"
+     "crates/horizon-mods/tests/fixture_client.rs::touch_controller_focus_context_and_removal",
+     "crates/horizon-mods/tests/fixture_client.rs::input_focus_query_tracks_gameplay_and_discards_trapped_output",
+     "crates/horizon-mods/tests/fixture_client.rs::focus_query_requires_input_capability_and_old_mod_still_loads"
     ]
    }
   },
@@ -148,14 +151,18 @@
    "api_floor": 18,
    "status": "partial",
    "limitations": "Mod-owned screens and settings; not generic edits to vanilla screens.",
-   "residual": "Out of scope: arbitrary vanilla screen mutation.",
+   "residual": "No capability-gated API exposes a shared, bounded model for observing or mutating vanilla screens; only mod-owned screens, settings pages and canvas screens are supported.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
     "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::ui_screens_settings_and_events",
-     "crates/horizon-mods/tests/sandbox.rs::canvas_screen_events_and_scenarios"
+     "crates/horizon-mods/tests/sandbox.rs::canvas_screen_events_and_scenarios",
+     "crates/horizon-mods/tests/sandbox.rs::ui_screen_outputs_are_discarded_on_trap",
+     "crates/horizon-mods/tests/sandbox.rs::canvas_screens_require_ui_and_render",
+     "crates/horizon-mods/tests/sandbox.rs::legacy_ui_events_still_work",
+     "crates/horizon-mods/tests/sandbox.rs::missing_ui_events_are_optional"
     ]
    }
   },
@@ -187,13 +194,15 @@
    ],
    "api_floor": 73,
    "status": "partial",
-   "limitations": "Server veto callback and client veto are covered independently; server click routing is not covered end to end.",
-   "residual": "LAN ContainerClick integration must assert the inventory/container is unchanged and the authoritative menu is resent.",
+   "limitations": "Server veto callback and client veto are covered independently; LAN click state and resend are not behaviorally asserted end to end.",
+   "residual": "Add a LAN ContainerClick behavioral test proving a veto leaves inventory and container contents unchanged and resends the authoritative menu.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
-    "state": "unverified",
-    "refs": []
+    "state": "partial",
+    "refs": [
+     "crates/horizon-mods/tests/sandbox.rs::server_container_veto_refuses_and_old_mods_click"
+    ]
    }
   },
   {
@@ -259,8 +268,8 @@
    ],
    "api_floor": 66,
    "status": "partial",
-   "limitations": "Overlay primitives and vanilla HUD bounds; not arbitrary render stages.",
-   "residual": "Out of scope: arbitrary render stages.",
+   "limitations": "HUD shape overlays are limited to six fixed insertion points; world and camera render passes are not exposed.",
+   "residual": "Fixed HUD insertion points only: mods cannot register render callbacks at arbitrary engine stages or draw in world/camera passes.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/client-hud",
    "test": {
@@ -304,7 +313,7 @@
    "api_floor": 54,
    "status": "partial",
    "limitations": "Host hooks accept block entity model and animation bindings, plus post profiles; renderer output is not covered by these tests. No renderer replacement or shader-pack compatibility. Device performance, including iPhone performance, is unmeasured.",
-   "residual": "Renderer output is not covered by the cited host behavior tests.",
+   "residual": "The host behavior tests verify model/animation bindings and post-profile sampling, but do not verify that the client renderer consumes those outputs.",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
@@ -341,8 +350,8 @@
    ],
    "api_floor": 75,
    "status": "partial",
-   "limitations": "Reads the local Music & Sound options and supports existing sound/particle actions and scoped effects; no audio mixer or custom particle renderer.",
-   "residual": "Host prerequisite: audio mixer, custom particle renderer.",
+   "limitations": "Mod-owned sound events and particle sprite sets are played by the host audio and particle engines; audio-mix.current only reads local options. Mods cannot define mixer controls or particle update/render behavior.",
+   "residual": "A mod-defined particle renderer and general audio-mixer controls remain unavailable; the current API schedules sounds and sprite particles through the built-in engines.",
    "contract": "docs/api/mods-reference.md",
    "fixture": "crates/horizon-mods/tests/fixture_client.rs",
    "test": {
@@ -353,7 +362,11 @@
      "crates/horizon-mods/tests/sandbox.rs::api33_atmosphere_effects_need_a_loaded_sprite_set_of_the_mods_own_and_are_capped",
      "crates/horizon-mods/tests/fixture_client.rs::audio_mix_mirrors_options",
      "crates/horizon-mods/tests/fixture_client.rs::audio_query_trap_stops_mod_and_discards_outputs",
+     "crates/horizon-mods/tests/fixture_client.rs::client_fx_actions_reach_the_host_particle_and_audio_engines",
+     "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
+     "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx",
      "crates/horizon-mods/src/manifest.rs::audio_mix_requires_game_read_capability",
+     "crates/horizon-mods/src/manifest.rs::client_fx_is_an_experimental_client_capability",
      "crates/horizon-mods/src/runtime.rs::api74_pre_audio_browser_mod_still_links",
      "crates/horizon-mods/tests/gap_world.rs::a_trap_stops_the_mod_and_discards_its_pending_output",
      "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_traps_and_fuel_overruns_are_isolated_and_discard_output"
@@ -1477,7 +1490,10 @@
      "crates/horizon-mods/src/runtime/client_fx_host.rs::ambient_loops_a_registered_sound_and_none_stops_it",
      "crates/horizon-mods/src/runtime/client_fx_host.rs::a_title_screen_or_a_server_has_nothing_to_draw_or_mix",
      "crates/horizon-mods/src/api_level.rs::api76_client_fx_has_an_additive_level",
-     "crates/horizon-mods/src/manifest.rs::client_fx_is_an_experimental_client_capability"
+     "crates/horizon-mods/src/manifest.rs::client_fx_is_an_experimental_client_capability",
+     "crates/horizon-mods/tests/fixture_client.rs::client_fx_actions_reach_the_host_particle_and_audio_engines",
+     "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
+     "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx"
     ]
    }
   }

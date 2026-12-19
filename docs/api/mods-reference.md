@@ -549,11 +549,11 @@ A chat line the player is about to see, after the API-55 filters and earlier mod
 
 Access: capability `client-hud`.
 
-API level 66, experimental. Requires capability and experimental opt-in `client-hud`. Layers of shapes the mod keeps on the game's heads-up display, drawn by the game's own HUD renderer in six stages. The mod subscribes to the stages it wants `client-hud-events.frame` for and stores shapes per stage and layer; the game draws every stage's layers, each layer in layer order and each mod's in load order, clipped to the GUI rect. Vanilla's HUD stays in control: nothing here replaces or hides it, and `hud`'s and `render`'s drawings continue unchanged. Runs in the player's game only, and the hooks fire while a world is open.
+API level 66, experimental. Requires capability and experimental opt-in `client-hud`. Layers of shapes the mod keeps on the game's heads-up display, drawn by the game's own HUD renderer at six fixed insertion points. Arbitrary engine stages, world-space drawing and camera render passes are not exposed. The mod subscribes to the stages it wants `client-hud-events.frame` for and stores shapes per stage and layer; the game draws every stage's layers, each layer in layer order and each mod's in load order, clipped to the GUI rect. Vanilla's HUD stays in control: nothing here replaces or hides it, and `hud`'s and `render`'s drawings continue unchanged. Runs in the player's game only, and the hooks fire while a world is open.
 
 ### enum `stage`
 
-Where in the frame's draw order the game puts the mod's layers. All stages draw in the HUD pass, so every layer sits over the 3D world: `under-world` first, at the bottom of the pass, `world` after it (over the scene, under everything vanilla draws), `under-hud` under the vanilla HUD elements, `hud` over them (under chat and open screens), `screen` over whatever screen is open, `overlay` over the toasts. The HUD's visibility (F1) hides `under-hud` and `hud`; the other stages draw whatever it says. The same enum as `client-hud-events`'s, repeated so importing this interface never makes a mod export `client-hud-events` and exporting it never makes one import `client-hud`.
+Where in the frame's draw order the game puts the mod's layers. These are fixed GUI insertion points, not arbitrary engine render stages. All stages draw in the HUD pass over the 3D world: `under-world` and `world` draw before vanilla HUD elements, `under-hud` and `hud` bracket the main HUD, `screen` draws over the screen and `overlay` over toasts. World-space drawing and camera render passes are not exposed. The HUD's visibility (F1) hides `under-hud` and `hud`; the other stages draw whatever it says. The same enum as `client-hud-events`'s, repeated so importing this interface never makes a mod export `client-hud-events` and exporting it never makes one import `client-hud`.
 
 | Case | |
 | --- | --- |
@@ -1185,6 +1185,7 @@ A mapping as the player has bound it.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
+| `focused` | `func() -> bool` | API level 77: whether gameplay currently receives input. False while a screen, title, sign editor or book has focus; touch/controller key events are routed only while true. |
 | `set-aim-assist` | `func(config: option<aim-assist>) -> result<_, string>` | API level 27: replaces this mod's aim assist; none turns it off. Several mods: each field takes its weakest value (enabled only if every mod that set it enabled it). Targets must match every mod's list. Errors leave the previous config intact. |
 | `look-device` | `func() -> look-device-kind` | API level 27: the device that turned the view last frame, so a settings page can show the right preview text. Defaults to mouse; unchanged until another look movement. |
 | `set-touch-button` | `func(name: string, button: option<touch-button>) -> result<_, string>` | API level 20: set/remove a button for a registered key (at most four per mod). A finger sends key-down/key-up and consumes the touch. Clamped fully on screen, including the small button's outer selection ring. Hit area at least 24x24, centred. Game-mode slot artwork, or a plain plate under 20 px; lit adds a gold frame. Player touch-layout overrides win over the anchor/offset. Removing an explicit button restores the key's automatic button. |

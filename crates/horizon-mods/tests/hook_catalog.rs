@@ -290,12 +290,13 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 76);
-    assert_eq!(LEVEL, 76, "API level moved: review the next batch's catalog scope");
+    assert_eq!(c.reviewed_api_level, 77);
+    assert_eq!(LEVEL, 77, "API level moved: review the next batch's catalog scope");
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
     assert_eq!(level_of("browser-ext.set-layout"), Some(72));
     assert_eq!(level_of("container-server-clicks.veto"), Some(73));
     assert_eq!(level_of("client-fx.spawn-particle"), Some(76));
+    assert_eq!(level_of("input.focused"), Some(77));
     let fx = c.rows.iter().find(|r| r.id == "client-fx").unwrap();
     assert_eq!(fx.api_floor, 76);
     assert_eq!(fx.status, "partial");
@@ -303,7 +304,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     assert_eq!(render.api_floor, 54);
     assert_eq!(render.status, "partial");
     assert!(render.limitations.contains("renderer output is not covered"));
-    assert!(render.residual.contains("Renderer output is not covered"));
+    assert!(render.residual.contains("do not verify that the client renderer consumes those outputs"));
     for (id, level) in [
         ("shared-transfer", 61),
         ("shared-fluids", 62),
@@ -451,8 +452,9 @@ fn server_container_veto_stays_partial_without_game_path_coverage() {
     let c = catalog();
     let row = c.rows.iter().find(|r| r.id == "client-containers").unwrap();
     assert_eq!(row.status, "partial");
-    assert_eq!(row.test.state, "unverified");
-    assert!(row.residual.contains("LAN ContainerClick"));
+    assert_eq!(row.test.state, "partial");
+    assert!(row.test.refs.iter().any(|r| r == "crates/horizon-mods/tests/sandbox.rs::server_container_veto_refuses_and_old_mods_click"));
+    assert!(row.residual.contains("LAN ContainerClick behavioral test"));
 }
 
 

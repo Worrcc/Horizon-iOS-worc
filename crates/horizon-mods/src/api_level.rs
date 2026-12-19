@@ -8,7 +8,7 @@
 
 /// The newest level this Horizon serves.
 
-pub const LEVEL: u32 = 76;
+pub const LEVEL: u32 = 77;
 
 
 /// Every function the game offers mods, as `interface.function`, with its
@@ -16,7 +16,7 @@ pub const LEVEL: u32 = 76;
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
 
-pub const FUNCTIONS: [(&str, u32); 326] = [
+pub const FUNCTIONS: [(&str, u32); 327] = [
 
 
     ("server-block-ticks.reschedule", 68),
@@ -49,6 +49,7 @@ pub const FUNCTIONS: [(&str, u32); 326] = [
     ("client-fx.register-sound", 76),
     ("client-fx.play-sound", 76),
     ("client-fx.set-ambient", 76),
+    ("input.focused", 77),
 
     ("loot-tables.set-table-order", 64),
     ("world.generated-chunks", 11),
@@ -569,8 +570,9 @@ mod tests {
         }
         assert_eq!(needed(["world.spawn-particles"]), (31, Some("world.spawn-particles")));
         assert_eq!(needed(["atmosphere.define-effect"]), (33, Some("atmosphere.define-effect")));
-        assert_eq!(LEVEL, 76);
-        assert_eq!(too_new(76, None), None);
+        assert_eq!(LEVEL, 77);
+        assert_eq!(needed(["game.world-id", "input.focused"]), (77, Some("input.focused")));
+        assert_eq!(too_new(77, None), None);
         assert_eq!(needed(["game.world-id"]), (17, Some("game.world-id")));
     }
 

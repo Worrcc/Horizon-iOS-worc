@@ -1025,6 +1025,17 @@ fn ui_screens_settings_and_events() {
 }
 
 #[test]
+fn ui_screen_outputs_are_discarded_on_trap() {
+    let mut mods = load("horizon_mods_test_ui_guest.hmod");
+    assert!(mods.command("ui_trap"));
+    assert!(mods.drain().iter().any(|output| matches!(output,
+        Output::Stopped { reason, .. } if reason.contains("ui test trap")
+    )));
+    assert!(mods.drain().is_empty());
+    assert!(mods.screen(0).is_none());
+}
+
+#[test]
 fn render_shapes_and_shakes() {
     let mut mods = load("horizon_mods_test_ui_guest.hmod");
     mods.set_snapshot(Snapshot {
