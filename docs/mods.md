@@ -124,7 +124,7 @@ These experimental, capability-gated interfaces are available to server mods:
 | machine hooks (API 41/44) | Opt-in tick callbacks for watched content blocks with or without containers; exact ids match blocks with state properties, and the 32-calls-per-tick cap rotates fairly. |
 | `attachments` (API 41) | Host-managed private bytes attached to entity, chunk, world and block identifiers, saved beside that mod's storage. |
 | `net` (API 42) | Registered, bounded cross-mod messages on a Horizon server, delivered on the next tick. This is separate from `channel`, which connects a mod's own client and server halves. |
-| `worldgen` (API 43) | Deterministic structure sites for newly generated chunks, based on the world seed and a feature's spacing/salt. Mods place them with the existing structure API. It is not a general biome-modifier, dimension, or configured-feature registration API. |
+| `worldgen` (API 43/71/85) | Deterministic structure sites for newly generated chunks, newly generated chunk queries (API 71), and world-owned registration of biomes, configured features, placed features, dimensions and dimension types (API 85) saved with the world and loaded into the generator's registries. Mods still place structures with the existing structure API. |
 
 These additions extend the existing API 0.3 server mod surface; they do not run Fabric/NeoForge Java code or expose arbitrary Minecraft internals.
 
@@ -2345,3 +2345,42 @@ the mod's mixer, and the first running mod in load order with a mixer wins.
 The mixer is cleared when its mod stops or reloads. Both APIs keep older
 components instantiating: components built before API 84 simply import fewer
 functions, and mods without `client-fx` are refused if they import it.
+
+## API level 85: world-owned worldgen registrations
+
+Experimental server capability `worldgen` adds three additive functions to the
+existing `worldgen` interface, so older components keep instantiating and mods
+without the capability are refused at load. `register(kind, id, json)` adds or
+replaces a JSON object in the world's worldgen registries: `kind` is `biome`,
+`configured-feature`, `placed-feature`, `dimension` or `dimension-type`.
+`id` must be a resource id in the mod's own namespace (not `minecraft` or
+`horizon`), and the JSON is kept as data: the host checks that it parses to an
+object of at most 64 KiB, and the generator decodes it when the world opens,
+so a malformed definition fails there instead of taking down the host.
+Limits are 64 entries and 512 KiB of definition JSON per mod, 64 registry calls
+per tick (invalid calls included) and one owner per kind and id: another
+running mod cannot replace or remove an entry it does not own.
+
+Registrations belong to the world, not to the runtime: they are saved in
+`data/horizon_worldgen.json` beside the world (along with API 43 feature sites),
+loaded into the generator's biome, configured-feature, placed-feature,
+dimension and dimension-type bundles alongside data packs when the world opens,
+and survive world reloads and the owning mod being disabled or removed from the
+mods folder. A trap, stop, reload or failed start of a running mod removes all
+of that mod's entries and feature sites and discards its outputs, leaving
+other mods' and the world's remaining entries untouched. Registered changes
+apply when the world next opens, not retroactively to already loaded chunks or
+generator state. `unregister(kind, id)` removes one of the mod's entries (an
+unknown or foreign entry is an error); `clear()` removes all of the mod's
+entries and feature sites and returns the number of registry entries removed.
+Registered dimensions are visible to the generator, while the server still
+opens only the three vanilla level ids.
+
+`fixtures/ports/worldgen85` and `crates/horizon-mods/tests/worldgen85.rs`
+cover registration validation, ownership conflicts, save/reload with no mod
+loaded, clearing, budget, trap output discard and cleanup, capability denial
+and an old mod without the new imports. `crates/horizon-world/src/worldgen/
+generator.rs` checks the registrations reach `GeneratorData`'s biome, feature
+and dimension registries, `overrides.rs` checks the bundle layering, and
+`crates/horizon-client/src/game/world_loading.rs` checks the saved file merges
+into the engine's override bundles.

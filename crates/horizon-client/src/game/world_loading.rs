@@ -536,7 +536,8 @@ pub(super) fn packed_biomes(
         .iter()
         .filter_map(|id| packs.iter().find(|p| &p.id == id))
         .collect();
-    let (overrides, _) = horizon_client::datapack::worldgen_overrides(&enabled, |_| true);
+    let (mut overrides, _) = horizon_client::datapack::worldgen_overrides(&enabled, |_| true);
+    merge_mod_worldgen(&mut overrides, world_root);
     let packed: Vec<(String, serde_json::Value)> = overrides
         .entries("biomes")
         .filter_map(|(id, json)| Some((id.to_owned(), serde_json::from_str(json).ok()?)))
@@ -571,6 +572,20 @@ pub(super) fn creation_worldgen_overrides(
         horizon_client::datapack::worldgen_overrides(&enabled, |b| biomes.contains(b));
     overrides
 }
+/// Layer a world's saved mod registrations (API 85) over the pack overrides.
+fn merge_mod_worldgen(
+    overrides: &mut horizon_world::worldgen::overrides::WorldgenOverrides,
+    world_root: &std::path::Path,
+) {
+    let path = world_root.join(horizon_mods::WORLDGEN_FILE);
+    let Some(file) = horizon_mods::WorldgenFile::read(&path) else {
+        return;
+    };
+    for entry in &file.entries {
+        overrides.set(entry.kind.bundle(), &entry.id, entry.json.clone());
+    }
+}
+
 /// The worldgen entries of the world's enabled data packs, logging what
 /// the generator leaves out of them.
 fn world_worldgen_overrides(
@@ -604,7 +619,10 @@ fn worldgen_overrides_of(
         .iter()
         .filter_map(|id| packs.iter().find(|p| &p.id == id))
         .collect();
-    horizon_client::datapack::worldgen_overrides(&enabled, |b| biomes.contains(b))
+    let (mut overrides, warnings) =
+        horizon_client::datapack::worldgen_overrides(&enabled, |b| biomes.contains(b));
+    merge_mod_worldgen(&mut overrides, world_root);
+    (overrides, warnings)
 }
 
 /// The shapes of the world's levels: their dimension types, the world's
@@ -625,12 +643,13 @@ pub(super) fn level_shapes(
         .filter_map(|id| packs.iter().find(|p| &p.id == id))
         .collect();
     let mut shapes = LevelShapes::VANILLA;
-    if enabled.is_empty() {
-        return shapes;
-    }
     // What the packs leave out is logged when the generator reads them.
-    let (overrides, _) =
-        horizon_client::datapack::worldgen_overrides(&enabled, |b| biomes.contains(b));
+    let mut overrides = if enabled.is_empty() {
+        horizon_world::worldgen::overrides::WorldgenOverrides::default()
+    } else {
+        horizon_client::datapack::worldgen_overrides(&enabled, |b| biomes.contains(b)).0
+    };
+    merge_mod_worldgen(&mut overrides, world_root);
     for level in [
         "minecraft:overworld",
         "minecraft:the_nether",
@@ -904,5 +923,46 @@ mod tests {
     fn prepared_world_can_cross_threads() {
         fn send<T: Send>() {}
         send::<PreparedWorld>();
+    }
+
+    #[test]
+    fn saved_mod_worldgen_entries_merge_into_the_engine_bundles() {
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-mod-worldgen-merge-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let world = dir.join("world");
+        let file = horizon_mods::WorldgenFile {
+            version: horizon_mods::WORLDGEN_SAVE_VERSION,
+            entries: horizon_mods::WorldgenKind::ALL
+                .iter()
+                .enumerate()
+                .map(|(i, kind)| horizon_mods::WorldgenEntry {
+                    kind: *kind,
+                    id: format!("mod:entry{i}"),
+                    json: format!("{{\"n\":{i}}}"),
+                    owner: "mod".into(),
+                })
+                .collect(),
+            sites: Vec::new(),
+        };
+        let path = world.join(horizon_mods::WORLDGEN_FILE);
+        file.write(&path).unwrap();
+        let mut overrides = horizon_world::worldgen::overrides::WorldgenOverrides::default();
+        merge_mod_worldgen(&mut overrides, &world);
+        for (i, kind) in horizon_mods::WorldgenKind::ALL.iter().enumerate() {
+            let id = format!("mod:entry{i}");
+            let json = format!("{{\"n\":{i}}}");
+            assert_eq!(
+                overrides.entries(kind.bundle()).collect::<Vec<_>>(),
+                vec![(id.as_str(), json.as_str())],
+                "{kind:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

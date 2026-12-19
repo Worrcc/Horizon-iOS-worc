@@ -22,9 +22,14 @@ pub mod modpack;
 mod runtime;
 #[cfg(feature = "runtime")]
 pub mod testing;
+pub mod worldgen_registry;
 pub mod zip_import;
 
 pub use content::Content;
 pub use manifest::{Capability, Manifest, Package, Side, find};
 #[cfg(feature = "runtime")]
 pub use runtime::*;
+pub use worldgen_registry::{
+    WORLDGEN_FILE, WORLDGEN_SAVE_VERSION, WorldgenEntry, WorldgenFile, WorldgenKind,
+    WorldgenRegistrySnapshot, WorldgenSite,
+};

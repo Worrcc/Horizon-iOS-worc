@@ -30,7 +30,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `attachments` | [`attachments`](#attachments) | save its own data on blocks, chunks, worlds and creatures |
 | `shared-attachments` | [`shared-attachments`](#shared-attachments) | read and write shared data on blocks, chunks, worlds and creatures with other server mods |
 | `net` | [`net`](#net) | exchange messages with other server mods |
-| `worldgen` | [`worldgen`](#worldgen) | query newly generated chunks and place registered structures |
+| `worldgen` | [`worldgen`](#worldgen) | register biomes, features and dimensions for this world, query newly generated chunks and place deterministic structures |
 | `bossbars` | [`bossbars`](#bossbars) | show its own boss bars to players |
 | `scoreboard` | [`scoreboard`](#scoreboard) | create and display its own objectives and scores |
 | `teams` | [`teams`](#teams) | manage its own teams and their player rules |
@@ -2338,7 +2338,19 @@ A plain item stack; components are not carried by this API.
 
 Access: capability `worldgen`.
 
-API 43: deterministic feature sites for worldgen mods, capability `worldgen`, server mods only. Horizon keeps the feature definitions and computes sites from the world seed and chunk coordinates; the mod still decides when to place them, using the existing `world.place-structure` and `world.generated-chunks` calls.
+API 43: deterministic feature sites for worldgen mods, capability `worldgen`, server mods only. Horizon keeps the feature definitions and computes sites from the world seed and chunk coordinates; the mod still decides when to place them, using the existing `world.place-structure` and `world.generated-chunks` calls. API 85: world-owned registrations for biomes, configured features, placed features, dimensions and dimension types. Entries are saved in the world (`data/horizon_worldgen.json`), loaded into the engine's worldgen registries when the world opens, and survive world reloads and the owning mod not being loaded. A trap, stop or reload of a running mod clears all entries and feature sites that mod owns.
+
+### enum `worldgen-kind`
+
+API 85: a worldgen registry a mod may add definitions to.
+
+| Case | |
+| --- | --- |
+| `biome` |  |
+| `configured-feature` |  |
+| `placed-feature` |  |
+| `dimension` |  |
+| `dimension-type` |  |
 
 ### record `feature-site`
 
@@ -2353,9 +2365,12 @@ A deterministic site inside a chunk column, in block coordinates.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
-| `register-feature` | `func(id: string, structure: string, spacing: u32, salt: u32) -> result<_, string>` | Register `structure` (a loaded `data/<ns>/structure/*.nbt` template) as feature `id`: one deterministically chosen chunk in each `spacing` by `spacing` region, with a different deterministic site per `salt`. Spacing is 1..1024 chunks. Up to 64 features per mod; re-registering an id replaces it. |
+| `register-feature` | `func(id: string, structure: string, spacing: u32, salt: u32) -> result<_, string>` | Register `structure` (a loaded `data/<ns>/structure/*.nbt` template) as feature `id`: one deterministically chosen chunk in each `spacing` by `spacing` region, with a different deterministic site per `salt`. Spacing is 1..1024 chunks. Up to 64 features per mod; re-registering an id replaces it. API 85: the registration is saved with the world and loaded when it opens; a trap, stop or reload clears this mod's features. |
 | `unregister-feature` | `func(id: string) -> result<_, string>` | Forget this mod's feature, if it has one. |
 | `site-for-chunk` | `func(dimension: string, chunk-x: s32, chunk-z: s32, feature: string) -> option<feature-site>` | The site for a registered feature in one of this tick's generated chunk columns, or none when it is not the selected chunk for its region, the chunk was not newly generated this tick, or the id is unknown. The same world seed, feature id/salt and chunk always give the same site, on every reload and every server. At most one feature per call. Use world.heightmap and world.place-structure to place it. |
+| `register` | `func(kind: worldgen-kind, id: string, json: string) -> result<_, string>` | API 85: add or replace a JSON object definition in the world's worldgen registries under `id` (a resource id whose namespace is not `minecraft`). `kind` chooses the engine registry; the JSON is kept as data and read by the generator, so an invalid definition fails there rather than here. The world owns it: at most 64 entries and 512 KiB of definition JSON per mod, 64 KiB per definition, 64 calls per tick. Re-registering the same kind and id replaces this mod's entry; an id owned by another running mod is refused. A trap, stop or reload removes all of the mod's entries. |
+| `unregister` | `func(kind: worldgen-kind, id: string) -> result<_, string>` | API 85: remove one of this mod's entries; an unknown id or one owned by another mod is an error. |
+| `clear` | `func() -> result<u32, string>` | API 85: remove every entry (and feature site) this mod owns, returning how many entries were removed. |
 
 ## `worldgen-events`
 

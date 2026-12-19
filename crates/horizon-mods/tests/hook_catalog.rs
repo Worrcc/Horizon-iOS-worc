@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 84);
+    assert_eq!(c.reviewed_api_level, 85);
     assert_eq!(
-        LEVEL, 84,
+        LEVEL, 85,
         "API level moved: review the next batch's catalog scope"
     );
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
@@ -344,6 +344,25 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     assert_eq!(http.test.state, "verified");
     assert_eq!(level_of("client-fx.register-particle-renderer"), Some(84));
     assert_eq!(level_of("client-fx.set-mixer"), Some(84));
+    assert_eq!(level_of("worldgen.register"), Some(85));
+    assert_eq!(level_of("worldgen.unregister"), Some(85));
+    assert_eq!(level_of("worldgen.clear"), Some(85));
+    let worldgen = c.rows.iter().find(|r| r.id == "server-worldgen").unwrap();
+    assert_eq!(worldgen.api_floor, 85);
+    assert_eq!(worldgen.status, "supported");
+    assert_eq!(worldgen.test.state, "verified");
+    assert!(worldgen.residual.is_empty());
+    for symbol in [
+        "worldgen.register-feature",
+        "worldgen.site-for-chunk",
+        "worldgen.register",
+        "worldgen.unregister",
+        "worldgen.clear",
+        "worldgen-events.new-chunks",
+        "world.place-structure",
+    ] {
+        assert!(worldgen.symbols.iter().any(|s| s == symbol), "{symbol}");
+    }
     let fx = c.rows.iter().find(|r| r.id == "client-fx").unwrap();
     assert_eq!(fx.api_floor, 84);
     assert_eq!(fx.status, "supported");
@@ -389,7 +408,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-use", 68),
         ("server-block-ticks", 68),
         ("server-lifecycle", 69),
-        ("server-worldgen", 71),
+        ("server-worldgen", 85),
         ("client-containers", 73),
         ("client-fx", 84),
         ("server-entities", 78),

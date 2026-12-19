@@ -681,6 +681,12 @@ impl GeneratorData {
             .get(name)
             .map(String::as_str)
     }
+    pub fn dimension_json(&self, name: &str) -> Option<&str> {
+        self.dimensions.get(name).map(String::as_str)
+    }
+    pub fn dimension_type_json(&self, name: &str) -> Option<&str> {
+        self.dimension_types.get(name).map(String::as_str)
+    }
     pub fn biome_names(&self) -> &[Arc<str>] {
         &self.biome_names
     }
@@ -3814,6 +3820,73 @@ impl GeneratorWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mod_worldgen_registrations_enter_the_generator_registries() {
+        let root = std::env::var_os("HORIZON_TEST_RESOURCES")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/horizon-client/26.3")
+            });
+        if !root.join("worldgen/world_presets.json").exists() {
+            eprintln!("skipping: no worldgen bundle at {}", root.display());
+            return;
+        }
+        let registry = Box::leak(Box::new(crate::level::data::load_registry(&root).unwrap()));
+        let dir = root.join("worldgen");
+        let vanilla = GeneratorData::load(&dir, registry).unwrap();
+        let plains = vanilla.biome_id("minecraft:plains").unwrap();
+        let biome_json = vanilla.biome_json(plains).to_owned();
+        let dimension_json = vanilla
+            .dimension_json("minecraft:overworld")
+            .unwrap()
+            .to_owned();
+        let dimension_type_json = vanilla
+            .dimension_type_json("minecraft:overworld")
+            .unwrap()
+            .to_owned();
+        let feature_json = r#"{"type":"minecraft:no_op","config":{}}"#;
+        let placed_json = r#"{"feature":"worldgen85:glow_feature","placement":[]}"#;
+        let mut ov = WorldgenOverrides::default();
+        ov.set("biomes", "worldgen85:glow", biome_json.clone());
+        ov.set("features", "worldgen85:glow_feature", feature_json.into());
+        ov.set(
+            "placed_features",
+            "worldgen85:glow_placed",
+            placed_json.into(),
+        );
+        ov.set(
+            crate::worldgen::overrides::DIMENSIONS,
+            "worldgen85:glow_dim",
+            dimension_json.clone(),
+        );
+        ov.set(
+            crate::worldgen::overrides::DIMENSION_TYPES,
+            "worldgen85:glow_type",
+            dimension_type_json.clone(),
+        );
+        let packed = GeneratorData::load_with(&dir, registry, &ov).unwrap();
+        let glow = packed
+            .biome_id("worldgen85:glow")
+            .expect("registered biome");
+        assert_eq!(packed.biome_name(glow), "worldgen85:glow");
+        assert_eq!(packed.biome_json(glow), biome_json);
+        assert_eq!(
+            packed.configured_feature_json("worldgen85:glow_feature"),
+            Some(feature_json)
+        );
+        assert_eq!(
+            packed.placed_feature_json("worldgen85:glow_placed"),
+            Some(placed_json)
+        );
+        assert_eq!(
+            packed.dimension_json("worldgen85:glow_dim"),
+            Some(dimension_json.as_str())
+        );
+        assert_eq!(
+            packed.dimension_type_json("worldgen85:glow_type"),
+            Some(dimension_type_json.as_str())
+        );
+    }
     #[test]
     fn pack_tags_join_the_prepared_ones_and_broken_ones_are_dropped() {
         let raw = Bundle::from([(

@@ -1,0 +1,7 @@
+id = "worldgen85"
+name = "Worldgen 85 fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "world", "worldgen"]
+experimental = ["players", "world", "worldgen"]

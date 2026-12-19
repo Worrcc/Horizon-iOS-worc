@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 84,
+ "reviewed_api_level": 85,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -1125,6 +1125,9 @@
    "symbols": [
     "worldgen.register-feature",
     "worldgen.site-for-chunk",
+    "worldgen.register",
+    "worldgen.unregister",
+    "worldgen.clear",
     "worldgen-events.new-chunks",
     "world.place-structure"
    ],
@@ -1137,18 +1140,24 @@
     "worldgen",
     "world"
    ],
-   "api_floor": 71,
-   "status": "partial",
-   "limitations": "Structure sites and first-generated chunk queries; not biome, feature or dimension registration.",
-   "residual": "Mod-defined feature registrations are runtime-scoped and have no world-owned save/reload lifecycle; biome, feature and dimension registration still do not enter the engine's worldgen registries.",
+   "api_floor": 85,
+   "status": "supported",
+   "limitations": "Structure sites for newly generated chunks, and world-owned registration of biomes, configured features, placed features, dimensions and dimension types layered into the generator registries; mods place structures with world.place-structure.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/worldgen85",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_sites_are_seeded_and_only_for_new_chunks",
      "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_guest_can_queue_a_valid_structure_placement",
-     "crates/horizon-mods/tests/gap_world.rs::new_chunks_lists_the_tick_and_site_for_chunk_answers_only_for_it"
+     "crates/horizon-mods/tests/gap_world.rs::new_chunks_lists_the_tick_and_site_for_chunk_answers_only_for_it",
+     "crates/horizon-mods/tests/worldgen85.rs::api85_worldgen_registrations_are_saved_reloaded_and_enter_registry_snapshot",
+     "crates/horizon-mods/tests/worldgen85.rs::api85_trap_discards_output_and_removes_only_the_failing_mods_entries",
+     "crates/horizon-mods/tests/worldgen85.rs::api85_capability_denied_foreign_ownership_and_old_mod_instantiate",
+     "crates/horizon-world/src/worldgen/generator.rs::mod_worldgen_registrations_enter_the_generator_registries",
+     "crates/horizon-world/src/worldgen/overrides.rs::mod_entries_added_after_pack_finish_reach_the_engine_bundles",
+     "crates/horizon-client/src/game/world_loading.rs::saved_mod_worldgen_entries_merge_into_the_engine_bundles"
     ]
    }
   },

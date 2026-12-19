@@ -147,8 +147,9 @@ pub enum Capability {
     /// Cross-mod messages between running server mods (capability `net`,
     /// API level 42, experimental).
     Net,
-    /// Deterministic feature sites and newly generated chunks (capability
-    /// `worldgen`, API level 43/71, experimental).
+    /// Deterministic feature sites, newly generated chunks and world-owned
+    /// worldgen registrations (capability `worldgen`, API level 43/71/85,
+    /// experimental).
     Worldgen,
     /// API 46: mod-owned server displays; experimental and opt-in.
     Bossbars,
@@ -472,7 +473,9 @@ impl Capability {
                 "read and write shared data on blocks, chunks, worlds and creatures with other server mods"
             }
             Capability::Net => "exchange messages with other server mods",
-            Capability::Worldgen => "query newly generated chunks and place registered structures",
+            Capability::Worldgen => {
+                "register biomes, features and dimensions for this world, query newly generated chunks and place deterministic structures"
+            }
             Capability::EntityAi => "add its own creatures and run their AI goals on the server",
             Capability::RegistriesEdit => {
                 "add its own registry ids and change tag membership at runtime"

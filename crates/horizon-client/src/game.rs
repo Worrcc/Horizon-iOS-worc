@@ -16202,7 +16202,12 @@ impl Game<'_> {
             Ok(())
         })();
         #[cfg(feature = "mods")]
-        self.mods.mods.save_attachments();
+        {
+            self.mods.mods.save_attachments();
+            if let Err(e) = self.mods.mods.save_worldgen() {
+                log::warn!("Horizon: {e}");
+            }
+        }
         if result.is_ok() && dedicated {
             dedicated::events::record_server("saved", serde_json::json!({}));
         }
