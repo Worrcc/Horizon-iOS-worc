@@ -10,6 +10,7 @@ impl Mod for Client {
     fn init() -> Result<(Self, Registration), String> {
         game::set_tooltip_hook(true);
         input::register_key("focus", "Port focus", "key.keyboard.r")?;
+        input::register_key("click", "Port click", "key.mouse.right")?;
         Ok((
             Self,
             Registration::new()
@@ -17,6 +18,7 @@ impl Mod for Client {
                 .command("client_button")
                 .command("client_remove")
                 .command("client_poll")
+                .command("client_claim_wheel")
                 .command("client_touch_active")
                 .command("client_focus")
                 .command("client_focus_trap")
@@ -56,6 +58,7 @@ impl Mod for Client {
                 input::set_touch_button("focus", None)?;
                 input::set_touch_button_context("focus", None)?;
             }
+            "client_claim_wheel" => input::claim_wheel(true),
             "client_touch_active" => {
                 chat::show(&format!("touch-active {}", input::touch_active()));
             }
@@ -84,6 +87,7 @@ impl Mod for Client {
                     match event {
                         input::Event::KeyDown(name) => chat::show(&format!("down {name}")),
                         input::Event::KeyUp(name) => chat::show(&format!("up {name}")),
+                        input::Event::Wheel(steps) => chat::show(&format!("wheel {steps}")),
                         _ => {}
                     }
                 }

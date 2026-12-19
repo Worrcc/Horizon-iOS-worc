@@ -9,6 +9,7 @@ use horizon_client::{
     },
     fast_hash::FxHashMap,
     items::ItemStack,
+    mesher::Vertex,
     mobs::{Part, anim::Poses, keyframes::Animation},
     mod_api::NativeUseTarget,
     world::World,
@@ -154,6 +155,31 @@ fn load_attached_model(root: &Path, model: &str) -> Result<Part, String> {
     Ok(part)
 }
 
+/// API 54: `part` posed by `animation` (played from `file`, when that holds its
+/// name) at game time `now` plus `partial`, then drawn at `base` into `out`. A
+/// name not in the file draws the model in its rest pose.
+#[allow(clippy::too_many_arguments)]
+fn draw_attached(
+    part: &Part,
+    file: Option<&ModelAnimations>,
+    animation: Option<&AttachedAnimation>,
+    now: i64,
+    partial: f32,
+    base: Mat4,
+    uv: [f32; 4],
+    light: u32,
+    out: &mut Vec<Vertex>,
+) {
+    let mut poses = Poses::new(part);
+    if let (Some(a), Some(file)) = (animation, file)
+        && let Some((anim, mode)) = file.get(&a.name)
+        && let Some(ms) = animation_millis(a, *mode, anim.length, now, partial)
+    {
+        anim.apply(ms, 1.0, &mut poses);
+    }
+    horizon_client::mobs::render::draw(part, base, &poses, uv, 0xFFFF_FFFF, light, 0, out);
+}
+
 /// API 51: where a block entity's model sits in the block (blocks from its
 /// lower north-west corner): the Bedrock origin at the middle of its floor,
 /// x mirrored as GeckoLib draws, in vanilla's y-down model space.
@@ -259,6 +285,73 @@ impl Game<'_> {
     }
 }
 
+/// API 51/54: `entity`'s bound model and animation (`set-model`,
+/// `set-animation`) drawn under `draw`'s pose, with its texture's atlas rect
+/// from `sprite`; false when there is no model, the texture is absent or the
+/// model does not load (logged once per model). True when it is animated, so
+/// it is drawn again each frame. Kept apart from `Game` so tests can run the
+/// renderer without a GPU or a window.
+fn draw_attached_model_with(
+    entity: &ModBlockEntity,
+    sprite: impl FnOnce(&str) -> Option<horizon_client::hud::Rect>,
+    root: &Path,
+    models: &mut FxHashMap<String, Option<Arc<Part>>>,
+    animations: &mut FxHashMap<String, Option<Arc<ModelAnimations>>>,
+    draw: &mut super::native_block_entity_draw::BlockEntityDraw,
+) -> bool {
+    let Ok(Some(ModAttachment {
+        model: Some((model, texture)),
+        animation,
+        ..
+    })) = entity.attachment()
+    else {
+        return false;
+    };
+    let Some(r) = sprite(&texture) else {
+        return false;
+    };
+    if models.len() >= MODELS_KEPT && !models.contains_key(&model) {
+        models.clear();
+    }
+    let part = models.entry(model.clone()).or_insert_with_key(|model| {
+        load_attached_model(root, model)
+            .inspect_err(|e| log::warn!("Horizon: block entity model {model}: {e}"))
+            .ok()
+            .map(Arc::new)
+    });
+    let Some(part) = part.clone() else {
+        return false;
+    };
+    let animated = animation.is_some();
+    let mut file = None;
+    if animation.is_some() {
+        if animations.len() >= MODELS_KEPT && !animations.contains_key(&model) {
+            animations.clear();
+        }
+        // The file loads (or fails) once per model.
+        let loaded = animations.entry(model).or_insert_with_key(|model| {
+            load_model_animations(root, model)
+                .inspect_err(|e| log::warn!("Horizon: block entity animations {model}: {e}"))
+                .ok()
+                .map(Arc::new)
+        });
+        file = loaded.clone();
+    }
+    let base = draw.pose() * attached_model_base();
+    draw_attached(
+        &part,
+        file.as_deref(),
+        animation.as_ref(),
+        draw.game_time,
+        draw.partial,
+        base,
+        [r.u0, r.v0, r.u1, r.v1],
+        draw.light,
+        draw.vertices_mut(),
+    );
+    animated
+}
+
 impl Game<'_> {
     /// API 51: the model a server mod bound to `entity` (`set-model`), drawn
     /// under `draw`'s pose; nothing when there is none, its texture is not
@@ -272,63 +365,15 @@ impl Game<'_> {
         entity: &ModBlockEntity,
         draw: &mut super::native_block_entity_draw::BlockEntityDraw,
     ) -> bool {
-        let Ok(Some(ModAttachment {
-            model: Some((model, texture)),
-            animation,
-            ..
-        })) = entity.attachment()
-        else {
-            return false;
-        };
-        let Some(r) = self.gui.atlas.sprites.get(&texture).copied() else {
-            return false;
-        };
-        let root = &self.options.resources;
-        if models.len() >= MODELS_KEPT && !models.contains_key(&model) {
-            models.clear();
-        }
-        let part = models.entry(model.clone()).or_insert_with_key(|model| {
-            load_attached_model(root, model)
-                .inspect_err(|e| log::warn!("Horizon: block entity model {model}: {e}"))
-                .ok()
-                .map(Arc::new)
-        });
-        let Some(part) = part.clone() else {
-            return false;
-        };
-        let mut poses = Poses::new(&part);
-        let animated = animation.is_some();
-        if let Some(a) = animation {
-            if animations.len() >= MODELS_KEPT && !animations.contains_key(&model) {
-                animations.clear();
-            }
-            let file = animations.entry(model).or_insert_with_key(|model| {
-                load_model_animations(root, model)
-                    .inspect_err(|e| log::warn!("Horizon: block entity animations {model}: {e}"))
-                    .ok()
-                    .map(Arc::new)
-            });
-            // A name not in the file draws the model still; the file loaded (or not) once.
-            if let Some((anim, mode)) = file.as_ref().and_then(|f| f.get(&a.name))
-                && let Some(ms) =
-                    animation_millis(&a, *mode, anim.length, draw.game_time, draw.partial)
-            {
-                anim.apply(ms, 1.0, &mut poses);
-            }
-        }
-        let base = draw.pose() * attached_model_base();
-        let light = draw.light;
-        horizon_client::mobs::render::draw(
-            &part,
-            base,
-            &poses,
-            [r.u0, r.v0, r.u1, r.v1],
-            0xFFFF_FFFF,
-            light,
-            0,
-            draw.vertices_mut(),
-        );
-        animated
+        let sprites = &self.gui.atlas.sprites;
+        draw_attached_model_with(
+            entity,
+            |texture| sprites.get(texture).copied(),
+            &self.options.resources,
+            models,
+            animations,
+            draw,
+        )
     }
 }
 
@@ -1150,6 +1195,69 @@ mod tests {
         assert!(at("cat", 500)[0] > 2.0);
     }
     #[test]
+    fn api54_the_posed_model_moves_with_its_animation_and_strangers_stay_at_rest() {
+        let root = std::env::temp_dir().join(format!("horizon-be-posed-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("assets/demo/geo")).unwrap();
+        std::fs::create_dir_all(root.join("assets/demo/animations")).unwrap();
+        std::fs::write(root.join("horizon-mod-content.json"), br#"["demo"]"#).unwrap();
+        let cube = serde_json::json!([{"name": "body", "pivot": [0, 0, 0],
+            "cubes": [{"origin": [-8, 0, -8], "size": [16, 16, 16], "uv": [0, 0]}]}]);
+        std::fs::write(root.join("assets/demo/geo/forge.geo.json"), geo(cube)).unwrap();
+        // One second: 0 to 90 degrees about the pivot, which is the cube's centre in x and z.
+        let spin = serde_json::json!({"animations": {"spin": {"animation_length": 1.0, "loop": true,
+            "bones": {"body": {"rotation": {"0": [0, 0, 0], "1": [0, 90, 0]}}}}}});
+        std::fs::write(
+            root.join("assets/demo/animations/forge.animation.json"),
+            serde_json::to_vec(&spin).unwrap(),
+        )
+        .unwrap();
+        let part = load_attached_model(&root, "demo:forge").unwrap();
+        let file = load_model_animations(&root, "demo:forge").unwrap();
+        let draw = |animation: Option<&AttachedAnimation>, now: i64| {
+            let mut out = Vec::new();
+            draw_attached(
+                &part,
+                Some(&file),
+                animation,
+                now,
+                0.0,
+                attached_model_base(),
+                [0.0, 0.0, 1.0, 1.0],
+                0,
+                &mut out,
+            );
+            out
+        };
+        // The x extent of the drawn cube, in blocks: a full cube is 1, a 45-degree turn is sqrt 2.
+        let x_extent = |out: &[Vertex]| {
+            let lo = out.iter().map(|v| v.pos[0]).fold(f32::MAX, f32::min);
+            let hi = out.iter().map(|v| v.pos[0]).fold(f32::MIN, f32::max);
+            hi - lo
+        };
+        let played_spin = |name: &str| AttachedAnimation {
+            name: name.into(),
+            start: 100,
+            speed: 1.0,
+            mode: 0,
+        };
+        let rest = draw(None, 0);
+        assert!((x_extent(&rest) - 1.0).abs() < 1e-5);
+        // Start of the animation is rest; 10 ticks (half a second) is a 45-degree turn.
+        let positions = |out: &[Vertex]| out.iter().map(|v| v.pos).collect::<Vec<_>>();
+        assert_eq!(
+            positions(&draw(Some(&played_spin("spin")), 100)),
+            positions(&rest)
+        );
+        let half = draw(Some(&played_spin("spin")), 110);
+        assert!((x_extent(&half) - std::f32::consts::SQRT_2).abs() < 1e-4);
+        // A name the file lacks draws the model at rest, as does a model with no animation file.
+        assert_eq!(
+            positions(&draw(Some(&played_spin("missing")), 110)),
+            positions(&rest)
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    #[test]
     fn api54_an_animation_needs_a_model_starts_now_is_saved_and_stops_with_it() {
         let mut world = world();
         container(&mut world);
@@ -1214,5 +1322,140 @@ mod tests {
                 .animation,
             None
         );
+    }
+    #[test]
+    fn api51_and_api54_the_bound_model_and_animation_reach_the_renderer() {
+        let root = std::env::temp_dir().join(format!("horizon-be-render-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("assets/demo/geo")).unwrap();
+        std::fs::create_dir_all(root.join("assets/demo/animations")).unwrap();
+        std::fs::write(root.join("horizon-mod-content.json"), br#"["demo"]"#).unwrap();
+        let cube = serde_json::json!([{"name": "body", "pivot": [0, 0, 0],
+            "cubes": [{"origin": [-8, 0, -8], "size": [16, 16, 16], "uv": [0, 0]}]}]);
+        std::fs::write(root.join("assets/demo/geo/forge.geo.json"), geo(cube)).unwrap();
+        // One second: 0 to 90 degrees about the pivot, the cube's centre in x and z.
+        let spin = serde_json::json!({"animations": {"spin": {"animation_length": 1.0, "loop": true,
+            "bones": {"body": {"rotation": {"0": [0, 0, 0], "1": [0, 90, 0]}}}}}});
+        std::fs::write(
+            root.join("assets/demo/animations/forge.animation.json"),
+            serde_json::to_vec(&spin).unwrap(),
+        )
+        .unwrap();
+
+        let mut world = world();
+        container(&mut world);
+        apply(
+            &mut world,
+            KEY,
+            "demo:crusher",
+            "machine",
+            BlockEntityOp::Attach { ticking: false },
+        )
+        .unwrap();
+        apply(
+            &mut world,
+            KEY,
+            "demo:crusher",
+            "machine",
+            BlockEntityOp::Model(Some(("demo:forge".into(), "demo:entity/forge".into()))),
+        )
+        .unwrap();
+        world.game_time = 100;
+        apply(
+            &mut world,
+            KEY,
+            "demo:crusher",
+            "machine",
+            BlockEntityOp::Animation(Some(horizon_mods::BlockEntityAnimation {
+                name: "spin".into(),
+                speed: 1.0,
+                loop_mode: Some(horizon_mods::AnimationLoop::Repeat),
+            })),
+        )
+        .unwrap();
+        let sprite = || horizon_client::hud::Rect {
+            u0: 0.0,
+            v0: 0.0,
+            u1: 1.0,
+            v1: 1.0,
+            w: 16,
+            h: 16,
+        };
+        let mut models = FxHashMap::default();
+        let mut animations = FxHashMap::default();
+        let draw = |entity: &ModBlockEntity,
+                    models: &mut FxHashMap<String, Option<Arc<Part>>>,
+                    animations: &mut FxHashMap<String, Option<Arc<ModelAnimations>>>,
+                    now: i64,
+                    in_atlas: bool| {
+            let mut frame = super::super::native_block_entity_draw::BlockEntityDraw::posed(
+                0.0,
+                now,
+                0,
+                [0; 3],
+                glam::Mat4::IDENTITY,
+                (glam::Vec3::ZERO, glam::Vec3::ZERO),
+                Vec::new(),
+            );
+            let r = sprite();
+            let animated = draw_attached_model_with(
+                entity,
+                |texture| (in_atlas && texture == "demo:entity/forge").then_some(r),
+                &root,
+                models,
+                animations,
+                &mut frame,
+            );
+            (animated, frame.into_vertices())
+        };
+        let x_extent = |out: &[Vertex]| {
+            let lo = out.iter().map(|v| v.pos[0]).fold(f32::MAX, f32::min);
+            let hi = out.iter().map(|v| v.pos[0]).fold(f32::MIN, f32::max);
+            hi - lo
+        };
+        let BlockEntity::Mod(entity) = &world.block_entities[&KEY] else {
+            panic!("not a mod block entity")
+        };
+        // The bound model is drawn at the animation's start...
+        let (animated, rest) = draw(entity, &mut models, &mut animations, 100, true);
+        assert!(animated);
+        assert!(!rest.is_empty());
+        assert!((x_extent(&rest) - 1.0).abs() < 1e-5);
+        // ...and posed by its bound animation half a second later.
+        let (animated, turned) = draw(entity, &mut models, &mut animations, 110, true);
+        assert!(animated);
+        assert!((x_extent(&turned) - std::f32::consts::SQRT_2).abs() < 1e-4);
+        // Stopping the animation leaves the bound model drawn at rest.
+        apply(
+            &mut world,
+            KEY,
+            "demo:crusher",
+            "machine",
+            BlockEntityOp::Animation(None),
+        )
+        .unwrap();
+        let BlockEntity::Mod(entity) = &world.block_entities[&KEY] else {
+            panic!("not a mod block entity")
+        };
+        let (animated, stopped) = draw(entity, &mut models, &mut animations, 110, true);
+        assert!(!animated);
+        assert!((x_extent(&stopped) - 1.0).abs() < 1e-5);
+        // Without the texture in the atlas nothing is drawn.
+        let (animated, none) = draw(entity, &mut models, &mut animations, 110, false);
+        assert!(!animated && none.is_empty());
+        // Clearing the bound model stops drawing it.
+        apply(
+            &mut world,
+            KEY,
+            "demo:crusher",
+            "machine",
+            BlockEntityOp::Model(None),
+        )
+        .unwrap();
+        let BlockEntity::Mod(entity) = &world.block_entities[&KEY] else {
+            panic!("not a mod block entity")
+        };
+        let (animated, cleared) = draw(entity, &mut models, &mut animations, 110, true);
+        assert!(!animated && cleared.is_empty());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -472,6 +472,9 @@ experimental = ["players", "world", "container", "channel", "energy", "lookup", 
         let models_manifest = event_manifest.replace(r#""registries-read"]"#, r#""registries-read", "block-entities"]"#);
         assert_eq!(models_manifest.matches("block-entities").count(), 2);
         std::fs::write(dir.join("models51.hmod"), Package::write(&models_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
+        let models_denied = models_manifest.replace(", \"block-entities\"", "");
+        assert!(!models_denied.contains("block-entities"));
+        std::fs::write(dir.join("models51_denied.hmod"), Package::write(&models_denied, &componentize(&core).unwrap()).unwrap()).unwrap();
         // API 52: the same guest with its text commands (no capability needed).
         let status = Command::new(env!("CARGO"))
             .current_dir(&root)
@@ -499,6 +502,7 @@ experimental = ["players", "world", "container", "channel", "energy", "lookup", 
         assert!(status.success());
         let core = std::fs::read(built.join("horizon_mods_test_api20_server_guest.wasm")).unwrap();
         std::fs::write(dir.join("anim54.hmod"), Package::write(&models_manifest, &componentize(&core).unwrap()).unwrap()).unwrap();
+        std::fs::write(dir.join("anim54_denied.hmod"), Package::write(&models_denied, &componentize(&core).unwrap()).unwrap()).unwrap();
         // Config (SDK only, no host function, so no level): the same guest with
         // capability storage, which its config commands use.
         let config_manifest = event_manifest.replacen("\"registries-read\"]", "\"registries-read\", \"storage\"]", 1);
@@ -4218,6 +4222,41 @@ fn api28_optional_server_exports_leave_level25_guests_loadable() {
     );
 }
 
+#[test]
+fn api29_placing_never_reaches_a_level25_server_without_the_hook() {
+    let mut mods = load("legacy_server25.hmod");
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    let p = ServerPlayer {
+        id: "alice".into(),
+        name: "Alice".into(),
+        x: 0.0,
+        y: 64.0,
+        z: 0.0,
+        dimension: "minecraft:overworld".into(),
+        game_mode: GameMode::Survival,
+        health: 20.0,
+    };
+    mods.set_snapshot(Snapshot {
+        players: vec![p.clone()],
+        ..Default::default()
+    });
+    // The old mod has no block-placing export and opted into nothing: every
+    // placement passes, costs no callback and no output, and the mod goes on.
+    for item in ["minecraft:stone", "minecraft:barrier"] {
+        assert!(!mods.block_placing(&p, BlockPos { x: 0, y: 64, z: 0 }, "minecraft:stone", item));
+        assert!(mods.drain().is_empty());
+    }
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    // Its old block-broken hook still answers, in the same session.
+    mods.block_broken(&p, BlockPos { x: 0, y: 64, z: 0 }, "minecraft:stone");
+    assert!(
+        mods.drain()
+            .iter()
+            .any(|o| matches!(o, Output::Tell { .. }))
+    );
+    assert_eq!(mods.entries()[0].status, Status::Running);
+}
+
 fn api26_server() -> (Mods, ServerPlayer, Snapshot) {
     let mut mods = load("horizon_mods_test_api20_server_guest.hmod");
     let player = ServerPlayer {
@@ -5051,6 +5090,63 @@ fn api34_atmosphere_demo_sets_and_clears_post_keys() {
     );
     assert!(said(&mut mods, "atmo post off").1.is_empty());
     assert!(mods.atmosphere_mix().unwrap().weights.is_empty());
+}
+
+#[test]
+fn api34_post_profile_trap_discards_it_capability_is_denied_and_old_mods_load() {
+    // A trap after define-post-profile discards the profile and its chat output.
+    let mut mods = load("horizon_mods_test_ui_guest.hmod");
+    assert!(mods.command("atmo_post_trap"));
+    let out = mods.drain();
+    assert!(
+        out.iter().any(|o| matches!(o, Output::Stopped { .. })),
+        "{out:?}"
+    );
+    assert!(
+        !out.iter().any(|o| matches!(o,
+            Output::Chat { text, .. } if text == "post profile trap output")),
+        "trapped post profile output must be discarded: {out:?}"
+    );
+    assert!(mods.atmosphere_profile("test_ui_guest", 0).is_none());
+    assert!(mods.atmosphere_mix().is_none());
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+
+    // Without capability `atmosphere` the component is refused.
+    let package = Package::read(&mods_dir().join("horizon_mods_test_ui_guest.hmod")).unwrap();
+    let dir = std::env::temp_dir().join(format!("horizon-atmo-post-cap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let denied = dir.join("denied.hmod");
+    let manifest = UI_MANIFEST.replace("\"atmosphere\", ", "");
+    assert!(!manifest.contains("\"atmosphere\""));
+    std::fs::write(
+        &denied,
+        Package::write(&manifest, package.wasm.as_ref().unwrap()).unwrap(),
+    )
+    .unwrap();
+    let denied = Mods::load(&[denied], |_| true, |_| false);
+    assert!(
+        matches!(&denied.entries()[0].status, Status::Failed(why) if why.contains("capability atmosphere")),
+        "{:?}",
+        denied.entries()[0].status
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // An old client mod with no atmosphere import still instantiates and runs.
+    let mut old = load("coords_hud.hmod");
+    assert_eq!(old.entries()[0].status, Status::Running);
+    let wasm = Package::read(&mods_dir().join("coords_hud.hmod"))
+        .unwrap()
+        .wasm
+        .unwrap();
+    let imports = horizon_mods::api_level::imports(&wasm).unwrap();
+    assert!(
+        !imports.iter().any(|i| i.starts_with("atmosphere.")),
+        "{imports:?}"
+    );
+    old.set_snapshot(player());
+    assert!(old.command("where"));
+    old.drain();
+    assert_eq!(old.entries()[0].status, Status::Running);
 }
 
 #[path = "api35/mod.rs"]

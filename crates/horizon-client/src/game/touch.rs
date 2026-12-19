@@ -908,9 +908,21 @@ impl Game<'_> {
             self.apply_touch(event_loop, output, scale);
         }
         #[cfg(feature = "mods")]
-        for (owner, key) in self.touch.mod_fingers.values() {
-            if items.iter().any(|i| i.hidden && matches!(&i.kind, TouchKind::Mod { owner: o, key: k, .. } if o == owner && k == key)) {
-                self.mods.mods.registered_touch_key(*owner, key, false);
+        {
+            let hidden: Vec<_> = self
+                .touch
+                .mod_fingers
+                .values()
+                .filter(|(owner, key)| {
+                    items.iter().any(|i| {
+                        i.hidden
+                            && matches!(&i.kind, TouchKind::Mod { owner: o, key: k, .. } if o == owner && k == key)
+                    })
+                })
+                .cloned()
+                .collect();
+            for (owner, key) in hidden {
+                self.mod_touch_key(owner, &key, false);
             }
         }
         if self.touch.keyboard.keyboard.is_none() {
@@ -1272,7 +1284,7 @@ impl Game<'_> {
                     .values()
                     .any(|f| f == &(owner, name.clone()))
                 {
-                    self.mods.mods.registered_touch_key(owner, &name, false);
+                    self.mod_touch_key(owner, &name, false);
                 }
             }
             return true;
@@ -1303,7 +1315,7 @@ impl Game<'_> {
             });
             if let Some((owner, name)) = hit {
                 self.touch.controls.used = true;
-                self.mods.mods.registered_touch_key(owner, &name, true);
+                self.mod_touch_key(owner, &name, true);
                 self.touch.mod_fingers.insert(touch.id, (owner, name));
                 return true;
             }
@@ -1312,8 +1324,9 @@ impl Game<'_> {
     }
     #[cfg(feature = "mods")]
     fn release_mod_touches(&mut self) {
-        for (_, (owner, name)) in self.touch.mod_fingers.drain() {
-            self.mods.mods.registered_touch_key(owner, &name, false);
+        let fingers: Vec<_> = self.touch.mod_fingers.drain().map(|(_, v)| v).collect();
+        for (owner, name) in fingers {
+            self.mod_touch_key(owner, &name, false);
         }
     }
 }

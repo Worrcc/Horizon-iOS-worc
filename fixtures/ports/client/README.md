@@ -35,8 +35,11 @@ and assert:
 
 No generic resource-reload callback exists in the guest contract. No reload
 callback is implemented or asserted here; a mod file hot reload is a separate
-runtime feature. These tests drive runtime input methods, not a rendered game's
-touch hit testing, physical controllers or screen focus routing.
+runtime feature. These tests drive runtime input methods. The game-window routing is checked in
+`crates/horizon-client/src/game/mod_input.rs` (`game_window_adapters_suppress_presses_while_a_screen_owns_focus`),
+which builds this fixture and proves the keyboard, mouse, touch, controller, wheel and
+claimed-use adapters suppress presses while a screen, title, overlay or player-less window
+owns focus. Rendered touch hit testing and physical controllers remain outside these tests.
 
 ## Observed validation
 

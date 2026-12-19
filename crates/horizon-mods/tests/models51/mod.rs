@@ -131,3 +131,65 @@ fn api51_set_model_is_level_51() {
         51
     );
 }
+
+#[test]
+fn api51_model_writes_require_capability_and_trap_discards_them() {
+    // Without capability `block-entities` the component is refused.
+    let denied = load("models51_denied.hmod");
+    assert!(
+        matches!(&denied.entries()[0].status, Status::Failed(why) if why.contains("capability block-entities")),
+        "{:?}",
+        denied.entries()[0].status
+    );
+    // A trap after set-model discards the queued binding, leaving only the stop.
+    let mut mods = load("models51.hmod");
+    mods.set_snapshot(Snapshot {
+        tick: 1,
+        players: vec![player()],
+        ..Default::default()
+    });
+    mods.lend_world(Box::new(View));
+    mods.drain();
+    assert!(mods.server_command(&player(), "models51 trap"));
+    let out = mods.drain();
+    assert!(
+        out.iter().any(|o| matches!(o, Output::Stopped { .. })),
+        "{out:?}"
+    );
+    assert!(
+        !out.iter().any(|o| matches!(o, Output::BlockEntityWrite(_))),
+        "trapped model writes must be discarded: {out:?}"
+    );
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+}
+
+#[test]
+fn api51_old_mod_without_model_imports_still_loads_and_runs() {
+    let mut old = load("blockentities49.hmod");
+    assert_eq!(old.entries()[0].status, Status::Running);
+    let wasm = Package::read(&mods_dir().join("blockentities49.hmod"))
+        .unwrap()
+        .wasm
+        .unwrap();
+    let imports = horizon_mods::api_level::imports(&wasm).unwrap();
+    assert!(
+        !imports.iter().any(|i| i == "block-entities.set-model"),
+        "{imports:?}"
+    );
+    old.set_snapshot(Snapshot {
+        tick: 1,
+        players: vec![player()],
+        ..Default::default()
+    });
+    old.lend_world(Box::new(View));
+    old.drain();
+    assert!(old.server_command(&player(), "blockentities49 detach"));
+    let out = old.drain();
+    assert!(
+        out.iter().any(
+            |o| matches!(o, Output::Reply { text, error: false, .. } if text == "blockentities49 ok")
+        ),
+        "{out:?}"
+    );
+    assert_eq!(old.entries()[0].status, Status::Running);
+}

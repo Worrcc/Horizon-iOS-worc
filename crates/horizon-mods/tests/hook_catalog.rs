@@ -52,8 +52,16 @@ struct Test {
     refs: Vec<String>,
 }
 
-fn root() -> &'static Path {
-    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+fn root() -> std::path::PathBuf {
+    let source = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    if source.join(WIT).is_file() {
+        return source.to_path_buf();
+    }
+    let cwd = std::env::current_dir().unwrap();
+    cwd.ancestors()
+        .find(|dir| dir.join(WIT).is_file())
+        .unwrap_or(source)
+        .to_path_buf()
 }
 
 fn catalog() -> Catalog {
@@ -336,9 +344,15 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         .find(|r| r.id == "client-render-engines")
         .unwrap();
     assert_eq!(render.api_floor, 54);
-    assert_eq!(render.status, "partial");
-    assert!(render.limitations.contains("renderer output is not covered"));
-    assert!(render.residual.contains("do not verify that the client renderer consumes those outputs"));
+    assert_eq!(render.status, "supported");
+    assert_eq!(render.test.state, "verified");
+    assert!(render.residual.is_empty());
+    assert!(render.test.refs.iter().any(|r| {
+        r.ends_with("::api51_and_api54_the_bound_model_and_animation_reach_the_renderer")
+    }));
+    assert!(render.test.refs.iter().any(|r| r.ends_with(
+        "::post_values_reach_the_renderer_blended_and_vanilla_frames_restore_the_game"
+    )));
     for (id, level) in [
         ("shared-transfer", 61),
         ("shared-fluids", 62),
@@ -614,14 +628,30 @@ fn registries_edit_is_an_additive_world_for_legacy_components() {
 }
 
 #[test]
-
-fn server_block_placing_stays_partial_without_game_path_coverage() {
+fn server_blocks_supported_with_wired_placing_cancellation() {
     let c = catalog();
     let row = c.rows.iter().find(|r| r.id == "server-blocks").unwrap();
-    assert_eq!(row.status, "partial");
-    assert!(row.residual.contains("before BlockItem.place"));
+    assert_eq!(row.status, "supported");
+    assert!(row.limitations.contains("before the placement commits"));
+    assert!(row.limitations.contains("HORIZON_TEST_RESOURCES"));
+    assert!(row.residual.is_empty());
     assert!(row.test.refs.iter().any(|t| t == "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets"));
     assert!(row.test.refs.iter().any(|t| t == "crates/horizon-mods/tests/gap_world.rs::cancelled_placing_sends_no_block_placed_but_allowed_does"));
+    assert!(row
+        .test
+        .refs
+        .iter()
+        .any(|t| t == "crates/horizon-mods/tests/gap_world.rs::a_trapped_placing_veto_is_discarded_and_the_mod_stops"));
+    assert!(row
+        .test
+        .refs
+        .iter()
+        .any(|t| t == "crates/horizon-mods/tests/sandbox.rs::api29_placing_never_reaches_a_level25_server_without_the_hook"));
+    assert!(row
+        .test
+        .refs
+        .iter()
+        .any(|t| t == "crates/horizon-mods/tests/fixture_shared.rs::placement_denied_by_the_config_leaves_breaking_working"));
 }
 
 #[test]

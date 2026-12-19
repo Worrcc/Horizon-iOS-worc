@@ -338,6 +338,29 @@ fn watch_all_blocks_vetoes_an_unlisted_block() {
 }
 
 #[test]
+fn a_trapped_placing_veto_is_discarded_and_the_mod_stops() {
+    let mut mods = load();
+    // The mod spins inside block-placing: the trap keeps its cancellation and
+    // discards the "placing" broadcast it already made, keeping only the stop.
+    let pos = BlockPos { x: 0, y: 64, z: 0 };
+    assert!(!mods.block_placing(&player(), pos, "minecraft:stone", "gap_world:trap"));
+    let out = mods.drain();
+    assert_eq!(
+        out.iter()
+            .filter(|o| matches!(o, Output::Stopped { .. }))
+            .count(),
+        1
+    );
+    assert!(!out.iter().any(|o| matches!(o, Output::Chat { .. })));
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+    // A stopped mod is asked no more: a barrier the mod used to veto now
+    // places, and the engine hears no objection at all.
+    assert!(!mods.block_placing(&player(), pos, "minecraft:stone", "minecraft:barrier"));
+    assert!(mods.drain().is_empty());
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+}
+
+#[test]
 fn item_use_finished_fires_for_watched_items_only() {
     let mut mods = load();
     mods.item_use_finished(&player(), "minecraft:apple");

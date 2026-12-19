@@ -64,6 +64,11 @@ pub fn run(args: &Args) -> Result<Option<String>, String> {
                 be::set_model(DIM, MINE, model("demo:m0", "demo:entity/b").as_ref())?;
             }
         }
+        "trap" => {
+            be::set_model(DIM, MINE, model("demo:forge", "demo:entity/forge").as_ref())?;
+            be::set_slots(DIM, MINE, &[1])?;
+            panic!("models51 trap");
+        }
         _ => return Err("unknown mode".into()),
     }
     Ok(Some("models51 ok".into()))

@@ -15,6 +15,89 @@ pub(super) struct ModUse {
     since: u64,
 }
 
+/// The window state that decides whether gameplay, not a screen or overlay,
+/// owns input for capability `input` (API 77).
+#[cfg(feature = "mods")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct ModInputFocus {
+    pub(super) screen: Screen,
+    pub(super) title: bool,
+    pub(super) over_playing: bool,
+    pub(super) player: bool,
+}
+
+#[cfg(feature = "mods")]
+impl ModInputFocus {
+    /// Gameplay owns input: the playing screen is bare, with a player.
+    pub(super) fn playing(self) -> bool {
+        self.screen == Screen::Playing && !self.title && !self.over_playing && self.player
+    }
+}
+
+/// The Game-window adapters into capability `input`: every press (keyboard,
+/// mouse, touch button, controller binding, wheel and claimed item use) is
+/// routed only while gameplay owns focus. Releases still pass so held keys
+/// cannot stick when a screen opens.
+#[cfg(feature = "mods")]
+pub(super) struct ModInput<'a> {
+    mods: &'a mut horizon_mods::Mods,
+    playing: bool,
+}
+
+#[cfg(feature = "mods")]
+impl<'a> ModInput<'a> {
+    pub(super) fn new(focus: ModInputFocus, mods: &'a mut horizon_mods::Mods) -> Self {
+        Self {
+            mods,
+            playing: focus.playing(),
+        }
+    }
+
+    pub(super) fn key(&mut self, name: &str, pressed: bool) {
+        if !pressed || self.playing {
+            self.mods.key(name, pressed);
+        }
+    }
+
+    pub(super) fn mouse_key(&mut self, name: &str, pressed: bool) {
+        if !pressed || self.playing {
+            self.mods.key(name, pressed);
+        }
+    }
+
+    pub(super) fn touch_key(&mut self, owner: usize, name: &str, pressed: bool) {
+        if !pressed || self.playing {
+            self.mods.registered_touch_key(owner, name, pressed);
+        }
+    }
+
+    pub(super) fn pad_key(&mut self, owner: usize, name: &str, down: bool) {
+        if !down || self.playing {
+            self.mods.controller_key(owner, name, down);
+        }
+    }
+
+    pub(super) fn wheel(&mut self, steps: f32) -> bool {
+        if !self.playing {
+            return false;
+        }
+        self.mods.wheel(steps)
+    }
+
+    /// A claimed item's use button only starts (or continues) while gameplay
+    /// owns focus; its release always stops the use.
+    pub(super) fn allows_use(&self, pressed: bool) -> bool {
+        !pressed || self.playing
+    }
+
+    /// A frame where gameplay stopped owning focus lets every held key up.
+    pub(super) fn release_if_focus_lost(&mut self, was_playing: bool) {
+        if was_playing && !self.playing {
+            self.mods.release_keys();
+        }
+    }
+}
+
 #[cfg(not(feature = "mods"))]
 impl Game<'_> {
     pub(super) fn wasm_mod_use(&mut self, _button: MouseButton, _pressed: bool) -> bool {
@@ -89,6 +172,10 @@ impl Game<'_> {
         if !pressed {
             return self.stop_mod_use();
         }
+        let focus = self.mod_input_focus();
+        if !ModInput::new(focus, &mut self.mods.mods).allows_use(pressed) {
+            return false;
+        }
         let Some(item) = self.wasm_held().filter(|h| self.mods.mods.claims(&h.id)) else {
             return false;
         };
@@ -118,7 +205,7 @@ impl Game<'_> {
         let still = self
             .wasm_held()
             .is_some_and(|h| h.id == u.item.id && h.slot == u.item.slot);
-        if !still || self.screen != Screen::Playing {
+        if !still || !self.mod_playing() {
             self.stop_mod_use();
         }
     }
@@ -134,6 +221,7 @@ impl Game<'_> {
         if pressed
             && self.screen == Screen::Inventory
             && self.title.is_none()
+            && !self.screen_over_playing()
             && !self.mod_browser_typing()
             && let Some(name) = horizon_client::keybinds::key_name(key)
             && let Some(stack) = self.mod_browser_pointed()
@@ -142,11 +230,9 @@ impl Game<'_> {
             self.mods.mods.browser_key(name, &stack);
             return;
         }
-        if pressed && (self.screen != Screen::Playing || self.title.is_some()) {
-            return;
-        }
         if let Some(name) = horizon_client::keybinds::key_name(key) {
-            self.mods.mods.key(name, pressed);
+            let focus = self.mod_input_focus();
+            ModInput::new(focus, &mut self.mods.mods).key(name, pressed);
         }
     }
     /// A mouse button while playing: a mod's key bound to it
@@ -154,20 +240,34 @@ impl Game<'_> {
     pub(super) fn mod_mouse_key(&mut self, button: MouseButton, pressed: bool) {
         if self.mods.mods.has_keys() {
             let name = horizon_client::keybinds::mouse_name(button);
-            self.mods.mods.key(&name, pressed);
+            let focus = self.mod_input_focus();
+            ModInput::new(focus, &mut self.mods.mods).mouse_key(&name, pressed);
         }
+    }
+    /// A mod's touch button went down or up; presses route only while
+    /// gameplay owns focus, releases always let go.
+    pub(super) fn mod_touch_key(&mut self, owner: usize, name: &str, pressed: bool) {
+        let focus = self.mod_input_focus();
+        ModInput::new(focus, &mut self.mods.mods).touch_key(owner, name, pressed);
     }
     /// Wheel steps while playing: true when a mod holds the wheel, so the
     /// hotbar doesn't move.
     pub(super) fn mod_wheel(&mut self, steps: f32) -> bool {
-        self.mods.mods.wheel(steps)
+        let focus = self.mod_input_focus();
+        ModInput::new(focus, &mut self.mods.mods).wheel(steps)
+    }
+    /// The window's focus state for capability `input`.
+    fn mod_input_focus(&self) -> ModInputFocus {
+        ModInputFocus {
+            screen: self.screen,
+            title: self.title.is_some(),
+            over_playing: self.screen_over_playing(),
+            player: self.player.is_some(),
+        }
     }
     /// Playing, with nothing over the world: mods' keys and zoom apply.
-    fn mod_playing(&self) -> bool {
-        self.screen == Screen::Playing
-            && self.title.is_none()
-            && self.sign_edit.is_none()
-            && self.book.is_none()
+    pub(super) fn mod_playing(&self) -> bool {
+        self.mod_input_focus().playing()
     }
     /// Once a frame, before the mods run: a screen that opened lets their
     /// held keys up.
@@ -176,9 +276,9 @@ impl Game<'_> {
             self.mods.mods.clear_world_lines();
         }
         let playing = self.mod_playing();
-        if self.mods.playing && !playing {
-            self.mods.mods.release_keys();
-        }
+        let was_playing = self.mods.playing;
+        let focus = self.mod_input_focus();
+        ModInput::new(focus, &mut self.mods.mods).release_if_focus_lost(was_playing);
         self.mods.playing = playing;
     }
     /// The strongest zoom a mod asks for, while playing; the spyglass's
@@ -274,13 +374,181 @@ impl Game<'_> {
                         })
                         .map(|k| (owner, k.name.clone()))
                 });
-            if let Some((owner, name)) = target
-                && (!down || self.mod_playing())
-            {
-                self.mods.mods.controller_key(owner, &name, down);
+            if let Some((owner, name)) = target {
+                let focus = self.mod_input_focus();
+                ModInput::new(focus, &mut self.mods.mods).pad_key(owner, &name, down);
             }
         }
         #[cfg(not(feature = "mods"))]
         let _ = (action, down);
+    }
+}
+
+#[cfg(all(test, feature = "mods"))]
+mod window_tests {
+    use super::*;
+    use horizon_mods::{Mods, Output, Status};
+    use std::{
+        path::{Path, PathBuf},
+        process::Command,
+        sync::OnceLock,
+    };
+
+    /// Builds the client port fixture once: it registers keyboard/mouse keys,
+    /// a touch button and claims the wheel, and reports polled events in chat.
+    fn fixture() -> &'static Path {
+        static HMOD: OnceLock<PathBuf> = OnceLock::new();
+        HMOD.get_or_init(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let target = std::env::var_os("CARGO_TARGET_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| root.join("target"));
+            let output = Command::new(env!("CARGO"))
+                .current_dir(root.join("fixtures/ports/client"))
+                .args(["run", "--offline", "--quiet", "--manifest-path"])
+                .arg(root.join("Cargo.toml"))
+                .args(["-p", "cargo-horizon-mod", "--", "horizon-mod", "build"])
+                .env("CARGO_NET_OFFLINE", "true")
+                .env("CARGO_TARGET_DIR", &target)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            target.join("horizon-mod/client.hmod")
+        })
+    }
+
+    fn load() -> Mods {
+        let path = fixture().to_path_buf();
+        let mut mods = Mods::load(&[path], |_| true, |_| false);
+        assert_eq!(mods.entries().len(), 1);
+        assert_eq!(mods.entries()[0].status, Status::Running);
+        assert!(mods.drain().is_empty());
+        assert!(mods.command("client_claim_wheel"));
+        mods
+    }
+
+    fn poll(mods: &mut Mods) -> Vec<String> {
+        assert!(mods.command("client_poll"));
+        mods.drain()
+            .into_iter()
+            .map(|out| match out {
+                Output::Chat { text, .. } => text,
+                other => panic!("unexpected output: {other:?}"),
+            })
+            .collect()
+    }
+
+    fn playing() -> ModInputFocus {
+        ModInputFocus {
+            screen: Screen::Playing,
+            title: false,
+            over_playing: false,
+            player: true,
+        }
+    }
+
+    /// The four Game-window input adapters (keyboard, mouse, touch button and
+    /// controller binding), the wheel and claimed item use all reach capability
+    /// `input` while gameplay owns focus, and none deliver a press while a
+    /// screen, title, overlay or player-less window owns focus. Opening a
+    /// screen releases keys already held; the next press needs gameplay again.
+    #[test]
+    fn game_window_adapters_suppress_presses_while_a_screen_owns_focus() {
+        let mut mods = load();
+        let focus = playing();
+        assert!(focus.playing());
+
+        // Keyboard (registered `focus` on key.keyboard.r).
+        for (pressed, expected) in [(true, "down focus"), (false, "up focus")] {
+            ModInput::new(focus, &mut mods).key("key.keyboard.r", pressed);
+            assert_eq!(poll(&mut mods), [expected]);
+        }
+        // Mouse button (registered `click` on key.mouse.right).
+        for (pressed, expected) in [(true, "down click"), (false, "up click")] {
+            ModInput::new(focus, &mut mods).mouse_key("key.mouse.right", pressed);
+            assert_eq!(poll(&mut mods), [expected]);
+        }
+        // Touch button.
+        for (pressed, expected) in [(true, "down focus"), (false, "up focus")] {
+            ModInput::new(focus, &mut mods).touch_key(0, "focus", pressed);
+            assert_eq!(poll(&mut mods), [expected]);
+        }
+        // Controller binding.
+        for (down, expected) in [(true, "down focus"), (false, "up focus")] {
+            ModInput::new(focus, &mut mods).pad_key(0, "focus", down);
+            assert_eq!(poll(&mut mods), [expected]);
+        }
+        // Wheel and claimed item use, while playing.
+        assert!(ModInput::new(focus, &mut mods).allows_use(true));
+        assert!(ModInput::new(focus, &mut mods).allows_use(false));
+        assert!(ModInput::new(focus, &mut mods).wheel(1.0));
+        assert_eq!(poll(&mut mods), ["wheel 1"]);
+
+        // Screens, title, overlays and a window without a player all own focus.
+        let blocked = [
+            Screen::Paused,
+            Screen::Options,
+            Screen::Chat,
+            Screen::Creative,
+            Screen::Inventory,
+            Screen::Dead,
+            Screen::Mod,
+        ]
+        .into_iter()
+        .map(|screen| ModInputFocus { screen, ..focus })
+        .chain([
+            ModInputFocus {
+                title: true,
+                ..focus
+            },
+            ModInputFocus {
+                over_playing: true,
+                ..focus
+            },
+            ModInputFocus {
+                player: false,
+                ..focus
+            },
+        ]);
+        for focus in blocked {
+            assert!(!focus.playing());
+            {
+                let mut input = ModInput::new(focus, &mut mods);
+                input.key("key.keyboard.r", true);
+                input.mouse_key("key.mouse.right", true);
+                input.touch_key(0, "focus", true);
+                input.pad_key(0, "focus", true);
+                assert!(!input.allows_use(true));
+                assert!(input.allows_use(false));
+                assert!(!input.wheel(1.0));
+                // Releases are harmless with nothing held.
+                input.key("key.keyboard.r", false);
+                input.mouse_key("key.mouse.right", false);
+                input.touch_key(0, "focus", false);
+                input.pad_key(0, "focus", false);
+            }
+            assert!(poll(&mut mods).is_empty());
+        }
+
+        // Losing focus releases held keys once; presses stay suppressed until
+        // gameplay owns focus again.
+        let opened = ModInputFocus {
+            screen: Screen::Paused,
+            ..focus
+        };
+        ModInput::new(focus, &mut mods).key("key.keyboard.r", true);
+        assert_eq!(poll(&mut mods), ["down focus"]);
+        ModInput::new(opened, &mut mods).release_if_focus_lost(true);
+        assert_eq!(poll(&mut mods), ["up focus"]);
+        ModInput::new(opened, &mut mods).key("key.keyboard.r", true);
+        assert!(poll(&mut mods).is_empty());
+        ModInput::new(focus, &mut mods).key("key.keyboard.r", true);
+        assert_eq!(poll(&mut mods), ["down focus"]);
+        ModInput::new(focus, &mut mods).key("key.keyboard.r", false);
+        assert_eq!(poll(&mut mods), ["up focus"]);
     }
 }

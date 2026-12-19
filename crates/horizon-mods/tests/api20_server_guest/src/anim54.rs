@@ -51,6 +51,12 @@ pub fn run(args: &Args) -> Result<Option<String>, String> {
                 be::set_animation(DIM, MINE, Some(&hold))?;
             }
         }
+        "trap" => {
+            let spin = anim("animation.forge.spin", 1.0, Some(AnimationLoop::Repeat));
+            be::set_animation(DIM, MINE, Some(&spin))?;
+            be::set_slots(DIM, MINE, &[1])?;
+            panic!("anim54 trap");
+        }
         _ => return Err("unknown mode".into()),
     }
     Ok(Some("anim54 ok".into()))
