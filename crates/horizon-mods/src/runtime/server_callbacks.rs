@@ -82,6 +82,10 @@ pub(super) struct ServerCallbacks {
     pub menu_clicked: Option<TypedFunc<(ServerPlayer, i32, i32, i32), ()>>,
     pub menu_closed: Option<TypedFunc<(ServerPlayer,), ()>>,
     pub channel: Option<TypedFunc<(ServerPlayer, String, Vec<u8>), ()>>,
+    /// API 68: from the separate `server-state-events` export interface.
+    pub advancement_added: Option<TypedFunc<(String, String, Vec<String>), (bool,)>>,
+    pub team_changed: Option<TypedFunc<(Team, String, Vec<String>, bool), (bool,)>>,
+    pub score_changed: Option<TypedFunc<(String, String, Option<String>, Option<i32>), ()>>,
 }
 impl ServerCallbacks {
     pub fn new(store: &mut Store<State>, instance: &Instance) -> wasmtime::Result<Self> {
@@ -169,7 +173,35 @@ impl ServerCallbacks {
             channel: get!("channel-message"),
             menu_clicked: get!("menu-clicked"),
             menu_closed: get!("menu-closed"),
+            advancement_added: None,
+            team_changed: None,
+            score_changed: None,
         })
+    }
+    /// API 68: bind the optional `server-state-events` exports only for a
+    /// server mod whose manifest grants `server-state`. Missing or wrongly
+    /// typed callbacks stay silent, like other optional exports.
+    pub fn bind_server_state(&mut self, store: &mut Store<State>, instance: &Instance, allowed: bool) {
+        if !allowed {
+            return;
+        }
+        let Some(interface) = instance.get_export_index(
+            &mut *store,
+            None,
+            "horizon:mods/server-state-events@0.1.0",
+        ) else {
+            return;
+        };
+        macro_rules! get {
+            ($name:literal) => {
+                instance
+                    .get_export_index(&mut *store, Some(&interface), $name)
+                    .and_then(|i| instance.get_typed_func(&mut *store, i).ok())
+            };
+        }
+        self.advancement_added = get!("advancement-added");
+        self.team_changed = get!("team-changed");
+        self.score_changed = get!("score-changed");
     }
     pub fn horizon_mods_server_events(&self) -> &Self {
         self

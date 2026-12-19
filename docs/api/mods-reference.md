@@ -43,13 +43,14 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `http` | [`http`](#http) | fetch web pages from the hosts it lists |
 | `client-chat` | [`client-chat`](#client-chat) | send chat and commands as you, and read, hide or rewrite the messages you receive |
 | `client-hud` | [`client-hud`](#client-hud) | draw under, over and around your game's heads-up display, chat and screens |
-| `shared-messaging` | [`messaging`](#messaging) | send typed, size-limited messages to the server and its players |
+| `shared-messaging` | [`messaging`](#messaging) | send typed or raw size-limited messages to the server and its players, negotiate packet schema versions and cancel server actions |
 | `server-state` | [`server-state`](#server-state) | hear and refuse its changes to advancements and teams, and observe scores |
 | `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | configure block tick watches and subscriptions; rescheduling is unavailable |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and play its own sounds and ambient loops |
 | `entity-ai` | [`entity-ai`](#entity-ai) | add its own creatures and run their AI goals on the server |
 | `registries-edit` | [`registries-edit`](#registries-edit) | add its own registry ids and change tag membership at runtime |
+| `wearables` | [`wearables`](#wearables) | register extra equipment slots and move your items into and out of them |
 
 ## World `hud-host`
 
@@ -93,6 +94,13 @@ The game's additive shared-messaging imports and optional export.
 - Imports (what the game offers): `messaging`
 - Exports (what the mod provides): `messaging-events`
 
+## World `messaging-ext-host`
+
+API 81: additive schema-version negotiation, raw payload and server action cancellation imports and callbacks. Legacy shared-messaging components keep using `messaging-host` without these imports or exports.
+
+- Imports (what the game offers): `messaging-ext`
+- Exports (what the mod provides): `messaging-ext-events`
+
 ## World `server-state-host`
 
 API 68: additive server state callbacks.
@@ -121,6 +129,20 @@ A client mod: runs in the player's game.
 - Imports (what the game offers): `log`, `game`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `events`
 
+## World `messaging-ext-client-mod`
+
+API 81: client modules that opt in to shared-messaging imports and callbacks. Legacy client worlds keep their existing shape.
+
+- Imports (what the game offers): `messaging-ext`, `log`, `game`, `chat`, `hud`, `storage`, `command`
+- Exports (what the mod provides): `messaging-ext-events`, `events`
+
+## World `wearables-host`
+
+The game's side of capability `wearables` (imports only).
+
+- Imports (what the game offers): `wearables`
+- Exports (what the mod provides): none
+
 ## World `horizon-server-mod`
 
 A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs where the world is simulated, on the dedicated server, a LAN host and single player's own server.
@@ -141,6 +163,13 @@ API 68 opt-in server action hooks, separate from the legacy server world.
 
 - Imports (what the game offers): `server-use`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-use-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `messaging-ext-server-mod`
+
+API 81: server modules that opt in to shared-messaging imports and callbacks. The legacy `horizon-server-mod` world is unchanged.
+
+- Imports (what the game offers): `messaging-ext`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `messaging-ext-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-block-ticks-mod`
 
@@ -189,6 +218,13 @@ API 71: adds the optional new-chunk query. Older packages use `server-lifecycle-
 API 73: adds the optional server container click veto. Older packages use `worldgen-mod` and keep instantiating without this export.
 
 - Imports (what the game offers): `worldgen-events`, `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `container-server-clicks`, `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `wearables-mod`
+
+API 80 optional extra equipment slots; older server components keep using `container-server-mod` or earlier worlds without importing `wearables`.
+
+- Imports (what the game offers): `wearables`, `worldgen-events`, `server-lifecycle`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `container-server-clicks`, `server-lifecycle-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `entity-ai-mod`
@@ -3686,6 +3722,32 @@ API 67: optional messaging callbacks.
 | `message` | `func(packet: u64, name: string, data: list<u8>)` | A validated packet delivered by the negotiated channel. |
 | `outgoing` | `func(name: string) -> bool` | Return true to refuse the local player's PlayerAction, Interact, UseItemOn or UseItem packet; movement, chat and session packets are outside this hook. A trap or work overrun allows the action and stops the mod, discarding outputs from that callback. |
 
+## `messaging-ext`
+
+Access: capability `shared-messaging`.
+
+API 81: schema-version negotiation, bounded raw packet payloads and server-side action cancellation, additive to `messaging`.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `set-schema-version` | `func(version: u32) -> result<_, string>` | Set this mod's packet schema version for peers to negotiate at channel handshake. Versions are 1..65535; the default is 1. Errors keep the old value. |
+| `server-schema-version` | `func() -> option<u32>` | Client only: the server peer's announced schema version for this mod, or none when the peer has not offered one. |
+| `player-schema-version` | `func(player: string) -> option<u32>` | Server only: an online player's announced schema version for this mod, by UUID or exact name, or none when absent or not offered. |
+| `send-raw` | `func(name: string, data: list<u8>) -> result<_, string>` | Send an unvalidated raw payload over the negotiated channel, at most 65536 bytes and 32 messages per mod per tick. Client sends to the server peer; server sends to every online peer. Typed schema versions are not checked for raw payloads. |
+| `send-raw-to` | `func(player: string, name: string, data: list<u8>) -> result<_, string>` | Server only: send a raw payload to an online player's UUID or exact name. |
+| `subscribe-raw` | `func(names: list<string>) -> result<_, string>` | Subscribe to raw payload names delivered by the negotiated channel. Names use [a-z0-9_./-]{1,64}, at most 16 names; these are separate from `messaging.subscribe` and need no packet declaration. |
+
+## `messaging-ext-events`
+
+Access: exported by the mod: the game calls it.
+
+API 81: optional raw payload and server action callbacks.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `raw` | `func(packet: u64, name: string, data: list<u8>)` | A raw payload matching `subscribe-raw`, delivered after the channel receive budget, at most 32/tick. |
+| `action` | `func(packet: u64, player: string, name: string) -> bool` | Server action about to run for an online player: name is one of player-action, interact, use-item-on, use-item or attack, and packet is the id passed to `messaging.cancel`. Return true to cancel that action. A trap or work overrun allows the action and stops the mod, discarding outputs from that callback. |
+
 ## `text`
 
 Access: always granted.
@@ -4091,6 +4153,51 @@ API 49, experimental. Requires capabilities and experimental opt-ins `fake-playe
 | --- | --- | --- |
 | `use-item-as` | `func(dimension: string, machine: block-entity-pos, slot: u32, pos: block-entity-pos, face: block-face) -> result<bool, string>` | Use the stack in slot `slot` of `machine` on the block at `pos`, clicked on its side `face` (a lever flips, a block is placed against that side, bone meal spreads). The stack leaves the slot for the use; what the hand holds afterwards goes back into it, and anything else the fake player ends up with goes into the machine through its side facing `pos` where its container takes it, else drops at the machine. No item is made or lost. True when the use did something. At most 16 calls per mod per tick. |
 | `break-with` | `func(dimension: string, machine: block-entity-pos, tool-slot: option<u32>, pos: block-entity-pos) -> result<_, string>` | Break the block at `pos` as `world.destroy-block` does, with the stack in `tool-slot` of `machine` (or an empty hand) picking the loot: its enchantments count, and it is neither used up nor damaged. The drops go into the machine where its container takes them, the rest drop at `pos`. Shares `world.destroy-block`'s 64 requests per mod per tick. |
+
+## `wearables`
+
+Access: capability `wearables`.
+
+API 80, experimental. Requires capability and experimental opt-in `wearables` (server mods). Host-owned extra equipment slots per player. This mod registers its own slot kinds (`<mod-id>:<name>`), each with 1..8 slots and item tags that fit; slots hold one real item stack with its full component patch. `equip` moves a matching item out of the online player's authoritative inventory into an empty slot; `unequip` moves it back, with the game's normal inventory merge or overflow drops. Changes are saved per mod beside its data and survive reloads and server restarts. At most 16 kinds per mod; 64 calls per mod per tick. Errors change nothing. A trap or overrun stops that mod and discards its queued outputs.
+
+### record `slot-kind`
+
+A kind of extra slot, local to the mod.
+
+| Field | Type | |
+| --- | --- | --- |
+| `name` | `string` | `[a-z0-9_.-]{1,32}`. |
+| `slots` | `u32` | Slots for each player, 1..=8. |
+| `tags` | `list<string>` | Item tags (without `#`) whose items fit; empty accepts any item. At most 8 tags, each a loaded item tag. |
+| `order` | `s32` | Player-facing order, lower first. |
+
+### record `stack`
+
+One real stack with its full component patch.
+
+| Field | Type | |
+| --- | --- | --- |
+| `item` | `string` | Namespaced item id. |
+| `count` | `u32` | 1..=99. |
+| `components` | `option<list<u8>>` | Lossless network NBT of the item's component patch, at most 64 KiB. |
+
+### record `slot`
+
+One extra slot's content.
+
+| Field | Type | |
+| --- | --- | --- |
+| `kind` | `u32` | Kind id returned by `register-slot`. |
+| `index` | `u32` | Slot index within the kind, 0..slots-1. |
+| `stack` | `option<stack>` | Empty for none; count 0 for an empty stack. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `register-slot` | `func(kind: slot-kind) -> result<u32, string>` | Register (or update) one of this mod's slot kinds; returns its stable id, 1 and up. Updating a kind that holds any item errors. |
+| `unregister-slot` | `func(name: string) -> result<_, string>` | Remove this mod's slot kind; errors while any player has an item in it. |
+| `slots` | `func(player: string) -> result<list<slot>, string>` | Every slot of this mod's registered kinds for `player`, kinds by order then name, slots in index order. |
+| `equip` | `func(player: string, kind: string, index: u32, item: string, count: u32) -> result<stack, string>` | Move up to `count` (1..=99) of `item` from the online player's inventory into one empty slot, if the kind's tags accept it. Returns the stored stack. |
+| `unequip` | `func(player: string, kind: string, index: u32, count: u32) -> result<stack, string>` | Move up to `count` (1 and up) from the slot back to the online player's inventory, or drop overflow as the game does. Returns the stack moved. |
 
 ## `client-events`
 

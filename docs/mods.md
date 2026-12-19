@@ -76,7 +76,7 @@ Horizon has none. What carries over is the data and assets inside a jar ([modpac
 | `hud` | `hud` | `set-panel(corner, lines)`, `clear()`: up to 16 lines of 256 characters |
 | `storage` | `storage` | `get(key)`, `set(key, value)`, `delete(key)`: a per-mod folder of up to 64 files, 4 MiB total by default; `storage-mb = N` opts into N MiB and 65536 keys; at most 1 MiB written per hook call |
 | `command` | `command` | `run(line)`: a vanilla command run as the player, with the player's permissions, after the hook returns (8 per call); mods' own commands are not run. `run-quiet(lines)`: up to 256 a call, the same rights, nothing in the chat (single player and Horizon's servers run them 64 a tick and log one line a batch; elsewhere they go as chat commands and their feedback shows). API level 20: `run-mod-quiet(lines)` runs registered server-mod commands quietly (16 a call, 64 a tick per mod); vanilla and unknown names are dropped |
-| `ui` | `ui` | `open-screen`, `close-screen`, `set-settings`: a screen the mod owns and a page in Options > Mods, of text, button, item and list widgets the game lays out and draws with its own menus' code; `browser.set-items`, `browser.poll`: a recipe viewer's panel of items right of the inventory and container screens (not the creative one), which the game pages and draws with its own slots and search box (Ctrl+F, or Cmd+F on macOS, focuses it while the panel is shown), and the mod hears its clicks, its searches and the mod's own keys (`input.register-key`) pressed over any item on the screen; `browser.set-recipes`: recipes in the panel's place (crafting grids, cooking, stonecutting, smithing and brewing layouts, their slots cycling through their stacks, a note and an action button each), paged by the game, with clicks on their slots, action buttons, page turns and a back button. `browser-ext` (level 19) adds a paged bookmark panel left of the window, hidden while the recipe book is open, and `keep-empty` to keep the browser and search box visible with no results; `set-item-lines` adds grey tooltip lines to items in either panel; `browser-ext.set-recipes` mixes standard recipes with custom boxes of placed slots, text and GUI sprites. API 72 adds `browser-ext.set-layout` to reuse a validated grid layout for later recipe pages and optional `Mod::browser_panel_opened` when the panel becomes visible. **Experimental:** the manifest needs `experimental = ["ui"]` |
+| `ui` | `ui` | `open-screen`, `close-screen`, `set-settings`: a screen the mod owns and a page in Options > Mods, of text, button, item and list widgets the game lays out and draws with its own menus' code; `browser.set-items`, `browser.poll`: a recipe viewer's panel of items right of the inventory and container screens (not the creative one), which the game pages and draws with its own slots and search box (Ctrl+F, or Cmd+F on macOS, focuses it while the panel is shown), and the mod hears its clicks, its searches and the mod's own keys (`input.register-key`) pressed over any item on the screen; `browser.set-recipes`: recipes in the panel's place (crafting grids, cooking, stonecutting, smithing and brewing layouts, their slots cycling through their stacks, a note and an action button each), paged by the game, with clicks on their slots, action buttons, page turns and a back button. `browser-ext` (level 19) adds a paged bookmark panel left of the window, hidden while the recipe book is open, and `keep-empty` to keep the browser and search box visible with no results; `set-item-lines` adds grey tooltip lines to items in either panel; `browser-ext.set-recipes` mixes standard recipes with custom boxes of placed slots, text and GUI sprites. API 72 adds `browser-ext.set-layout` to reuse a validated grid layout for later `browser.set-recipes` and `browser-ext.set-recipes` pages, and optional `Mod::browser_panel_opened` when the panel becomes visible. **Experimental:** the manifest needs `experimental = ["ui"]` |
 | `render` | `render` | `set-hud(shapes)`: up to 1024 fills, four-cornered shapes, GUI sprites, items and text, kept on the HUD (over the hotbar, under chat and screens, hidden with F1) until replaced; `set-corner(corner, w, h, shapes)`: a box the game places in a corner, stacked with its overlays and other panels, as `hud`'s panels are; `text-width(text)`; `frame-stats()`: the game's FPS, min and 1% low; `gui-size()`; `shake(strength, seconds)`: the view turns, the player doesn't, scaled by Distortion Effects; `set-zoom(zoom)`: the field of view divided by up to 10, eased or at once, with slower turning, while playing and not through a spyglass (the strongest of several mods' zooms counts); `set-minimap(minimap)`: a map of the world around the player in a corner, as a map item colours it (the floor underground and under roofs), square or round, turning with the player or north up, with the player's arrow; the game keeps its tiles within its own frame budget (one map at a time, the first loaded mod's); `set-far-terrain(far-terrain)`: the world past the render distance as distant terrain, out to 64 to 1024 chunks, built by the game's own workers (the player's LOD Distance, when on, wins; the first loaded mod's). The game's own HUD renderer draws them: a mod never supplies shader code. **Experimental:** `experimental = ["render"]`  API level 35: `hud-bars()` returns visible health, food, armor, air and mount-health rectangles from the displayed vanilla HUD, including touch layout; unavailable layout/resize/native replacement returns an error. |
 | `canvas` | `render` | API level 17. The mod's own pixels: `create-image(w, h)` (each side 1 to 1024, 1024 × 1024 texels per mod in all) on one atlas page the mods share; `update-image(image, x, y, w, h, rgba)` (straight-alpha RGBA, at most 1 MiB a frame per mod), shown from the next frame; `drop-image(image)`; `set-corner(corner, w, h, shapes)`: a box stacked with the other corner panels, holding images (a `src` rectangle of texels stretched over `dst`, tinted, square or clipped round) beside `render`'s fills, quads, sprites and text; `request-frame-budget(µs)`: up to 500 µs a `frame` call (100 by default), or 4000 µs while that mod's own canvas screen is open; `work-left()`: how much of this call's budget is left, about 1000000 at its start, so a mod works `while work-left() > reserve` with no clock. Epoch mode measures elapsed wall time, including host calls; fuel mode estimates the allowance from the mod's measured instruction rate on this device. **Experimental:** `experimental = ["render"]` |
 | `client-world` | `world-read` | API level 17. What this game has loaded, in single player and on any server (only what the server sent): `columns(chunks, layer, depth)`: up to 16 chunks a call, each column's top block in the layer (the surface, or the floor below a height as the game's minimap maps caves and the Nether) and up to 16 state ids down from it, its water depth, the light above it and its biome's grass, foliage and water colours; `changes(since, radius)`: the chunks changed, loaded or unloaded since a counter, nearest first; `block-table()`: every block state's block, facts (air, water, see-through, ...), the texture its model shows up and south with its tint source, and its map colour, from the loaded packs (its `version` changes on a resource reload; `table-version()` reads it alone, cheap enough every tick); `texture(name)`: a block texture's RGBA from the loaded packs, so a mod averages its own colours; `dimension()`, `light(x, y, z)`, `biome(x, y, z)`. **Experimental:** `experimental = ["world-read"]`  API level 35: `entities-near(radius, max)` returns nearest loaded living entities (local player excluded), with position, yaw, indexed kind and category: hostile/passive/neutral/water/ambient/player/own-tamed/other-tamed/other. Radius finite 0..64, max 0..256, four calls per mod per frame; invalid/excess queries return errors. `entity-kinds()` supplies the sorted kind table. |
@@ -2080,16 +2080,34 @@ full-review baseline stays API 60; only these two rows are reviewed by C1.
 
 ### API level 68: server state callbacks
 
-Experimental server capability `server-state` is an additive import and
-optional `server-state-events` export in the SDK's `server-state-mod` world.
-It is separate from `horizon-server-mod`, so existing server components keep
-their import and export lists. `server-state.subscribe` selects advancement,
-team and score-value event families. The runtime currently starts server
-components through `horizon-server-mod` only, so it does not instantiate the
-`server-state-mod` world or deliver these callbacks. Do not depend on callback
-behavior in this release. Boss-bar observation is not part of this callback
-contract yet.
+Experimental server capability `server-state` is an additive server-state
+import and optional `server-state-events` export in the SDK's
+`server-state-mod` world. It is separate from `horizon-server-mod`, so legacy
+server components keep their import and export lists and still instantiate.
+A server mod whose manifest lists `server-state` (in both `capabilities` and
+`experimental`) has the callback exports bound only when the component uses
+the additive world; a component importing `server-state` without the manifest
+capability is refused at load. Mods using `export_server_state_mod!` enable
+the SDK Cargo feature `server-state-mod` so the packaged component advertises
+the full world metadata.
 
+`server-state.subscribe(advancements, changes, score-values)` selects the
+three event families independently for that mod. `advancement-added(player,
+advancement, criteria)` runs in load order; returning `true` refuses the
+advancement grant. `team-changed(team, action, members, state_changed)` runs
+in load order; returning `false` refuses the team mutation. First refusal
+wins. A guest trap or fuel overrun allows the action (fail open), stops only
+the offending mod, discards its pending outputs, and later mods still receive
+the event. `score-changed(objective, holder, owner, value)` is observe-only:
+changes are queued per subscribed mod (up to 1024 pending) and delivered in
+order on the next `server_tick` (at most 256 per mod per tick); advancement
+and team decisions share a budget of 256 calls per mod per tick.
+
+The runtime fixtures
+`fixtures/ports/server-state` and `fixtures/ports/server-state-legacy` and
+`crates/horizon-mods/tests/server_state.rs` exercise subscribe and callbacks,
+refusals, score batching, trap isolation, missing capability and legacy
+instantiation. Boss-bar observation is not part of this callback contract.
 
 ## API level 78: entity AI
 
@@ -2196,3 +2214,61 @@ command edits, read-after-edit, tag creation/removal, unregister and clear,
 invalid/foreign/duplicate ids, budget exhaustion, capability-denied loading,
 old-mod instantiation without the import, and trap rollback with a second
 independent mod.
+
+### API level 80: extra equipment slots (wearables)
+
+Experimental server capability `wearables` adds the additive `wearables`
+import and `wearables-mod` world in the SDK, keeping `container-server-mod`
+and earlier worlds unchanged for existing server components. A server mod
+lists `wearables` in both `capabilities` and `experimental`; a component
+importing `wearables` without it is refused at load. `export_wearables_mod!`
+and SDK feature `wearables-mod` package the full world metadata.
+
+`register-slot(kind)` registers or updates one of the mod's slot kinds (name
+`[a-z0-9_.-]{1,32}`, 1..8 slots, up to 8 loaded item tags, empty accepts any,
+16 kinds per mod) and returns a stable id; updating a kind with stored items
+errors. `unregister-slot(name)` refuses while any slot of it holds an item.
+`slots(player)` lists the mod's kinds in order and their stacks. `equip(player,
+kind, index, item, count)` moves one real stack (1..99) of a matching item out
+of the online player's authoritative inventory into an empty slot, preserving
+its full component patch; tagged kinds validate items and tags against the
+game registry. `unequip(player, kind, index, count)` moves it back into the
+inventory (normal merge or overflow drops), preserving components. Failed
+calls change nothing; 64 calls per mod per tick are allowed. Slot state persists
+per mod in its data directory across reloads and restarts, saved atomically.
+
+`fixtures/ports/wearables` and `crates/horizon-mods/tests/wearables.rs` verify
+transfers, tag refusal, component preservation, count splitting, reload
+persistence, trap output discard and mod isolation, missing capability refusal
+and coexistence with a legacy server component. Extra-slot UI, client sync and
+attribute cleanup remain out of scope; vanilla `players.equipment` still reads
+vanilla armor and hands only.
+
+### API level 81: shared messaging negotiation, raw payloads and action cancellation
+
+Experimental capability `shared-messaging` (usable on client and server mods)
+adds the additive `messaging-ext` import and `messaging-ext-events` callbacks.
+Components that opt in with SDK feature `messaging-ext-mod` export
+`messaging-ext-events`; legacy worlds and components without the feature keep
+their old shape and instantiate unchanged.
+
+`set-schema-version(version)` sets the mod's local schema version (1..=65535;
+default 1). `server-schema-version()` returns the client's view of the server's
+version and `player-schema-version(player)` returns the server's view of an
+online player's version. Typed `messaging` traffic requires matching local and
+peer schema versions and refuses mismatches with an actionable error.
+`send-raw(name, data)` sends raw bytes of at most 65536 bytes to all peers on
+the negotiated channel (`send-raw-to(player, name, data)` to one player), and
+`subscribe-raw(names)` registers up to 16 raw channel names that invoke
+`messaging-ext-events.raw`. Server mods can observe and cancel player actions
+through `messaging-ext-events.action`, which runs before packet handling with
+the active token; returning `true` or calling `messaging.cancel(token)` cancels.
+Raw payloads, schema negotiation and action callbacks keep their per-tick
+budgets; traps discard queued output and stop only the offending mod.
+
+`fixtures/ports/messaging-server`, `fixtures/ports/messaging-client` and
+`crates/horizon-mods/tests/shared_messaging81.rs` verify typed sends, schema
+negotiation and mismatch errors, raw sends and callbacks, action cancellation,
+missing capability refusal, trap output discard and coexistence with a legacy
+server component. Client prediction may already have run before a server cancel
+is applied.

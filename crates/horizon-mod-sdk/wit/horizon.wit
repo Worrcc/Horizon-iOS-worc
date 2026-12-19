@@ -3516,6 +3516,44 @@ interface messaging-events {
     outgoing: func(name: string) -> bool;
 }
 
+/// API 81: schema-version negotiation, bounded raw packet payloads and
+/// server-side action cancellation, additive to `messaging`.
+interface messaging-ext {
+    /// Set this mod's packet schema version for peers to negotiate at channel
+    /// handshake. Versions are 1..65535; the default is 1. Errors keep the old value.
+    set-schema-version: func(version: u32) -> result<_, string>;
+    /// Client only: the server peer's announced schema version for this mod,
+    /// or none when the peer has not offered one.
+    server-schema-version: func() -> option<u32>;
+    /// Server only: an online player's announced schema version for this mod,
+    /// by UUID or exact name, or none when absent or not offered.
+    player-schema-version: func(player: string) -> option<u32>;
+    /// Send an unvalidated raw payload over the negotiated channel, at most
+    /// 65536 bytes and 32 messages per mod per tick. Client sends to the server
+    /// peer; server sends to every online peer. Typed schema versions are not
+    /// checked for raw payloads.
+    send-raw: func(name: string, data: list<u8>) -> result<_, string>;
+    /// Server only: send a raw payload to an online player's UUID or exact name.
+    send-raw-to: func(player: string, name: string, data: list<u8>) -> result<_, string>;
+    /// Subscribe to raw payload names delivered by the negotiated channel.
+    /// Names use [a-z0-9_./-]{1,64}, at most 16 names; these are separate from
+    /// `messaging.subscribe` and need no packet declaration.
+    subscribe-raw: func(names: list<string>) -> result<_, string>;
+}
+
+/// API 81: optional raw payload and server action callbacks.
+interface messaging-ext-events {
+    /// A raw payload matching `subscribe-raw`, delivered after the channel
+    /// receive budget, at most 32/tick.
+    raw: func(packet: u64, name: string, data: list<u8>);
+    /// Server action about to run for an online player: name is one of
+    /// player-action, interact, use-item-on, use-item or attack, and packet is
+    /// the id passed to `messaging.cancel`. Return true to cancel that action.
+    /// A trap or work overrun allows the action and stops the mod, discarding
+    /// outputs from that callback.
+    action: func(packet: u64, player: string, name: string) -> bool;
+}
+
 /// API 52: text helpers that need no capability.
 interface text {
     /// Replaces `%name%` and `${name}` in `template` with the value of `name`
@@ -3667,6 +3705,22 @@ world channel-host {
 world messaging-host {
     import messaging;
     export messaging-events;
+}
+
+/// API 81: additive schema-version negotiation, raw payload and server action
+/// cancellation imports and callbacks. Legacy shared-messaging components keep
+/// using `messaging-host` without these imports or exports.
+world messaging-ext-host {
+    import messaging-ext;
+    export messaging-ext-events;
+}
+
+/// API 81: client modules that opt in to shared-messaging imports and callbacks.
+/// Legacy client worlds keep their existing shape.
+world messaging-ext-client-mod {
+    include horizon-mod;
+    import messaging-ext;
+    export messaging-ext-events;
 }
 
 /// API 68: additive server state callbacks.
@@ -4032,6 +4086,70 @@ interface fake-player {
     break-with: func(dimension: string, machine: block-entity-pos, tool-slot: option<u32>, pos: block-entity-pos) -> result<_, string>;
 }
 
+/// API 80, experimental. Requires capability and experimental opt-in
+/// `wearables` (server mods). Host-owned extra equipment slots per player.
+/// This mod registers its own slot kinds (`<mod-id>:<name>`), each with 1..8
+/// slots and item tags that fit; slots hold one real item stack with its full
+/// component patch. `equip` moves a matching item out of the online player's
+/// authoritative inventory into an empty slot; `unequip` moves it back, with
+/// the game's normal inventory merge or overflow drops. Changes are saved per
+/// mod beside its data and survive reloads and server restarts. At most 16
+/// kinds per mod; 64 calls per mod per tick. Errors change nothing. A trap or
+/// overrun stops that mod and discards its queued outputs.
+interface wearables {
+    /// A kind of extra slot, local to the mod.
+    record slot-kind {
+        /// `[a-z0-9_.-]{1,32}`.
+        name: string,
+        /// Slots for each player, 1..=8.
+        slots: u32,
+        /// Item tags (without `#`) whose items fit; empty accepts any item.
+        /// At most 8 tags, each a loaded item tag.
+        tags: list<string>,
+        /// Player-facing order, lower first.
+        order: s32,
+    }
+    /// One real stack with its full component patch.
+    record stack {
+        /// Namespaced item id.
+        item: string,
+        /// 1..=99.
+        count: u32,
+        /// Lossless network NBT of the item's component patch, at most 64 KiB.
+        components: option<list<u8>>,
+    }
+    /// One extra slot's content.
+    record slot {
+        /// Kind id returned by `register-slot`.
+        kind: u32,
+        /// Slot index within the kind, 0..slots-1.
+        index: u32,
+        /// Empty for none; count 0 for an empty stack.
+        stack: option<stack>,
+    }
+    /// Register (or update) one of this mod's slot kinds; returns its stable
+    /// id, 1 and up. Updating a kind that holds any item errors.
+    register-slot: func(kind: slot-kind) -> result<u32, string>;
+    /// Remove this mod's slot kind; errors while any player has an item in it.
+    unregister-slot: func(name: string) -> result<_, string>;
+    /// Every slot of this mod's registered kinds for `player`, kinds by order
+    /// then name, slots in index order.
+    slots: func(player: string) -> result<list<slot>, string>;
+    /// Move up to `count` (1..=99) of `item` from the online player's
+    /// inventory into one empty slot, if the kind's tags accept it. Returns
+    /// the stored stack.
+    equip: func(player: string, kind: string, index: u32, item: string, count: u32) -> result<stack, string>;
+    /// Move up to `count` (1 and up) from the slot back to the online
+    /// player's inventory, or drop overflow as the game does. Returns the
+    /// stack moved.
+    unequip: func(player: string, kind: string, index: u32, count: u32) -> result<stack, string>;
+}
+
+/// The game's side of capability `wearables` (imports only).
+world wearables-host {
+    import wearables;
+}
+
 /// A server mod (manifest `side = "server"`, `api = "0.3"`, experimental):
 /// runs where the world is simulated, on the dedicated server, a LAN host
 /// and single player's own server.
@@ -4068,6 +4186,13 @@ world horizon-server-mod {
     export server-reload-events;
 }
 
+/// API 80 optional extra equipment slots; older server components keep using
+/// `container-server-mod` or earlier worlds without importing `wearables`.
+world wearables-mod {
+    include container-server-mod;
+    import wearables;
+}
+
 /// API 68 optional state callbacks; legacy server components keep using
 /// `horizon-server-mod` without the additional import or export.
 world server-state-mod {
@@ -4081,6 +4206,14 @@ world server-use-mod {
     include horizon-server-mod;
     import server-use;
     export server-use-events;
+}
+
+/// API 81: server modules that opt in to shared-messaging imports and callbacks.
+/// The legacy `horizon-server-mod` world is unchanged.
+world messaging-ext-server-mod {
+    include horizon-server-mod;
+    import messaging-ext;
+    export messaging-ext-events;
 }
 
 /// API 68 opt-in block tick hooks, separate from the legacy server world.

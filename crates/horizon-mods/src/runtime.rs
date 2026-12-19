@@ -71,6 +71,9 @@ mod ui_bindings {
         world: "ui-host",
     });
 }
+pub use server_state_bindings::horizon::mods::server_state::Team as ServerStateTeam;
+/// Alias matching the WIT record's generated name.
+pub type Team = ServerStateTeam;
 pub use bindings::horizon::mods::{
     game::{
         Clock, EntityHit, FoodInfo, FoodState, Hit, ItemInfo, ObjectiveInfo, Player, ScoreLine,
@@ -168,9 +171,12 @@ mod behaviour;
 mod block_ticks_host;
 
 mod browser_events_host;
+mod server_state;
 
 mod events;
 mod messaging_host;
+mod messaging_ext_host;
+pub use messaging_ext_host::MessagingVersions;
 mod net_host;
 mod player_world;
 mod state_host;
@@ -189,6 +195,7 @@ mod atmosphere_host;
 mod audio_host;
 
 mod client_fx_host;
+mod wearables_host;
 
 pub use atmosphere_host::{AtmosphereEmitter, AtmosphereMix, AtmosphereScene, EyeMedium};
 /// Canvas-screen pointer actions (API level 18).
@@ -432,11 +439,13 @@ pub struct PlayerDeathDrops {
 pub struct Snapshot {
     /// API 28: negotiated channel peers for running mod ids.
     pub channel_peers: ChannelPeers,
+    /// API 81: each peer's announced schema version per mod id.
+    pub messaging_versions: MessagingVersions,
     /// Simulation tick, including on servers without a window player.
     pub tick: u64,
     /// Whether the game is showing its touch controls.
     pub touch_active: bool,
-    /// API 78: gameplay owns input focus (rather than a screen).
+    /// API 77: gameplay owns input focus (rather than a screen).
     pub input_focused: bool,
     /// The device of the most recent applied look movement.
     pub look_device: LookDeviceKind,
@@ -1105,6 +1114,26 @@ pub trait PlayerInventories: std::any::Any + Send {
     ) -> Result<(), String> {
         Err("item component creation unavailable".into())
     }
+    /// API 80: whether `item` belongs to any of `tags`; validates the item and
+    /// each tag against the game registry. Asked only for nonempty tag lists.
+    fn wearable_item_allowed(&self, _item: &str, _tags: &[String]) -> Result<bool, String> {
+        Err("wearables unavailable".into())
+    }
+    /// API 80: take one real stack of up to `count` of `item` out of the
+    /// player's authoritative inventory, preserving components.
+    fn take_wearable_stack(
+        &mut self,
+        _player: &str,
+        _item: &str,
+        _count: u32,
+    ) -> Result<Option<MachineStack>, String> {
+        Err("wearables unavailable".into())
+    }
+    /// API 80: put a real stack back into the player's authoritative inventory
+    /// (or overflow drops), preserving components.
+    fn give_wearable_stack(&mut self, _player: &str, _stack: MachineStack) -> Result<(), String> {
+        Err("wearables unavailable".into())
+    }
 }
 type InventoriesSlot = Arc<Mutex<Option<Box<dyn PlayerInventories>>>>;
 
@@ -1287,6 +1316,29 @@ pub struct CustomGeometry {
     pub texts: Vec<(i32, i32, String, u32)>,
     pub sprites: Vec<(i32, i32, String)>,
 }
+/// Applies a validated `browser-ext.set-layout` grid to a standard recipe.
+fn layout_geometry(
+    layout: &browser_ext::RecipeLayout,
+    recipe: &mut BrowserRecipe,
+) -> CustomGeometry {
+    let pos = |p: u32| {
+        (
+            (p % layout.width * 18) as i32,
+            (p / layout.width * 18) as i32,
+        )
+    };
+    if let Some(note) = &layout.note {
+        recipe.note = note.clone();
+    }
+    CustomGeometry {
+        width: layout.width * 18,
+        height: layout.height * 18,
+        slots: layout.inputs.iter().map(|&p| pos(p)).collect(),
+        result: layout.results.first().copied().map(pos),
+        texts: Vec::new(),
+        sprites: Vec::new(),
+    }
+}
 static BROWSER_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 /// Items a panel may hold, and events kept for `browser.poll`.
 const BROWSER_ITEMS: usize = 8192;
@@ -1431,10 +1483,24 @@ struct State {
     messaging_outgoing_budget: (Option<u64>, usize),
     channel_receive_budget: (Option<u64>, usize),
     channel_callback: Option<TypedFunc<(String, Vec<u8>), ()>>,
+    /// API 81: schema version negotiation, raw subscriptions and action cancel.
+    messaging_schema_version: u32,
+    messaging_raw_subscriptions: std::collections::HashSet<String>,
+    messaging_ext_callback: Option<TypedFunc<(u64, String, Vec<u8>), ()>>,
+    messaging_action_callback: Option<TypedFunc<(u64, String, String), (bool,)>>,
+    messaging_action_budget: (Option<u64>, usize),
+    active_action: Option<(u64, bool)>,
     /// Capability `atmosphere`'s profiles and mix (API 33).
     atmosphere: atmosphere_host::AtmosphereState,
     /// API 66: capability `client-fx`'s particle kinds, sounds and call budget.
     client_fx: client_fx_host::ClientFxState,
+    /// API 80: capability `wearables` gate, persistent slots and call budget.
+    wearables_allowed: bool,
+    wearables: wearables_host::WearablesState,
+    wearables_path: PathBuf,
+    wearables_budget: (Option<u64>, usize),
+    /// A caught wearable budget error still stops the mod after its hook returns.
+    wearables_overrun: bool,
     server: bool,
     /// API 38: this server mod opted in to claiming player death drops.
     death_drops: bool,
@@ -1453,6 +1519,9 @@ struct State {
     /// API 68: server-state subscription and capability gate.
     server_state_allowed: bool,
     server_state_subscriptions: (bool, bool, bool),
+    server_state_budget: (Option<u64>, usize),
+    server_state_score_budget: (Option<u64>, usize),
+    server_state_scores: Vec<server_state::ScoreChange>,
     server_block_ticks_allowed: bool,
     server_block_tick_watches: Vec<String>,
     server_block_tick_subscriptions: (bool, bool, bool),
@@ -2088,6 +2157,7 @@ impl Mods {
             .join(crate::manifest::STORAGE_DIR)
             .join(&m.id);
         let attachment_path = AttachmentStore::path(&data_dir);
+        let wearables_path = wearables_host::WearablesState::path(&data_dir);
         // API 63: this mod's earlier shared entries join the engine store.
         if let Ok(mut shared) = self.shared.lock() {
             shared.load(&m.id, &SharedStore::path(&data_dir));
@@ -2138,8 +2208,19 @@ impl Mods {
             messaging_outgoing_budget: (None, 0),
             channel_receive_budget: (None, 0),
             channel_callback: None,
+            messaging_schema_version: 1,
+            messaging_raw_subscriptions: Default::default(),
+            messaging_ext_callback: None,
+            messaging_action_callback: None,
+            messaging_action_budget: (None, 0),
+            active_action: None,
             atmosphere: atmosphere_host::AtmosphereState::new(m.namespaces.clone()),
             client_fx: client_fx_host::ClientFxState::new(m.namespaces.clone()),
+            wearables_allowed: m.capabilities.contains(&crate::Capability::Wearables),
+            wearables: wearables_host::WearablesState::load(&wearables_path),
+            wearables_path,
+            wearables_budget: (None, 0),
+            wearables_overrun: false,
             server,
             death_drops: false,
             lifecycle: (false, false, false, false),
@@ -2155,6 +2236,9 @@ impl Mods {
             ),
             server_state_allowed: m.capabilities.contains(&crate::Capability::ServerState),
             server_state_subscriptions: (false, false, false),
+            server_state_budget: (None, 0),
+            server_state_score_budget: (None, 0),
+            server_state_scores: Vec::new(),
             server_block_ticks_allowed: m
                 .capabilities
                 .contains(&crate::Capability::ServerBlockTicks),
@@ -2262,10 +2346,19 @@ impl Mods {
         store.data_mut().channel_callback = channel_callback;
         let messaging_callback = messaging_host::callback(&mut store, &instance);
         let messaging_outgoing = messaging_host::outgoing_callback(&mut store, &instance);
+        let messaging_ext_callback = messaging_ext_host::raw_callback(&mut store, &instance);
+        let messaging_action_callback = messaging_ext_host::action_callback(&mut store, &instance);
         store.data_mut().messaging_callback = messaging_callback;
         store.data_mut().messaging_outgoing = messaging_outgoing;
+        store.data_mut().messaging_ext_callback = messaging_ext_callback;
+        store.data_mut().messaging_action_callback = messaging_action_callback;
         let (mut hooks, ui) = if server {
-            let exports = HorizonServerMod::new(&mut store, &instance).map_err(|e| reason(&e))?;
+            let mut exports = HorizonServerMod::new(&mut store, &instance).map_err(|e| reason(&e))?;
+            exports.bind_server_state(
+                &mut store,
+                &instance,
+                m.capabilities.contains(&crate::Capability::ServerState),
+            );
             let r = exports
                 .horizon_mods_server_events()
                 .call_init(&mut store)
@@ -2472,6 +2565,8 @@ impl Mods {
         run.store.data_mut().storage_budget = STORAGE_WRITE_BUDGET;
         run.store.data_mut().container.reset_budget();
         run.store.data_mut().client_fx.overrun = false;
+        run.store.data_mut().wearables_overrun = false;
+        run.store.data_mut().active_action = None;
         // Epoch grants use wall time directly; Fuel grants use the measured
         // instruction rate. Other hooks share their hard work allowance.
         let budget = run.store.data().call_budget.mode;
@@ -2493,6 +2588,9 @@ impl Mods {
             let value = f(run)?;
             if run.store.data().client_fx.overrun {
                 return Err(wasmtime::Error::msg("client-fx budget exceeded"));
+            }
+            if run.store.data().wearables_overrun {
+                return Err(wasmtime::Error::msg("wearables budget exceeded"));
             }
             Ok(value)
         });
@@ -2645,8 +2743,10 @@ impl Mods {
             .flat_map(|r| r.hooks.commands())
     }
 
-    /// A server tick.
+    /// A server tick. Score callbacks queued since the previous tick are
+    /// delivered first, then the mod's tick hook runs.
     pub fn server_tick(&mut self, tick: u64) {
+        self.flush_server_state_scores();
         self.each_server(FUEL_TICK, |h| h.tick, |m, s| m.call_tick(s, tick));
         self.run_entity_ai_goals();
     }
@@ -3363,6 +3463,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     channel_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     messaging_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    messaging_ext_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     state_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
@@ -3425,6 +3526,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     audio_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     client_fx_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    wearables_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     players::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
@@ -3750,8 +3852,18 @@ impl browser::Host for State {
         tab: u32,
         recipes: Vec<BrowserRecipe>,
     ) {
-        self.browser
-            .set_recipes(title, tabs, tab, recipes.into_iter().map(|r| (r, None)));
+        let layout = self.browser_ext.recipe_layout.clone();
+        self.browser.set_recipes(
+            title,
+            tabs,
+            tab,
+            recipes.into_iter().map(|mut r| {
+                let geometry = layout
+                    .as_ref()
+                    .map(|layout| layout_geometry(layout, &mut r));
+                (r, geometry)
+            }),
+        );
     }
     fn poll(&mut self) -> Vec<BrowserEvent> {
         self.browser.events.drain(..).collect()
@@ -3837,23 +3949,7 @@ impl browser_ext::Host for State {
                         let Some(layout) = &layout else {
                             return (r, None);
                         };
-                        let pos = |p: u32| {
-                            (
-                                (p % layout.width * 18) as i32,
-                                (p / layout.width * 18) as i32,
-                            )
-                        };
-                        let geometry = CustomGeometry {
-                            width: layout.width * 18,
-                            height: layout.height * 18,
-                            slots: layout.inputs.iter().map(|&p| pos(p)).collect(),
-                            result: layout.results.first().copied().map(pos),
-                            texts: Vec::new(),
-                            sprites: Vec::new(),
-                        };
-                        if let Some(note) = &layout.note {
-                            r.note = note.clone();
-                        }
+                        let geometry = layout_geometry(layout, &mut r);
                         return (r, Some(geometry));
                     }
                 };
@@ -6511,8 +6607,19 @@ mod entity_tests {
             messaging_outgoing_budget: (None, 0),
             channel_receive_budget: (None, 0),
             channel_callback: None,
+            messaging_schema_version: 1,
+            messaging_raw_subscriptions: Default::default(),
+            messaging_ext_callback: None,
+            messaging_action_callback: None,
+            messaging_action_budget: (None, 0),
+            active_action: None,
             atmosphere: Default::default(),
             client_fx: Default::default(),
+            wearables_allowed: false,
+            wearables: Default::default(),
+            wearables_path: PathBuf::new(),
+            wearables_budget: (None, 0),
+            wearables_overrun: false,
             server: false,
             death_drops: false,
             lifecycle: (false, false, false, false),
@@ -6524,6 +6631,9 @@ mod entity_tests {
             entity_ai: entity_ai_host::EntityAiState::new(false),
             server_state_allowed: false,
             server_state_subscriptions: (false, false, false),
+            server_state_budget: (None, 0),
+            server_state_score_budget: (None, 0),
+            server_state_scores: Vec::new(),
             server_block_ticks_allowed: false,
             server_block_tick_watches: Vec::new(),
             server_block_tick_subscriptions: (false, false, false),
@@ -6697,7 +6807,7 @@ mod entity_tests {
     fn legacy_and_server_state_server_worlds_instantiate() {
         use wit_parser::{ManglingAndAbi, Resolve};
 
-        for world_name in ["horizon-server-mod", "server-state-mod"] {
+        for world_name in ["horizon-server-mod", "server-state-mod", "wearables-mod"] {
             let mut resolve = Resolve::default();
             let package = resolve
                 .push_str(

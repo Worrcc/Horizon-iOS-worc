@@ -1,0 +1,7 @@
+id = "wearables_fixture"
+name = "Wearables fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["wearables", "storage", "players", "channel"]
+experimental = ["wearables", "storage", "players", "channel"]

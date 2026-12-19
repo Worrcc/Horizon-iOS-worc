@@ -101,17 +101,21 @@ impl messaging::Host for State {
             return Err("payload does not match packet schema or exceeds 65536 bytes".into());
         }
         if self.server {
-            for player in self
+            let players = self
                 .snapshot
                 .players
                 .iter()
                 .map(|p| p.id.clone())
-                .collect::<Vec<_>>()
-            {
+                .collect::<Vec<_>>();
+            for player in &players {
+                self.require_schema_version(player)?;
+            }
+            for player in players {
                 self.channel_send(Some(player), name.clone(), data.clone())?;
             }
             return Ok(());
         }
+        self.require_schema_version("")?;
         self.channel_send(None, name, data)
     }
 
@@ -137,15 +141,21 @@ impl messaging::Host for State {
             .ok_or("unknown or offline player")?
             .id
             .clone();
+        self.require_schema_version(&player)?;
         self.channel_send(Some(player), name, data)
     }
 
-    fn cancel(&mut self, _packet: u64) -> Result<(), String> {
-        if self.server {
-            Err("no cancellable packet is active".into())
-        } else {
-            Err("server only".into())
+    fn cancel(&mut self, packet: u64) -> Result<(), String> {
+        if !self.server {
+            return Err("server only".into());
         }
+        if let Some((active, cancelled)) = &mut self.active_action {
+            if *active == packet {
+                *cancelled = true;
+                return Ok(());
+            }
+        }
+        Err("no cancellable packet is active".into())
     }
 }
 

@@ -1198,6 +1198,7 @@ impl Game<'_> {
         let (recipes, known_recipes) = self.mod_recipes();
         Snapshot {
             channel_peers: self.wasm_channel_peers(None),
+            messaging_versions: self.wasm_messaging_versions(None),
             tick: self.ticks,
             touch_active: self.mod_touch_active(),
             input_focused: self.mod_playing(),

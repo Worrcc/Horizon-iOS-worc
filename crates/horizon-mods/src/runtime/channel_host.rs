@@ -266,21 +266,23 @@ impl Mods {
         {
             return;
         }
-        let messaging = r.store.data().packet_subscriptions.contains(name)
-            && r.store
-                .data()
-                .packet_schemas
-                .get(name)
-                .is_some_and(|schema| {
-                    schema.direction
-                        == if player.is_some() {
-                            super::messaging_host::Side::Client
-                        } else {
-                            super::messaging_host::Side::Server
-                        }
-                        && super::messaging_host::valid_payload(&schema.fields, data)
-                })
-            && r.store.data().messaging_callback.is_some();
+        let sender = player.map(|p| p.id.as_str()).unwrap_or("");
+        let state = r.store.data();
+        let raw = state.messaging_raw_subscriptions.contains(name)
+            && state.messaging_ext_callback.is_some();
+        let messaging = state.packet_subscriptions.contains(name)
+            && state.packet_schemas.get(name).is_some_and(|schema| {
+                schema.direction
+                    == if player.is_some() {
+                        super::messaging_host::Side::Client
+                    } else {
+                        super::messaging_host::Side::Server
+                    }
+                    && super::messaging_host::valid_payload(&schema.fields, data)
+            })
+            && state.messaging_callback.is_some()
+            && super::messaging_ext_host::effective_peer_version(&state.snapshot, id, sender)
+                == state.messaging_schema_version;
         self.call(i, FUEL_EVENT, |r| {
             if let (Hooks::Server(m, _), Some(p)) = (&r.hooks, player) {
                 if let Some(f) = m.channel {
@@ -288,6 +290,11 @@ impl Mods {
                 }
             } else if let Some(f) = r.store.data().channel_callback {
                 f.call(&mut r.store, (name.into(), data.to_vec()))?;
+            }
+            if raw {
+                if let Some(f) = r.store.data().messaging_ext_callback {
+                    f.call(&mut r.store, (packet, name.into(), data.to_vec()))?;
+                }
             }
             if messaging {
                 if let Some(f) = r.store.data().messaging_callback {

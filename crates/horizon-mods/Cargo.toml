@@ -89,5 +89,17 @@ name = "gap_world"
 required-features = ["runtime", "pack"]
 
 [[test]]
+name = "server_state"
+required-features = ["runtime", "pack"]
+
+[[test]]
 name = "gap_services"
+required-features = ["runtime", "pack"]
+
+[[test]]
+name = "wearables"
+required-features = ["runtime", "pack"]
+
+[[test]]
+name = "shared_messaging81"
 required-features = ["runtime", "pack"]

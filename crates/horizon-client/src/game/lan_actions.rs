@@ -1978,7 +1978,14 @@ impl Game<'_> {
         }
         let spectator = host.hub.guests[gi].spectator();
         match packet {
-            S::PlayerAction(a) => match a.action {
+            S::PlayerAction(a) => {
+                if self.mod_server_action(host, conn, "player-action", a.sequence as u32 as u64) {
+                    if matches!(a.action, 0 | 2 | 3) {
+                        host.hub.ack(conn, a.sequence);
+                    }
+                    return;
+                }
+                match a.action {
                 0 => {
                     host.hub.ack(conn, a.sequence);
                     if spectator {
@@ -2188,7 +2195,8 @@ impl Game<'_> {
                 // STAB: `PiercingWeapon.attack` of a left click with a spear.
                 8 if !spectator => self.guest_jab(host, conn),
                 _ => {}
-            },
+                }
+            }
             // handleSetCarriedItem: a new slot stops a main-hand use.
             S::SetCarriedItem(p) => {
                 if !(0..9).contains(&p.slot) {
@@ -2251,6 +2259,9 @@ impl Game<'_> {
             }
             S::UseItemOn(p) => {
                 host.hub.ack(conn, p.sequence);
+                if self.mod_server_action(host, conn, "use-item-on", p.sequence as u32 as u64) {
+                    return;
+                }
                 // handleUseItemOn: within reach, then the hit point within
                 // a block of the block's centre (logged when it isn't).
                 if !host.hub.guests[gi].may_reach_block(p.pos) {
@@ -2369,6 +2380,9 @@ impl Game<'_> {
             }
             S::UseItem(p) => {
                 host.hub.ack(conn, p.sequence);
+                if self.mod_server_action(host, conn, "use-item", p.sequence as u32 as u64) {
+                    return;
+                }
                 if self.mod_use_consumed(conn) {
                     return;
                 }
@@ -2418,8 +2432,15 @@ impl Game<'_> {
                 self.lan_swing_back(host, conn, swung);
                 self.guest_instrument_sound(host, conn, heard, horn);
             }
-            S::Attack(p) => self.guest_attack(host, conn, p.id),
+            S::Attack(p) => {
+                if !self.mod_server_action(host, conn, "attack", p.id as u32 as u64) {
+                    self.guest_attack(host, conn, p.id);
+                }
+            }
             S::Interact(p) => {
+                if self.mod_server_action(host, conn, "interact", p.id as u32 as u64) {
+                    return;
+                }
                 // handleInteract: a target inside the world border, within the entity
                 // interaction range plus 3 of its box, or nothing happens.
                 if let Some(target) = self.guest_target_box(host, gi, p.id)

@@ -1,0 +1,7 @@
+id = "server_state_fixture"
+name = "Server state fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["server-state", "storage", "players", "channel"]
+experimental = ["server-state", "storage", "players", "channel"]

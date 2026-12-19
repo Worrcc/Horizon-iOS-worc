@@ -92,6 +92,50 @@ impl Inventories {
     }
 }
 
+fn encode_machine_stack(stack: &ItemStack) -> Option<horizon_mods::MachineStack> {
+    let components = crate::item_data::encode_components(stack)
+        .map(|tag| {
+            horizon_world::nbt::write_network(
+                &tag,
+                horizon_world::nbt::Limits {
+                    max_bytes: 65536,
+                    ..Default::default()
+                },
+            )
+        })
+        .transpose()
+        .ok()?;
+    Some(horizon_mods::MachineStack {
+        item: stack.item.to_string(),
+        count: stack.count,
+        components,
+    })
+}
+
+fn decode_machine_stack(stack: &horizon_mods::MachineStack) -> Result<ItemStack, String> {
+    let components = stack
+        .components
+        .as_ref()
+        .map(|bytes| -> Result<horizon_world::nbt::Tag, String> {
+            let (tag, used) = horizon_world::nbt::read_network(bytes, Default::default())
+                .map_err(|_| "invalid item component patch".to_owned())?;
+            if used != bytes.len() {
+                return Err("trailing bytes in item component patch".into());
+            }
+            Ok(tag)
+        })
+        .transpose()?;
+    let mut entries = vec![
+        ("id", horizon_client_core::nbt_value::string(&stack.item)),
+        ("count", horizon_world::nbt::Tag::Int(stack.count as i32)),
+    ];
+    if let Some(tag) = components {
+        entries.push(("components", tag));
+    }
+    horizon_items::item_nbt::item_from_nbt(&horizon_world::nbt::Tag::compound(entries))
+        .ok_or_else(|| "invalid item stack".into())
+}
+
 impl PlayerInventories for Inventories {
     fn equipment(&self, player: &str) -> Option<horizon_mods::EquipmentSlots> {
         let inv = self.players.get(player)?;
@@ -259,6 +303,84 @@ impl PlayerInventories for Inventories {
             stack.set_mod_data(mod_id, data)?;
         }
         self.give_stack(player, stack, max)
+    }
+    fn wearable_item_allowed(&self, item: &str, tags: &[String]) -> Result<bool, String> {
+        if !self.items.contains_key(item) {
+            return Err(format!("unknown item {item}"));
+        }
+        let mut allowed = false;
+        for tag in tags {
+            let members = self
+                .item_tags
+                .get(tag)
+                .ok_or_else(|| format!("unknown item tag {tag}"))?;
+            if members.contains(item) {
+                allowed = true;
+            }
+        }
+        Ok(allowed)
+    }
+    fn take_wearable_stack(
+        &mut self,
+        player: &str,
+        item: &str,
+        count: u32,
+    ) -> Result<Option<horizon_mods::MachineStack>, String> {
+        let (inv, _) = self.checked(player, item)?;
+        if count == 0 {
+            return Ok(None);
+        }
+        let selected = inv.selected.min(inv.main.len());
+        let (main, rest) = inv.main.split_at_mut(selected);
+        let (held, after) = if rest.is_empty() {
+            (rest, &mut [][..])
+        } else {
+            rest.split_at_mut(1)
+        };
+        // Same order as take_item: selected hand, other inventory slots, armor, off hand.
+        // One stack, so its components survive intact.
+        for slot in held
+            .iter_mut()
+            .chain(main)
+            .chain(after)
+            .chain(&mut inv.armor)
+            .chain(std::iter::once(&mut inv.offhand))
+        {
+            if let Some(stack) = slot
+                && &*stack.item == item
+                && stack.count > 0
+            {
+                let taken = stack.count.min(count);
+                let candidate = ItemStack {
+                    count: taken,
+                    ..stack.clone()
+                };
+                let encoded =
+                    encode_machine_stack(&candidate).ok_or("could not encode item components")?;
+                stack.count -= taken;
+                if stack.count == 0 {
+                    *slot = None;
+                }
+                inv.changed = true;
+                return Ok(Some(encoded));
+            }
+        }
+        Ok(None)
+    }
+    fn give_wearable_stack(
+        &mut self,
+        player: &str,
+        stack: horizon_mods::MachineStack,
+    ) -> Result<(), String> {
+        let (_, max) = self.checked(player, &stack.item)?;
+        let decoded = decode_machine_stack(&stack)?;
+        if decoded.count == 0 {
+            return Err("cannot give an empty wearable stack".into());
+        }
+        if max == 0 {
+            return Err("item cannot carry a nonempty stack".into());
+        }
+        self.give_stack(player, decoded, max)
     }
     fn give_item_with_components(
         &mut self,
@@ -647,5 +769,65 @@ mod tests {
             ]
         );
         assert!(!inv.players[ALICE].changed);
+    }
+    #[test]
+    fn wearable_transfers_preserve_one_stack_components_and_validate_tags() {
+        let mut inv = inventories();
+        inv.item_tags = Arc::new(
+            [(
+                "test:gear".to_owned(),
+                ["minecraft:stone".to_owned()].into_iter().collect(),
+            )]
+            .into(),
+        );
+        assert!(
+            inv.wearable_item_allowed("minecraft:stone", &["test:gear".into()])
+                .unwrap()
+        );
+        assert!(
+            !inv.wearable_item_allowed("minecraft:beef", &["test:gear".into()])
+                .unwrap()
+        );
+        assert!(
+            inv.wearable_item_allowed("nope:x", &["test:gear".into()])
+                .is_err()
+        );
+        assert!(
+            inv.wearable_item_allowed("minecraft:stone", &["nope:x".into()])
+                .is_err()
+        );
+        let a = inv.players.get_mut(ALICE).unwrap();
+        let mut gear = ItemStack::new("minecraft:stone", 5);
+        gear.damage = 3;
+        a.main[5] = Some(gear);
+        let taken = inv
+            .take_wearable_stack(ALICE, "minecraft:stone", 2)
+            .unwrap()
+            .unwrap();
+        assert_eq!(taken.count, 2);
+        assert!(taken.components.is_some());
+        assert_eq!(inv.players[ALICE].main[5].as_ref().unwrap().count, 3);
+        assert_eq!(inv.players[ALICE].main[5].as_ref().unwrap().damage, 3);
+        assert!(inv.players[ALICE].changed);
+        inv.give_wearable_stack(ALICE, taken).unwrap();
+        let restored: Vec<_> = inv.players[ALICE]
+            .main
+            .iter()
+            .chain(&inv.players[ALICE].armor)
+            .chain(std::iter::once(&inv.players[ALICE].offhand))
+            .flatten()
+            .filter(|s| &*s.item == "minecraft:stone")
+            .collect();
+        assert_eq!(restored.iter().map(|s| s.count).sum::<u32>(), 5);
+        assert!(restored.iter().all(|s| s.damage == 3));
+        assert!(
+            inv.take_wearable_stack(ALICE, "minecraft:stone", 0)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            inv.take_wearable_stack("offline", "minecraft:stone", 1)
+                .is_err()
+        );
     }
 }

@@ -197,9 +197,12 @@ pub enum Capability {
     /// API 79: runtime registry and tag edits owned by the mod
     /// (server mods; interface `registries-edit`, experimental).
     RegistriesEdit,
+    /// API 80: host-owned extra equipment slots per player (server mods;
+    /// interface `wearables`, experimental).
+    Wearables,
 }
 impl Capability {
-    pub const ALL: [Capability; 43] = [
+    pub const ALL: [Capability; 44] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -243,8 +246,11 @@ impl Capability {
         Capability::ClientFx,
         Capability::EntityAi,
         Capability::RegistriesEdit,
+        Capability::Wearables,
     ];
     /// Whether a server mod may have it: the others act on a local player.
+    /// `shared-messaging` is usable on either side through the explicit
+    /// side-validation exception below.
     pub fn on_server(self) -> bool {
         matches!(
             self,
@@ -275,6 +281,7 @@ impl Capability {
                 | Capability::ServerBlockTicks
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
+                | Capability::Wearables
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -325,6 +332,7 @@ impl Capability {
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",
             Capability::RegistriesEdit => "registries-edit",
+            Capability::Wearables => "wearables",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -367,6 +375,7 @@ impl Capability {
                 | Capability::ClientFx
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
+                | Capability::Wearables
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -427,7 +436,7 @@ impl Capability {
                 "draw under, over and around your game's heads-up display, chat and screens"
             }
             Capability::SharedMessaging => {
-                "send typed, size-limited messages to the server and its players"
+                "send typed or raw size-limited messages to the server and its players, negotiate packet schema versions and cancel server actions"
             }
             Capability::ServerState => {
                 "hear and refuse its changes to advancements and teams, and observe scores"
@@ -440,6 +449,9 @@ impl Capability {
             }
             Capability::ClientFx => {
                 "show its own particles and play its own sounds and ambient loops"
+            }
+            Capability::Wearables => {
+                "register extra equipment slots and move your items into and out of them"
             }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
@@ -511,10 +523,10 @@ impl Capability {
         ) {
             return Ok(Some(Capability::World));
         }
-        if interface == "messaging" {
-            return Ok(Some(Capability::SharedMessaging));
-        }
-        if interface == "messaging-events" {
+        if matches!(
+            interface,
+            "messaging" | "messaging-events" | "messaging-ext" | "messaging-ext-events"
+        ) {
             return Ok(Some(Capability::SharedMessaging));
         }
         if interface == "server-block-ticks-events" {
@@ -576,6 +588,7 @@ impl fmt::Display for Capability {
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",
             Capability::RegistriesEdit => "registries-edit",
+            Capability::Wearables => "wearables",
         };
         f.write_str(name)
     }
@@ -626,7 +639,10 @@ impl Manifest {
             c.on_server() != server
                 && !matches!(
                     **c,
-                    Capability::Storage | Capability::Channel | Capability::Container
+                    Capability::Storage
+                        | Capability::Channel
+                        | Capability::Container
+                        | Capability::SharedMessaging
                 )
         }) {
             let side = if server { "client" } else { "server" };
@@ -972,17 +988,19 @@ experimental = ["ui", "recipes"]
                 .unwrap_err()
                 .contains("capability recipes")
         );
-        assert!(
-            manifest("\"recipes\"")
-                .check_code_imports(imports, &["browser-ext.poll".into()])
-                .unwrap_err()
-                .contains("capability ui")
-        );
-        assert!(
-            manifest("\"ui\"")
-                .check_code_imports(imports, &["browser-ext.poll".into()])
-                .is_ok()
-        );
+        for panel in ["browser-ext.poll", "browser-ext.set-layout"] {
+            assert!(
+                manifest("\"recipes\"")
+                    .check_code_imports(imports, &[panel.into()])
+                    .unwrap_err()
+                    .contains("capability ui")
+            );
+            assert!(
+                manifest("\"ui\"")
+                    .check_code_imports(imports, &[panel.into()])
+                    .is_ok()
+            );
+        }
     }
 
     #[test]
@@ -1256,6 +1274,36 @@ side = "client"
     }
 
     #[test]
+    fn wearables_is_an_experimental_server_capability() {
+        let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.3\"\nside = \"server\"\n";
+        let text = format!("{base}capabilities = [\"wearables\"]\n");
+        assert!(
+            Manifest::parse(&text)
+                .unwrap_err()
+                .contains("experimental = [\"wearables\"]")
+        );
+        let m = Manifest::parse(&format!("{text}experimental = [\"wearables\"]\n")).unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/wearables@0.1.0"),
+            Ok(Some(Capability::Wearables))
+        );
+        assert!(m
+            .check_code_imports(["horizon:mods/wearables@0.1.0"], &[])
+            .is_ok());
+        assert!(Manifest::parse(base)
+            .unwrap()
+            .check_code_imports(["horizon:mods/wearables@0.1.0"], &[])
+            .unwrap_err()
+            .contains("capability wearables"));
+        let client = format!(
+            "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = [\"wearables\"]\nexperimental = [\"wearables\"]\n"
+        );
+        assert!(Manifest::parse(&client)
+            .unwrap_err()
+            .contains("capability wearables is for server mods"));
+    }
+
+    #[test]
     fn container_is_an_experimental_client_and_server_capability() {
         let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\n";
         let text = format!("{base}capabilities = [\"container\"]\n");
@@ -1354,8 +1402,29 @@ mod channel_tests {
         )
         .unwrap();
         manifest
-            .check_imports(["horizon:mods/messaging@0.1.0", "horizon:mods/channel@0.1.0"])
+            .check_imports([
+                "horizon:mods/messaging@0.1.0",
+                "horizon:mods/messaging-events@0.1.0",
+                "horizon:mods/messaging-ext@0.1.0",
+                "horizon:mods/messaging-ext-events@0.1.0",
+                "horizon:mods/channel@0.1.0",
+            ])
             .unwrap();
         assert!(manifest.check_imports(["horizon:mods/net@0.1.0"]).is_err());
+        let client = Manifest::parse(
+            "id = \"messaging_client\"\nname = \"Messaging client\"\nversion = \"1.0.0\"\napi = \"0.1\"\nside = \"client\"\ncapabilities = [\"shared-messaging\"]\nexperimental = [\"shared-messaging\"]\n",
+        )
+        .unwrap();
+        client
+            .check_imports(["horizon:mods/messaging-ext@0.1.0"])
+            .unwrap();
+        let denied = Manifest::parse(
+            "id = \"messaging_denied\"\nname = \"Messaging denied\"\nversion = \"1.0.0\"\napi = \"0.1\"\nside = \"client\"\ncapabilities = []\n",
+        )
+        .unwrap();
+        assert!(denied
+            .check_imports(["horizon:mods/messaging-ext@0.1.0"])
+            .unwrap_err()
+            .contains("shared-messaging"));
     }
 }

@@ -8,7 +8,8 @@ use horizon_protocol::mod_channel as wire;
 pub(super) struct Peer {
     pub supported: bool,
     pub ids: Vec<String>,
-    sent: Option<Vec<String>>,
+    pub versions: std::collections::HashMap<String, u32>,
+    sent: Option<Vec<(String, u32)>>,
     assembly: wire::Assembly,
     budget: (u64, usize),
 }
@@ -51,24 +52,59 @@ impl Game<'_> {
         }
         peers
     }
+    pub(super) fn wasm_messaging_versions(
+        &self,
+        host: Option<&LanHost>,
+    ) -> horizon_mods::MessagingVersions {
+        let mut versions = horizon_mods::MessagingVersions::new();
+        if let Some(r) = self
+            .remote
+            .as_ref()
+            .filter(|r| r.joined && r.reconfiguring.is_none())
+        {
+            for (id, version) in &r.wasm_channel.versions {
+                versions
+                    .entry(id.clone())
+                    .or_default()
+                    .push((String::new(), *version));
+            }
+        } else if let Some(host) = host.or(self.lan.as_ref()) {
+            for g in host.hub.guests.iter().filter(|g| g.placed) {
+                if let Some(p) = self.mods.channel.peers.get(&g.uuid) {
+                    for (id, version) in &p.versions {
+                        versions.entry(id.clone()).or_default().push((
+                            super::server_mods::run::uuid_string(g.uuid),
+                            *version,
+                        ));
+                    }
+                }
+            }
+        }
+        versions
+    }
     pub(super) fn announce_wasm_channels(&mut self) {
         use horizon_protocol::packets::{
             configuration::CustomPayload,
             play::{Clientbound as C, Serverbound as S},
         };
-        let mut ids = self.mods.mods.channel_mods();
-        ids.sort();
-        ids.truncate(wire::MAX_MODS);
+        let mut entries = self.mods.mods.channel_versions();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        entries.truncate(wire::MAX_MODS);
+        let ids: Vec<_> = entries.iter().map(|(id, _)| id.clone()).collect();
         if let Some(remote) = self.remote.as_mut() {
             if remote.joined
                 && remote.reconfiguring.is_none()
                 && remote.wasm_channel.supported
-                && remote.wasm_channel.sent.as_ref() != Some(&ids)
+                && remote.wasm_channel.sent.as_ref() != Some(&entries)
             {
-                remote.wasm_channel.sent = Some(ids.clone());
+                remote.wasm_channel.sent = Some(entries.clone());
                 self.send(S::CustomPayload(CustomPayload {
                     channel: wire::CHANNEL.into(),
                     data: wire::offer(&ids),
+                }));
+                self.send(S::CustomPayload(CustomPayload {
+                    channel: wire::CHANNEL.into(),
+                    data: wire::offer_versioned(&entries),
                 }));
             }
         } else if let Some(host) = self.lan.as_ref() {
@@ -83,15 +119,17 @@ impl Game<'_> {
                 .filter(|g| g.placed && g.brand == "horizon")
             {
                 let peer = self.mods.channel.peers.entry(g.uuid).or_default();
-                if peer.sent.as_ref() != Some(&ids) {
-                    peer.sent = Some(ids.clone());
-                    host.hub.send_to(
-                        g.conn,
-                        &C::CustomPayload(CustomPayload {
-                            channel: wire::CHANNEL.into(),
-                            data: wire::offer(&ids),
-                        }),
-                    );
+                if peer.sent.as_ref() != Some(&entries) {
+                    peer.sent = Some(entries.clone());
+                    for data in [wire::offer(&ids), wire::offer_versioned(&entries)] {
+                        host.hub.send_to(
+                            g.conn,
+                            &C::CustomPayload(CustomPayload {
+                                channel: wire::CHANNEL.into(),
+                                data,
+                            }),
+                        );
+                    }
                 }
             }
         }
@@ -117,10 +155,20 @@ impl Game<'_> {
             return;
         }
         peer.budget.1 += 1;
-        if let wire::Packet::Offer(ids) = packet {
-            peer.ids = ids;
-            peer.supported = true;
-            return;
+        match &packet {
+            wire::Packet::Offer(ids) => {
+                peer.ids = ids.clone();
+                peer.versions.clear();
+                peer.supported = true;
+                return;
+            }
+            wire::Packet::OfferVersioned(entries) => {
+                peer.ids = entries.iter().map(|(id, _)| id.clone()).collect();
+                peer.versions = entries.iter().cloned().collect();
+                peer.supported = true;
+                return;
+            }
+            _ => {}
         }
         if let wire::Packet::Part { id, .. } = &packet
             && (!peer.ids.contains(id) || !self.mods.mods.channel_mods().contains(id))
@@ -171,10 +219,20 @@ impl Game<'_> {
             return;
         }
         peer.budget.1 += 1;
-        if let wire::Packet::Offer(ids) = packet {
-            peer.ids = ids;
-            peer.supported = true;
-            return;
+        match &packet {
+            wire::Packet::Offer(ids) => {
+                peer.ids = ids.clone();
+                peer.versions.clear();
+                peer.supported = true;
+                return;
+            }
+            wire::Packet::OfferVersioned(entries) => {
+                peer.ids = entries.iter().map(|(id, _)| id.clone()).collect();
+                peer.versions = entries.iter().cloned().collect();
+                peer.supported = true;
+                return;
+            }
+            _ => {}
         }
         if let wire::Packet::Part { id, .. } = &packet
             && !peer.ids.contains(id)

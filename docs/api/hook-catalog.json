@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 79,
+ "reviewed_api_level": 81,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -1157,14 +1157,25 @@
     "scoreboard"
    ],
    "api_floor": 68,
-   "status": "partial",
-   "limitations": "The API 68 contract and server-only capability gate are declared, but the runtime always instantiates the legacy horizon-server-mod world. The server-state-mod world is not used for loaded mods, and no advancement, team or score event reaches a guest. The older operation APIs remain available.",
-   "residual": "Wire capability-selected server-state-mod instantiation and callback capture, then deliver and behavior-test advancement, team and score events (including trap isolation and legacy component instantiation). Boss-bar observation has no callback in the API 68 export contract.",
-   "contract": "docs/mods.md#api-level-68-server-state-observations",
-   "fixture": null,
+   "status": "supported",
+   "limitations": "Additive server-state callbacks require manifest capability `server-state`; SDK `export_server_state_mod!` needs Cargo feature `server-state-mod` for the world metadata. Advancement and team decisions stop at first refusal, score callbacks are observe-only and batched per tick, traps/fuel overruns allow the action and discard only the offending mod output. Boss-bar observation has no API 68 callback.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-68-server-state-callbacks",
+   "fixture": "fixtures/ports/server-state",
    "test": {
-    "state": "none",
-    "refs": []
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_state.rs::advancement_team_and_score_callbacks_observe_refuse_and_respect_subscription",
+     "crates/horizon-mods/tests/server_state.rs::advancement_trap_allows_and_isolates_only_that_mod",
+     "crates/horizon-mods/tests/server_state.rs::team_trap_allows_and_isolates_only_that_mod",
+     "crates/horizon-mods/tests/server_state.rs::score_trap_stops_only_that_mod",
+     "crates/horizon-mods/tests/server_state.rs::missing_server_state_capability_is_refused_at_load",
+     "crates/horizon-mods/tests/server_state.rs::legacy_component_still_instantiates_and_runs",
+     "crates/horizon-mods/tests/advancements47/mod.rs::api47_award_criterion",
+     "crates/horizon-mods/tests/displays/mod.rs::api46_team_create",
+     "crates/horizon-mods/tests/displays/mod.rs::api46_score_set_score",
+     "crates/horizon-mods/tests/hook_catalog.rs::server_state_world_keeps_legacy_shape_and_has_no_boss_bar_subscription"
+    ]
    }
   },
   {
@@ -1197,9 +1208,9 @@
     "game"
    ],
    "api_floor": 72,
-   "status": "partial",
-   "limitations": "Custom layouts or vanilla autofill; availability depends on server.",
-   "residual": "Host prerequisite: recipe-viewer layout registration beyond mod-supplied recipe lists.",
+   "status": "supported",
+   "limitations": "Recipe and item tables come from the server (vanilla tables off Horizon); custom boxes clip to 160 x 120 px and registered layouts are 1..6 grids.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
@@ -1209,7 +1220,9 @@
      "crates/horizon-mods/tests/sandbox.rs::browser_registered_layout_is_validated_and_applied",
      "crates/horizon-mods/tests/sandbox.rs::browser_opened_callback_is_optional_and_discards_trap_outputs",
      "crates/horizon-mods/tests/sandbox.rs::recipes_reads_the_tables",
-     "crates/horizon-mods/tests/sandbox.rs::game_raycast_sees_the_view_hit_within_its_distance"
+     "crates/horizon-mods/tests/sandbox.rs::game_raycast_sees_the_view_hit_within_its_distance",
+     "crates/horizon-mods/tests/sandbox.rs::browser_layout_and_opened_traps_discard_outputs_and_stay_isolated",
+     "crates/horizon-mods/tests/sandbox.rs::shared_browsers_require_ui_capability_and_old_mods_keep_working"
     ]
    }
   },
@@ -1361,26 +1374,41 @@
     "Accessories"
    ],
    "symbols": [
-    "players.equipment"
+    "players.equipment",
+    "wearables.register-slot",
+    "wearables.unregister-slot",
+    "wearables.slots",
+    "wearables.equip",
+    "wearables.unequip"
    ],
    "side": "server",
-   "phase": "read vanilla equipment",
+   "phase": "extra equipment slots",
    "powers": [
-    "observe"
+    "observe",
+    "modify"
    ],
    "gates": [
-    "players"
+    "players",
+    "wearables"
    ],
-   "api_floor": 15,
-   "status": "engine",
-   "limitations": "Reads vanilla equipment only.",
-   "residual": "Host prerequisite: extra-slot inventory authority, persistence, sync, UI, attribute cleanup.",
+   "api_floor": 80,
+   "status": "partial",
+   "limitations": "Server-only extra slot kinds with authoritative inventory transfers, component preservation, item-tag checks and per-mod persistence. No UI, client sync or attribute cleanup.",
+   "residual": "Host prerequisite: extra-slot UI and client sync protocol, player data integration, and attribute cleanup.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/wearables",
    "test": {
-    "state": "verified",
+    "state": "partial",
     "refs": [
-     "crates/horizon-mods/src/runtime.rs::api15_equipment_reads_the_lent_server_inventory"
+     "crates/horizon-mods/src/runtime.rs::api15_equipment_reads_the_lent_server_inventory",
+     "crates/horizon-mods/tests/wearables.rs::wearables_register_equip_unequip_preserve_components_and_tags",
+     "crates/horizon-mods/tests/wearables.rs::wearables_persist_across_reload_and_split_existing_stacks",
+     "crates/horizon-mods/tests/wearables.rs::wearables_trap_discards_outputs_and_stops_only_that_mod",
+     "crates/horizon-mods/tests/wearables.rs::wearables_budget_overrun_stops_mod_and_discards_its_reply",
+     "crates/horizon-mods/tests/wearables.rs::missing_wearables_capability_is_refused_at_load",
+     "crates/horizon-mods/tests/wearables.rs::legacy_server_component_coexists_with_wearables_mod",
+     "crates/horizon-mods/src/api_level.rs::api80_wearables_have_an_additive_level",
+     "crates/horizon-mods/src/manifest.rs::wearables_is_an_experimental_server_capability"
     ]
    }
   },
@@ -1403,7 +1431,15 @@
     "messaging-events.outgoing",
     "channel.send",
     "net.register",
-    "net.send-to-mod"
+    "net.send-to-mod",
+    "messaging-ext.set-schema-version",
+    "messaging-ext.server-schema-version",
+    "messaging-ext.player-schema-version",
+    "messaging-ext.send-raw",
+    "messaging-ext.send-raw-to",
+    "messaging-ext.subscribe-raw",
+    "messaging-ext-events.raw",
+    "messaging-ext-events.action"
    ],
    "side": "both",
    "phase": "opt-in messages",
@@ -1415,15 +1451,18 @@
     "channel",
     "net"
    ],
-   "api_floor": 67,
-   "status": "partial",
-   "limitations": "Typed names reuse the mod-scoped channel transport and validate payload schemas; client action packets can be cancelled. Packet schemas are not version-negotiated at handshake, server-side action cancellation has no active hook, and local prediction may already have run before a packet is refused.",
-   "residual": "No raw packet access, schema-version negotiation or server action cancellation.",
+   "api_floor": 81,
+   "status": "supported",
+   "limitations": "Typed names reuse the mod-scoped channel transport and validate payload schemas; schema versions negotiate through explicit per-mod versions and snapshots; raw payloads are bounded and subscription-gated; client action packets and server-side player actions can be cancelled before handling. Local prediction may already have run on the client before a server cancel is applied.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/gap-services",
+   "fixture": "fixtures/ports/messaging-server",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
+     "crates/horizon-mods/tests/shared_messaging81.rs::typed_messages_negotiate_schema_and_raw_payloads_on_both_sides",
+     "crates/horizon-mods/tests/shared_messaging81.rs::server_actions_cancel_through_callback_return_cancel_and_trap_fails_open",
+     "crates/horizon-mods/tests/shared_messaging81.rs::missing_shared_messaging_capability_is_refused_and_old_components_coexist",
      "crates/horizon-mods/tests/sandbox.rs::api28_client_channel_checks_peers_size_scope_and_tick_budget",
      "crates/horizon-mods/tests/afterlight36/mod.rs::api42_net_registers_sends_and_delivers",
      "crates/horizon-mods/tests/gap_services.rs::send_to_mod_delivers_registered_message_and_enforces_payload_bound",

@@ -8,14 +8,20 @@
 
 /// The newest level this Horizon serves.
 
-pub const LEVEL: u32 = 79;
+pub const LEVEL: u32 = 81;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
 
-pub const FUNCTIONS: [(&str, u32); 336] = [
+pub const FUNCTIONS: [(&str, u32); 347] = [
+    ("messaging-ext.set-schema-version", 81),
+    ("messaging-ext.server-schema-version", 81),
+    ("messaging-ext.player-schema-version", 81),
+    ("messaging-ext.send-raw", 81),
+    ("messaging-ext.send-raw-to", 81),
+    ("messaging-ext.subscribe-raw", 81),
     ("server-block-ticks.reschedule", 68),
     ("server-block-ticks.subscribe", 68),
     ("server-block-ticks.watch", 68),
@@ -43,6 +49,12 @@ pub const FUNCTIONS: [(&str, u32); 336] = [
     ("client-fx.play-sound", 76),
     ("client-fx.set-ambient", 76),
     ("input.focused", 77),
+
+    ("wearables.register-slot", 80),
+    ("wearables.unregister-slot", 80),
+    ("wearables.slots", 80),
+    ("wearables.equip", 80),
+    ("wearables.unequip", 80),
 
     ("loot-tables.set-table-order", 64),
     ("world.generated-chunks", 11),
@@ -357,7 +369,7 @@ pub const FUNCTIONS: [(&str, u32); 336] = [
 
 /// Optional guest exports and decision types added at level 48 and later.
 
-pub const EVENT_EXPORTS: [(&str, u32); 52] = [
+pub const EVENT_EXPORTS: [(&str, u32); 54] = [
     ("entity-ai-events.goal-tick", 78),
     ("server-block-ticks-events.neighbour", 68),
     ("server-block-ticks-events.random", 68),
@@ -371,6 +383,8 @@ pub const EVENT_EXPORTS: [(&str, u32); 52] = [
     ("server-state-events.team-changed", 68),
     ("server-state-events.score-changed", 68),
     ("http-chunk-events.chunk", 67),
+    ("messaging-ext-events.raw", 81),
+    ("messaging-ext-events.action", 81),
     ("messaging-events.message", 67),
     ("messaging-events.outgoing", 67),
     ("client-chat-events.incoming", 66),
@@ -606,7 +620,7 @@ mod tests {
             (33, Some("atmosphere.define-effect"))
         );
         assert_eq!(needed(["game.world-id", "input.focused"]), (77, Some("input.focused")));
-        assert_eq!(LEVEL, 79);
+        assert_eq!(LEVEL, 81);
         assert_eq!(too_new(76, None), None);
         assert_eq!(too_new(77, None), None);
         assert_eq!(too_new(78, None), None);
@@ -641,10 +655,47 @@ mod tests {
         ] {
             assert_eq!(needed(["game.world-id", name]), (79, Some(name)));
         }
-        assert_eq!(LEVEL, 79);
+        assert_eq!(LEVEL, 81);
         assert_eq!(too_new(79, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
         assert_eq!(level_of("registries-read.tag-contains"), Some(47));
+    }
+
+    #[test]
+    fn api80_wearables_have_an_additive_level() {
+        for name in [
+            "wearables.register-slot",
+            "wearables.unregister-slot",
+            "wearables.slots",
+            "wearables.equip",
+            "wearables.unequip",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (80, Some(name)));
+        }
+        assert_eq!(LEVEL, 81);
+        assert_eq!(too_new(80, None), None);
+        assert!(too_new(LEVEL + 1, None).is_some());
+    }
+
+    #[test]
+    fn api81_messaging_ext_has_an_additive_level() {
+        for name in [
+            "messaging-ext.set-schema-version",
+            "messaging-ext.server-schema-version",
+            "messaging-ext.player-schema-version",
+            "messaging-ext.send-raw",
+            "messaging-ext.send-raw-to",
+            "messaging-ext.subscribe-raw",
+            "messaging-ext-events.raw",
+            "messaging-ext-events.action",
+        ] {
+            assert_eq!(needed(["game.world-id", name]), (81, Some(name)));
+        }
+        assert_eq!(needed(["messaging.define-packet"]), (67, Some("messaging.define-packet")));
+        assert_eq!(needed(["channel.send"]), (28, Some("channel.send")));
+        assert_eq!(LEVEL, 81);
+        assert_eq!(too_new(81, None), None);
+        assert!(too_new(LEVEL + 1, None).is_some());
     }
 
     #[test]

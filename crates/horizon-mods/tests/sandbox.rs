@@ -1938,6 +1938,99 @@ fn browser_registered_layout_is_validated_and_applied() {
     assert_eq!(page.custom[0].as_ref().unwrap().height, 36);
     assert_eq!(page.custom[0].as_ref().unwrap().slots, [(0, 0), (18, 18)]);
     assert_eq!(page.custom[0].as_ref().unwrap().result, Some((36, 18)));
+
+    // The same registered layout also applies to the older `browser.set-recipes`.
+    assert!(mods.command("browser_layout_standard"));
+    mods.drain();
+    let (owner, _, _) = mods.browser_items().unwrap();
+    let page = mods.browser_recipes(owner).unwrap();
+    assert_eq!(page.recipes[0].note, "standard layout");
+    assert_eq!(page.custom[0].as_ref().unwrap().width, 36);
+    assert_eq!(page.custom[0].as_ref().unwrap().height, 36);
+    assert_eq!(page.custom[0].as_ref().unwrap().slots, [(18, 0), (18, 18)]);
+    assert_eq!(page.custom[0].as_ref().unwrap().result, Some((0, 0)));
+}
+
+#[test]
+fn browser_layout_and_opened_traps_discard_outputs_and_stay_isolated() {
+    let mut mods = load("horizon_mods_test_ui_guest.hmod");
+    assert!(mods.command("browser_layout_trap"));
+    let out = mods.drain();
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert!(matches!(&out[0], Output::Stopped { .. }));
+    assert!(matches!(&mods.entries()[0].status, Status::Failed(_)));
+    assert!(mods.browser_items().is_none());
+
+    // A second mod that did not trap keeps running and its command works.
+    let mut pair = Mods::load(
+        &[
+            mods_dir().join("horizon_mods_test_ui_guest.hmod"),
+            mods_dir().join("coords_hud.hmod"),
+        ],
+        |_| true,
+        |_| false,
+    );
+    pair.set_snapshot(player());
+    assert!(pair.command("browser_layout_trap"));
+    let out = pair.drain();
+    assert_eq!(
+        out.iter()
+            .filter(|o| matches!(o, Output::Stopped { .. }))
+            .count(),
+        1,
+        "{out:?}"
+    );
+    assert!(
+        !out.iter().any(|o| matches!(o,
+            Output::Chat { text, .. } if text == "layout trap output")),
+        "trapped output must be discarded"
+    );
+    assert!(matches!(&pair.entries()[0].status, Status::Failed(_)));
+    assert!(matches!(&pair.entries()[1].status, Status::Running));
+    assert!(pair.command("where"));
+    let out = pair.drain();
+    assert!(
+        out.iter().any(|o| matches!(o,
+            Output::Chat { name, text, .. }
+                if name == "Coordinates HUD" && text.contains("in minecraft:overworld"))),
+        "{out:?}"
+    );
+    assert!(matches!(&pair.entries()[1].status, Status::Running));
+}
+
+#[test]
+fn shared_browsers_require_ui_capability_and_old_mods_keep_working() {
+    let package = Package::read(&mods_dir().join("horizon_mods_test_ui_guest.hmod")).unwrap();
+    let dir = std::env::temp_dir().join(format!("horizon-browsers-cap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let denied = dir.join("denied.hmod");
+    let manifest = UI_MANIFEST.replace("\"ui\", ", "");
+    std::fs::write(
+        &denied,
+        Package::write(&manifest, package.wasm.as_ref().unwrap()).unwrap(),
+    )
+    .unwrap();
+    let mods = Mods::load(&[denied], |_| true, |_| false);
+    assert!(
+        matches!(&mods.entries()[0].status, Status::Failed(why) if why.contains("capability ui"))
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+
+    let mut old = load("legacy_no_browser_events.hmod");
+    assert!(matches!(&old.entries()[0].status, Status::Running));
+    assert!(old.command("browser_layout invalid"));
+    old.drain();
+    let (owner, _, _) = old.browser_items().unwrap();
+    assert_eq!(
+        old.browser_recipes(owner).unwrap().recipes[0].note,
+        "registered"
+    );
+    old.browser_panel_opened(0);
+    assert!(
+        old.drain().is_empty(),
+        "absent browser-events callback stays silent"
+    );
+    assert!(matches!(&old.entries()[0].status, Status::Running));
 }
 
 #[test]

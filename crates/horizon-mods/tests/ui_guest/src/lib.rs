@@ -164,6 +164,8 @@ impl Mod for Guest {
             "browser_recipes",
             "custom_recipes",
             "browser_layout",
+            "browser_layout_standard",
+            "browser_layout_trap",
             "browser_trap",
             "recipe_place",
             "recipe_give",
@@ -224,6 +226,47 @@ impl Mod for Guest {
                     0,
                     &[browser_ext::RecipeEntry::Standard(recipe)],
                 );
+            }
+            "browser_layout_standard" => {
+                let layout = browser_ext::RecipeLayout {
+                    width: 2,
+                    height: 2,
+                    inputs: vec![1, 3],
+                    results: vec![0],
+                    note: Some("standard layout".into()),
+                };
+                browser_ext::set_layout(&layout)?;
+                let item = browser::Stack {
+                    item: "minecraft:stone".into(),
+                    count: 1,
+                    components: String::new(),
+                };
+                let recipe = browser::RecipeView {
+                    layout: browser::Layout::Single,
+                    width: 1,
+                    height: 1,
+                    slots: vec![vec![item.clone()], vec![item]],
+                    results: vec![browser::Stack {
+                        item: "minecraft:diamond".into(),
+                        count: 2,
+                        components: String::new(),
+                    }],
+                    note: "original".into(),
+                    action: Some(true),
+                };
+                browser::set_recipes("standard layout", &[], 0, &[recipe]);
+            }
+            "browser_layout_trap" => {
+                let layout = browser_ext::RecipeLayout {
+                    width: 1,
+                    height: 1,
+                    inputs: vec![0],
+                    results: vec![0],
+                    note: None,
+                };
+                browser_ext::set_layout(&layout)?;
+                chat::show("layout trap output");
+                panic!("layout trap")
             }
             "channel28" => {
                 assert!(channel::send("bad:scope", &[]).is_err());

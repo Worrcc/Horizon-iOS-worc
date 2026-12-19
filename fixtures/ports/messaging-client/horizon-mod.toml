@@ -1,0 +1,8 @@
+id = "messaging_client"
+name = "Messaging test client"
+version = "0.1.0"
+description = "API 67/81 shared messaging client fixture"
+api = "0.1"
+side = "client"
+capabilities = ["shared-messaging", "channel", "chat", "game-read"]
+experimental = ["channel", "shared-messaging"]
