@@ -512,9 +512,9 @@
     "world"
    ],
    "api_floor": 69,
-   "status": "partial",
-   "limitations": "Save outcome after save; these callbacks do not cancel saving. save-begin precedes every level save, including an idle level eviction.",
-   "residual": "No behavioural test invokes Game::tick_server and Game::save_level to prove game-loop ordering and idle-level eviction wiring; Mods-level tests cover callback behavior, trapping, capability denial, and legacy exports.",
+   "status": "supported",
+   "limitations": "Save outcome after save; these callbacks do not cancel saving. save-begin precedes every level save, including an idle level eviction. The engine-path proofs through Game::tick_server and Game::save_level need the player's prepared 26.3 resources (HORIZON_TEST_RESOURCES).",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/lifecycle69",
    "test": {
@@ -527,7 +527,11 @@
      "crates/horizon-mods/tests/gap_lifecycle.rs::old_server_mod_without_save_begin_export_stays_running_and_silent",
      "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_import_is_denied_without_world_capability",
      "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_traps_and_fuel_overruns_stop_the_mod_and_discard_outputs",
-     "crates/horizon-mods/tests/lifecycle59/mod.rs::old_server_mod_without_lifecycle_exports_still_loads_and_runs"
+     "crates/horizon-mods/tests/lifecycle59/mod.rs::old_server_mod_without_lifecycle_exports_still_loads_and_runs",
+     "crates/horizon-client/src/game/levels_lifecycle_tests.rs::tick_server_and_save_level_follow_lifecycle_order_and_evict_idle_levels",
+     "crates/horizon-client/src/game/levels_lifecycle_tests.rs::trapped_save_begin_stops_mod_discards_output_and_save_level_succeeds",
+     "crates/horizon-client/src/game/levels_lifecycle_tests.rs::save_begin_without_world_capability_is_denied_and_game_loop_continues",
+     "crates/horizon-client/src/game/levels_lifecycle_tests.rs::old_server_mod_without_save_begin_runs_through_tick_server_and_save_level"
     ]
    }
   },

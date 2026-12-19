@@ -10,6 +10,7 @@ const ID: &str = "gap_lifecycle";
 
 struct Port {
     failure: Option<(String, bool)>,
+    log: Vec<String>,
 }
 
 impl ServerMod for Port {
@@ -19,6 +20,7 @@ impl ServerMod for Port {
         Ok((
             Self {
                 failure: None,
+                log: Vec::new(),
             },
             Registration::new().on_joins().command(ID),
         ))
@@ -26,6 +28,8 @@ impl ServerMod for Port {
 
     fn command(&mut self, _: &Player, _: &str, args: &Args) -> Result<Option<String>, String> {
         match args.text().trim() {
+            "log" => return Ok(Some(format!("{ID} log {}", self.log.join("|")))),
+            "reset-log" => self.log.clear(),
             "on" => server_hooks::set_lifecycle_hooks(LifecycleConfig {
                 server_tick: true,
                 player_respawned: false,
@@ -50,21 +54,25 @@ impl ServerMod for Port {
     }
 
     fn server_tick_start(&mut self, tick: u64) {
+        self.log.push(format!("start {tick}"));
         self.fail("start");
         players::broadcast(&format!("start {tick}"));
     }
 
     fn server_tick_end(&mut self, tick: u64) {
+        self.log.push(format!("end {tick}"));
         self.fail("end");
         players::broadcast(&format!("end {tick}"));
     }
 
     fn before_save(&mut self) {
+        self.log.push("before-save".into());
         self.fail("before-save");
         players::broadcast("before-save");
     }
 
     fn after_save(&mut self, saved: bool) {
+        self.log.push(format!("after-save {saved}"));
         self.fail("after-save");
         players::broadcast(&format!("after-save {saved}"));
     }
