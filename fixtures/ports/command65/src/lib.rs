@@ -52,6 +52,20 @@ impl ServerMod for Port {
             // the observable.
             return DispatchDecision::Cancel;
         }
+        if let Some(name) = self.mode.strip_prefix("only:") {
+            // One command's gate: it is cancelled silently (the engine path
+            // must then run nothing), every other dispatch is heard as
+            // usual.
+            if dispatch.name == name {
+                return DispatchDecision::Cancel;
+            }
+        }
+        if let Some(name) = self.mode.strip_prefix("reply:") {
+            // One command answered instead of run.
+            if dispatch.name == name {
+                return DispatchDecision::Reply(Some("fixture reply".into()));
+            }
+        }
         let who = if dispatch.source.console {
             "console".to_string()
         } else if let Some(player) = &dispatch.source.player {

@@ -325,6 +325,107 @@ pub(super) struct Owner {
     pub saved: Option<Box<horizon_client::save::Level>>,
 }
 
+#[cfg(test)]
+impl LanHost {
+    /// A hub with no one connected, on a loopback listener, for the
+    /// engine-path mod tests (`game::server_mods`, `game::dedicated`): the
+    /// hub runs, and a guest added with `connect_engine_test_guest` hands
+    /// its wire packets to the test's channel.
+    pub(super) fn engine_test_host(guest_commands: bool) -> Self {
+        use horizon_client::lan::{data, hub};
+        let sync = Arc::new(data::SyncData::empty());
+        let config = NetConfig {
+            announce: false,
+            ..NetConfig::loopback(0, "engine-test".into(), 2)
+        };
+        let lan = Lan::start_with(sync.clone(), config).expect("a loopback listener");
+        let encoder = ChunkEncoder::new(
+            [] as [(Arc<str>, bool); 0],
+            &horizon_protocol::registry::Builtin::default(),
+            &[],
+            &[],
+        );
+        let hub = hub::Hub::new(
+            lan,
+            sync,
+            encoder,
+            hub::HubConfig {
+                default_game_mode: 0,
+                guest_commands,
+                force_game_mode: false,
+                hardcore: false,
+                view_distance: 10,
+                simulation_distance: 10,
+                dimension: "minecraft:overworld".into(),
+                allow_flight: false,
+                seed: 0,
+                max_players: 20,
+                integrated: false,
+                levels: Default::default(),
+            },
+        );
+        Self {
+            players_told_left: false,
+            hub,
+            settings: LanSettings {
+                port: 0,
+                guest_commands,
+                force_game_mode: false,
+            },
+            play: HashMap::new(),
+            broken: Vec::new(),
+            mob_state: HashMap::new(),
+            poses: HashMap::new(),
+            mob_players: Default::default(),
+            owner: None,
+            waypoints: Default::default(),
+            waypoint_dead: Default::default(),
+            border_sent: None,
+            commands: Vec::new(),
+            quiet: std::collections::VecDeque::new(),
+            far: None,
+            native_commands: None,
+            sleep_ignored: Default::default(),
+            states: Default::default(),
+            states_next_entity: None,
+        }
+    }
+
+    /// A placed guest at `conn`, an operator at `permission`, whose wire
+    /// packets arrive on the receiver (a real client's read).
+    pub(super) fn connect_engine_test_guest(
+        &mut self,
+        conn: u32,
+        name: &str,
+        permission: u8,
+    ) -> std::sync::mpsc::Receiver<horizon_client::lan::Out> {
+        use horizon_client::lan::{Joined, PlayerSender, guest::Guest};
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut guest = Guest::new(
+            Joined {
+                conn,
+                uuid: u128::from(conn),
+                name: name.into(),
+                properties: Vec::new(),
+                info: horizon_protocol::packets::configuration::ClientInformation::new(8),
+                brand: "vanilla".into(),
+                sender: PlayerSender::new(tx, Arc::default()),
+                latency: Arc::new(std::sync::atomic::AtomicI32::new(0)),
+                address: "127.0.0.1:25565".parse().unwrap(),
+                expected: false,
+            },
+            i32::try_from(conn).unwrap_or(1),
+            [0.5, 64.0, 0.5],
+            8,
+        );
+        guest.placed = true;
+        guest.dimension = "minecraft:overworld".into();
+        guest.permission = permission;
+        self.hub.guests.push(guest);
+        rx
+    }
+}
+
 /// A stable UUID for an entity that has none.
 pub(super) fn entity_uuid(id: u32) -> u128 {
     0x4856_5a4e_0000_0000_0000_0000_0000_0000u128 | u128::from(id)

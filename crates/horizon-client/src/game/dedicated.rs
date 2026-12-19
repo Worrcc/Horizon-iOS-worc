@@ -2677,3 +2677,88 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 }
+
+/// API 65 on the dedicated console: the dispatch hook decides before the
+/// console's own arms run, so a cancelled or replied line executes nothing.
+#[cfg(all(test, feature = "mods"))]
+mod console_dispatch_tests {
+    use super::{Lists, ServerState, capture_log};
+    use crate::game::execution_role::ExecutionRole;
+    use crate::game::server_mods::engine_test_support::{dispatch_game, set_mode};
+    use std::sync::{Arc, Mutex};
+
+    /// The console's state: empty user lists in a scratch folder, autosave on.
+    fn test_state() -> ServerState {
+        let dir = std::env::temp_dir().join(format!("horizon-console65-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        use horizon_server_files::user_lists::{BanList, IpBanList, OpList, WhiteList};
+        ServerState {
+            lists: Arc::new(Mutex::new(Lists {
+                ops: OpList::new(dir.join("ops.json")),
+                white: WhiteList::new(dir.join("whitelist.json")),
+                bans: BanList::new(dir.join("banned-players.json")),
+                ip_bans: IpBanList::new(dir.join("banned-ips.json")),
+                use_whitelist: false,
+                enforce_whitelist: false,
+                op_level: 4,
+                player_idle_timeout: 0,
+                stop: false,
+                autosave: true,
+                whitelist_bypass: Vec::new(),
+            })),
+            console: std::sync::mpsc::channel().1,
+            empty_ticks: 0,
+            pause_when_empty_seconds: 0,
+            ticks: std::collections::VecDeque::new(),
+            paused: false,
+            broadcast_console: false,
+            broadcast_rcon: false,
+            op_level: 4,
+            report: None,
+            view: (10, 10),
+            max_players: 20,
+            game_mode: 0,
+            force_game_mode: false,
+        }
+    }
+
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+    fn a_console_cancel_or_reply_runs_no_command() {
+        let mut game = dispatch_game(ExecutionRole::DedicatedServer);
+        let mut state = test_state();
+
+        // Control: the hook hears the line (its broadcast is logged), the
+        // command runs and turns autosave off.
+        game.console_command(&mut state, "save-off");
+        assert!(
+            !state.lists.lock().unwrap().autosave,
+            "save-off did not run"
+        );
+
+        // Cancelled: `save-on` never reaches its arm — autosave stays off and
+        // nothing answers the console.
+        set_mode(&mut game, "only:save-on");
+        let out = capture_log(|| game.console_command(&mut state, "save-on"));
+        assert!(
+            !state.lists.lock().unwrap().autosave,
+            "a cancelled command ran"
+        );
+        assert!(
+            out.iter().all(|l| !l.contains("System chat")),
+            "a cancelled command answered: {out:?}"
+        );
+
+        // Replied: the answer goes to the console instead of the command.
+        set_mode(&mut game, "reply:save-on");
+        let out = capture_log(|| game.console_command(&mut state, "save-on"));
+        assert!(
+            !state.lists.lock().unwrap().autosave,
+            "a replied command ran"
+        );
+        assert!(
+            out.iter().any(|l| l.contains("fixture reply")),
+            "the reply did not reach the console: {out:?}"
+        );
+    }
+}

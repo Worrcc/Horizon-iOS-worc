@@ -238,3 +238,58 @@ mod tests {
         assert!(summary("Alex", &b).ends_with(", 5 dropped (more than 4096 waiting)"));
     }
 }
+
+/// API 65 through the quiet routing: a cancelled or replied line is dropped
+/// (nothing runs, nothing answers), an allowed one runs.
+#[cfg(all(test, feature = "mods"))]
+mod quiet_dispatch_tests {
+    use crate::game::execution_role::ExecutionRole;
+    use crate::game::server_mods::engine_test_support::{dispatch_game, packets, set_mode};
+
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+    fn quiet_routing_drops_cancelled_and_replied_lines() {
+        let mut game = dispatch_game(ExecutionRole::IntegratedServer);
+        game.set_allow_commands(true);
+        let mut host = crate::game::lan::LanHost::engine_test_host(true);
+        let rx = host.connect_engine_test_guest(1, "Alex", 2);
+        game.lan = Some(host);
+
+        // Control: an allowed quiet mod command runs — it sets the fixture's
+        // gate on `list`.
+        assert!(game.run_mod_quiet_line(1, "command65", "command65 only:list"));
+        let _ = packets(&rx);
+
+        // The gate is live: the guest's quiet `list` is cancelled — dropped,
+        // and the guest hears nothing.
+        assert!(!game.run_quiet_line(1, "list"));
+        assert!(packets(&rx).is_empty(), "a cancelled quiet line answered");
+
+        // A quiet mod command behind the gate is dropped without running.
+        assert!(!game.run_mod_quiet_line(1, "command65", "command65 off"));
+        // The gate is still on: had `command65 off` run, this line would now
+        // execute.
+        assert!(!game.run_quiet_line(1, "list"));
+        assert!(packets(&rx).is_empty());
+
+        // Replied: the answer itself is dropped on the quiet path (the hook's
+        // broadcast of hearing the dispatch is not), and the command does not
+        // run.
+        set_mode(&mut game, "");
+        assert!(!game.run_quiet_line(1, "reply65"));
+        let seen = packets(&rx);
+        assert!(
+            seen.iter().any(|p| p.contains("dispatch reply65")),
+            "the hook did not hear the dispatch: {seen:?}"
+        );
+        assert!(
+            seen.iter().all(|p| !p.contains("fixture reply")),
+            "a quiet line answered: {seen:?}"
+        );
+
+        // With the hook off the same line runs: the false above was the
+        // decision, not the line failing on its own.
+        set_mode(&mut game, "off");
+        assert!(game.run_quiet_line(1, "list"));
+    }
+}

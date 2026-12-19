@@ -3668,3 +3668,266 @@ mod tests {
         let _ = std::fs::remove_dir_all(&scratch);
     }
 }
+
+/// Shared setup for the engine-path dispatch tests here and in
+/// `game::dedicated` and `game::lan_quiet`: the command65 fixture
+/// (`fixtures/ports/command65`), whose `command65 <mode>` sets its mode,
+/// where `only:<NAME>` silently cancels just `NAME`'s dispatch and
+/// `reply:<NAME>` answers it instead of running.
+#[cfg(all(test, feature = "mods"))]
+pub(in crate::game) mod engine_test_support {
+    use super::Game;
+    use crate::game::{
+        Audio, Options, Progress, Settings, execution_role::ExecutionRole, load_resources,
+    };
+    use std::{path::PathBuf, sync::Arc};
+
+    /// The fixture packed as an `.hmod`.
+    pub(in crate::game) fn command65_package() -> PathBuf {
+        static HMOD: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        HMOD.get_or_init(|| {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let output = std::process::Command::new(env!("CARGO"))
+                .current_dir(root.join("fixtures/ports/command65"))
+                .args(["run", "--offline", "--quiet", "--manifest-path"])
+                .arg(root.join("Cargo.toml"))
+                .args(["-p", "cargo-horizon-mod", "--", "horizon-mod", "build"])
+                .env("CARGO_NET_OFFLINE", "true")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            PathBuf::from(std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()))
+                .join("horizon-mod/command65.hmod")
+        })
+        .clone()
+    }
+
+    /// A server game (no window, no world open) with the fixture running.
+    pub(in crate::game) fn dispatch_game(role: ExecutionRole) -> Game<'static> {
+        let root =
+            PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").expect("prepared resources"));
+        let settings = Settings::default();
+        let loaded = load_resources(
+            root.clone(),
+            None,
+            &root,
+            &settings,
+            std::time::Instant::now(),
+            false,
+            true,
+            &Progress::new(),
+            &mut |_, _| unreachable!(),
+        )
+        .unwrap();
+        let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
+        options.resources = root.clone();
+        options.execution_role = role;
+        let res: &'static Arc<_> = Box::leak(Box::new(loaded.resources.clone()));
+        let mut game = Game::new(
+            res,
+            loaded.pack,
+            loaded.gui.unwrap(),
+            options,
+            settings,
+            Audio::silent(&root),
+            None,
+        )
+        .unwrap();
+        game.world_root =
+            std::env::temp_dir().join(format!("horizon-dispatch65-{}", std::process::id()));
+        std::fs::create_dir_all(&game.world_root).unwrap();
+        game.title = None;
+        game.level.ensure_player_uuid();
+        game.mods.mods = horizon_mods::Mods::load_for(
+            horizon_mods::Runs::Server,
+            &[command65_package()],
+            |_| true,
+            |_| false,
+        );
+        assert_eq!(
+            game.mods.mods.entries()[0].status,
+            horizon_mods::Status::Running
+        );
+        game.mods.server = game.mods.mods.runs_server();
+        game
+    }
+
+    /// Tells the fixture its mode through its own server command, as a
+    /// player's or a quiet line would (the dispatch of `command65` itself is
+    /// heard by the hook, which is why the mode words are chosen to keep the
+    /// gate consistent).
+    pub(in crate::game) fn set_mode(game: &mut Game, mode: &str) {
+        use horizon_mods::{GameMode, ServerPlayer, Snapshot};
+        let player = ServerPlayer {
+            id: "engine".into(),
+            name: "Engine".into(),
+            dimension: "minecraft:overworld".into(),
+            x: 0.,
+            y: 64.,
+            z: 0.,
+            game_mode: GameMode::Survival,
+            health: 20.,
+        };
+        game.mods.mods.set_snapshot(Snapshot {
+            tick: 7,
+            players: vec![player.clone()],
+            ..Default::default()
+        });
+        assert!(
+            game.mods
+                .mods
+                .server_command(&player, &format!("command65 {mode}")),
+            "the fixture took its mode"
+        );
+        game.mods.mods.drain();
+    }
+
+    /// Everything a guest's connection received since the last call, decoded.
+    pub(in crate::game) fn packets(
+        rx: &std::sync::mpsc::Receiver<horizon_client::lan::Out>,
+    ) -> Vec<String> {
+        use horizon_protocol::packets::play::Clientbound as C;
+        let mut out = Vec::new();
+        while let Ok(o) = rx.try_recv() {
+            let bodies = match o {
+                horizon_client::lan::Out::Packet(body) => vec![body],
+                horizon_client::lan::Out::Packets(bodies) => bodies,
+                horizon_client::lan::Out::Disconnect(tag) => {
+                    panic!("the guest was disconnected: {tag:?}")
+                }
+            };
+            for body in bodies {
+                let mut r = horizon_protocol::buf::Reader::new(&body);
+                let id = r.varint().unwrap();
+                out.push(format!("{:?}", C::decode(id, r.rest()).unwrap()));
+            }
+        }
+        out
+    }
+}
+
+/// API 65 through the engine's own LAN paths: `guest_command` runs the
+/// dispatch hook before any routing, so a cancel or a reply leaves the guest
+/// with the decision's message and nothing the command would have done —
+/// Horizon's own moderation commands included.
+#[cfg(all(test, feature = "mods"))]
+mod dispatch_engine_tests {
+    use super::engine_test_support::{dispatch_game, packets, set_mode};
+    use crate::game::execution_role::ExecutionRole;
+    use crate::game::lan::LanHost;
+    use std::sync::{Arc, Mutex};
+
+    /// `/tempban`'s lists in a scratch folder, so a ban saves and is seen.
+    fn server_lists(dir: &std::path::Path) -> Arc<Mutex<super::super::dedicated::Lists>> {
+        use horizon_server_files::user_lists::{BanList, IpBanList, OpList, WhiteList};
+        Arc::new(Mutex::new(super::super::dedicated::Lists {
+            ops: OpList::new(dir.join("ops.json")),
+            white: WhiteList::new(dir.join("whitelist.json")),
+            bans: BanList::new(dir.join("banned-players.json")),
+            ip_bans: IpBanList::new(dir.join("banned-ips.json")),
+            use_whitelist: false,
+            enforce_whitelist: false,
+            op_level: 4,
+            player_idle_timeout: 0,
+            stop: false,
+            autosave: true,
+            whitelist_bypass: Vec::new(),
+        }))
+    }
+
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+    fn a_guest_command_cancelled_or_replied_runs_nothing() {
+        let mut game = dispatch_game(ExecutionRole::IntegratedServer);
+        game.set_allow_commands(true);
+        let mut host = LanHost::engine_test_host(true);
+        let rx = host.connect_engine_test_guest(1, "Alex", 2);
+        game.lan = Some(host);
+
+        // Control: an allowed dispatch is heard, the command runs and its
+        // reply reaches the guest.
+        let mut host = game.lan.take().unwrap();
+        game.guest_command(&mut host, 1, "list", None);
+        game.lan = Some(host);
+        let seen = packets(&rx);
+        assert!(
+            seen.iter().any(|p| p.contains("dispatch list")),
+            "the hook did not hear the dispatch: {seen:?}"
+        );
+        assert!(
+            seen.iter().any(|p| p.contains("commands.list.players")),
+            "the command did not run: {seen:?}"
+        );
+
+        // Cancelled: the guest hears nothing at all — no broadcast, no
+        // command feedback, no execution.
+        set_mode(&mut game, "only:list");
+        let mut host = game.lan.take().unwrap();
+        game.guest_command(&mut host, 1, "list", None);
+        game.lan = Some(host);
+        assert!(packets(&rx).is_empty(), "a cancelled command ran");
+
+        // Replied: the answer is the message, the command still does not run.
+        set_mode(&mut game, "");
+        let mut host = game.lan.take().unwrap();
+        game.guest_command(&mut host, 1, "reply65", None);
+        game.lan = Some(host);
+        let seen = packets(&rx);
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(
+            seen.iter().any(|p| p.contains("fixture reply")),
+            "the reply did not reach its source: {seen:?}"
+        );
+        assert!(
+            seen.iter().all(|p| !p.contains("Unknown")),
+            "the replied command ran anyway: {seen:?}"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+    fn a_cancelled_dispatch_keeps_horizons_moderation_commands_off() {
+        let mut game = dispatch_game(ExecutionRole::IntegratedServer);
+        game.set_allow_commands(true);
+        let lists = server_lists(&game.world_root);
+        game.server_lists = Some(lists.clone());
+        let mut host = LanHost::engine_test_host(true);
+        let rx = host.connect_engine_test_guest(1, "Op", 3);
+        // Bob is here, so `/tempban Bob` names a player the hub knows.
+        let _bob = host.connect_engine_test_guest(2, "Bob", 0);
+        game.lan = Some(host);
+        let banned = |name: &str| {
+            lists
+                .lock()
+                .unwrap()
+                .bans
+                .entries()
+                .iter()
+                .any(|e| e.user.name == name)
+        };
+
+        // Control: the hook hears the moderation command, which then runs.
+        let mut host = game.lan.take().unwrap();
+        game.guest_command(&mut host, 1, "tempban Bob 5m testing", None);
+        game.lan = Some(host);
+        let seen = packets(&rx);
+        assert!(
+            seen.iter().any(|p| p.contains("dispatch tempban")),
+            "the hook did not hear the moderation dispatch: {seen:?}"
+        );
+        assert!(banned("Bob"), "the allowed ban did not run");
+
+        // Cancelled: the ban never happens — the hook decides before
+        // Horizon's own command is reached.
+        set_mode(&mut game, "only:tempban");
+        let mut host = game.lan.take().unwrap();
+        game.guest_command(&mut host, 1, "tempban Steve 5m testing", None);
+        game.lan = Some(host);
+        assert!(packets(&rx).is_empty(), "a cancelled ban answered");
+        assert!(!banned("Steve"), "a cancelled moderation command ran");
+    }
+}

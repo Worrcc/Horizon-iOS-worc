@@ -1130,11 +1130,11 @@
     "world"
    ],
    "api_floor": 65,
-   "status": "partial",
-   "limitations": "Owning a command differs from intercepting dispatch; the API 65 command-dispatching hook sees every dispatch with its source (player, mod, console) before routing. Vanilla command names win the register; validate sender and authorization.",
-   "residual": "API 65 runtime behaviour is covered (order, cancel, reply, missing export, traps), but no game-level test proves that LAN guest_command, dedicated console_command, or quiet-command routing skips execution on Cancel/Reply. The ordering against Horizon's own moderation commands is also untested; keep partial until those engine paths have behavioural coverage.",
+   "status": "supported",
+   "limitations": "Owning a command differs from intercepting dispatch; the API 65 command-dispatching hook sees every dispatch with its source (player, mod, console) before routing. Vanilla command names win the register; validate sender and authorization. The engine-path proofs through Game::guest_command, the dedicated console_command and the quiet routing need the player's prepared 26.3 resources (HORIZON_TEST_RESOURCES).",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/command65",
    "test": {
     "state": "verified",
     "refs": [
@@ -1147,7 +1147,11 @@
      "crates/horizon-mods/tests/command65.rs::a_cancel_stops_the_walk_and_later_mods_hear_nothing",
      "crates/horizon-mods/tests/command65.rs::a_reply_answers_the_source_instead_of_running",
      "crates/horizon-mods/tests/command65.rs::a_missing_export_is_silent_and_not_fatal",
-     "crates/horizon-mods/tests/command65.rs::a_trap_stops_only_its_mod"
+     "crates/horizon-mods/tests/command65.rs::a_trap_stops_only_its_mod",
+     "crates/horizon-client/src/game/server_mods.rs::a_guest_command_cancelled_or_replied_runs_nothing",
+     "crates/horizon-client/src/game/server_mods.rs::a_cancelled_dispatch_keeps_horizons_moderation_commands_off",
+     "crates/horizon-client/src/game/dedicated.rs::a_console_cancel_or_reply_runs_no_command",
+     "crates/horizon-client/src/game/lan_quiet.rs::quiet_routing_drops_cancelled_and_replied_lines"
     ]
    }
   },
