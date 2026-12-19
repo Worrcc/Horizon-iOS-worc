@@ -1912,20 +1912,14 @@ impl Game<'_> {
                     continue;
                 }
                 // API 66: the mod speaks as the player, through the player's
-                // own send path: the Chat option's restrictions and Chat Delay
-                // refuse it, exactly as a line the player typed.
+                // own send path: Chat Delay and the Chat option's restrictions
+                // refuse it, and a mod's command is validated unsigned.
                 Output::ClientChatSend { text, .. } => {
-                    if self.chat_delay_ms() == 0 && self.chat_abilities().allows(&text) {
-                        self.send_signed_chat(text.trim());
-                    }
+                    self.send_mod_chat(&text);
                     continue;
                 }
                 Output::ClientChatSendCommand { line, .. } => {
-                    if self.chat_delay_ms() == 0
-                        && self.chat_abilities().allows(&format!("/{line}"))
-                    {
-                        self.send_mod_command(&line);
-                    }
+                    self.send_mod_command(&line);
                     continue;
                 }
                 Output::Shake { strength, seconds } => {

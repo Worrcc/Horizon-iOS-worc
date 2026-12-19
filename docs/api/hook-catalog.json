@@ -422,13 +422,13 @@
     "game"
    ],
    "api_floor": 66,
-   "status": "partial",
-   "limitations": "Incoming text filters, replacements and cancellation are behaviourally tested. Send calls are behaviorally tested through the WASM host, while their game-side routing is implemented but lacks a client-path behavioral test.",
-   "residual": "A client-path behavioral test must verify signed chat packet creation, unsigned command validation and refusal under Chat Delay/chat restrictions before this row can be fully supported.",
+   "status": "supported",
+   "limitations": "Incoming text filters, replacements and cancellation are behaviourally tested. Signed chat sends, unsigned command validation and Chat Delay/Chat option refusals are behaviourally tested on the client path and through the WASM host.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/client-chat",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::api55_incoming_chat_chains_suppresses_and_always_drains",
      "crates/horizon-mods/tests/sandbox.rs::api55_snapshot_reads_cross_the_component_boundary",
@@ -437,7 +437,11 @@
      "crates/horizon-mods/tests/client_chat66.rs::a_trap_lets_the_line_show_stops_that_mod_and_keeps_the_rest",
      "crates/horizon-mods/tests/client_chat66.rs::a_work_overrun_lets_the_line_show_and_stops_only_that_mod",
      "crates/horizon-mods/tests/client_chat66.rs::sends_ride_the_hook_trimmed_and_past_the_budget_are_refused",
-     "crates/horizon-mods/tests/client_chat66.rs::a_component_without_the_export_and_an_old_mod_are_silent"
+     "crates/horizon-mods/tests/client_chat66.rs::a_component_without_the_export_and_an_old_mod_are_silent",
+     "crates/horizon-client/src/game/remote_chat.rs::mod_chat_send_is_signed_and_refused_by_delay_and_option",
+     "crates/horizon-client/src/game/remote_chat.rs::mod_commands_are_validated_unsigned_and_refused_by_delay_and_option",
+     "crates/horizon-mods/src/runtime/client_chat_host.rs::sends_are_refused_without_the_capability_or_by_their_bounds",
+     "crates/horizon-mods/tests/client_chat66.rs::a_trap_discards_a_queued_send_and_the_rest_still_answers"
     ]
    }
   },

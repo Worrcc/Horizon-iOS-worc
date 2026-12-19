@@ -48,6 +48,11 @@ impl Mod for Port {
             chat::show("before trap66");
             panic!("fixture trap");
         }
+        if self.mode == "trap_send" {
+            let _ = client_chat::send("trap66 sent");
+            chat::show("before trap66");
+            panic!("fixture trap");
+        }
         if self.mode == "spin" {
             loop {
                 std::hint::black_box(0);
