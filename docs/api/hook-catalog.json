@@ -1037,13 +1037,13 @@
     "loot-tables"
    ],
    "api_floor": 64,
-   "status": "partial",
-   "limitations": "Recipe reads, loot-table edits with cross-mod ordering, and the craft-executing cancel hook; no recipe serializers.",
-   "residual": "The craft-executing callback is behaviour-tested for inputs, allow/cancel, legacy guests without the export, traps and fuel overruns; the engine-side crafting-menu rollback after cancellation remains untested. Loot ordering is unit-tested at the host only (guest error paths and real roll ordering undriven); two-client consistency is untested.",
+   "status": "supported",
+   "limitations": "Recipe reads, loot-table edits with cross-mod ordering, and the craft-executing cancel hook; no recipe serializers. The crafting-menu rollback after a cancelled craft is menu-tested (`put_back_take` through a real take), not driven end to end in a two-client game, and loot is not checked for two-client consistency.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/gap-services",
+   "fixture": "fixtures/ports/recipes-loot64",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/afterlight36/mod.rs::api36_recipes_for_item_pages_and_resolves_ids",
      "crates/horizon-mods/tests/api50/mod.rs::api50_loot_edits_are_handed_out_once_and_go_with_the_mod",
@@ -1051,7 +1051,14 @@
      "crates/horizon-mods/tests/api64/mod.rs::api64_craft_hook_receives_context_and_can_cancel",
      "crates/horizon-mods/tests/api64/mod.rs::api64_craft_trap_and_fuel_overrun_allow_and_stop_only_that_mod",
      "crates/horizon-mods/tests/api64/mod.rs::api64_old_mod_without_export_keeps_crafting",
-     "crates/horizon-mods/src/runtime/loot_attributes_host.rs::api64_loot_order_needs_an_edit_and_is_bounded"
+     "crates/horizon-mods/tests/api64/mod.rs::api64_loot_order_guest_errors_bounds_and_cap",
+     "crates/horizon-mods/tests/api64/mod.rs::api64_loot_order_is_sorted_across_mods_and_goes_with_the_mod",
+     "crates/horizon-mods/src/runtime/loot_attributes_host.rs::api64_loot_order_needs_an_edit_and_is_bounded",
+     "crates/horizon-world/src/loot.rs::mod_edits_apply_on_a_roll_in_the_handed_out_order",
+     "crates/horizon-world/src/loot.rs::a_chancy_addition_draws_one_float_per_roll_in_edit_order",
+     "crates/horizon-world/src/loot.rs::a_roll_without_a_mod_edit_draws_nothing",
+     "crates/horizon-client/src/game/lan_crafting.rs::a_cancelled_take_leaves_no_result_on_the_cursor",
+     "crates/horizon-client/src/game/lan_crafting.rs::put_back_take_restores_the_cursor_it_was_given"
     ]
    }
   },
