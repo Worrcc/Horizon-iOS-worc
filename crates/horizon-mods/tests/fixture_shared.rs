@@ -275,6 +275,28 @@ fn listener_order_follows_load_order_and_cancel_shortcircuits() {
     }
 }
 
+/// The behaviour config is the opt-in gate: shared_a watches minecraft:stone
+/// and answers block-breaking, but neither mod opted into block-placing, so
+/// a placement is never referred to either mod and no veto can exist.
+#[test]
+fn placement_denied_by_the_config_leaves_breaking_working() {
+    let fixture = Fixture::new();
+    let mut mods = fixture.load(false);
+    let pos = BlockPos { x: 0, y: 64, z: 0 };
+    for item in ["minecraft:stone", "minecraft:barrier"] {
+        assert!(!mods.block_placing(&player(), pos, "minecraft:stone", item));
+        assert!(mods.drain().is_empty());
+    }
+    running(&mods);
+    // The same watched state does reach the opted-in breaking hook.
+    assert!(!mods.block_breaking(&player(), pos, "minecraft:stone"));
+    assert_eq!(
+        messages(&mut mods),
+        ["shared_a before 0", "shared_b before 0"]
+    );
+    running(&mods);
+}
+
 #[test]
 fn invalid_second_transfer_does_not_roll_back_first_queued_transfer() {
     let fixture = Fixture::new();

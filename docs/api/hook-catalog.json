@@ -312,17 +312,24 @@
     "atmosphere"
    ],
    "api_floor": 54,
-   "status": "partial",
-   "limitations": "Host hooks accept block entity model and animation bindings, plus post profiles; renderer output is not covered by these tests. No renderer replacement or shader-pack compatibility. Device performance, including iPhone performance, is unmeasured.",
-   "residual": "The host behavior tests verify model/animation bindings and post-profile sampling, but do not verify that the client renderer consumes those outputs.",
+   "status": "supported",
+   "limitations": "Host hooks bind block entity models and animations and define post profiles; the client renderer draws the bound model posed by its animation and applies the post profile values to the frame. No renderer replacement or shader-pack compatibility. Device performance, including iPhone performance, is unmeasured.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": null,
    "test": {
     "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/models51/mod.rs::api51_set_model_binds_and_clears",
+     "crates/horizon-mods/tests/models51/mod.rs::api51_model_writes_require_capability_and_trap_discards_them",
+     "crates/horizon-mods/tests/models51/mod.rs::api51_old_mod_without_model_imports_still_loads_and_runs",
      "crates/horizon-mods/tests/anim54/mod.rs::api54_set_animation_plays_and_stops",
-     "crates/horizon-mods/tests/sandbox.rs::api34_atmosphere_post_keys_are_checked_capped_and_attach_to_profiles"
+     "crates/horizon-mods/tests/anim54/mod.rs::api54_animation_writes_require_capability_and_trap_discards_them",
+     "crates/horizon-mods/tests/anim54/mod.rs::api54_old_mod_without_animation_imports_still_loads_and_runs",
+     "crates/horizon-mods/tests/sandbox.rs::api34_atmosphere_post_keys_are_checked_capped_and_attach_to_profiles",
+     "crates/horizon-mods/tests/sandbox.rs::api34_post_profile_trap_discards_it_capability_is_denied_and_old_mods_load",
+     "crates/horizon-client/src/game/server_mod_block_entities.rs::api51_and_api54_the_bound_model_and_animation_reach_the_renderer",
+     "crates/horizon-client/src/game/mod_atmosphere.rs::post_values_reach_the_renderer_blended_and_vanilla_frames_restore_the_game"
     ]
    }
   },
@@ -619,9 +626,9 @@
     "world"
    ],
    "api_floor": 70,
-   "status": "partial",
-   "limitations": "Break cancellation is wired before destruction; placement cancellation has no game-side pre-placement call. The direct mod-runtime tests do not prove engine item consumption or drop ordering.",
-   "residual": "Host prerequisite: wire server-events.block-placing before BlockItem.place, with candidate state and item, so cancel preserves the world and hand.",
+   "status": "supported",
+   "limitations": "Break and placement cancellation are both wired on the shared server path: placing fires after the candidate is resolved and before the placement commits, with the candidate state and the item, so a cancel commits nothing and consumes nothing (the world and the hand are preserved). The engine-path proof through Game::use_hand needs the player's prepared 26.3 resources (HORIZON_TEST_RESOURCES); dispenser placements are not player actions and take no hook.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/shared-a",
    "test": {
@@ -629,8 +636,11 @@
     "refs": [
      "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets",
      "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does",
+     "crates/horizon-mods/tests/sandbox.rs::api29_placing_never_reaches_a_level25_server_without_the_hook",
      "crates/horizon-mods/tests/fixture_shared.rs::listener_order_follows_load_order_and_cancel_shortcircuits",
+     "crates/horizon-mods/tests/fixture_shared.rs::placement_denied_by_the_config_leaves_breaking_working",
      "crates/horizon-mods/tests/gap_world.rs::cancelled_placing_sends_no_block_placed_but_allowed_does",
+     "crates/horizon-mods/tests/gap_world.rs::a_trapped_placing_veto_is_discarded_and_the_mod_stops",
      "crates/horizon-mods/tests/gap_world.rs::watch_all_blocks_vetoes_an_unlisted_block"
     ]
    }

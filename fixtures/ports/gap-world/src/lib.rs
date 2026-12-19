@@ -107,6 +107,11 @@ impl ServerMod for Port {
 
     fn block_placing(&mut self, _: &Player, _: BlockPos, _: &str, item: &str) -> Decision {
         players::broadcast(&format!("{ID} placing {item}"));
+        if item == "gap_world:trap" {
+            loop {
+                std::hint::spin_loop();
+            }
+        }
         if item == "minecraft:barrier" {
             Decision::Cancel
         } else {

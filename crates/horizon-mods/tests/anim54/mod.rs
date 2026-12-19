@@ -67,3 +67,63 @@ fn api54_set_animation_is_level_54() {
         54
     );
 }
+
+#[test]
+fn api54_animation_writes_require_capability_and_trap_discards_them() {
+    let denied = load("anim54_denied.hmod");
+    assert!(
+        matches!(&denied.entries()[0].status, Status::Failed(why) if why.contains("capability block-entities")),
+        "{:?}",
+        denied.entries()[0].status
+    );
+    let mut mods = load("anim54.hmod");
+    mods.set_snapshot(Snapshot {
+        tick: 1,
+        players: vec![player()],
+        ..Default::default()
+    });
+    mods.lend_world(Box::new(View));
+    mods.drain();
+    assert!(mods.server_command(&player(), "anim54 trap"));
+    let out = mods.drain();
+    assert!(
+        out.iter().any(|o| matches!(o, Output::Stopped { .. })),
+        "{out:?}"
+    );
+    assert!(
+        !out.iter().any(|o| matches!(o, Output::BlockEntityWrite(_))),
+        "trapped animation writes must be discarded: {out:?}"
+    );
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+}
+
+#[test]
+fn api54_old_mod_without_animation_imports_still_loads_and_runs() {
+    let mut old = load("models51.hmod");
+    assert_eq!(old.entries()[0].status, Status::Running);
+    let wasm = Package::read(&mods_dir().join("models51.hmod"))
+        .unwrap()
+        .wasm
+        .unwrap();
+    let imports = horizon_mods::api_level::imports(&wasm).unwrap();
+    assert!(
+        !imports.iter().any(|i| i == "block-entities.set-animation"),
+        "{imports:?}"
+    );
+    old.set_snapshot(Snapshot {
+        tick: 1,
+        players: vec![player()],
+        ..Default::default()
+    });
+    old.lend_world(Box::new(View));
+    old.drain();
+    assert!(old.server_command(&player(), "models51 set"));
+    let out = old.drain();
+    assert!(
+        out.iter().any(
+            |o| matches!(o, Output::Reply { text, error: false, .. } if text == "models51 ok")
+        ),
+        "{out:?}"
+    );
+    assert_eq!(old.entries()[0].status, Status::Running);
+}

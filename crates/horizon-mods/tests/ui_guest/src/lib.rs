@@ -145,6 +145,7 @@ impl Mod for Guest {
             "atmo_stop",
             "atmo_sky",
             "atmo_post",
+            "atmo_post_trap",
             "zoom",
             "minimap",
             "far_terrain",
@@ -707,6 +708,12 @@ impl Mod for Guest {
                     let id = target.parse().unwrap_or(u32::MAX);
                     atmosphere::set_post_keys(id, &keys)?;
                 }
+            }
+            "atmo_post_trap" => {
+                use horizon_mod_sdk::atmosphere_post::key;
+                atmosphere::define_post_profile(&[key(0)])?;
+                chat::show("post profile trap output");
+                panic!("post profile trap");
             }
             "atmo_conditions" => chat::show(&match atmosphere::conditions() {
                 None => "none".to_owned(),

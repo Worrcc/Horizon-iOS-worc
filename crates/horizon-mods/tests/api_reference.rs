@@ -8,8 +8,16 @@ use wit_parser::{Docs, Function, Handle, Resolve, Type, TypeDefKind, WorldItem};
 const WIT: &str = "crates/horizon-mod-sdk/wit/horizon.wit";
 const DOC: &str = "docs/api/mods-reference.md";
 
-fn root() -> &'static Path {
-    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+fn root() -> std::path::PathBuf {
+    let source = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    if source.join(WIT).is_file() {
+        return source.to_path_buf();
+    }
+    let cwd = std::env::current_dir().unwrap();
+    cwd.ancestors()
+        .find(|dir| dir.join(WIT).is_file())
+        .unwrap_or(source)
+        .to_path_buf()
 }
 
 /// A doc comment on one line, for a table cell.

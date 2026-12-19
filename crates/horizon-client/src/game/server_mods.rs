@@ -3544,3 +3544,127 @@ pub(super) fn living_damaged(
     _amount: f32,
 ) {
 }
+
+#[cfg(all(test, feature = "mods"))]
+mod tests {
+    use super::*;
+    use crate::game::{Audio, Options, Progress, Settings, load_resources};
+    use horizon_client::{chunk::Chunk, items::ItemStack, motion::PlayerMotion};
+    use horizon_core::geometry::Vec3;
+    use std::sync::Arc;
+
+    /// The gap-world fixture: it watches minecraft:stone, vetoes barrier
+    /// placements and traps on a `gap_world:trap` item.
+    fn gap_world_package() -> std::path::PathBuf {
+        static HMOD: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+        HMOD.get_or_init(|| {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let output = std::process::Command::new(env!("CARGO"))
+                .current_dir(root.join("fixtures/ports/gap-world"))
+                .args(["run", "--offline", "--quiet", "--manifest-path"])
+                .arg(root.join("Cargo.toml"))
+                .args(["-p", "cargo-horizon-mod", "--", "horizon-mod", "build"])
+                .env("CARGO_NET_OFFLINE", "true")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            std::path::PathBuf::from(
+                std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()),
+            )
+            .join("horizon-mod/gap_world.hmod")
+        })
+        .clone()
+    }
+
+    /// server-events.block-placing through the engine's own use path:
+    /// `use_hand` fires the hook after the candidate is resolved and before
+    /// the placement commits, so a cancelled placement leaves the world and
+    /// the hand exactly as they were, and an allowed one places and consumes.
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+    fn a_placing_veto_preserves_the_world_and_the_hand() {
+        let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let settings = Settings::default();
+        let loaded = load_resources(
+            root.clone(),
+            None,
+            &root,
+            &settings,
+            std::time::Instant::now(),
+            false,
+            true,
+            &Progress::new(),
+            &mut |_, _| unreachable!(),
+        )
+        .unwrap();
+        let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
+        options.resources = root.clone();
+        options.execution_role = crate::game::execution_role::ExecutionRole::IntegratedServer;
+        let mut game = Game::new(
+            &loaded.resources,
+            loaded.pack,
+            loaded.gui.unwrap(),
+            options,
+            settings,
+            Audio::silent(&root),
+            None,
+        )
+        .unwrap();
+        let scratch =
+            std::env::temp_dir().join(format!("horizon-server-blocks-{}", std::process::id()));
+        std::fs::create_dir_all(&scratch).unwrap();
+        game.world_root = scratch.clone();
+        game.title = None;
+        game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)).unwrap());
+        game.creative = false;
+        game.mode = horizon_client::command::args::GameMode::Survival;
+        game.level.ensure_player_uuid();
+        game.mods.mods = horizon_mods::Mods::load_for(
+            horizon_mods::Runs::Server,
+            &[gap_world_package()],
+            |_| true,
+            |_| false,
+        );
+        assert_eq!(
+            game.mods.mods.entries()[0].status,
+            horizon_mods::Status::Running
+        );
+        game.mods.server = game.mods.mods.runs_server();
+        game.world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        let stone = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:stone")
+            .unwrap();
+        game.world.set(0, 64, 0, stone).unwrap();
+        // A right click on the stone's top face: the candidate is the block
+        // above it (the same hit `use_item` picks for the local player).
+        let hit = super::super::Hit {
+            pos: [0, 64, 0],
+            face: [0, 1, 0],
+            point: [0.5, 65.0, 0.5],
+        };
+
+        // The fixture vetoes barriers: nothing is written and the stack stays.
+        game.inventory[game.selected] = Some(ItemStack::new("minecraft:barrier", 8));
+        assert!(game.use_hand(Some(&hit)).unwrap());
+        assert!(game.res.facts().is_air(game.world.block(0, 65, 0)));
+        assert_eq!(game.held().unwrap().count, 8);
+        assert!(game.use_failed);
+
+        // The allowed stone places, consumes one, and the mod is told.
+        game.inventory[game.selected] = Some(ItemStack::new("minecraft:stone", 8));
+        assert!(game.use_hand(Some(&hit)).unwrap());
+        assert_eq!(game.world.block(0, 65, 0).0, stone.0);
+        assert_eq!(game.held().unwrap().count, 7);
+
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+}
