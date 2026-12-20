@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 91);
+    assert_eq!(c.reviewed_api_level, 97);
     assert_eq!(
-        LEVEL, 91,
+        LEVEL, 97,
         "API level moved: review the next batch's catalog scope"
     );
     let living = c.rows.iter().find(|r| r.id == "server-living").unwrap();
@@ -464,6 +464,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-living", 88),
         ("server-player-items", 90),
         ("client-render-events", 91),
+        ("server-player-misc", 97),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }
@@ -938,4 +939,105 @@ fn http_chunks_use_a_new_optional_export_world() {
             resolve.interfaces[*id].name.as_deref() == Some("http-chunk-events"),
         _ => false,
     }));
+}
+
+#[test]
+fn server_player_misc_is_partial_until_engine_call_sites_dispatch() {
+    let c = catalog();
+    let row = c.rows.iter().find(|r| r.id == "server-player-misc").unwrap();
+    assert_eq!(row.api_floor, 97);
+    assert_eq!(row.status, "partial");
+    assert_eq!(row.test.state, "verified");
+    assert!(!row.residual.is_empty());
+    for symbol in [
+        "server-player-misc.permissions-changed",
+        "server-player-misc.phantom-spawn",
+        "server-player-misc.item-attribute-modifier",
+        "server-player-misc.destroy-item",
+        "server-player-misc.flyable-fall",
+        "server-player-misc.xp-change",
+        "server-player-misc.client-information-updated",
+        "server-player-misc.negotiation",
+        "server-player-misc.custom-click-action",
+        "server-player-misc.respawn-position",
+        "server-player-misc.brewed-potion",
+        "server-player-misc.enchanted-loot",
+        "server-player-misc.enchantment-level",
+    ] {
+        assert!(row.symbols.iter().any(|s| s == symbol), "{symbol}");
+        assert_eq!(level_of(symbol), Some(97), "{symbol}");
+    }
+    assert_eq!(row.fixture.as_deref(), Some("fixtures/ports/server-player-misc"));
+    for name in [
+        "permissions_phantom_destroy_and_respawn_can_veto",
+        "modifiers_replace_values_and_ignore_invalid_answers",
+        "observations_deliver_payloads_in_order",
+        "trap_discards_outputs_and_stops_only_that_mod",
+        "denied_and_legacy_mods_load_without_callbacks",
+        "missing_server_player_misc_capability_is_refused_at_load",
+        "denied_component_with_export_stays_silent_and_running",
+    ] {
+        assert!(
+            row.test.refs.iter().any(|t| t.contains(name)),
+            "missing server-player-misc test ref {name}"
+        );
+    }
+}
+
+#[test]
+fn server_player_misc_is_an_additive_world_for_legacy_components() {
+    let (all, _) = contract();
+    for symbol in [
+        "server-player-misc.permissions-changed",
+        "server-player-misc.phantom-spawn",
+        "server-player-misc.item-attribute-modifier",
+        "server-player-misc.destroy-item",
+        "server-player-misc.flyable-fall",
+        "server-player-misc.xp-change",
+        "server-player-misc.client-information-updated",
+        "server-player-misc.negotiation",
+        "server-player-misc.custom-click-action",
+        "server-player-misc.respawn-position",
+        "server-player-misc.brewed-potion",
+        "server-player-misc.enchanted-loot",
+        "server-player-misc.enchantment-level",
+    ] {
+        assert!(all.contains(symbol), "{symbol}");
+    }
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve
+        .push_dir(root().join("crates/horizon-mod-sdk/wit"))
+        .unwrap();
+    let package = &resolve.packages[pkg];
+    let has = |world: &wit_parser::World, name: &str, imports: bool| {
+        let items = if imports {
+            &world.imports
+        } else {
+            &world.exports
+        };
+        items.values().any(|item| match item {
+            WorldItem::Interface { id, .. } => {
+                resolve.interfaces[*id].name.as_deref() == Some(name)
+            }
+            _ => false,
+        })
+    };
+    for name in [
+        "horizon-server-mod",
+        "horizon-mod",
+        "worldgen-mod",
+        "entity-ai-mod",
+        "container-server-mod",
+        "server-player-items-mod",
+        "living-mod",
+    ] {
+        let world = &resolve.worlds[package.worlds[name]];
+        assert!(!has(world, "server-player-misc", true), "{name}");
+        assert!(!has(world, "server-player-misc", false), "{name}");
+    }
+    let world = &resolve.worlds[package.worlds["server-player-misc-mod"]];
+    assert!(has(world, "server-player-misc", false));
+    assert!(!has(world, "server-player-misc", true));
+    let host = &resolve.worlds[package.worlds["server-player-misc-host"]];
+    assert!(has(host, "server-player-misc", false));
 }

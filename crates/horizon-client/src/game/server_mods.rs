@@ -3636,6 +3636,7 @@ impl Game<'_> {
     pub(super) fn clear_mod_behaviour_ticks(&mut self) {
         self.mods.mods.clear_behaviour_ticks();
         self.mods.mods.clear_living();
+        self.mods.mods.clear_player_misc();
         self.mods.mods.clear_server_block_ticks();
         self.mods.mods.clear_server_use();
     }

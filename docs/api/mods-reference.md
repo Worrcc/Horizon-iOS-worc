@@ -48,6 +48,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
 | `living` | [`living-hooks`](#living-hooks) | hear knockback, falls, healing, drowning, shields, totems, equipment, mob effects, criticals, sweeps, arrows, projectiles and target changes, and refuse or rewrite them |
 | `server-player-items` | [`server-player-items`](#server-player-items) | observe trades, enchanting and waking, adjust anvil costs and refuse item, sleep or spawn changes |
+| `server-player-misc` | [`server-player-misc`](#server-player-misc) | observe player permissions, phantom spawns, client information, brewing and looted enchantments, adjust item attributes, falls, experience and enchantment levels, and refuse item breaks, respawns and clicks |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
 | `server-world-events` | [`server-world-events`](#server-world-events) | observe rule changes, veto world and entity actions, and change notes and wake times |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains |
@@ -411,6 +412,20 @@ The game's side of capability `client-fx` (imports only).
 
 - Imports (what the game offers): `client-fx`
 - Exports (what the mod provides): none
+
+## World `server-player-misc-host`
+
+Optional server player misc exports, separate from the legacy server world.
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `server-player-misc`
+
+## World `server-player-misc-mod`
+
+API 97 opt-in player misc hooks for SDK mods; legacy server components keep using earlier worlds without the additional export.
+
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-player-misc`, `server-events`, `net-events`, `server-reload-events`
 
 ## `log`
 
@@ -4901,3 +4916,25 @@ One category's mixer gain multiplier.
 | `play-sound` | `func(name: string, at: option<tuple<f64, f64, f64>>) -> result<_, string>` | Play a registered sound: at a world position, or to the player only when none. |
 | `set-ambient` | `func(name: option<string>, volume: f32) -> result<_, string>` | The mod's ambient layer: one looping sound at `volume` 0..1, or none when the name is none or empty, which stops it. Replaces the layer it had. |
 | `set-mixer` | `func(gains: list<mixer-gain>) -> result<_, string>` | API 84: set this mod's mixer: gain multipliers 0..=2 over the player's volume options for the named categories, unlisted categories 1. An empty list clears the mod's mixer. At most 11 entries, no category twice; errors change nothing. When several mods set one, the first in load order wins. Applies until cleared or the mod stops. |
+
+## `server-player-misc`
+
+Access: exported by the mod: the game calls it.
+
+API level 97, server-player-misc capability. Optional server callbacks for player permissions, phantom spawns, item attributes, destroyed items, flight, experience, client information, respawn positions, brewing, looted enchantments, enchantment levels and custom click actions. Mods declare `server-player-misc` in both `capabilities` and `experimental`, implement `server_player_misc::Guest` and export it alongside `export_server_mod!`. A boolean result of true vetoes the action. The first veto or valid edit wins in load order. A trap discards that listener's outputs and stops it. Strings are snapshots; no engine handle crosses.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `permissions-changed` | `func(player: string, before: u8, after: u8) -> bool` | Before a player's permissions change. `before` is the permission level (0 none, 1 moderator, 2 game masters, 3 admin, 4 owners) and `after` is the new one. True refuses the change. |
+| `phantom-spawn` | `func(player: string, pos: tuple<s32, s32, s32>, difficulty: u8) -> bool` | Before the phantom spawner tries to spawn phantoms near a player at `pos`. True refuses that tick's spawn attempt. |
+| `item-attribute-modifier` | `func(player: string, attribute: string, amount: f64) -> f64` | Before an item attribute modifier applies to a player's attribute. Return a new amount to replace it; the same value keeps it. |
+| `destroy-item` | `func(player: string, item: string, slot: string) -> bool` | Before a player's item breaks. `slot` is mainhand, offhand, head, chest, legs, feet, body or saddle. True keeps the item. |
+| `flyable-fall` | `func(player: string, distance: f64) -> f64` | Before a fall is reduced by a flyable item (elytra, slow falling). `distance` is the fall distance. Return a new distance to fall. |
+| `xp-change` | `func(player: string, amount: s32, reason: string) -> s32` | Before experience points are added. `amount` may be negative. Return a new amount; 0 gives nothing. `reason` is orb, command, advancement or other. |
+| `client-information-updated` | `func(player: string, locale: string, view-distance: s32, main-hand: string) -> bool` | After a player's client information changes (locale, view distance, chat visibility, main hand). Observe only; true keeps the answer. |
+| `negotiation` | `func(player: string, schema-version: u32)` | After the server negotiated packet schema versions with a player. Observe the version the player chose, or 0 when none. |
+| `custom-click-action` | `func(player: string, action: string, item: string) -> bool` | Before a player's custom click action on an item. `action` names the click (use, attack, pick, place). True refuses the action. |
+| `respawn-position` | `func(player: string, dimension: string, pos: tuple<s32, s32, s32>, cause: string) -> bool` | Before a player's respawn position changes to `pos` in `dimension`. True keeps the old position. `cause` names the source. |
+| `brewed-potion` | `func(player: string, pos: tuple<s32, s32, s32>, item: string)` | After a brewing stand finished brewing `item` at `pos`. Observe only. |
+| `enchanted-loot` | `func(player: string, item: string, count: u32, enchanted: string) -> bool` | After a loot table enchanted `item` at `count` with `enchanted`. Return true to keep the loot; false drops the enchanted stack. |
+| `enchantment-level` | `func(player: string, item: string, enchantment: string, level: u32) -> u32` | Before an enchantment level is applied to an item. Return the level to apply (0 skips the enchantment). |

@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 91,
+ "reviewed_api_level": 97,
  "rows": [
   {
    "id": "server-player-items",
@@ -1910,6 +1910,57 @@
      "crates/horizon-mods/tests/server_world_events.rs::world_event_import_requires_capability",
      "crates/horizon-mods/tests/server_world_events.rs::old_server_without_world_hooks_still_runs",
      "crates/horizon-world/src/level/tests.rs::world_event_vetoes_preserve_crops_notes_and_piston_bases"
+    ]
+   }
+  },
+  {
+   "id": "server-player-misc",
+   "group": "server",
+   "family": "Player misc: permissions, phantom spawns, item attributes, destroyed items, falls, experience, client information, negotiation, custom clicks, respawn points, brewing, looted enchantments, enchantment levels",
+   "java": [
+    "NeoForge PermissionsChanged, PlayerSpawnPhantoms, ItemAttributeModifier, PlayerDestroyItem, LivingFall with flyable items, PlayerXpEvent, ClientInformationUpdated, PlayerNegotiation, custom click actions, SetRespawn/RespawnPosition, PotionBrew, EnchantedLoot, EnchantmentLevel events"
+   ],
+   "symbols": [
+    "server-player-misc.permissions-changed",
+    "server-player-misc.phantom-spawn",
+    "server-player-misc.item-attribute-modifier",
+    "server-player-misc.destroy-item",
+    "server-player-misc.flyable-fall",
+    "server-player-misc.xp-change",
+    "server-player-misc.client-information-updated",
+    "server-player-misc.negotiation",
+    "server-player-misc.custom-click-action",
+    "server-player-misc.respawn-position",
+    "server-player-misc.brewed-potion",
+    "server-player-misc.enchanted-loot",
+    "server-player-misc.enchantment-level"
+   ],
+   "side": "server",
+   "phase": "before action / observe",
+   "powers": [
+    "observe",
+    "cancel",
+    "modify"
+   ],
+   "gates": [
+    "server-player-misc"
+   ],
+   "api_floor": 97,
+   "status": "partial",
+   "limitations": "Host API 97 is additive and capability-gated (capability and experimental opt-in server-player-misc). Veto and modifier callbacks compose in load order; the first veto wins. A trap or the 256 calls/tick budget stops only that mod and discards its queued outputs. Strings and coordinates are snapshots; no engine pointers, file or network access.",
+   "residual": "Engine call sites wired at API 97: respawn-position (native_player_spawn_point_set) and xp-change (native_player_xp_change, reason command). Missing engine call sites: permissions-changed, phantom-spawn, item-attribute-modifier, destroy-item (native_player_destroy_item is listen-only), flyable-fall (no dedicated call site), client-information-updated (LAN hub ClientInformation handling), negotiation, custom-click-action, brewed-potion (native_brewing_complete), enchanted-loot (loot table enchant_with_levels/enchant_randomly), enchantment-level. Host runtime, SDK binding, manifest capability and behavioural host tests exist for all 13 symbols; the row stays partial until the engine dispatches the remaining symbols.",
+   "contract": "docs/mods.md#api-level-97-player-misc",
+   "fixture": "fixtures/ports/server-player-misc",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_player_misc.rs::permissions_phantom_destroy_and_respawn_can_veto",
+     "crates/horizon-mods/tests/server_player_misc.rs::modifiers_replace_values_and_ignore_invalid_answers",
+     "crates/horizon-mods/tests/server_player_misc.rs::observations_deliver_payloads_in_order",
+     "crates/horizon-mods/tests/server_player_misc.rs::trap_discards_outputs_and_stops_only_that_mod",
+     "crates/horizon-mods/tests/server_player_misc.rs::denied_and_legacy_mods_load_without_callbacks",
+     "crates/horizon-mods/tests/server_player_misc.rs::missing_server_player_misc_capability_is_refused_at_load",
+     "crates/horizon-mods/tests/server_player_misc.rs::denied_component_with_export_stays_silent_and_running"
     ]
    }
   }

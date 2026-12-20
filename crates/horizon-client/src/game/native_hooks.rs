@@ -4747,6 +4747,13 @@ impl Game<'_> {
         cancel: &mut bool,
     ) {
         mod_api::dispatch_player_xp_change(self, mod_api::mods(), player, name, amount, cancel);
+        #[cfg(feature = "mods")]
+        if !*cancel {
+            *amount = self.mods.mods.xp_change(name, *amount, "command");
+            if *amount == 0 {
+                *cancel = true;
+            }
+        }
     }
     /// An item cooldown is about to start for a server player. `item` is the
     /// item id and `ticks` its duration. The player's state is not swapped in,
@@ -4819,6 +4826,9 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         if !*cancel {
             *cancel = self.mods.mods.set_spawn(name, dimension, pos, cause);
+            if !*cancel {
+                *cancel = self.mods.mods.respawn_position(name, dimension, pos, cause);
+            }
         }
     }
     /// A server player is about to travel through a Nether portal, End portal

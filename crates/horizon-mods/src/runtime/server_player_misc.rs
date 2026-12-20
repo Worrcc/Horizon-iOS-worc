@@ -1,0 +1,182 @@
+//! API 97. Only server components granted server-player-misc bind this world.
+//!
+//! Veto callbacks return `true` to refuse; the first veto wins in load order.
+//! Modifiers (item attribute amounts, fall distances, experience amounts and
+//! enchantment levels) compose in load order and a failing mod's answer is
+//! ignored. A trap, fuel overrun or the 256 calls/tick budget stops only that
+//! mod and discards its queued outputs.
+use super::*;
+
+wasmtime::component::bindgen!({
+    path: "../horizon-mod-sdk/wit",
+    world: "server-player-misc-host",
+});
+use exports::horizon::mods::server_player_misc::Guest;
+
+impl Mods {
+    pub fn wants_player_misc(&self) -> bool {
+        self.entries.iter().any(|entry| {
+            matches!(
+                entry.run.as_ref().map(|r| &r.hooks),
+                Some(Hooks::Server(m, _)) if m.player_misc.is_some()
+            )
+        })
+    }
+
+    // Returns the first non-default answer in load order.
+    fn player_misc<T: Default + PartialEq>(
+        &mut self,
+        event: impl Fn(&Guest, &mut Store<State>) -> wasmtime::Result<T>,
+    ) -> T {
+        for i in 0..self.entries.len() {
+            if !matches!(self.entries[i].run.as_ref().map(|r| &r.hooks),
+                Some(Hooks::Server(m, _)) if m.player_misc.is_some())
+            {
+                continue;
+            }
+            let tick = self.snapshot.tick;
+            if let Some(answer) = self.call(i, FUEL_EVENT, |run| {
+                let Hooks::Server(m, _) = &mut run.hooks else {
+                    unreachable!()
+                };
+                if !channel_host::allowance(&mut m.player_misc_budget, tick, 256) {
+                    return Err(wasmtime::Error::msg("server-player-misc budget exceeded"));
+                }
+                let hooks = m.player_misc.as_ref().unwrap();
+                event(hooks.horizon_mods_server_player_misc(), &mut run.store)
+            }) && answer != T::default()
+            {
+                return answer;
+            }
+        }
+        T::default()
+    }
+
+    // Feeds each listener the value accepted so far; a listener's answer
+    // replaces it only when `valid` accepts it.
+    fn player_misc_modify<T: Copy>(
+        &mut self,
+        start: T,
+        valid: impl Fn(T) -> bool,
+        event: impl Fn(&Guest, &mut Store<State>, T) -> wasmtime::Result<T>,
+    ) -> T {
+        let mut value = start;
+        for i in 0..self.entries.len() {
+            if !matches!(self.entries[i].run.as_ref().map(|r| &r.hooks),
+                Some(Hooks::Server(m, _)) if m.player_misc.is_some())
+            {
+                continue;
+            }
+            let tick = self.snapshot.tick;
+            if let Some(answer) = self.call(i, FUEL_EVENT, |run| {
+                let Hooks::Server(m, _) = &mut run.hooks else {
+                    unreachable!()
+                };
+                if !channel_host::allowance(&mut m.player_misc_budget, tick, 256) {
+                    return Err(wasmtime::Error::msg("server-player-misc budget exceeded"));
+                }
+                let hooks = m.player_misc.as_ref().unwrap();
+                event(hooks.horizon_mods_server_player_misc(), &mut run.store, value)
+            }) && valid(answer)
+            {
+                value = answer;
+            }
+        }
+        value
+    }
+
+    /// Forget per-tick player-misc budgets (called when leaving a world).
+    pub fn clear_player_misc(&mut self) {
+        for entry in &mut self.entries {
+            if let Some(Hooks::Server(m, _)) = entry.run.as_mut().map(|r| &mut r.hooks) {
+                m.player_misc_budget = (None, 0);
+            }
+        }
+    }
+
+    pub fn permissions_changed(&mut self, player: &str, before: u8, after: u8) -> bool {
+        self.player_misc(|g, s| g.call_permissions_changed(s, player, before, after))
+    }
+
+    pub fn phantom_spawn(&mut self, player: &str, pos: [i32; 3], difficulty: u8) -> bool {
+        self.player_misc(|g, s| g.call_phantom_spawn(s, player, pos.into(), difficulty))
+    }
+
+    pub fn item_attribute_modifier(&mut self, player: &str, attribute: &str, amount: f64) -> f64 {
+        self.player_misc_modify(amount, f64::is_finite, |g, s, value| {
+            g.call_item_attribute_modifier(s, player, attribute, value)
+        })
+    }
+
+    pub fn destroy_item(&mut self, player: &str, item: &str, slot: &str) -> bool {
+        self.player_misc(|g, s| g.call_destroy_item(s, player, item, slot))
+    }
+
+    pub fn flyable_fall(&mut self, player: &str, distance: f64) -> f64 {
+        self.player_misc_modify(distance, |d| d.is_finite() && d >= 0.0, |g, s, d| {
+            g.call_flyable_fall(s, player, d)
+        })
+    }
+
+    pub fn xp_change(&mut self, player: &str, amount: i32, reason: &str) -> i32 {
+        self.player_misc_modify(amount, |_| true, |g, s, a| {
+            g.call_xp_change(s, player, a, reason)
+        })
+    }
+
+    pub fn client_information_updated(
+        &mut self,
+        player: &str,
+        locale: &str,
+        view_distance: i32,
+        main_hand: &str,
+    ) {
+        let _: bool = self.player_misc(|g, s| {
+            g.call_client_information_updated(s, player, locale, view_distance, main_hand)
+        });
+    }
+
+    pub fn negotiation(&mut self, player: &str, schema_version: u32) {
+        self.player_misc(|g, s| g.call_negotiation(s, player, schema_version));
+    }
+
+    pub fn custom_click_action(&mut self, player: &str, action: &str, item: &str) -> bool {
+        self.player_misc(|g, s| g.call_custom_click_action(s, player, action, item))
+    }
+
+    pub fn respawn_position(
+        &mut self,
+        player: &str,
+        dimension: &str,
+        pos: [i32; 3],
+        cause: &str,
+    ) -> bool {
+        self.player_misc(|g, s| g.call_respawn_position(s, player, dimension, pos.into(), cause))
+    }
+
+    pub fn brewed_potion(&mut self, player: &str, pos: [i32; 3], item: &str) {
+        self.player_misc(|g, s| g.call_brewed_potion(s, player, pos.into(), item));
+    }
+
+    pub fn enchanted_loot(
+        &mut self,
+        player: &str,
+        item: &str,
+        count: u32,
+        enchanted: &str,
+    ) -> bool {
+        self.player_misc(|g, s| g.call_enchanted_loot(s, player, item, count, enchanted))
+    }
+
+    pub fn enchantment_level(
+        &mut self,
+        player: &str,
+        item: &str,
+        enchantment: &str,
+        level: u32,
+    ) -> u32 {
+        self.player_misc_modify(level, |_| true, |g, s, l| {
+            g.call_enchantment_level(s, player, item, enchantment, l)
+        })
+    }
+}

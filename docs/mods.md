@@ -2592,3 +2592,36 @@ A boolean result of `true` cancels the action. The first veto or valid cost
 edit wins in load order. Each mod gets 256 callbacks per tick across this
 interface and the usual event work limit per call. A trap or limit violation
 stops that listener, discards its pending outputs and lets later mods run.
+
+## API level 97 player misc
+
+Add `server-player-misc` to both `capabilities` and `experimental` in a
+server manifest. Enable the SDK feature `server-player-misc-mod`, implement
+`horizon_mod_sdk::server_player_misc::Guest` and export it with
+`server_player_misc::export!(Fixture)` alongside `export_server_mod!(Fixture)`.
+See the [working guest](../fixtures/ports/server-player-misc/src/lib.rs)
+and the [WIT signatures](api/mods-reference.md#server-player-misc).
+The optional interface receives player names, item ids and copied values.
+It grants no inventory, storage or network access. Older components and mods
+without the capability receive no calls and keep running.
+
+- `permissions-changed` sees a permission level change before it applies.
+  Return `true` to keep the old level. `phantom-spawn` can refuse a phantom
+  spawner attempt near a player. `destroy-item` can keep an item that is
+  about to break. `custom-click-action` and `respawn-position` can refuse a
+  click action or a respawn point change.
+- `item-attribute-modifier` returns the attribute amount to apply; NaN and
+  infinite answers are ignored. `flyable-fall` returns the fall distance to
+  keep; negative or infinite answers are ignored. `xp-change` returns the
+  experience amount to add (0 gives nothing) and `enchantment-level` returns
+  the level to apply (0 skips the enchantment). Modifiers compose in load
+  order.
+- `client-information-updated`, `negotiation` and `brewed-potion` observe
+  client details, negotiated schema versions and finished brews.
+  `enchanted-loot` returns `true` to keep an enchanted loot stack and
+  `false` to drop it.
+
+A boolean result of `true` vetoes an action. The first veto wins in load
+order. Each mod gets 256 callbacks per tick across this interface and the
+usual event work limit per call. A trap or limit violation stops that
+listener, discards its pending outputs and lets later mods run.

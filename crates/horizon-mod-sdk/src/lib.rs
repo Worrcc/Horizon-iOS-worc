@@ -2359,6 +2359,22 @@ pub mod server_player_items {
     pub use exports::horizon::mods::server_player_items::Guest;
 }
 
+/// API 97. Implement [`server_player_misc::Guest`] and call
+/// `server_player_misc::export!(MyHooks)` alongside [`export_server_mod!`].
+/// Requires capability and experimental opt-in `server-player-misc`.
+#[cfg(feature = "server-player-misc-mod")]
+pub mod server_player_misc {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "server-player-misc-host",
+        pub_export_macro: true,
+        export_macro_name: "export_player_misc",
+        default_bindings_module: "horizon_mod_sdk::server_player_misc",
+    });
+    pub use export_player_misc as export;
+    pub use exports::horizon::mods::server_player_misc::Guest;
+}
+
 /// API 68 server-use imports and callback types (`server-use-host` bindings).
 /// Capability `server-use` is required for the `server-use` import.
 pub mod server_use_api {
