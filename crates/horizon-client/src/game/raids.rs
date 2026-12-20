@@ -475,7 +475,12 @@ impl Game<'_> {
     pub(super) fn raid_glow(&mut self, id: i32) {
         for m in &mut self.mobs {
             if raider::state(m).is_some_and(|s| s.raid_id == Some(id)) {
-                m.add_effect("glowing", 1000, 1);
+                crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || m.add_effect("glowing", 1000, 1),
+                );
             }
         }
     }
@@ -659,7 +664,7 @@ impl Game<'_> {
                     let mut effect =
                         EffectInstance::new("hero_of_the_village", raid::HERO_DURATION, amplifier);
                     effect.visible = false;
-                    g.potions.effects.add(effect);
+                    g.insert_player_effect(effect);
                     g.award_custom_stat("raid_win", 1);
                     g.trigger_player("minecraft:hero_of_the_village");
                 }
@@ -1455,7 +1460,7 @@ impl Game<'_> {
             horizon_client::effects::EffectInstance::new("bad_omen", 120_000, i32::from(amplifier));
         effect.visible = false;
         let new = self.potions.effects.get("bad_omen").is_none();
-        self.potions.effects.add(effect);
+        self.insert_player_effect(effect);
         let eye = self.eye_position().unwrap_or_default();
         // MobEffect.onEffectAdded: Bad Omen's sound when it is new.
         if new {

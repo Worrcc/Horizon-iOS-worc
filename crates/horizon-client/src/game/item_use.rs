@@ -35,6 +35,12 @@ impl Game<'_> {
         // A new charge hears the crossbow's loading sounds again
         // (`game/crossbow.rs`).
         self.crossbow_sounds = [false; 2];
+        if matches!(
+            self.res.items().behavior(&stack.item),
+            "minecraft:bow" | "minecraft:crossbow"
+        ) {
+            self.wasm_arrow(&stack.item, None);
+        }
         true
     }
     /// `ItemStack.getUseDuration`: a consumable's time, 72000 for what is

@@ -120,6 +120,36 @@ pub fn knockback_from_holding(
 /// Whether [`KNOCKBACK`] canceled the knockback (never while it is unset). A
 /// value it leaves that is not a finite number is put back as it was.
 pub fn knockback_canceled(pushed: Hurting<'_>, knock: &mut Knock) -> bool {
+    #[cfg(feature = "mods")]
+    if crate::server_damage::living(|mods, dim| {
+        let (id, kind, causing) = match &pushed {
+            Hurting::Player(id, source) => (*id, "minecraft:player", source.causing),
+            Hurting::Dragon(id, source) => (*id, "minecraft:ender_dragon", source.causing),
+            Hurting::ArmorStand(id, source) => (*id, "minecraft:armor_stand", source.causing),
+            Hurting::Mob(mob, damage) => {
+                let causing = match damage.attacker {
+                    Some(crate::mobs::Who::Mob(id)) => id as i32,
+                    _ => 0,
+                };
+                (mob.id as i32, mob.kind.id.as_str(), causing)
+            }
+        };
+        let attacker = if causing == 0 {
+            knockback_attacker()
+        } else {
+            causing
+        };
+        mods.living_knockback(
+            dim,
+            id,
+            kind,
+            (attacker != 0).then_some(attacker),
+            knock.strength as f32,
+        )
+    }) == Some(false)
+    {
+        return true;
+    }
     let Some(hook) = KNOCKBACK.get() else {
         return false;
     };
@@ -908,6 +938,20 @@ impl HurtWorld for Environment<'_> {
             return Ok(0.0);
         }
         self.blocked = b.rules.resolve(&mut MatchedSets, damage, b.angle)?;
+        #[cfg(feature = "mods")]
+        if self.blocked > 0.0
+            && crate::server_damage::living(|mods, dim| {
+                mods.living_shield_block(
+                    dim,
+                    self.entity,
+                    "minecraft:player",
+                    (self.causing != 0).then_some(self.causing),
+                    self.blocked,
+                )
+            }) == Some(false)
+        {
+            self.blocked = 0.0;
+        }
         self.fully_blocked = self.blocked >= damage;
         Ok(self.blocked)
     }
@@ -960,6 +1004,15 @@ impl HurtWorld for Environment<'_> {
             return Ok(false);
         }
         self.totem_fired = true;
+        #[cfg(feature = "mods")]
+        crate::server_damage::living(|mods, dim| {
+            mods.living_totem_used(
+                dim,
+                self.entity,
+                "minecraft:player",
+                "minecraft:totem_of_undying",
+            );
+        });
         Ok(true)
     }
     fn death_sound(&mut self, _: &mut State) -> io::Result<()> {

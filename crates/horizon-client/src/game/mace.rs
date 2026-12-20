@@ -615,9 +615,16 @@ impl Game<'_> {
                     causing: horizon_client::health::knockback_attacker(),
                     direct: horizon_client::health::knockback_attacker(),
                 };
-                if horizon_client::health::knockback_canceled(
-                    horizon_client::health::Hurting::ArmorStand(id as i32, source),
-                    &mut knock,
+                if crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || {
+                        horizon_client::health::knockback_canceled(
+                            horizon_client::health::Hurting::ArmorStand(id as i32, source),
+                            &mut knock,
+                        )
+                    },
                 ) || knock.strength <= 0.0
                 {
                     continue;
@@ -659,7 +666,12 @@ impl Game<'_> {
                 if old_health > 0.0 && !self.mobs[i].alive() {
                     self.native_kill_event(i);
                 }
-                self.mobs[i].knockback(0.4, xd, zd, &source);
+                crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || self.mobs[i].knockback(0.4, xd, zd, &source),
+                );
                 self.last_hurt_by_player
                     .insert(self.mobs[i].id, self.lan_acting);
                 self.post_attack(i);

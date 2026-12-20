@@ -312,6 +312,7 @@ impl Game<'_> {
             ),
         );
         Some(PlayerView {
+            entity_id: p.entity_id,
             position: p.position,
             bounds,
             eye: [
@@ -2298,7 +2299,12 @@ impl Game<'_> {
                     }
                     Who::Mob(id) => {
                         if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
-                            m.knockback(power, x, z, &source);
+                            crate::game::server_world_events::damage_call(
+                                &mut self.mods,
+                                self.dim.id(),
+                                self.ticks,
+                                || m.knockback(power, x, z, &source),
+                            );
                         }
                     }
                 },
@@ -2415,7 +2421,12 @@ impl Game<'_> {
                     if self.mob_hits_mob(target, amount, source)
                         && let Some(t) = self.mobs.iter_mut().find(|m| m.id == target)
                     {
-                        t.add_effect(effect, ticks, amplifier);
+                        crate::game::server_world_events::damage_call(
+                            &mut self.mods,
+                            self.dim.id(),
+                            self.ticks,
+                            || t.add_effect(effect, ticks, amplifier),
+                        );
                     }
                 }
                 MobEvent::CubeHurtPlayer { cube, amount, from } => {
@@ -2581,15 +2592,15 @@ impl Game<'_> {
                     }
                 }
                 MobEvent::SetTarget { mob, target } => {
-                    if let Some(m) = self.mobs.iter_mut().find(|m| m.id == mob) {
-                        m.ai.target = Some(target);
+                    if let Some(i) = self.mobs.iter().position(|m| m.id == mob) {
+                        self.change_mob_target(i, Some(target), None);
                     }
                 }
                 MobEvent::HuntHoglin { mob, target, ticks } => {
-                    if let Some(m) = self.mobs.iter_mut().find(|m| m.id == mob) {
-                        m.extra.ints[0] = ticks;
-                        if m.ai.target.is_none() {
-                            m.ai.target = Some(Who::Mob(target));
+                    if let Some(i) = self.mobs.iter().position(|m| m.id == mob) {
+                        self.mobs[i].extra.ints[0] = ticks;
+                        if self.mobs[i].ai.target.is_none() {
+                            self.change_mob_target(i, Some(Who::Mob(target)), None);
                         }
                     }
                 }
@@ -2646,7 +2657,12 @@ impl Game<'_> {
                     if matches!(kind, "minecraft:zombified_piglin" | "minecraft:zoglin")
                         && let Some(m) = self.mobs.iter_mut().find(|m| Some(m.id) == id)
                     {
-                        m.add_effect("minecraft:nausea", 200, 0);
+                        crate::game::server_world_events::damage_call(
+                            &mut self.mods,
+                            self.dim.id(),
+                            self.ticks,
+                            || m.add_effect("minecraft:nausea", 200, 0),
+                        );
                     }
                     // `Tadpole.ageUp`: the frog is finalized for the
                     // conversion and made persistent.
@@ -3000,7 +3016,12 @@ impl Game<'_> {
                     amplifier,
                 } => {
                     if let Some(t) = self.mobs.iter_mut().find(|m| m.id == target) {
-                        t.add_effect(effect, ticks, amplifier);
+                        crate::game::server_world_events::damage_call(
+                            &mut self.mods,
+                            self.dim.id(),
+                            self.ticks,
+                            || t.add_effect(effect, ticks, amplifier),
+                        );
                     }
                 }
                 MobEvent::Ignite { target, seconds } => match target {
@@ -3108,9 +3129,10 @@ impl Game<'_> {
                     target,
                     aggressive,
                 } => {
-                    if let Some(m) = self.mobs.iter_mut().find(|m| m.id == mob) {
-                        m.ai.target = Some(target);
-                        m.ai.aggressive |= aggressive;
+                    if let Some(i) = self.mobs.iter().position(|m| m.id == mob)
+                        && self.change_mob_target(i, Some(target), None)
+                    {
+                        self.mobs[i].ai.aggressive |= aggressive;
                     }
                 }
                 MobEvent::PandaSneezed { mob } => self.panda_sneezed(mob),
@@ -3227,7 +3249,12 @@ impl Game<'_> {
             m.extra.age = -24000;
         }
         if setup.nausea {
-            m.add_effect("minecraft:nausea", 200, 0);
+            crate::game::server_world_events::damage_call(
+                &mut self.mods,
+                self.dim.id(),
+                self.ticks,
+                || m.add_effect("minecraft:nausea", 200, 0),
+            );
         }
         if setup.size > 0 {
             m.extra.size = setup.size;
@@ -3909,7 +3936,14 @@ impl Game<'_> {
             attacker => attacker,
         });
         if let Some(p) = self.player.as_mut() {
-            knock_back(p, &mut self.world.random, power, (xd, zd), source);
+            super::server_world_events::damage_call(
+                &mut self.mods,
+                self.dim.id(),
+                self.ticks,
+                || {
+                    knock_back(p, &mut self.world.random, power, (xd, zd), source);
+                },
+            );
         }
     }
     /// A status effect from a mob, arrow or splash potion (`addEffect`).
@@ -3922,7 +3956,7 @@ impl Game<'_> {
     fn give_mob_effect(&mut self, effect: &'static str, ticks: i32, amplifier: i32, ambient: bool) {
         let immune = self.creative || self.spectator();
         if let Some(instance) = mob_effect_instance(effect, ticks, amplifier, ambient, immune) {
-            self.potions.effects.add(instance);
+            self.insert_player_effect(instance);
         }
     }
     /// `WitherRoseBlock.entityInside` for the player: on a server level that
@@ -5545,7 +5579,12 @@ impl Game<'_> {
                             || m.damage_projectile(4.0, source, aim, [p.velocity.x, p.velocity.z]),
                         )
                     {
-                        m.add_effect("minecraft:levitation", 200, 0);
+                        crate::game::server_world_events::damage_call(
+                            &mut self.mods,
+                            self.dim.id(),
+                            self.ticks,
+                            || m.add_effect("minecraft:levitation", 200, 0),
+                        );
                         // Shulker.hurtServer: a shulker hit by a bullet.
                         horizon_client::mobs::shulker::hit_by_bullet(m);
                     }
@@ -6095,7 +6134,12 @@ impl Game<'_> {
                     .map_or(2.0, |f| f.0 as f32 * 2.0);
                 // TamableAnimal.feed(.., 2.0F, 2.0F): heals twice the nutrition,
                 // then playEatingSound, which wolves leave empty.
-                m.heal(heal);
+                crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || m.heal(heal),
+                );
                 consume = true;
             }
             // Wolf.mobInteract: the owner puts wolf armor on a tamed adult.
@@ -6233,7 +6277,12 @@ impl Game<'_> {
                     .and_then(|i| i.food.as_ref())
                     .map_or(1.0, |f| f.0 as f32);
                 // TamableAnimal.feed.
-                m.heal(heal);
+                crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || m.heal(heal),
+                );
                 consume = true;
                 eat = eating_sound(m, &mut self.world.random);
             }
@@ -6289,7 +6338,12 @@ impl Game<'_> {
             Species::IronGolem
                 if item == "minecraft:iron_ingot" && m.health < m.attrs.max_health =>
             {
-                m.heal(25.0);
+                crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || m.heal(25.0),
+                );
                 consume = true;
                 sound = Some("entity.iron_golem.repair");
             }
@@ -6322,7 +6376,12 @@ impl Game<'_> {
                     .is_some_and(|t| t.contains(&*item)) =>
             {
                 consume = true;
-                m.add_effect("minecraft:poison", 900, 0);
+                crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || m.add_effect("minecraft:poison", 900, 0),
+                );
                 let id = m.id;
                 let hurt = crate::game::server_world_events::damage_call(
                     &mut self.mods,
@@ -6397,9 +6456,19 @@ impl Game<'_> {
                     ) =>
             {
                 if &*item == "minecraft:wither_rose" {
-                    m.add_effect("minecraft:wither", 40, 0);
+                    crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || m.add_effect("minecraft:wither", 40, 0),
+                    );
                 } else {
-                    m.add_effect("minecraft:poison", 25, 0);
+                    crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || m.add_effect("minecraft:poison", 25, 0),
+                    );
                 }
                 consume = true;
             }

@@ -149,10 +149,10 @@ impl Game<'_> {
 
     /// The attacker's side of `Player.attack` (the host, or a guest swapped
     /// in): the damage, the charge reset and the swing.
-    pub(super) fn pvp_strike(&mut self) -> Option<Strike> {
+    pub(super) fn pvp_strike(&mut self, target: i32) -> Option<Strike> {
         let p = self.player.as_ref()?;
         let from = [p.position.x, p.position.y, p.position.z];
-        let (amount, scale, crit, magic) = self.melee_damage("minecraft:player", true);
+        let (amount, scale, crit, magic) = self.melee_damage("minecraft:player", Some(target));
         let sweep = self.sweep_attack_position(scale, crit);
         let (strength, knockback_attack) = self.extra_knockback("minecraft:player", scale);
         let (xd, zd) = self.extra_knockback_direction();

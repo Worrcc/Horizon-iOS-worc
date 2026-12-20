@@ -1116,6 +1116,7 @@ pub fn main() -> horizon_client::Result<()> {
         let mut player = Some(s.player.unwrap_or(far)).map(|p| {
             let position = Vec3::new(p[0], p[1], p[2]);
             PlayerView {
+                entity_id: 0,
                 position,
                 bounds: Aabb::new(
                     Vec3::new(p[0] - 0.3, p[1], p[2] - 0.3),

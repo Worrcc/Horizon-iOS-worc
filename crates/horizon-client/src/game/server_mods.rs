@@ -890,9 +890,10 @@ pub(super) mod run {
             use horizon_mods::BehaviourFamily as F;
             if !damage::available()
                 || !self.hears_players()
-                || ![F::PlayerDamage, F::LivingDamage, F::LivingDamaged]
-                    .iter()
-                    .any(|f| self.mods.mods.wants_behaviour(*f, ""))
+                || !(self.mods.mods.wants_living(|c| *c != Default::default())
+                    || [F::PlayerDamage, F::LivingDamage, F::LivingDamaged]
+                        .iter()
+                        .any(|f| self.mods.mods.wants_behaviour(*f, "")))
             {
                 return None;
             }
@@ -2222,28 +2223,51 @@ pub(super) mod run {
                 // Entity.discard: gone, no death, no drops.
                 EntityOrder::Discard => m.removed = true,
                 EntityOrder::Target(t) => {
-                    m.orders.target_player = chosen_player;
-                    m.ai.target = match t {
+                    let target = match t {
                         EntityTarget::None => None,
                         EntityTarget::Mob(id) => Some(MobWho::Mob(id)),
                         EntityTarget::NearestPlayer | EntityTarget::Player(_) => {
                             Some(MobWho::Player)
                         }
                     };
+                    if self.change_mob_target(i, target, chosen_player) {
+                        self.mobs[i].orders.target_player = chosen_player;
+                    }
                 }
                 EntityOrder::Attribute(a) => {
                     horizon_client::mobs::orders::attribute(m, &a.name, a.value)
                 }
-                EntityOrder::Heal(amount) => m.heal(amount),
+                EntityOrder::Heal(amount) => crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || m.heal(amount),
+                ),
                 EntityOrder::Effect(effect) => {
                     if let Some(id) = super::super::potions::mob_effect_id(&effect.id) {
                         if effect.seconds == 0 {
+                            let previous = m.extra.effects.len();
                             m.extra.effects.retain(|e| e.0 != id);
+                            if previous != m.extra.effects.len() {
+                                self.mods.mods.set_event_tick(self.ticks);
+                                self.mods.mods.living_mob_effect_changed(
+                                    self.dim.id(),
+                                    m.id as i32,
+                                    &m.kind.id,
+                                    id,
+                                    false,
+                                );
+                            }
                             m.extra.hidden_effects.retain(|e| *e != id);
                         } else {
                             let ticks =
                                 effect.seconds.saturating_mul(20).min(i32::MAX as u32) as i32;
-                            m.add_effect(id, ticks, i32::from(effect.amplifier));
+                            crate::game::server_world_events::damage_call(
+                                &mut self.mods,
+                                self.dim.id(),
+                                self.ticks,
+                                || m.add_effect(id, ticks, i32::from(effect.amplifier)),
+                            );
                         }
                         m.needs_sync = true;
                     }
@@ -2427,11 +2451,18 @@ pub(super) mod run {
                     }
                 }
                 if area.knockback > 0.0 {
-                    m.knockback(
-                        f64::from(area.knockback),
-                        source_pos[0] - m.position.x,
-                        source_pos[2] - m.position.z,
-                        &attack,
+                    crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || {
+                            m.knockback(
+                                f64::from(area.knockback),
+                                source_pos[0] - m.position.x,
+                                source_pos[2] - m.position.z,
+                                &attack,
+                            )
+                        },
                     );
                     m.needs_sync = true;
                 }
@@ -3611,6 +3642,7 @@ impl Game<'_> {
     }
     pub(super) fn clear_mod_behaviour_ticks(&mut self) {
         self.mods.mods.clear_behaviour_ticks();
+        self.mods.mods.clear_living();
         self.mods.mods.clear_server_block_ticks();
         self.mods.mods.clear_server_use();
     }

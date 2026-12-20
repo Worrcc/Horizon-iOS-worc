@@ -133,6 +133,7 @@ windows-segment-heap = []
 workspace = true
 
 [dev-dependencies]
+horizon-mods = { path = "../horizon-mods", default-features = false, features = ["pack"] }
 horizon-client-render = { path = "../horizon-client-render", features = ["test-support"] }
 horizon-items = { path = "../horizon-items", features = ["test-support"] }
 # Every WGSL shader translated as wgpu's DirectX 12 backend does (gfx.rs tests).

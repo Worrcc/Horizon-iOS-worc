@@ -367,7 +367,12 @@ impl Game<'_> {
             // makeRaidersGlow (the server's effect).
             for m in self.mobs.iter_mut().filter(|_| self.remote.is_none()) {
                 if glow.contains(&u64::from(m.id)) {
-                    m.add_effect("minecraft:glowing", 60, 0);
+                    crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || m.add_effect("minecraft:glowing", 60, 0),
+                    );
                 }
             }
         }
@@ -674,7 +679,7 @@ impl Game<'_> {
                 ambient: true,
                 ..EffectInstance::new("conduit_power", 260, 0)
             };
-            g.potions.effects.add(power);
+            g.insert_player_effect(power);
         });
     }
     /// `Entity.isInRain`: rain at the block position or at the top of the box.

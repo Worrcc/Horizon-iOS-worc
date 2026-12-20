@@ -1047,8 +1047,8 @@
    ],
    "api_floor": 88,
    "status": "partial",
-   "limitations": "Additive capability `living` on the `living-mod` world; legacy server components keep instantiating. Opt-in per family via living-hooks.subscribe; at most 256 calls/mod/tick shared, bounded fuel, load order; the first cancel wins and later mods hear nothing; replaces must be finite and nonnegative. A trap, fuel or budget overrun fails open (the vanilla step proceeds), stops only that mod and discards its outputs. Air, totem, equipment, mob effects and arrows are observe-only; vanilla keeps the recovery decision.",
-   "residual": "The API 88 WASM runtime is not connected to the game engine: existing native hook dispatches for knockback, fall, heal, breathe/drown and equipment change target the older native-mod API and do not call Mods::living_*. Missing API 88 engine dispatch at knockback application, fall damage, healing, air tick/drowning, equipment change, HurtWorld::apply_blocking, death_protection, mob effect add/remove, critical and sweep hit decisions, arrow nock/loose, projectile impact, and living target change. All callbacks therefore remain fixture-only and status stays partial until each engine call site dispatches through the API 88 runtime and has a passing behavioral test.",
+   "limitations": "Server mods opt into families with living-hooks.subscribe on the additive living-mod world. The living capability is required. Legacy components keep their imports. Calls share a limit of 256 per mod per tick and run in load order with bounded fuel. The first cancel stops delivery. Fall and heal replacements must be finite and nonnegative. A trap or overrun discards that call's outputs, stops only that mod and lets combat continue. Air, totems, equipment, effects and arrows are observe-only.",
+   "residual": "Target vetoes cover AI selector and brain boundaries, mob target events and server mod orders. Intermediate changes within a selector and direct resets in mobs/ai.rs::forgive_dead_player or the taming paths in game/creatures.rs bypass the veto. The engine test covers knockback, fall, healing, effect addition and expiry, totem use and drowning. Shield blocks, equipment, critical and sweep hits, arrows, projectile impacts and target changes still need live server tests.",
    "contract": "docs/mods.md#api-level-88-living-entity-combat-events",
    "fixture": "fixtures/ports/living88",
    "test": {
@@ -1061,7 +1061,7 @@
      "crates/horizon-mods/tests/living88.rs::living_budget_overrun_stops_mod_and_fails_open",
      "crates/horizon-mods/tests/living88.rs::missing_living_capability_is_refused_at_load",
      "crates/horizon-mods/tests/living88.rs::legacy_component_still_instantiates_and_runs_alongside_living_events",
-     "tests/test_living_knockback_hook.py::test_attacker_versions_cancellation_and_validation"
+     "crates/horizon-client/src/server_damage.rs::living88_engine_applies_decisions_and_discards_trapped_outputs"
     ]
    }
   },

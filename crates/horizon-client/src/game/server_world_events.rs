@@ -4,6 +4,91 @@ use super::Game;
 
 impl Game<'_> {
     #[cfg(feature = "mods")]
+    pub(super) fn living_event<R>(
+        &mut self,
+        call: impl FnOnce(&mut horizon_mods::Mods, &str) -> R,
+    ) -> Option<R> {
+        if !self.hears_players() {
+            return None;
+        }
+        if !super::server_mod_events::damage::available() {
+            return super::server_mod_events::damage::living(call);
+        }
+        self.mods.mods.set_event_tick(self.ticks);
+        Some(call(&mut self.mods.mods, self.dim.id()))
+    }
+
+    pub(super) fn wasm_equipment_listened(&self) -> bool {
+        #[cfg(feature = "mods")]
+        return self.hears_players() && self.mods.mods.wants_living(|c| c.equipment);
+        #[cfg(not(feature = "mods"))]
+        false
+    }
+
+    pub(super) fn wasm_equipment_changed(
+        &mut self,
+        id: u32,
+        kind: &str,
+        slot: &str,
+        from: Option<&horizon_client::items::ItemStack>,
+        to: Option<&horizon_client::items::ItemStack>,
+    ) {
+        #[cfg(feature = "mods")]
+        self.living_event(|mods, dim| {
+            mods.living_equipment_changed(
+                dim,
+                id as i32,
+                kind,
+                slot,
+                from.map_or("-", |s| &*s.item),
+                to.map_or("-", |s| &*s.item),
+            );
+        });
+    }
+
+    pub(super) fn wasm_hears_impacts(&self) -> bool {
+        #[cfg(feature = "mods")]
+        return self.hears_players() && self.mods.mods.wants_living(|c| c.projectiles);
+        #[cfg(not(feature = "mods"))]
+        false
+    }
+
+    pub(super) fn wasm_cancel_impact(
+        &mut self,
+        id: u32,
+        kind: &str,
+        entity: Option<u32>,
+        block: [i32; 3],
+    ) -> bool {
+        #[cfg(feature = "mods")]
+        return self.living_event(|mods, dim| {
+            mods.living_projectile_impact(
+                dim,
+                id as i32,
+                kind,
+                entity.map(|id| id as i32),
+                entity.is_none().then_some(block.into()),
+            )
+        }) == Some(false);
+        #[cfg(not(feature = "mods"))]
+        false
+    }
+
+    pub(super) fn wasm_arrow(&mut self, item: &str, power: Option<f32>) {
+        #[cfg(feature = "mods")]
+        if self.hears_players() {
+            let player = self.lan_acting_uuid.map_or_else(
+                || self.player_uuid_string(),
+                super::server_mods::run::uuid_string,
+            );
+            self.living_event(|mods, _| match power {
+                Some(power) => mods.living_arrow_loosed(&player, item, power),
+                None => mods.living_arrow_nocked(&player, item),
+            });
+        }
+    }
+
+    #[cfg(feature = "mods")]
     fn world_mod_event<R: Default + Send>(
         &mut self,
         family: horizon_mods::BehaviourFamily,
@@ -18,6 +103,53 @@ impl Game<'_> {
         self.mods.mods.set_snapshot(snapshot);
         self.with_machine_mods(None, call)
     }
+    /// A mob event or a server mod order can change the target between AI ticks.
+    pub(super) fn change_mob_target(
+        &mut self,
+        index: usize,
+        target: Option<horizon_client::mobs::Who>,
+        player: Option<[i32; 4]>,
+    ) -> bool {
+        let mob = &self.mobs[index];
+        #[cfg(feature = "mods")]
+        if self.hears_players() && self.mods.mods.wants_living(|c| c.target) {
+            use horizon_client::mobs::Who;
+            let id = |who, explicit: Option<[i32; 4]>| match who {
+                Who::Mob(id) => Some(id as i32),
+                Who::Player => self
+                    .lan
+                    .as_ref()
+                    .and_then(|host| {
+                        if let Some(uuid) = explicit {
+                            host.hub.guests.iter().find(|g| {
+                                horizon_client::lan::playerdata::uuid_ints(g.uuid) == uuid
+                            })
+                        } else {
+                            host.hub.guest(*host.mob_players.get(&mob.id)?)
+                        }
+                    })
+                    .map(|g| g.entity_id)
+                    .or_else(|| self.player.as_ref().map(|p| p.entity_id)),
+            };
+            let previous = mob
+                .ai
+                .target
+                .and_then(|who| id(who, mob.orders.target_player));
+            let to = target.and_then(|who| id(who, player));
+            if mob.ai.target != target || previous != to {
+                let (entity, kind) = (mob.id as i32, mob.kind.id.clone());
+                if self.living_event(|mods, dim| {
+                    mods.living_target_changed(dim, entity, &kind, previous, to)
+                }) == Some(false)
+                {
+                    return false;
+                }
+            }
+        }
+        self.mobs[index].ai.target = target;
+        true
+    }
+
     pub(super) fn wasm_chunk_loaded(&mut self, dimension: &str, chunk: [i32; 2], generated: bool) {
         #[cfg(feature = "mods")]
         self.world_mod_event(horizon_mods::BehaviourFamily::ChunkLoaded, |mods| {
@@ -161,9 +293,10 @@ pub(super) fn damage_call<R>(
         use horizon_mods::BehaviourFamily as F;
         if damage::available()
             && state.server
-            && [F::LivingDamage, F::LivingDamaged]
-                .iter()
-                .any(|f| state.mods.wants_behaviour(*f, ""))
+            && (state.mods.wants_living(|c| *c != Default::default())
+                || [F::LivingDamage, F::LivingDamaged]
+                    .iter()
+                    .any(|f| state.mods.wants_behaviour(*f, "")))
         {
             state.mods.set_event_tick(tick);
             Some(damage::enter(

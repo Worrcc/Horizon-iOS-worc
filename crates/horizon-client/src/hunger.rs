@@ -43,6 +43,14 @@ impl PlayerMotion {
                 let mut amount = 1.0;
                 let mut cancel = false;
                 native_living_heal(self.entity_id as u32, &mut amount, &mut cancel);
+                #[cfg(feature = "mods")]
+                if !cancel {
+                    cancel = crate::server_damage::heal(
+                        self.entity_id as u32,
+                        "minecraft:player",
+                        &mut amount,
+                    );
+                }
                 if !cancel {
                     let h = &mut self.health;
                     let mut observer = Updates(&mut self.events);
@@ -132,6 +140,11 @@ impl FoodWorld for TickWorld<'_> {
     fn heal(&mut self, _: &mut FoodData, mut amount: f32) -> Result<()> {
         let mut cancel = false;
         native_living_heal(self.entity as u32, &mut amount, &mut cancel);
+        #[cfg(feature = "mods")]
+        if !cancel {
+            cancel =
+                crate::server_damage::heal(self.entity as u32, "minecraft:player", &mut amount);
+        }
         if cancel {
             return Ok(());
         }

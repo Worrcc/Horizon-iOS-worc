@@ -34,7 +34,12 @@ impl Game<'_> {
             loved = true;
         }
         if m.health < m.attrs.max_health {
-            m.heal(heal);
+            crate::game::server_world_events::damage_call(
+                &mut self.mods,
+                self.dim.id(),
+                self.ticks,
+                || m.heal(heal),
+            );
             used = true;
         }
         let mut happy = false;

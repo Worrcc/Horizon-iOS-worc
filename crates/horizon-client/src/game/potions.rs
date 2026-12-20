@@ -893,7 +893,12 @@ impl Game<'_> {
                                     },
                                 );
                             } else {
-                                m.heal((4 << amp.min(30)) as f32);
+                                crate::game::server_world_events::damage_call(
+                                    &mut self.mods,
+                                    self.dim.id(),
+                                    self.ticks,
+                                    || m.heal((4 << amp.min(30)) as f32),
+                                );
                             }
                         }
                         _ => {
@@ -901,7 +906,12 @@ impl Game<'_> {
                                 && let Some(name) = mob_effect_id(effect)
                             {
                                 let new = !m.has_effect(name);
-                                m.add_effect(name, duration, amp);
+                                crate::game::server_world_events::damage_call(
+                                    &mut self.mods,
+                                    self.dim.id(),
+                                    self.ticks,
+                                    || m.add_effect(name, duration, amp),
+                                );
                                 self.mod_effect_added(name, Some(id as i32), amp, new);
                             }
                         }
@@ -920,6 +930,17 @@ impl Game<'_> {
                         &mut amount,
                         &mut cancel,
                     );
+                    #[cfg(feature = "mods")]
+                    if !cancel {
+                        let entity = player.entity_id;
+                        cancel = self
+                            .living_event(|mods, dim| {
+                                let decision =
+                                    mods.living_healing(dim, entity, "minecraft:player", amount);
+                                super::server_mod_events::damage::apply(&mut amount, decision)
+                            })
+                            .unwrap_or(false);
+                    }
                     if cancel {
                         return;
                     }
@@ -1014,7 +1035,7 @@ impl Game<'_> {
                 ),
             );
             let ids: Vec<&'static str> = self.potions.effects.list.iter().map(|e| e.id).collect();
-            self.potions.effects.clear();
+            self.remove_player_effects(None);
             if !ids.is_empty() {
                 self.effects_on_death(&ids, bounds, true, None, None);
             }
@@ -1025,6 +1046,12 @@ impl Game<'_> {
             .player
             .as_ref()
             .is_some_and(|p| p.health.absorption() <= 0.0);
+        #[cfg(feature = "mods")]
+        let before: Vec<_> = if self.mods.mods.wants_living(|c| c.mob_effects) {
+            self.potions.effects.list.iter().map(|e| e.id).collect()
+        } else {
+            Vec::new()
+        };
         let mut effects = std::mem::take(&mut self.potions.effects);
         let (actions, raid_omen_added) = effects.tick_with(
             &mut |e, t| {
@@ -1039,7 +1066,14 @@ impl Game<'_> {
             absorption_empty,
         );
         self.potions.effects = effects;
+        #[cfg(feature = "mods")]
+        for id in before {
+            if self.potions.effects.get(id).is_none() {
+                self.player_effect_changed(id, false);
+            }
+        }
         if raid_omen_added {
+            self.player_effect_changed("raid_omen", true);
             self.raid_omen_added();
         }
         for action in actions {
@@ -1064,7 +1098,7 @@ impl Game<'_> {
         {
             let mut effect = EffectInstance::new("water_breathing", 200, 0);
             effect.visible = false;
-            self.potions.effects.add(effect);
+            self.insert_player_effect(effect);
         }
     }
     /// A client's own effects (`LivingEntity.tickEffects` on the client,
@@ -1075,12 +1109,52 @@ impl Game<'_> {
         client_tick_effects(&mut self.potions.effects, &mut self.sculk.darkness);
         self.apply_effect_status();
     }
+    pub(super) fn insert_player_effect(&mut self, effect: EffectInstance) -> bool {
+        let id = effect.id;
+        let new = self.potions.effects.get(id).is_none();
+        let changed = self.potions.effects.add(effect);
+        if new && changed {
+            self.player_effect_changed(id, true);
+        }
+        changed
+    }
+
+    fn player_effect_changed(&mut self, _effect: &'static str, _added: bool) {
+        #[cfg(feature = "mods")]
+        if let Some(entity) = self.player.as_ref().map(|p| p.entity_id) {
+            self.living_event(|mods, dim| {
+                mods.living_mob_effect_changed(
+                    dim,
+                    entity,
+                    "minecraft:player",
+                    brewing::namespaced(_effect),
+                    _added,
+                );
+            });
+        }
+    }
+
+    pub(super) fn remove_player_effects(&mut self, id: Option<&str>) {
+        let mut removed = Vec::new();
+        self.potions.effects.list.retain(|effect| {
+            if id.is_none_or(|id| effect.id == id) {
+                removed.push(effect.id);
+                false
+            } else {
+                true
+            }
+        });
+        for effect in removed {
+            self.player_effect_changed(effect, false);
+        }
+    }
+
     /// Add an active effect to the player and update attributes / absorption.
     pub(super) fn add_player_effect(&mut self, effect: EffectInstance) -> bool {
         let id = effect.id;
         let amp = effect.amplifier;
         let new = self.potions.effects.get(id).is_none();
-        let changed = self.potions.effects.add(effect);
+        let changed = self.insert_player_effect(effect);
         self.apply_effect_status();
         if id == "absorption"
             && let Some(p) = self.player.as_mut()
@@ -1322,6 +1396,20 @@ impl Game<'_> {
                             Vec3::new(c.x, b.min(Axis::Y), c.z)
                         })
                     });
+                    let entity = mob.map(|m| m.id).or_else(|| {
+                        player.and_then(|(who, _)| match who {
+                            Who::Mob(id) => Some(*id),
+                            Who::Player => self.player.as_ref().map(|p| p.entity_id as u32),
+                        })
+                    });
+                    if self.wasm_cancel_impact(
+                        t.id,
+                        thrown_kind(&t.stack),
+                        entity,
+                        block.map_or([0; 3], |b| b.0),
+                    ) {
+                        break;
+                    }
                     hit = Some((p, at, block));
                     break;
                 }
@@ -1674,7 +1762,12 @@ impl Game<'_> {
                                     self.last_hurt_by_player.insert(mob, guest);
                                 }
                             } else {
-                                m.heal(amount(4));
+                                crate::game::server_world_events::damage_call(
+                                    &mut self.mods,
+                                    self.dim.id(),
+                                    self.ticks,
+                                    || m.heal(amount(4)),
+                                );
                             }
                         }
                         _ => {
@@ -1684,12 +1777,19 @@ impl Game<'_> {
                                 && let Some(name) = mob_effect_id(id)
                             {
                                 let new = !m.has_effect(name);
-                                m.add_effect_with(
-                                    name,
-                                    scaled(*duration),
-                                    *amp,
-                                    ambient.contains(id),
-                                    !hidden.contains(id),
+                                crate::game::server_world_events::damage_call(
+                                    &mut self.mods,
+                                    self.dim.id(),
+                                    self.ticks,
+                                    || {
+                                        m.add_effect_with(
+                                            name,
+                                            scaled(*duration),
+                                            *amp,
+                                            ambient.contains(id),
+                                            !hidden.contains(id),
+                                        )
+                                    },
                                 );
                                 self.mod_effect_added(name, Some(mob as i32), *amp, new);
                             }
@@ -2019,7 +2119,12 @@ impl Game<'_> {
                         if d > 20
                             && let Some(name) = mob_effect_id(id)
                         {
-                            self.mobs[i].add_effect(name, d, *amp);
+                            crate::game::server_world_events::damage_call(
+                                &mut self.mods,
+                                self.dim.id(),
+                                self.ticks,
+                                || self.mobs[i].add_effect(name, d, *amp),
+                            );
                         }
                         continue;
                     }
@@ -2029,7 +2134,13 @@ impl Game<'_> {
                     // HealOrHarmMobEffect.applyInstantaneousEffect: indirectMagic(potion, owner).
                     let harm = (intensity * f64::from(6 << amp) + 0.5) as i32 as f32;
                     let source = Damage::indirect_magic(owner.who(), [at.x, at.y, at.z]);
-                    if m.damage_by(harm, source, "minecraft:splash_potion") && owner.player {
+                    if crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || m.damage_by(harm, source, "minecraft:splash_potion"),
+                    ) && owner.player
+                    {
                         #[cfg(feature = "mods")]
                         if let Some(uuid) = owner.owner_uuid {
                             m.credit_mod_hurts(&super::server_mods::run::uuid_string(
@@ -2040,7 +2151,12 @@ impl Game<'_> {
                         self.last_hurt_by_player.insert(id, owner.guest);
                     }
                 } else {
-                    m.heal((intensity * f64::from(4 << amp) + 0.5) as i32 as f32);
+                    crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || m.heal((intensity * f64::from(4 << amp) + 0.5) as i32 as f32),
+                    );
                 }
             }
         }

@@ -218,7 +218,12 @@ impl Game<'_> {
                             || m.damage(amount, source),
                         );
                         if hit && m.alive() && m.species() != Species::Wither && wither_ticks > 0 {
-                            m.add_effect("minecraft:wither", wither_ticks, 1);
+                            crate::game::server_world_events::damage_call(
+                                &mut self.mods,
+                                self.dim.id(),
+                                self.ticks,
+                                || m.add_effect("minecraft:wither", wither_ticks, 1),
+                            );
                         }
                         hit && !m.alive()
                     }
@@ -255,7 +260,12 @@ impl Game<'_> {
         match owner {
             Some(Who::Mob(id)) => {
                 if let Some(w) = self.mobs.iter_mut().find(|m| m.id == id && m.alive()) {
-                    w.heal(5.0);
+                    crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || w.heal(5.0),
+                    );
                 }
             }
             // The player (or the guest acting now) who owns the skull.

@@ -101,6 +101,20 @@ pub fn drown(
     if server && !breath.can_breathe && *air <= 0 {
         native_living_drown(entity, kind, &mut drowning, &mut damage, 8, &mut cancel);
     }
+    #[cfg(feature = "mods")]
+    if server {
+        let drowning = drowning && !cancel;
+        crate::server_damage::living(|mods, dim| {
+            mods.living_breathe(
+                dim,
+                entity as i32,
+                kind,
+                if drowning { 0 } else { *air },
+                300,
+                drowning && damage > 0.0,
+            );
+        });
+    }
     if cancel || !drowning {
         return None;
     }

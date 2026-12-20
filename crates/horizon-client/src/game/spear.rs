@@ -226,9 +226,19 @@ impl Game<'_> {
         if deals_knockback {
             let (xd, zd) = self.extra_knockback_direction();
             let source = Damage::spear(from);
-            self.mobs[index].knockback(0.4, xd, zd, &source);
+            crate::game::server_world_events::damage_call(
+                &mut self.mods,
+                self.dim.id(),
+                self.ticks,
+                || self.mobs[index].knockback(0.4, xd, zd, &source),
+            );
             let (strength, _) = self.extra_knockback(&kind, 0.0);
-            self.mobs[index].knockback(f64::from(strength), xd, zd, &source);
+            crate::game::server_world_events::damage_call(
+                &mut self.mods,
+                self.dim.id(),
+                self.ticks,
+                || self.mobs[index].knockback(f64::from(strength), xd, zd, &source),
+            );
             // ...and the attacker stops sprinting.
             self.stop_sprint_after_extra_knockback();
         }

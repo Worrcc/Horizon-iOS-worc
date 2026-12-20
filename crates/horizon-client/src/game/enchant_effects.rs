@@ -386,7 +386,12 @@ impl Game<'_> {
         let amplifier = (between("min_amplifier", "max_amplifier").round() as i32).max(0);
         if let Some(id) = super::potions::mob_effect_id(ids[pick]) {
             let (new, entity) = (!m.has_effect(id), m.id as i32);
-            m.add_effect(id, ticks, amplifier);
+            crate::game::server_world_events::damage_call(
+                &mut self.mods,
+                self.dim.id(),
+                self.ticks,
+                || m.add_effect(id, ticks, amplifier),
+            );
             self.mod_effect_added(id, Some(entity), amplifier, new);
         }
     }

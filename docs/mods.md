@@ -2191,12 +2191,23 @@ stops only that mod and discards its outputs.
 The runtime fixtures `fixtures/ports/living88` and
 `fixtures/ports/living88-legacy` and `crates/horizon-mods/tests/living88.rs`
 cover each callback, subscription filtering, veto and replace composition,
-trap isolation, budget, missing capability and legacy instantiation. Native
-hook call sites for knockback, fall, healing, breathing and equipment target
-the older native-mod API; none dispatch to this API 88 WASM runtime yet. The
-callbacks are fixture-tested only and the row stays partial in
-`docs/api/hook-catalog.json` until every engine source is wired and behaviorally
-tested.
+trap isolation, budget, missing capability and legacy instantiation.
+
+The integrated and dedicated servers dispatch these events on the simulation
+thread. A living subscription alone enables the combat callbacks. The engine
+passes IDs and values to the component. A cancelled shield block absorbs
+no damage. A cancelled critical hit loses its multiplier, and a cancelled
+sweep skips the area attack. Bow and crossbow draws are reported only after
+use starts. A charged crossbow reports power 1 once per shot.
+
+Coverage remains partial. The target veto applies at AI selector and brain
+boundaries, to mob target events and to server mod orders. Direct resets
+during taming and forgiveness after player death bypass the veto. The
+impact veto covers the shared projectile tick, thrown tridents and thrown
+potions. The engine test in
+`crates/horizon-client/src/server_damage.rs` exercises mob knockback,
+fall damage, healing, effect addition and expiry, totem use, drowning and trap
+recovery.
 
 ## API level 78: entity AI
 

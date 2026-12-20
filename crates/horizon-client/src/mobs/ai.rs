@@ -639,7 +639,11 @@ pub fn tick(
     if m.ai.last_hurt_by_player > 0 {
         m.ai.last_hurt_by_player -= 1;
     }
+    #[cfg(feature = "mods")]
+    let old_target = m.ai.target;
     drop_invalid_player_target(m, w);
+    #[cfg(feature = "mods")]
+    check_target(m, w, old_target);
     // Mob.tick pre-update hooks (Creeper.tick swells before super.tick).
     pre_tick(m, w, events);
     if m.removed {
@@ -1714,7 +1718,11 @@ fn push_entities(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
             && w.seen(id).is_some_and(super::golem::golem_prey)
             && m.random.next_int_bound(20).unwrap_or(1) == 0
         {
+            #[cfg(feature = "mods")]
+            let previous = m.ai.target;
             m.ai.target = Some(who);
+            #[cfg(feature = "mods")]
+            check_target(m, w, previous);
         }
         // Entity.push: passengers of the same vehicle (a rider and its mount
         // among them) never push each other.
@@ -1780,6 +1788,29 @@ fn sun_burn_tick(m: &mut Mob, w: &MobWorld) -> bool {
     let wet = m.fluids.in_water || in_rain(m, w);
     br > 0.5 && m.random.next_float() * 30.0 < (br - 0.4) * 2.0 && !wet && w.can_see_sky(x, y, z)
 }
+#[cfg(feature = "mods")]
+fn check_target(m: &mut Mob, w: &MobWorld, previous: Option<Who>) {
+    if previous == m.ai.target {
+        return;
+    }
+    let id = |who: Who| match who {
+        Who::Mob(id) => Some(id as i32),
+        Who::Player => w.player.as_ref().map(|p| p.entity_id),
+    };
+    if crate::server_damage::living(|mods, dim| {
+        mods.living_target_changed(
+            dim,
+            m.id as i32,
+            &m.kind.id,
+            previous.and_then(id),
+            m.ai.target.and_then(id),
+        )
+    }) == Some(false)
+    {
+        m.ai.target = previous;
+    }
+}
+
 /// Mob.serverAiStep
 fn server_ai_step(
     m: &mut Mob,
@@ -1808,12 +1839,17 @@ fn server_ai_step(
             lr: level_random,
             events,
         };
-        if id_based % 2 != 0 && tick_count > 1 {
-            targets.tick_running(m, &mut cx, false);
-            goals.tick_running(m, &mut cx, false);
-        } else {
-            targets.tick(m, &mut cx);
-            goals.tick(m, &mut cx);
+        let running = id_based % 2 != 0 && tick_count > 1;
+        for selector in [&mut targets, &mut goals] {
+            #[cfg(feature = "mods")]
+            let previous = m.ai.target;
+            if running {
+                selector.tick_running(m, &mut cx, false);
+            } else {
+                selector.tick(m, &mut cx);
+            }
+            #[cfg(feature = "mods")]
+            check_target(m, w, previous);
         }
     }
     m.ai.targets = targets;
@@ -1828,6 +1864,8 @@ fn server_ai_step(
     // A server mod's walk or look order holds a mob with a brain too (mobs/orders.rs): the
     // brain, which would steer it after the goals, waits until the order ends.
     let obeying = m.orders.walk.is_some() || m.orders.look.is_some();
+    #[cfg(feature = "mods")]
+    let previous = m.ai.target;
     if !obeying && super::monster_brain::has_brain(m.species()) {
         // Breeze/Creaking.customServerAiStep: the brain, then updateActivity.
         super::monster_brain::tick(m, w, level_random, events);
@@ -1859,6 +1897,8 @@ fn server_ai_step(
         };
         custom_server_ai_step(m, &mut cx);
     }
+    #[cfg(feature = "mods")]
+    check_target(m, w, previous);
     if frozen {
         m.ai.jumping = false;
         return;
@@ -2855,7 +2895,7 @@ fn flower_contact_effects(m: &mut Mob, w: &MobWorld) {
 
 /// MobEffect ticking for the effects mobs receive (poison, wither,
 /// regeneration), and a content mod's on a server.
-fn tick_effects(m: &mut Mob, mods: Option<&dyn super::ModEffectTicks>) {
+pub(crate) fn tick_effects(m: &mut Mob, mods: Option<&dyn super::ModEffectTicks>) {
     // LivingEntity.tickEffects ticks each active effect with the mob's list
     // still in place: the damage a Poison or Wither tick deals reads the
     // list it finds (Resistance softens the hit, Infested spawns silverfish,
@@ -2932,6 +2972,12 @@ fn tick_effects(m: &mut Mob, mods: Option<&dyn super::ModEffectTicks>) {
     // AbsorptionMobEffect.removeAttributeModifiers: the hearts it gave go with it.
     for i in 0..m.extra.effects.len() {
         let e = m.extra.effects[i];
+        #[cfg(feature = "mods")]
+        if e.1 <= 0 && e.1 != -1 {
+            crate::server_damage::living(|mods, dim| {
+                mods.living_mob_effect_changed(dim, m.id as i32, &m.kind.id, e.0, false);
+            });
+        }
         if e.0 == "minecraft:absorption" && e.1 <= 0 && e.1 != -1 {
             m.absorption = (m.absorption - 4.0 * (e.2 + 1) as f32).max(0.0);
         }

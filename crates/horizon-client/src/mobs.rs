@@ -2921,6 +2921,7 @@ pub fn apply_brain_events(mobs: &mut [Mob], events: &mut Vec<MobEvent>, from: us
 /// The player as mobs see it.
 #[derive(Clone, Debug)]
 pub struct PlayerView {
+    pub entity_id: i32,
     pub position: Vec3,
     pub bounds: Aabb,
     pub eye: [f64; 3],
@@ -4048,6 +4049,10 @@ impl Mob {
         }
         // `setHealth(1.0F)`, then `DeathProtection.TOTEM_EFFECTS`.
         self.health = 1.0;
+        #[cfg(feature = "mods")]
+        crate::server_damage::living(|mods, dim| {
+            mods.living_totem_used(dim, self.id as i32, &self.kind.id, TOTEM);
+        });
         for (effect, ticks, amplifier) in [
             ("regeneration", 900, 1),
             ("absorption", 100, 1),
@@ -4076,6 +4081,10 @@ impl Mob {
     pub fn heal(&mut self, mut amount: f32) {
         let mut cancel = false;
         crate::hunger::native_living_heal(self.id, &mut amount, &mut cancel);
+        #[cfg(feature = "mods")]
+        if !cancel {
+            cancel = crate::server_damage::heal(self.id, &self.kind.id, &mut amount);
+        }
         if !cancel && self.health > 0.0 {
             self.health = (self.health + amount).clamp(0.0, self.current_max_health());
         }
@@ -4151,6 +4160,10 @@ impl Mob {
             }
         } else {
             self.extra.effects.push((effect, ticks, amplifier));
+            #[cfg(feature = "mods")]
+            crate::server_damage::living(|mods, dim| {
+                mods.living_mob_effect_changed(dim, self.id as i32, &self.kind.id, effect, true);
+            });
         }
     }
     pub fn speed_bonus(&self) -> f64 {

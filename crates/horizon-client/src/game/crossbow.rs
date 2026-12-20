@@ -299,6 +299,9 @@ impl Game<'_> {
         let charged = std::mem::take(&mut bow.data_mut().charged);
         bow.tidy();
         let weapon = bow.clone();
+        if !charged.is_empty() {
+            self.wasm_arrow(&weapon.item, Some(1.0));
+        }
         // AbstractArrow's constructor: `getPiercingCount` of the weapon.
         let pierce = self
             .res

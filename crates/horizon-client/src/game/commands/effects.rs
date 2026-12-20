@@ -75,8 +75,12 @@ impl Game<'_> {
                         let name = namespaced(effect.id);
                         let new = !m.has_effect(name);
                         // `new MobEffectInstance(effect, duration, amplifier, false, particles)`.
-                        let changed =
-                            m.add_effect_with(name, duration, amplifier, false, particles);
+                        let changed = crate::game::server_world_events::damage_call(
+                            &mut self.mods,
+                            self.dim.id(),
+                            self.ticks,
+                            || m.add_effect_with(name, duration, amplifier, false, particles),
+                        );
                         self.mod_effect_added(name, Some(id as i32), amplifier, new);
                         changed
                     }
@@ -121,7 +125,7 @@ impl Game<'_> {
                 (Target::Player | Target::Guest(_), None) => self
                     .for_player(t, |g| {
                         let any = !g.potions.effects.list.is_empty();
-                        g.potions.effects.clear();
+                        g.remove_player_effects(None);
                         g.apply_effect_status();
                         any
                     })
@@ -129,7 +133,7 @@ impl Game<'_> {
                 (Target::Player | Target::Guest(_), Some(e)) => self
                     .for_player(t, |g| {
                         let before = g.potions.effects.list.len();
-                        g.potions.effects.list.retain(|x| x.id != e.id);
+                        g.remove_player_effects(Some(e.id));
                         g.apply_effect_status();
                         g.potions.effects.list.len() != before
                     })
@@ -137,9 +141,25 @@ impl Game<'_> {
                 (Target::Mob(id), e) => match self.mobs.iter_mut().find(|m| m.id == id) {
                     Some(m) => {
                         let before = m.extra.effects.len();
-                        m.extra
-                            .effects
-                            .retain(|x| e.is_some_and(|e| x.0 != namespaced(e.id)));
+                        crate::game::server_world_events::damage_call(
+                            &mut self.mods,
+                            self.dim.id(),
+                            self.ticks,
+                            || {
+                                m.extra.effects.retain(|x| {
+                                    let keep = e.is_some_and(|e| x.0 != namespaced(e.id));
+                                    #[cfg(feature = "mods")]
+                                    if !keep {
+                                        horizon_client::server_damage::living(|mods, dim| {
+                                            mods.living_mob_effect_changed(
+                                                dim, id as i32, &m.kind.id, x.0, false,
+                                            );
+                                        });
+                                    }
+                                    keep
+                                });
+                            },
+                        );
                         let left = &m.extra.effects;
                         m.extra
                             .hidden_effects

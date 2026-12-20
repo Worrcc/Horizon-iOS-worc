@@ -380,7 +380,7 @@ impl Game<'_> {
             return;
         };
         if change.seconds == 0 {
-            self.potions.effects.list.retain(|e| e.id != effect.id);
+            self.remove_player_effects(Some(effect.id));
             self.apply_effect_status();
         } else {
             let ticks = change.seconds.saturating_mul(20).min(i32::MAX as u32) as i32;

@@ -7438,13 +7438,13 @@ impl Game<'_> {
                 }
             }
             ConsumeEffect::ClearAllEffects => {
-                self.potions.effects.clear();
+                self.remove_player_effects(None);
                 self.apply_effect_status();
             }
             ConsumeEffect::RemoveEffects(to_remove) => {
                 for target in to_remove {
                     let id = target.trim_start_matches("minecraft:");
-                    self.potions.effects.list.retain(|e| e.id != id);
+                    self.remove_player_effects(Some(id));
                 }
                 self.apply_effect_status();
             }
@@ -12312,8 +12312,9 @@ impl Game<'_> {
     pub(super) fn melee_damage(
         &mut self,
         target_kind: &str,
-        living: bool,
+        target: Option<i32>,
     ) -> (f32, f32, bool, bool) {
+        let living = target.is_some();
         let hand_damage = self.attack_damage();
         // Riptide's spin replaces the attack damage attribute.
         let spin = self.player.as_ref().map_or(0.0, |p| p.auto_spin_attack_dmg);
@@ -12333,6 +12334,13 @@ impl Game<'_> {
         let mut multiplier = if vanilla_crit { 1.5 } else { 1.0 };
         if living && damaging {
             self.native_critical_hit(target_kind, vanilla_crit, &mut crit, &mut multiplier);
+            #[cfg(feature = "mods")]
+            if crit && let Some(id) = target {
+                let attacker = self.player.as_ref().map(|p| p.entity_id);
+                crit = self.living_event(|mods, dim| {
+                    mods.living_critical_hit(dim, attacker, id, target_kind)
+                }) != Some(false);
+            }
         }
         if crit {
             amount *= multiplier;
@@ -12385,6 +12393,26 @@ impl Game<'_> {
         target: Option<(Aabb, mace::Spared)>,
         scale: f32,
     ) {
+        #[cfg(feature = "mods")]
+        if let Some((_, spared)) = target {
+            let attacker = self.player.as_ref().map(|p| p.entity_id);
+            let victim = match spared {
+                mace::Spared::Mob(id) => self
+                    .mobs
+                    .iter()
+                    .find(|m| m.id == id)
+                    .map(|m| (id as i32, m.kind.id.clone())),
+                mace::Spared::Stand(id) => Some((id as i32, "minecraft:armor_stand".into())),
+                mace::Spared::Player(id) => Some((id, "minecraft:player".into())),
+                mace::Spared::Nothing => None,
+            };
+            if let Some((id, kind)) = victim
+                && self.living_event(|mods, dim| mods.living_sweep_attack(dim, attacker, id, &kind))
+                    == Some(false)
+            {
+                return;
+            }
+        }
         self.audio
             .play("minecraft:entity.player.attack.sweep", from, 1.0, 1.0);
         if let Some((area, mob)) = target {
@@ -12531,7 +12559,8 @@ impl Game<'_> {
         let _attacker = self.knockback_scope(self.player.as_ref().map_or(0, |p| p.entity_id));
         let target_kind = self.mobs[index].kind.id.clone();
         let target_kind = format!("minecraft:{}", target_kind.trim_start_matches("minecraft:"));
-        let (amount, scale, crit, magic) = self.melee_damage(&target_kind, true);
+        let (amount, scale, crit, magic) =
+            self.melee_damage(&target_kind, Some(self.mobs[index].id as i32));
         let sweep = self.sweep_attack_position(scale, crit);
         let (knockback, knockback_attack) = self.extra_knockback(&target_kind, scale);
         self.attack_ticks = 0;
@@ -12581,7 +12610,15 @@ impl Game<'_> {
         if landed {
             if knockback > 0.0 {
                 let (xd, zd) = self.extra_knockback_direction();
-                self.mobs[index].knockback_effect(f64::from(knockback), xd, zd, &source, amount);
+                server_world_events::damage_call(&mut self.mods, self.dim.id(), self.ticks, || {
+                    self.mobs[index].knockback_effect(
+                        f64::from(knockback),
+                        xd,
+                        zd,
+                        &source,
+                        amount,
+                    );
+                });
                 self.stop_sprint_after_extra_knockback();
             }
             let mob = &self.mobs[index];
@@ -14698,6 +14735,7 @@ impl Game<'_> {
         let Some(eye) = self.eye_position() else {
             return;
         };
+        self.wasm_arrow(&stack.item, Some(power as f32));
         // BowItem.shootProjectile: shootFromRotation(power * 3, inaccuracy 1).
         let p = Vec3::new(eye[0], eye[1] - 0.1, eye[2]);
         let ammo = ammo.stack;

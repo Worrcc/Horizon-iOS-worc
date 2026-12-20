@@ -1140,8 +1140,8 @@ impl Mob {
         let landed = distance;
         let mut distance = distance;
         let mut modifier = modifier;
+        let mut cancel = false;
         if !horse {
-            let mut cancel = false;
             crate::landing::native_living_fall(
                 self.id,
                 &self.kind.id,
@@ -1149,10 +1149,14 @@ impl Mob {
                 &mut modifier,
                 &mut cancel,
             );
-            if cancel {
-                self.mod_block_fall(contact, landed, 0.0);
-                return false;
-            }
+        }
+        #[cfg(feature = "mods")]
+        if !cancel {
+            cancel = crate::server_damage::fall(self.id, &self.kind.id, &mut distance);
+        }
+        if cancel {
+            self.mod_block_fall(contact, landed, 0.0);
+            return false;
         }
         // Entity.causeFallDamage: nothing happens to a fall immune entity, nor
         // to those on it.

@@ -92,6 +92,16 @@ impl living_bindings::horizon::mods::living_hooks::Host for State {
 }
 
 impl Mods {
+    /// Avoid collecting engine state when no running server mod requested it.
+    pub fn wants_living(&self, selected: impl Fn(&LivingConfig) -> bool) -> bool {
+        self.entries.iter().any(|entry| {
+            entry.run.as_ref().is_some_and(|run| {
+                let state = run.store.data();
+                state.server && state.living_allowed && selected(&state.living_subscriptions)
+            })
+        })
+    }
+
     fn living_eligible(run: &Running, families: &[usize]) -> bool {
         let s = run.store.data();
         if !s.server || !s.living_allowed {

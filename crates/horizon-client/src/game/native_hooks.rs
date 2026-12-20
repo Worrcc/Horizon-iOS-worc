@@ -7301,6 +7301,7 @@ impl Game<'_> {
     /// the mobs' tick. Server-side. API 148.
     pub(super) fn native_living_equipment_listened(&mut self, listened: &mut bool) {
         mod_api::dispatch_living_equipment_listened(self, mod_api::mods(), listened);
+        *listened |= self.wasm_equipment_listened();
     }
     /// A mob's or an armor stand's equipment slot took a different stack
     /// (NeoForge's `LivingEquipmentChangeEvent`, posted in
@@ -7321,6 +7322,7 @@ impl Game<'_> {
         from: Option<&ItemStack>,
         to: Option<&ItemStack>,
     ) {
+        self.wasm_equipment_changed(entity, kind, slot, from, to);
         mod_api::dispatch_living_equipment_change(
             self,
             mod_api::mods(),
@@ -7978,6 +7980,7 @@ impl Game<'_> {
     /// nothing. Server-side. API 136.
     pub(super) fn native_hears_projectile_impacts(&self, hears: &mut bool) {
         mod_api::dispatch_hears_projectile_impacts(self, mod_api::mods(), hears);
+        *hears |= self.wasm_hears_impacts();
     }
     /// A projectile hit something (NeoForge's `ProjectileImpactEvent`, posted
     /// where vanilla's projectile has found what it meets, before the hit
@@ -8012,6 +8015,10 @@ impl Game<'_> {
         at: [f64; 3],
         canceled: &mut bool,
     ) {
+        if self.wasm_cancel_impact(projectile, kind, entity, block) {
+            *canceled = true;
+            return;
+        }
         mod_api::dispatch_projectile_impact(
             self,
             mod_api::mods(),

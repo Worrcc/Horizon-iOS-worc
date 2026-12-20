@@ -335,6 +335,14 @@ impl MotionWorld<'_, '_, '_> {
                 &mut multiplier,
                 &mut cancel,
             );
+            #[cfg(feature = "mods")]
+            if !cancel {
+                cancel = crate::server_damage::fall(
+                    self.player.entity_id as u32,
+                    "minecraft:player",
+                    &mut distance,
+                );
+            }
         }
         // A canceled fall still lands on the block (`Block.fallOn`).
         if cancel {

@@ -186,7 +186,12 @@ impl Game<'_> {
         {
             let eye = [mob.position.x, mob.eye_y(), mob.position.z];
             if can_be_reached_by_noxious_gas(&level, source, eye) {
-                apply_nausea_effect_to_mob(mob, tags);
+                crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || apply_nausea_effect_to_mob(mob, tags),
+                );
             }
         }
     }

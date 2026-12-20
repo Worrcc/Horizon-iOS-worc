@@ -102,7 +102,12 @@ impl Game<'_> {
                 // feed(player, hand, stack, 2, 1).
                 let sound = nautilus::eat_sound(m);
                 let m = &mut self.mobs[index];
-                m.heal(2.0);
+                crate::game::server_world_events::damage_call(
+                    &mut self.mods,
+                    self.dim.id(),
+                    self.ticks,
+                    || m.heal(2.0),
+                );
                 self.use_nautilus_food(item);
                 self.nautilus_sound(index, sound);
                 return true;

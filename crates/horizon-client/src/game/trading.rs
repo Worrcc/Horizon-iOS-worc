@@ -439,7 +439,12 @@ impl Game<'_> {
                 }
                 merchant::Event::LevelUp(_) => {
                     if let Some(m) = mob.and_then(|id| self.mobs.iter_mut().find(|m| m.id == id)) {
-                        m.add_effect("minecraft:regeneration", 200, 0);
+                        crate::game::server_world_events::damage_call(
+                            &mut self.mods,
+                            self.dim.id(),
+                            self.ticks,
+                            || m.add_effect("minecraft:regeneration", 200, 0),
+                        );
                     }
                 }
                 merchant::Event::TradeUpdated(yes, pitch) => {

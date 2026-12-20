@@ -379,7 +379,12 @@ impl Game<'_> {
             loved = true;
         }
         if m.health < m.attrs.max_health && heal > 0.0 {
-            m.heal(heal);
+            crate::game::server_world_events::damage_call(
+                &mut self.mods,
+                self.dim.id(),
+                self.ticks,
+                || m.heal(heal),
+            );
             used = true;
         }
         if m.is_baby() && age_up > 0 && !m.extra.age_locked {
