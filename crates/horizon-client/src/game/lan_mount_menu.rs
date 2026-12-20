@@ -127,10 +127,40 @@ impl Game<'_> {
             && let Some(index) = self.mobs.iter().position(|m| m.id == mob)
         {
             let mut menu = self.mount_engine_menu(index, columns);
-            self.guest_menu_op(host, gi, &mut menu, |menu, env| {
-                let _ = menu.click(env, i32::from(p.slot), i32::from(p.button), input(p.input));
-            });
-            self.lan_mount_store(index, columns, &menu);
+            #[cfg(feature = "mods")]
+            let vetoed = if p.input == 0
+                && matches!(p.button, 0 | 1)
+                && let Ok(slot) = usize::try_from(p.slot)
+                && let Some(carried) = &host.hub.guests[gi].carried
+            {
+                let guest = &host.hub.guests[gi];
+                let own = menu.slot_count() - 36;
+                let target = if slot < own {
+                    menu.slot(slot).cloned()
+                } else if slot < own + 36 {
+                    guest.menu_slot(slot - own + 9)
+                } else {
+                    None
+                };
+                target.is_some_and(|target| {
+                    self.mods.mods.item_stacked_on_other(
+                        &guest.name,
+                        &carried.item,
+                        &target.item,
+                        p.button == 1,
+                    )
+                })
+            } else {
+                false
+            };
+            #[cfg(not(feature = "mods"))]
+            let vetoed = false;
+            if !vetoed {
+                self.guest_menu_op(host, gi, &mut menu, |menu, env| {
+                    let _ = menu.click(env, i32::from(p.slot), i32::from(p.button), input(p.input));
+                });
+                self.lan_mount_store(index, columns, &menu);
+            }
         }
         // The client is told what the server has, whatever it predicted.
         if let Some(gm) = host

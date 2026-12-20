@@ -850,7 +850,7 @@ impl Game<'_> {
     }
 
     /// The whole crafting table menu for the client (`sendAllDataToRemote`).
-    fn lan_send_table_content(&mut self, host: &mut LanHost, conn: u32) {
+    pub(super) fn lan_send_table_content(&mut self, host: &mut LanHost, conn: u32) {
         let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) else {
             return;
         };

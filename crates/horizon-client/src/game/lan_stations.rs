@@ -24,7 +24,7 @@ pub(super) struct GuestStation {
     state: i32,
     pub(super) kind: StationKind,
     pub(super) pos: [i32; 3],
-    menu: Box<Menu>,
+    pub(super) menu: Box<Menu>,
     /// The data slots the client was last sent.
     sent_data: Vec<i32>,
     /// The game time of the menu's last sound (`lastSoundTime`).
@@ -82,6 +82,10 @@ impl Game<'_> {
         let mut menu = Box::new(Menu::new(kind));
         // Without a mod the take runs AnvilMenu.onTake's order in the click itself.
         menu.anvil_hook = kind == Kind::Anvil && !horizon_client::mod_api::mods().is_empty();
+        #[cfg(feature = "mods")]
+        if kind == Kind::Anvil && self.mods.mods.wants_player_items() {
+            menu.anvil_hook = true;
+        }
         if let Some(g) = host.hub.guests.iter_mut().find(|g| g.conn == conn)
             && kind == Kind::Enchanting
         {
@@ -579,7 +583,7 @@ impl Game<'_> {
 
     /// The whole station menu and its changed data slots for the client
     /// (`sendAllDataToRemote` / `broadcastChanges`).
-    fn lan_send_station(&mut self, host: &mut LanHost, conn: u32) {
+    pub(super) fn lan_send_station(&mut self, host: &mut LanHost, conn: u32) {
         let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) else {
             return;
         };

@@ -136,6 +136,7 @@ pub use server_bindings::{
 };
 type ClientEvents = bindings::exports::horizon::mods::events::Guest;
 mod server_callbacks;
+mod server_player_items;
 use server_callbacks::ServerCallbacks as HorizonServerMod;
 type ServerEvents = HorizonServerMod;
 mod storage_api;
@@ -2496,6 +2497,12 @@ impl Mods {
                 &instance,
                 m.capabilities.contains(&crate::Capability::ServerUse),
             );
+            if m.capabilities
+                .contains(&crate::Capability::ServerPlayerItems)
+            {
+                exports.player_items =
+                    server_player_items::ServerPlayerItemsHost::new(&mut store, &instance).ok();
+            }
             let r = exports
                 .horizon_mods_server_events()
                 .call_init(&mut store)

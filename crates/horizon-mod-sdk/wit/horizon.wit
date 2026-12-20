@@ -4168,6 +4168,43 @@ world server-use-host {
     export server-use-events;
 }
 
+/// API 90, server-player-items capability. Player names, item ids and block
+/// coordinates are snapshots. True vetoes the action. The first veto or valid
+/// edit wins in load order. A trap discards that listener's outputs and continues.
+interface server-player-items {
+    /// Prepared result. None keeps the cost, 0 hides the result, 1..39 sets the level cost. Other values are ignored.
+    anvil-update: func(player: string, pos: tuple<s32, s32, s32>, item: string, cost: s32) -> option<s32>;
+    /// Veto taking the result before inputs, levels or durability are spent.
+    anvil-craft: func(player: string, pos: tuple<s32, s32, s32>, item: string) -> bool;
+    /// Veto a prepared grindstone result before the menu is sent.
+    grindstone: func(player: string, pos: tuple<s32, s32, s32>, item: string) -> bool;
+    /// Observe the enchanted item and levels required after applying the enchantment.
+    enchant-item: func(player: string, pos: tuple<s32, s32, s32>, item: string, levels: s32);
+    /// Observe each completed trade with a villager or wandering trader.
+    villager-trade: func(player: string, merchant: u32, kind: string, item: string, count: u32);
+    /// Veto one rolled catch before statistics, drops and experience.
+    item-fished: func(player: string, item: string, count: u32) -> bool;
+    /// Veto changing the player's respawn point.
+    set-spawn: func(player: string, dimension: string, pos: tuple<s32, s32, s32>, cause: string) -> bool;
+    /// Observe leaving a bed at its head position.
+    wake-up: func(player: string, pos: tuple<s32, s32, s32>);
+    /// Veto sleeping after the normal checks pass.
+    can-sleep: func(player: string, pos: tuple<s32, s32, s32>) -> bool;
+    /// Veto a requested selection change between zero-based hotbar slots.
+    hotbar-slot-switch: func(player: string, previous: s32, requested: s32) -> bool;
+    /// Veto a primary or secondary pickup click with a carried stack on an occupied slot.
+    item-stacked-on-other: func(player: string, carried: string, target: string, secondary: bool) -> bool;
+}
+
+world server-player-items-host {
+    export server-player-items;
+}
+
+world server-player-items-mod {
+    include horizon-server-mod;
+    export server-player-items;
+}
+
 /// API 68 additive server block tick callbacks.
 world server-block-ticks-host {
     import server-block-ticks;

@@ -188,6 +188,8 @@ pub enum Capability {
     ServerUse,
     /// API 88: observe and veto living-entity combat events.
     Living,
+    /// API 90: server-side player item and sleep callbacks.
+    ServerPlayerItems,
     /// API 68: observe watched block ticks and shorten their pending delays.
     ServerBlockTicks,
     /// API 89: synchronous decisions on server world events.
@@ -216,7 +218,7 @@ pub enum Capability {
     ClientRenderStages,
 }
 impl Capability {
-    pub const ALL: [Capability; 48] = [
+    pub const ALL: [Capability; 49] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -257,6 +259,7 @@ impl Capability {
         Capability::ServerState,
         Capability::ServerUse,
         Capability::Living,
+        Capability::ServerPlayerItems,
         Capability::ServerBlockTicks,
         Capability::ServerWorldEvents,
         Capability::ClientFx,
@@ -297,6 +300,7 @@ impl Capability {
                 | Capability::ServerState
                 | Capability::ServerUse
                 | Capability::Living
+                | Capability::ServerPlayerItems
                 | Capability::ServerBlockTicks
                 | Capability::ServerWorldEvents
                 | Capability::EntityAi
@@ -348,6 +352,7 @@ impl Capability {
             Capability::ServerState => "server-state",
             Capability::ServerUse => "server-use",
             Capability::Living => "living-hooks",
+            Capability::ServerPlayerItems => "server-player-items",
             Capability::ServerBlockTicks => "server-block-ticks",
             Capability::ServerWorldEvents => "server-world-events",
 
@@ -395,6 +400,7 @@ impl Capability {
                 | Capability::SharedMessaging
                 | Capability::ServerState
                 | Capability::ServerUse
+                | Capability::ServerPlayerItems
                 | Capability::ServerBlockTicks
                 | Capability::ServerWorldEvents
                 | Capability::ClientFx
@@ -476,6 +482,9 @@ impl Capability {
             }
             Capability::Living => {
                 "hear knockback, falls, healing, drowning, shields, totems, equipment, mob effects, criticals, sweeps, arrows, projectiles and target changes, and refuse or rewrite them"
+            }
+            Capability::ServerPlayerItems => {
+                "observe trades, enchanting and waking, adjust anvil costs and refuse item, sleep or spawn changes"
             }
             Capability::ServerBlockTicks => {
                 "watch blocks, receive server block tick events and shorten pending tick delays"
@@ -631,6 +640,7 @@ impl fmt::Display for Capability {
             Capability::ServerState => "server-state",
             Capability::ServerUse => "server-use",
             Capability::Living => "living",
+            Capability::ServerPlayerItems => "server-player-items",
             Capability::ServerBlockTicks => "server-block-ticks",
             Capability::ServerWorldEvents => "server-world-events",
 

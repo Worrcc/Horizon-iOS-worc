@@ -388,6 +388,15 @@ impl Game<'_> {
             self.world.random = random;
             let mut caught = Vec::new();
             for stack in items {
+                #[cfg(feature = "mods")]
+                if let Some(name) = &self.lan_acting_name
+                    && self
+                        .mods
+                        .mods
+                        .item_fished(name, &stack.item, stack.count.max(1) as u32)
+                {
+                    continue;
+                }
                 // FishingHook.retrieve: fish_caught for each catch in #minecraft:fishes.
                 if self
                     .res

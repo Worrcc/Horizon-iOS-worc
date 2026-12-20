@@ -1,7 +1,57 @@
 {
  "schema": 1,
- "reviewed_api_level": 89,
+ "reviewed_api_level": 90,
  "rows": [
+  {
+   "id": "server-player-items",
+   "group": "server",
+   "family": "Player item and sleep workflows",
+   "java": [
+    "NeoForge AnvilUpdate, AnvilCraft.Pre, Grindstone, PlayerEnchantItem, TradeWithVillager, ItemFished",
+    "NeoForge PlayerSetSpawn, PlayerWakeUp, CanPlayerSleep, PlayerSwitchHotbarSlot, ItemStackedOnOther",
+    "Fabric player sleep and wake callbacks"
+   ],
+   "symbols": [
+    "server-player-items.anvil-update",
+    "server-player-items.anvil-craft",
+    "server-player-items.grindstone",
+    "server-player-items.enchant-item",
+    "server-player-items.villager-trade",
+    "server-player-items.item-fished",
+    "server-player-items.set-spawn",
+    "server-player-items.wake-up",
+    "server-player-items.can-sleep",
+    "server-player-items.hotbar-slot-switch",
+    "server-player-items.item-stacked-on-other"
+   ],
+   "side": "server",
+   "phase": "intercept / modify",
+   "powers": [
+    "observe",
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "server-player-items"
+   ],
+   "api_floor": 90,
+   "status": "supported",
+   "limitations": "Prepared results only. Anvil cost edits and vetoes, grindstone veto, completed trades, enchants and wake-up observations. Fishing veto per rolled stack. Sleep can be refused after normal checks. Stacking covers primary and secondary pickup on occupied slots in standard server menus.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-90-player-items-and-sleep",
+   "fixture": "fixtures/ports/server-player-items",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_player_items.rs::anvil_update_craft_and_grindstone",
+     "crates/horizon-mods/tests/server_player_items.rs::enchant_item_villager_trade_and_item_fished",
+     "crates/horizon-mods/tests/server_player_items.rs::set_spawn_can_sleep_and_wake_up",
+     "crates/horizon-mods/tests/server_player_items.rs::hotbar_slot_switch_and_item_stacked_on_other",
+     "crates/horizon-mods/tests/server_player_items.rs::trap_discards_broadcast_and_cost_edit",
+     "crates/horizon-mods/tests/server_player_items.rs::denied_and_legacy_mods_load_without_callbacks"
+    ]
+   }
+  },
   {
    "id": "client-lifecycle",
    "group": "client",

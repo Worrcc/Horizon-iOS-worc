@@ -326,6 +326,92 @@ fn building_players(host: &LanHost) -> Vec<BuildingPlayer> {
 }
 
 impl Game<'_> {
+    /// Read the server's stacks before any menu applies the predicted click.
+    #[cfg(feature = "mods")]
+    fn veto_stack_click(
+        &mut self,
+        host: &mut LanHost,
+        gi: usize,
+        p: &play::ContainerClick,
+    ) -> bool {
+        let g = &host.hub.guests[gi];
+        let Some(carried) = &g.carried else {
+            return false;
+        };
+        let conn = g.conn;
+        let slot = p.slot as usize;
+        let mut veto = |target: Option<ItemStack>| {
+            target.is_some_and(|target| {
+                self.mods.mods.item_stacked_on_other(
+                    &g.name,
+                    &carried.item,
+                    &target.item,
+                    p.button == 1,
+                )
+            })
+        };
+        let inventory = |own| bundle_inventory_slot(slot, Some(own)).and_then(|s| g.menu_slot(s));
+        if p.container == 0 {
+            if !veto(g.menu_slot(slot)) {
+                return false;
+            }
+        } else if let Some(m) = g.menu.as_ref().filter(|m| m.window == p.container) {
+            if m.hidden.contains(&slot) || m.slots == Slots::Native {
+                return false;
+            }
+            let target = if slot < m.size {
+                m.slots.get(&self.world, g, slot)
+            } else {
+                inventory(m.size)
+            };
+            if !veto(target) {
+                return false;
+            }
+        } else {
+            let Some(play) = host.play.get_mut(&conn) else {
+                return false;
+            };
+            if let Some(gs) = play.station.as_ref().filter(|s| s.window == p.container) {
+                let own = gs.menu.slot_count() - 36;
+                if !veto(if slot < own {
+                    gs.menu.slot(slot).cloned()
+                } else {
+                    inventory(own)
+                }) {
+                    return false;
+                }
+                self.lan_send_station(host, conn);
+            } else if let Some((_, _, menu, _)) =
+                play.crafting.table.as_ref().filter(|t| t.0 == p.container)
+            {
+                if !veto(if slot < 10 {
+                    menu.slot(slot).cloned()
+                } else {
+                    inventory(10)
+                }) {
+                    return false;
+                }
+                self.lan_send_table_content(host, conn);
+            } else if let Some(gm) = play.merchant.as_ref().filter(|m| m.window == p.container) {
+                if !veto(if slot < 3 {
+                    gm.slots[slot].clone()
+                } else {
+                    inventory(3)
+                }) {
+                    return false;
+                }
+                let mut gm = play.merchant.take().unwrap();
+                self.lan_send_merchant_content(host, conn, &mut gm);
+                host.play.entry(conn).or_default().merchant = Some(gm);
+            } else {
+                return false;
+            }
+            return true;
+        }
+        host.hub.resend_menu(conn, p.container, &self.world);
+        true
+    }
+
     /// Run `f` as the guest `conn`: the host's player state is swapped for theirs.
     pub(super) fn as_guest<R>(
         &mut self,
@@ -1977,6 +2063,18 @@ impl Game<'_> {
             self.guest_validate_menu(host, conn);
         }
         let spectator = host.hub.guests[gi].spectator();
+        #[cfg(feature = "mods")]
+        if !spectator
+            && let S::ContainerClick(p) = &packet
+            && p.input == 0
+            && matches!(p.button, 0 | 1)
+            && p.slot >= 0
+            && host.hub.guests[gi].carried.is_some()
+            && self.mods.mods.wants_player_items()
+            && self.veto_stack_click(host, gi, p)
+        {
+            return;
+        }
         match packet {
             S::PlayerAction(a) => {
                 if self.mod_server_action(host, conn, "player-action", a.sequence as u32 as u64) {
