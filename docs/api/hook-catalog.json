@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 87,
+ "reviewed_api_level": 89,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -1704,6 +1704,42 @@
      "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
      "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx"
     ]
+   }
+  },
+  {
+   "id": "server-world-events",
+   "group": "server",
+   "family": "World events: explosions, pistons, growth, bonemeal, note blocks, sleep, game rules, teleport/mount/lightning",
+   "java": [
+    "NeoForge ExplosionEvent",
+    "NeoForge PistonEvent",
+    "NeoForge CropGrowEvent",
+    "NeoForge BonemealEvent",
+    "NeoForge NoteBlockEvent",
+    "NeoForge SleepFinishedTimeEvent",
+    "NeoForge GameRuleChangedEvent",
+    "NeoForge EntityTeleportEvent",
+    "NeoForge EntityMountEvent",
+    "NeoForge EntityStruckByLightningEvent"
+   ],
+   "symbols": [],
+   "side": "server",
+   "phase": "observe",
+   "powers": [
+    "observe"
+   ],
+   "gates": [
+    "world"
+   ],
+   "api_floor": 0,
+   "status": "partial",
+   "limitations": "No mod-facing symbols yet: the engine-side call sites for these events are not wired into the mod host.",
+   "residual": "Missing engine call sites: explosion detonate/affect blocks; piston extend/retract; crop growth; bonemeal; note block; sleep finished; game rule changed; entity teleport/mount/lightning.",
+   "contract": "docs/mods.md#api-level-60-server-world-events",
+   "fixture": null,
+   "test": {
+    "state": "none",
+    "refs": []
    }
   }
  ]
