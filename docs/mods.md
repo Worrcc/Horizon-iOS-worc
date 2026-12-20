@@ -2191,10 +2191,12 @@ stops only that mod and discards its outputs.
 The runtime fixtures `fixtures/ports/living88` and
 `fixtures/ports/living88-legacy` and `crates/horizon-mods/tests/living88.rs`
 cover each callback, subscription filtering, veto and replace composition,
-trap isolation, budget, missing capability and legacy instantiation. The
-engine call sites in `horizon-world`'s living paths are not wired yet, so no
-callback fires in a live game; the row stays partial in
-`docs/api/hook-catalog.json` until they are.
+trap isolation, budget, missing capability and legacy instantiation. Native
+hook call sites for knockback, fall, healing, breathing and equipment target
+the older native-mod API; none dispatch to this API 88 WASM runtime yet. The
+callbacks are fixture-tested only and the row stays partial in
+`docs/api/hook-catalog.json` until every engine source is wired and behaviorally
+tested.
 
 ## API level 78: entity AI
 
