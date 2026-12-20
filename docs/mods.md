@@ -2156,6 +2156,46 @@ and `fixtures/ports/server-use-legacy` and
 filtering, decisions, trap isolation, budget, missing capability and legacy
 instantiation.
 
+### API level 88: living-entity combat events
+
+Experimental server capability `living` is an additive `living-hooks` import
+and optional `living-events` export in the SDK's `living-mod` world (enable
+Cargo feature `living-mod` with `export_living_mod!`). It is separate from
+`horizon-server-mod`, so legacy server components keep their import and
+export lists and still instantiate; a component importing `living-hooks`
+without the manifest capability is refused at load.
+
+`living-hooks.subscribe(LivingConfig)` selects the knockback, fall, heal,
+breathe, shield, totem, equipment, mob-effect, critical, sweep, arrow,
+projectile and target families independently, all off by default.
+`knockback(dimension, entity, kind, attacker, strength)` runs before hurt
+knockback and `cancel` removes it; `falling(dimension, entity, kind,
+distance)` and `healing(dimension, entity, kind, amount)` return `allow`,
+`cancel` or `replace(f32)` (finite and nonnegative; invalid values allow);
+`shield-block(dimension, entity, kind, attacker, blocked)` cancels pierce
+the block; `critical-hit` and `sweep-attack(dimension, attacker, entity,
+kind)` cancel make a normal hit or suppress the sweep; `projectile-impact`
+cancel ignores the hit so the projectile keeps flying; and
+`target-changed(dimension, entity, kind, from, to)` cancel keeps the
+previous target. `breathe(dimension, entity, kind, air, max_air,
+drowning)`, `totem-used(dimension, entity, kind, item)`,
+`equipment-changed(dimension, entity, kind, slot, from, to)`,
+`mob-effect-changed(dimension, entity, kind, effect, added)`,
+`arrow-nocked(player, item)` and `arrow-loosed(player, item, power)` are
+observe-only: vanilla keeps the recovery, burn-out and shot decisions.
+Callbacks run in load order and the first cancel stops later mods; at most
+256 callbacks per mod per server tick are shared across all families, and a
+trap, fuel or budget overrun fails open (the vanilla combat step proceeds),
+stops only that mod and discards its outputs.
+
+The runtime fixtures `fixtures/ports/living88` and
+`fixtures/ports/living88-legacy` and `crates/horizon-mods/tests/living88.rs`
+cover each callback, subscription filtering, veto and replace composition,
+trap isolation, budget, missing capability and legacy instantiation. The
+engine call sites in `horizon-world`'s living paths are not wired yet, so no
+callback fires in a live game; the row stays partial in
+`docs/api/hook-catalog.json` until they are.
+
 ## API level 78: entity AI
 
 Experimental server capability `entity-ai` adds the `entity-ai` import and an

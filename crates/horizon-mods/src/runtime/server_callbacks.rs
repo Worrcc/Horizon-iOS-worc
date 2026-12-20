@@ -1,5 +1,8 @@
 //! Resolve server exports individually so pre-28 components stay loadable.
 use super::*;
+use living_bindings::exports::horizon::mods::living_events::{
+    AmountDecision as LivingAmountDecision, Decision as LivingCombatDecision,
+};
 use server_bindings::horizon::mods::attachment_types::AttachmentTarget;
 use server_use_bindings::exports::horizon::mods::server_use_events::{
     Decision as ServerUseDecision, UseContext as ServerUseContext,
@@ -110,6 +113,32 @@ pub(super) struct ServerCallbacks {
     pub after_use: Option<TypedFunc<(String, String, bool), ()>>,
     pub before_attack: Option<TypedFunc<(String, i32, String), (ServerUseDecision,)>>,
     pub after_interact: Option<TypedFunc<(String, (String, i32, i32, i32), bool), ()>>,
+    /// API 88: separate optional `living-events` export.
+    pub living_knockback:
+        Option<TypedFunc<(String, i32, String, Option<i32>, f32), (LivingCombatDecision,)>>,
+    pub living_falling: Option<TypedFunc<(String, i32, String, f32), (LivingAmountDecision,)>>,
+    pub living_healing: Option<TypedFunc<(String, i32, String, f32), (LivingAmountDecision,)>>,
+    pub living_breathe: Option<TypedFunc<(String, i32, String, i32, i32, bool), ()>>,
+    pub living_shield_block:
+        Option<TypedFunc<(String, i32, String, Option<i32>, f32), (LivingCombatDecision,)>>,
+    pub living_totem_used: Option<TypedFunc<(String, i32, String, String), ()>>,
+    pub living_equipment_changed:
+        Option<TypedFunc<(String, i32, String, String, String, String), ()>>,
+    pub living_mob_effect_changed: Option<TypedFunc<(String, i32, String, String, bool), ()>>,
+    pub living_critical_hit:
+        Option<TypedFunc<(String, Option<i32>, i32, String), (LivingCombatDecision,)>>,
+    pub living_sweep_attack:
+        Option<TypedFunc<(String, Option<i32>, i32, String), (LivingCombatDecision,)>>,
+    pub living_arrow_nocked: Option<TypedFunc<(String, String), ()>>,
+    pub living_arrow_loosed: Option<TypedFunc<(String, String, f32), ()>>,
+    pub living_projectile_impact: Option<
+        TypedFunc<
+            (String, i32, String, Option<i32>, Option<(i32, i32, i32)>),
+            (LivingCombatDecision,),
+        >,
+    >,
+    pub living_target_changed:
+        Option<TypedFunc<(String, i32, String, Option<i32>, Option<i32>), (LivingCombatDecision,)>>,
 }
 impl ServerCallbacks {
     pub fn new(store: &mut Store<State>, instance: &Instance) -> wasmtime::Result<Self> {
@@ -151,6 +180,17 @@ impl ServerCallbacks {
         let block_tick_random = tick_callback!("random");
         let block_tick_neighbour = tick_callback!("neighbour");
         let block_tick_ticked = tick_callback!("ticked");
+        let living_interface =
+            instance.get_export_index(&mut *store, None, "horizon:mods/living-events@0.1.0");
+        macro_rules! living_callback {
+            ($name:literal) => {
+                living_interface
+                    .and_then(|interface| {
+                        instance.get_export_index(&mut *store, Some(&interface), $name)
+                    })
+                    .and_then(|i| instance.get_typed_func(&mut *store, i).ok())
+            };
+        }
         Ok(Self {
             player_logging_in: get!("player-logging-in"),
             player_changed_dimension: get!("player-changed-dimension"),
@@ -226,6 +266,20 @@ impl ServerCallbacks {
             after_use: None,
             before_attack: None,
             after_interact: None,
+            living_knockback: living_callback!("knockback"),
+            living_falling: living_callback!("falling"),
+            living_healing: living_callback!("healing"),
+            living_breathe: living_callback!("breathe"),
+            living_shield_block: living_callback!("shield-block"),
+            living_totem_used: living_callback!("totem-used"),
+            living_equipment_changed: living_callback!("equipment-changed"),
+            living_mob_effect_changed: living_callback!("mob-effect-changed"),
+            living_critical_hit: living_callback!("critical-hit"),
+            living_sweep_attack: living_callback!("sweep-attack"),
+            living_arrow_nocked: living_callback!("arrow-nocked"),
+            living_arrow_loosed: living_callback!("arrow-loosed"),
+            living_projectile_impact: living_callback!("projectile-impact"),
+            living_target_changed: living_callback!("target-changed"),
         })
     }
     /// API 68: bind the optional `server-state-events` exports only for a

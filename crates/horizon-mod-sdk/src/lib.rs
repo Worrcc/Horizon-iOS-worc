@@ -1851,6 +1851,138 @@ pub mod server {
         /// API 68: observe a block interaction after vanilla effects.
         fn after_interact(&mut self, _player: &str, _block: (&str, i32, i32, i32), _changed: bool) {
         }
+        /// API 88, capability `living`: before hurt knockback; `cancel` removes it.
+        fn knockback(
+            &mut self,
+            _dimension: &str,
+            _entity: i32,
+            _kind: &str,
+            _attacker: Option<i32>,
+            _strength: f32,
+        ) -> crate::living::Decision {
+            crate::living::Decision::Allow
+        }
+        /// API 88, capability `living`: before fall damage; `replace` rewrites
+        /// the fall distance (finite, nonnegative) and `cancel` skips it.
+        fn falling(
+            &mut self,
+            _dimension: &str,
+            _entity: i32,
+            _kind: &str,
+            _distance: f32,
+        ) -> crate::living::AmountDecision {
+            crate::living::AmountDecision::Allow
+        }
+        /// API 88, capability `living`: before a heal; same decisions as [`Self::falling`].
+        fn healing(
+            &mut self,
+            _dimension: &str,
+            _entity: i32,
+            _kind: &str,
+            _amount: f32,
+        ) -> crate::living::AmountDecision {
+            crate::living::AmountDecision::Allow
+        }
+        /// API 88, capability `living`: observe a living entity's air tick;
+        /// `drowning` says whether vanilla deals drowning damage now.
+        fn breathe(
+            &mut self,
+            _dimension: &str,
+            _entity: i32,
+            _kind: &str,
+            _air: i32,
+            _max_air: i32,
+            _drowning: bool,
+        ) {
+        }
+        /// API 88, capability `living`: a shield absorbed `blocked`; `cancel`
+        /// pierces the block.
+        fn shield_block(
+            &mut self,
+            _dimension: &str,
+            _entity: i32,
+            _kind: &str,
+            _attacker: Option<i32>,
+            _blocked: f32,
+        ) -> crate::living::Decision {
+            crate::living::Decision::Allow
+        }
+        /// API 88, capability `living`: observe a totem saving a dying entity.
+        fn totem_used(&mut self, _dimension: &str, _entity: i32, _kind: &str, _item: &str) {}
+        /// API 88, capability `living`: observe an equipment slot change; the
+        /// item ids are `minecraft:` ids or `-` for empty.
+        fn equipment_changed(
+            &mut self,
+            _dimension: &str,
+            _entity: i32,
+            _kind: &str,
+            _slot: &str,
+            _previous: &str,
+            _current: &str,
+        ) {
+        }
+        /// API 88, capability `living`: observe a mob effect being added
+        /// (`added`) or expiring or being removed.
+        fn mob_effect_changed(
+            &mut self,
+            _dimension: &str,
+            _entity: i32,
+            _kind: &str,
+            _effect: &str,
+            _added: bool,
+        ) {
+        }
+        /// API 88, capability `living`: before a critical hit; `cancel` makes
+        /// it a normal hit.
+        fn critical_hit(
+            &mut self,
+            _dimension: &str,
+            _attacker: Option<i32>,
+            _entity: i32,
+            _kind: &str,
+        ) -> crate::living::Decision {
+            crate::living::Decision::Allow
+        }
+        /// API 88, capability `living`: before a sweep attack; `cancel`
+        /// suppresses the sweep's area damage.
+        fn sweep_attack(
+            &mut self,
+            _dimension: &str,
+            _attacker: Option<i32>,
+            _entity: i32,
+            _kind: &str,
+        ) -> crate::living::Decision {
+            crate::living::Decision::Allow
+        }
+        /// API 88, capability `living`: observe a player drawing a bow.
+        fn arrow_nocked(&mut self, _player: &str, _item: &str) {}
+        /// API 88, capability `living`: observe a released bow shot; `power`
+        /// is 0..1 of the charged shot.
+        fn arrow_loosed(&mut self, _player: &str, _item: &str, _power: f32) {}
+        /// API 88, capability `living`: before a projectile hits an entity or
+        /// a block; `cancel` ignores the hit and the projectile keeps flying.
+        fn projectile_impact(
+            &mut self,
+            _dimension: &str,
+            _projectile: i32,
+            _kind: &str,
+            _hit_entity: Option<i32>,
+            _hit_block: Option<(i32, i32, i32)>,
+        ) -> crate::living::Decision {
+            crate::living::Decision::Allow
+        }
+        /// API 88, capability `living`: a mob's attack target changed; `cancel`
+        /// keeps the previous target.
+        fn target_changed(
+            &mut self,
+            _dimension: &str,
+            _entity: i32,
+            _kind: &str,
+            _previous: Option<i32>,
+            _to: Option<i32>,
+        ) -> crate::living::Decision {
+            crate::living::Decision::Allow
+        }
     }
 
     impl Registration {
@@ -2025,12 +2157,123 @@ macro_rules! __export_server_state_mod_cabi {
     };
 }
 
+/// API 88 living-entity combat imports and callback types (`living-host` bindings).
+/// Capability `living` is required for the `living-hooks` import.
+pub mod living_host_api {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "living-host",
+        pub_export_macro: true,
+        export_macro_name: "__export_living_host",
+        default_bindings_module: "horizon_mod_sdk::living_host_api",
+    });
+    pub use exports::horizon::mods::living_events::Guest as __Guest;
+}
+pub use living_host_api::__Guest as __LivingEventsGuest;
+
+/// API 88 living-entity combat subscriptions, callbacks and decisions.
+pub mod living {
+    pub use crate::living_host_api::exports::horizon::mods::living_events::{
+        AmountDecision, Decision,
+    };
+    pub use crate::living_host_api::horizon::mods::living_hooks::{LivingConfig, subscribe};
+}
+
+/// Encodes the full `living-mod` world for component metadata. Kept behind
+/// a feature so legacy server components don't inherit this world's metadata.
+#[cfg(any(feature = "living", feature = "living-mod"))]
+mod living_world_metadata {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "living-mod",
+        pub_export_macro: false,
+        default_bindings_module: "horizon_mod_sdk::living_world_metadata",
+        with: {
+            "horizon:mods/log@0.1.0": crate::log,
+            "horizon:mods/storage@0.1.0": crate::storage,
+            "horizon:mods/server-events@0.1.0":
+                crate::server::exports::horizon::mods::server_events,
+            "horizon:mods/net-events@0.1.0":
+                crate::server::exports::horizon::mods::net_events,
+            "horizon:mods/server-reload-events@0.1.0":
+                crate::server::exports::horizon::mods::server_reload_events,
+            "horizon:mods/living-hooks@0.1.0": crate::living_host_api::horizon::mods::living_hooks,
+            "horizon:mods/living-events@0.1.0":
+                crate::living_host_api::exports::horizon::mods::living_events,
+            "horizon:mods/loot-tables@0.1.0": crate::server::horizon::mods::loot_tables,
+            "horizon:mods/entity-attributes@0.1.0": crate::server::horizon::mods::entity_attributes,
+            "horizon:mods/fake-player@0.1.0": crate::server::horizon::mods::fake_player,
+            "horizon:mods/block-entities@0.1.0": crate::server::horizon::mods::block_entities,
+            "horizon:mods/advancements@0.1.0": crate::server::horizon::mods::advancements,
+            "horizon:mods/registries-read@0.1.0": crate::server::horizon::mods::registries_read,
+            "horizon:mods/bossbars@0.1.0": crate::server::horizon::mods::bossbars,
+            "horizon:mods/scoreboard@0.1.0": crate::server::horizon::mods::scoreboard,
+            "horizon:mods/teams@0.1.0": crate::server::horizon::mods::teams,
+            "horizon:mods/players@0.1.0": crate::server::horizon::mods::players,
+            "horizon:mods/server-events@0.1.0/login-decision": crate::server::LoginDecision,
+            "horizon:mods/server-events@0.1.0/chunk-coord": crate::server::ChunkCoord,
+            "horizon:mods/server-events@0.1.0/loot-edit": crate::server::LootEdit,
+            "horizon:mods/server-events@0.1.0/loot-decision": crate::server::LootDecision,
+            "horizon:mods/server-events@0.1.0/death-point": crate::server::DeathPoint,
+            "horizon:mods/server-events@0.1.0/death-stack": crate::server::DeathStack,
+            "horizon:mods/server-events@0.1.0/block-pos": crate::server::BlockPos,
+            "horizon:mods/server-events@0.1.0/argument-kind": crate::server::ArgumentKind,
+            "horizon:mods/server-events@0.1.0/argument": crate::server::Argument,
+            "horizon:mods/server-events@0.1.0/server-command": crate::server::ServerCommand,
+            "horizon:mods/server-events@0.1.0/argument-value": crate::server::ArgumentValue,
+            "horizon:mods/server-events@0.1.0/registration": crate::server::Registration,
+            "horizon:mods/server-events@0.1.0/decision": crate::server::Decision,
+            "horizon:mods/server-events@0.1.0/hand": crate::server::exports::horizon::mods::server_events::Hand,
+            "horizon:mods/server-events@0.1.0/chat-decision": crate::server::ChatDecision,
+            "horizon:mods/server-events@0.1.0/damage-decision": crate::server::DamageDecision,
+            "horizon:mods/server-events@0.1.0/command-decision": crate::server::CommandDecision,
+            "horizon:mods/server-events@0.1.0/command-source": crate::server::CommandSource,
+            "horizon:mods/server-events@0.1.0/command-dispatch": crate::server::CommandDispatch,
+            "horizon:mods/server-events@0.1.0/dispatch-decision": crate::server::DispatchDecision,
+            "horizon:mods/world@0.1.0": crate::server::horizon::mods::world,
+            "horizon:mods/menus@0.1.0": crate::server::horizon::mods::menus,
+            "horizon:mods/entities@0.1.0": crate::server::horizon::mods::entities,
+            "horizon:mods/energy@0.1.0": crate::server::horizon::mods::energy,
+            "horizon:mods/fluids@0.1.0": crate::server::horizon::mods::fluids,
+            "horizon:mods/lookup@0.1.0": crate::server::horizon::mods::lookup,
+            "horizon:mods/attachment-types@0.1.0": crate::server::horizon::mods::attachment_types,
+            "horizon:mods/attachments@0.1.0": crate::server::horizon::mods::attachments,
+            "horizon:mods/shared-attachments@0.1.0": crate::server::horizon::mods::shared_attachments,
+            "horizon:mods/net@0.1.0": crate::server::horizon::mods::net,
+            "horizon:mods/worldgen@0.1.0": crate::server::horizon::mods::worldgen,
+            "horizon:mods/server-hooks@0.1.0": crate::server::horizon::mods::server_hooks,
+            "horizon:mods/block-watch-ext@0.1.0": crate::server::horizon::mods::block_watch_ext,
+            "horizon:mods/channel@0.1.0": crate::server::horizon::mods::channel,
+            "horizon:mods/text@0.1.0": crate::server::horizon::mods::text,
+        },
+    });
+}
+
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __export_server_use_mod_cabi {
     ($ty:ident) => {
         $crate::__export_horizon_mods_server_use_events_0_1_0_cabi!(
             $ty with_types_in $crate::server_use_api::exports::horizon::mods::server_use_events
+        );
+        $crate::__export_horizon_mods_server_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::server_events
+        );
+        $crate::__export_horizon_mods_net_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::net_events
+        );
+        $crate::__export_horizon_mods_server_reload_events_0_1_0_cabi!(
+            $ty with_types_in $crate::server::exports::horizon::mods::server_reload_events
+        );
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __export_living_mod_cabi {
+    ($ty:ident) => {
+        $crate::__export_horizon_mods_living_events_0_1_0_cabi!(
+            $ty with_types_in $crate::living_host_api::exports::horizon::mods::living_events
         );
         $crate::__export_horizon_mods_server_events_0_1_0_cabi!(
             $ty with_types_in $crate::server::exports::horizon::mods::server_events
@@ -2775,6 +3018,210 @@ macro_rules! export_server_use_mod {
 
             #[cfg(target_arch = "wasm32")]
             $crate::__export_server_use_mod_cabi!(Export);
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = Export;
+        };
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __impl_living_guest {
+    ($t:ty, $Export:ident) => {
+        impl $crate::living_host_api::exports::horizon::mods::living_events::Guest for $Export {
+            fn knockback(
+                dimension: String,
+                entity: i32,
+                kind: String,
+                attacker: Option<i32>,
+                strength: f32,
+            ) -> $crate::living::Decision {
+                let mut result = $crate::living::Decision::Allow;
+                with(|m| {
+                    result = $crate::server::ServerMod::knockback(
+                        m, &dimension, entity, &kind, attacker, strength,
+                    );
+                });
+                result
+            }
+            fn falling(
+                dimension: String,
+                entity: i32,
+                kind: String,
+                distance: f32,
+            ) -> $crate::living::AmountDecision {
+                let mut result = $crate::living::AmountDecision::Allow;
+                with(|m| {
+                    result =
+                        $crate::server::ServerMod::falling(m, &dimension, entity, &kind, distance);
+                });
+                result
+            }
+            fn healing(
+                dimension: String,
+                entity: i32,
+                kind: String,
+                amount: f32,
+            ) -> $crate::living::AmountDecision {
+                let mut result = $crate::living::AmountDecision::Allow;
+                with(|m| {
+                    result =
+                        $crate::server::ServerMod::healing(m, &dimension, entity, &kind, amount);
+                });
+                result
+            }
+            fn breathe(
+                dimension: String,
+                entity: i32,
+                kind: String,
+                air: i32,
+                max_air: i32,
+                drowning: bool,
+            ) {
+                with(|m| {
+                    $crate::server::ServerMod::breathe(
+                        m, &dimension, entity, &kind, air, max_air, drowning,
+                    )
+                })
+            }
+            fn shield_block(
+                dimension: String,
+                entity: i32,
+                kind: String,
+                attacker: Option<i32>,
+                blocked: f32,
+            ) -> $crate::living::Decision {
+                let mut result = $crate::living::Decision::Allow;
+                with(|m| {
+                    result = $crate::server::ServerMod::shield_block(
+                        m, &dimension, entity, &kind, attacker, blocked,
+                    );
+                });
+                result
+            }
+            fn totem_used(dimension: String, entity: i32, kind: String, item: String) {
+                with(|m| $crate::server::ServerMod::totem_used(m, &dimension, entity, &kind, &item))
+            }
+            fn equipment_changed(
+                dimension: String,
+                entity: i32,
+                kind: String,
+                slot: String,
+                previous: String,
+                current: String,
+            ) {
+                with(|m| {
+                    $crate::server::ServerMod::equipment_changed(
+                        m, &dimension, entity, &kind, &slot, &previous, &current,
+                    )
+                })
+            }
+            fn mob_effect_changed(
+                dimension: String,
+                entity: i32,
+                kind: String,
+                effect: String,
+                added: bool,
+            ) {
+                with(|m| {
+                    $crate::server::ServerMod::mob_effect_changed(
+                        m, &dimension, entity, &kind, &effect, added,
+                    )
+                })
+            }
+            fn critical_hit(
+                dimension: String,
+                attacker: Option<i32>,
+                entity: i32,
+                kind: String,
+            ) -> $crate::living::Decision {
+                let mut result = $crate::living::Decision::Allow;
+                with(|m| {
+                    result = $crate::server::ServerMod::critical_hit(
+                        m, &dimension, attacker, entity, &kind,
+                    );
+                });
+                result
+            }
+            fn sweep_attack(
+                dimension: String,
+                attacker: Option<i32>,
+                entity: i32,
+                kind: String,
+            ) -> $crate::living::Decision {
+                let mut result = $crate::living::Decision::Allow;
+                with(|m| {
+                    result = $crate::server::ServerMod::sweep_attack(
+                        m, &dimension, attacker, entity, &kind,
+                    );
+                });
+                result
+            }
+            fn arrow_nocked(player: String, item: String) {
+                with(|m| $crate::server::ServerMod::arrow_nocked(m, &player, &item))
+            }
+            fn arrow_loosed(player: String, item: String, power: f32) {
+                with(|m| $crate::server::ServerMod::arrow_loosed(m, &player, &item, power))
+            }
+            fn projectile_impact(
+                dimension: String,
+                projectile: i32,
+                kind: String,
+                hit_entity: Option<i32>,
+                hit_block: Option<(i32, i32, i32)>,
+            ) -> $crate::living::Decision {
+                let mut result = $crate::living::Decision::Allow;
+                with(|m| {
+                    result = $crate::server::ServerMod::projectile_impact(
+                        m, &dimension, projectile, &kind, hit_entity, hit_block,
+                    );
+                });
+                result
+            }
+            fn target_changed(
+                dimension: String,
+                entity: i32,
+                kind: String,
+                previous: Option<i32>,
+                to: Option<i32>,
+            ) -> $crate::living::Decision {
+                let mut result = $crate::living::Decision::Allow;
+                with(|m| {
+                    result = $crate::server::ServerMod::target_changed(
+                        m, &dimension, entity, &kind, previous, to,
+                    );
+                });
+                result
+            }
+        }
+    };
+}
+
+/// Exports a [`ServerMod`](server::ServerMod) built against the
+/// `living-mod` world (capability `living`), keeping every existing server
+/// callback and adding the living-entity combat events.
+#[macro_export]
+macro_rules! export_living_mod {
+    ($t:ty) => {
+        const _: () = {
+            use ::std::cell::RefCell;
+            use $crate::server::{Args, ArgumentValue, BlockPos, Player, Registration, ServerMod};
+            ::std::thread_local! {
+                static STATE: RefCell<Option<$t>> = const { RefCell::new(None) };
+            }
+            fn with(f: impl FnOnce(&mut $t)) {
+                STATE.with(|s| {
+                    if let Some(m) = s.borrow_mut().as_mut() {
+                        f(m)
+                    }
+                })
+            }
+            struct Export;
+            $crate::__impl_server_mod_guest!($t, Export);
+            $crate::__impl_living_guest!($t, Export);
+
+            #[cfg(target_arch = "wasm32")]
+            $crate::__export_living_mod_cabi!(Export);
             #[cfg(not(target_arch = "wasm32"))]
             let _ = Export;
         };

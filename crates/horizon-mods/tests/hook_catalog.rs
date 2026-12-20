@@ -297,7 +297,7 @@ fn the_hook_catalog_is_well_formed() {
     assert!(c.reviewed_api_level <= LEVEL);
     assert!(
         EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n))
-            && EVENT_TYPES.len() == 18
+            && EVENT_TYPES.len() == 21
             && FUNCTIONS.len() > 100
     );
     let entities = c.rows.iter().find(|r| r.id == "server-entities").unwrap();
@@ -310,11 +310,37 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 87);
+    assert_eq!(c.reviewed_api_level, 88);
     assert_eq!(
-        LEVEL, 87,
+        LEVEL, 88,
         "API level moved: review the next batch's catalog scope"
     );
+    let living = c.rows.iter().find(|r| r.id == "server-living").unwrap();
+    assert_eq!(living.api_floor, 88);
+    assert_eq!(living.status, "partial");
+    assert_eq!(living.test.state, "verified");
+    assert!(!living.residual.is_empty());
+    for symbol in [
+        "living-hooks.subscribe",
+        "living-events.knockback",
+        "living-events.falling",
+        "living-events.healing",
+        "living-events.breathe",
+        "living-events.shield-block",
+        "living-events.totem-used",
+        "living-events.equipment-changed",
+        "living-events.mob-effect-changed",
+        "living-events.critical-hit",
+        "living-events.sweep-attack",
+        "living-events.arrow-nocked",
+        "living-events.arrow-loosed",
+        "living-events.projectile-impact",
+        "living-events.target-changed",
+    ] {
+        assert!(living.symbols.iter().any(|s| s == symbol), "{symbol}");
+    }
+    assert_eq!(level_of("living-hooks.subscribe"), Some(88));
+    assert_eq!(level_of("living-events.target-changed"), Some(88));
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
     assert_eq!(level_of("browser-ext.set-layout"), Some(72));
     assert_eq!(level_of("container-server-clicks.veto"), Some(73));
@@ -435,6 +461,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-entities", 78),
         ("server-registries", 79),
         ("shared-wearables", 87),
+        ("server-living", 88),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }

@@ -9,6 +9,8 @@ description = "Write Horizon mods in Rust: WebAssembly components for the horizo
 [features]
 server-use = []
 server-use-mod = ["server-use"]
+living = []
+living-mod = ["living"]
 server-state-mod = []
 wearables-mod = []
 messaging-ext-mod = []

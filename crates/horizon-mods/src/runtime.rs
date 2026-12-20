@@ -68,6 +68,11 @@ mod server_block_ticks_bindings {
 mod server_use_bindings {
     wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-use-host" });
 }
+/// API 88 living-entity combat imports and callbacks, linked independently so
+/// legacy server components (no `living-hooks` import) keep instantiating.
+mod living_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "living-host" });
+}
 /// Capability `ui`'s world beyond `horizon-mod` (docs/mods.md): a second
 /// world, so mods built before it (no `ui-events` export) still instantiate
 /// as `horizon-mod` and simply hear nothing of their widgets.
@@ -185,6 +190,8 @@ mod browser_events_host;
 mod server_state;
 mod server_use;
 pub use server_use::{SERVER_USE_CALLS_PER_TICK, ServerUseContext, ServerUseDecision};
+mod living_host;
+pub use living_host::{LIVING_CALLS_PER_TICK, LivingConfig};
 
 mod events;
 mod messaging_ext_host;
@@ -1589,6 +1596,10 @@ struct State {
     server_use_allowed: bool,
     server_use_subscriptions: (bool, bool, bool),
     server_use_budget: (Option<u64>, usize),
+    /// API 88: living-entity combat subscriptions, capability gate and budget.
+    living_allowed: bool,
+    living_subscriptions: living_host::LivingConfig,
+    living_budget: (Option<u64>, usize),
     server_block_ticks_allowed: bool,
     server_block_tick_watches: Vec<String>,
     server_block_tick_subscriptions: (bool, bool, bool),
@@ -2329,6 +2340,9 @@ impl Mods {
             server_use_allowed: server && m.capabilities.contains(&crate::Capability::ServerUse),
             server_use_subscriptions: (false, false, false),
             server_use_budget: (None, 0),
+            living_allowed: server && m.capabilities.contains(&crate::Capability::Living),
+            living_subscriptions: living_host::LivingConfig::default(),
+            living_budget: (None, 0),
             server_block_ticks_allowed: m
                 .capabilities
                 .contains(&crate::Capability::ServerBlockTicks),
@@ -3598,6 +3612,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     messaging_ext_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     state_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     server_use::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    living_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     lifecycle_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
@@ -6777,6 +6792,9 @@ mod entity_tests {
             server_use_allowed: false,
             server_use_subscriptions: (false, false, false),
             server_use_budget: (None, 0),
+            living_allowed: false,
+            living_subscriptions: living_host::LivingConfig::default(),
+            living_budget: (None, 0),
             server_block_ticks_allowed: false,
             server_block_tick_watches: Vec::new(),
             server_block_tick_subscriptions: (false, false, false),

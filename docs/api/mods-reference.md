@@ -46,6 +46,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `shared-messaging` | [`messaging`](#messaging) | send typed or raw size-limited messages to the server and its players, negotiate packet schema versions and cancel server actions |
 | `server-state` | [`server-state`](#server-state) | hear and refuse its changes to advancements and teams, and observe scores |
 | `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
+| `living` | [`living-hooks`](#living-hooks) | hear knockback, falls, healing, drowning, shields, totems, equipment, mob effects, criticals, sweeps, arrows, projectiles and target changes, and refuse or rewrite them |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains |
 | `entity-ai` | [`entity-ai`](#entity-ai) | add its own creatures and run their AI goals on the server |
@@ -186,6 +187,20 @@ API 68 opt-in block tick hooks, separate from the legacy server world.
 
 - Imports (what the game offers): `server-block-ticks`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-block-ticks-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `living-host`
+
+API 88 opt-in living-entity combat hooks, separate from the legacy server world.
+
+- Imports (what the game offers): `living-hooks`
+- Exports (what the mod provides): `living-events`
+
+## World `living-mod`
+
+API 88 living-combat hooks for SDK mods; legacy server components keep using earlier worlds without the additional import or export.
+
+- Imports (what the game offers): `living-hooks`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `living-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `horizon-ui-mod`
 
@@ -3182,6 +3197,80 @@ Access: exported by the mod: the game calls it.
 | `after-use` | `func(player: string, item: string, consumed: bool)` | Observe the completed use after vanilla has applied its effects. |
 | `before-attack` | `func(player: string, entity: s32, item: string) -> decision` | Trap or budget overrun allows this action and stops the mod. |
 | `after-interact` | `func(player: string, block: tuple<string, s32, s32, s32>, changed: bool)` | Observe a block interaction after vanilla has applied its effects. |
+
+## `living-hooks`
+
+Access: capability `living`.
+
+API 88 opt-in living-entity combat hooks, separate from the legacy server world.
+
+### record `living-config`
+
+Select the living-event families delivered to this mod; all default false.
+
+| Field | Type | |
+| --- | --- | --- |
+| `knockback` | `bool` |  |
+| `falling` | `bool` |  |
+| `healing` | `bool` |  |
+| `breathe` | `bool` |  |
+| `shield` | `bool` |  |
+| `totem` | `bool` |  |
+| `equipment` | `bool` |  |
+| `mob-effects` | `bool` |  |
+| `critical` | `bool` |  |
+| `sweep` | `bool` |  |
+| `arrows` | `bool` |  |
+| `projectiles` | `bool` |  |
+| `target` | `bool` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(config: living-config)` | Replace this mod's family flags. Requires capability `living` on a server mod; without it the host leaves the flags off. |
+
+## `living-events`
+
+Access: exported by the mod: the game calls it.
+
+### type `living-config`
+
+`type living-config = living-config`
+
+### enum `decision`
+
+`cancel` vetoes the combat step: no knockback, a pierced block, no critical or sweep, an ignored projectile hit, the old target kept.
+
+| Case | |
+| --- | --- |
+| `allow` |  |
+| `cancel` |  |
+
+### variant `amount-decision`
+
+API 88: `replace(f32)` is the new fall distance or heal amount; values must be finite and nonnegative, an invalid value allows.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `cancel` |  |  |
+| `replace` | `f32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `knockback` | `func(dimension: string, entity-id: s32, entity-kind: string, attacker: option<s32>, strength: f32) -> decision` | A living entity is about to take its hurt knockback; `strength` is the vanilla horizontal strength before it is applied. Cancel removes it. |
+| `falling` | `func(dimension: string, entity-id: s32, entity-kind: string, distance: f32) -> amount-decision` | A living entity is about to take fall damage for `distance` blocks; `replace` rewrites the distance before it becomes damage. Cancel skips the damage. |
+| `healing` | `func(dimension: string, entity-id: s32, entity-kind: string, amount: f32) -> amount-decision` | A living entity is about to heal `amount`. `replace` rewrites it; cancel skips the heal. |
+| `breathe` | `func(dimension: string, entity-id: s32, entity-kind: string, air: s32, max-air: s32, drowning: bool)` | A living entity's air supply was ticked. Observe only; `drowning` reports whether vanilla is about to deal drowning damage this tick. |
+| `shield-block` | `func(dimension: string, entity-id: s32, entity-kind: string, attacker: option<s32>, blocked: f32) -> decision` | A living entity blocked damage with a shield, absorbing `blocked`. Cancel pierces the block: vanilla continues without the block's effects. |
+| `totem-used` | `func(dimension: string, entity-id: s32, entity-kind: string, item: string)` | A totem of undying just saved a dying entity from its slot `item`. Observe only: vanilla decides the recovery. |
+| `equipment-changed` | `func(dimension: string, entity-id: s32, entity-kind: string, slot: string, previous: string, current: string)` | A living entity's equipment slot changed; the states are `minecraft:` item ids or `-` for empty. |
+| `mob-effect-changed` | `func(dimension: string, entity-id: s32, entity-kind: string, effect: string, added: bool)` | A mob effect was added or expired/removed on a living entity. |
+| `critical-hit` | `func(dimension: string, attacker: option<s32>, entity-id: s32, entity-kind: string) -> decision` | A hit is about to become a critical hit. Cancel makes it a normal hit. |
+| `sweep-attack` | `func(dimension: string, attacker: option<s32>, entity-id: s32, entity-kind: string) -> decision` | A hit is about to sweep. Cancel suppresses the sweep's area damage. |
+| `arrow-nocked` | `func(player: string, item: string)` | A player started drawing a bow (or crossbow loading). Observe only. |
+| `arrow-loosed` | `func(player: string, item: string, power: f32)` | A player released a drawn bow; `power` is 0..1 of the charged shot. Observe only; the projectile itself fires after. |
+| `projectile-impact` | `func(dimension: string, projectile-id: s32, projectile-kind: string, hit-entity: option<s32>, hit-block: option<tuple<s32, s32, s32>>) -> decision` | A projectile is about to hit an entity or a block. Cancel ignores the hit: the projectile keeps flying and later mods hear nothing of it. |
+| `target-changed` | `func(dimension: string, entity-id: s32, entity-kind: string, previous: option<s32>, to: option<s32>) -> decision` | A mob's attack target changed from its previous one to `to` (none: it lost its target). Cancel keeps the previous target. |
 
 ## `server-block-ticks`
 

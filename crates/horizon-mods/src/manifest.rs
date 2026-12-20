@@ -186,6 +186,8 @@ pub enum Capability {
     ServerState,
     /// API 68: observe and refuse raw server use and attack actions.
     ServerUse,
+    /// API 88: observe and veto living-entity combat events.
+    Living,
     /// API 68: observe watched block ticks and shorten their pending delays.
     ServerBlockTicks,
 
@@ -212,7 +214,7 @@ pub enum Capability {
     ClientRenderStages,
 }
 impl Capability {
-    pub const ALL: [Capability; 46] = [
+    pub const ALL: [Capability; 47] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -252,6 +254,7 @@ impl Capability {
         Capability::SharedMessaging,
         Capability::ServerState,
         Capability::ServerUse,
+        Capability::Living,
         Capability::ServerBlockTicks,
         Capability::ClientFx,
         Capability::EntityAi,
@@ -290,6 +293,7 @@ impl Capability {
                 | Capability::SharedMessaging
                 | Capability::ServerState
                 | Capability::ServerUse
+                | Capability::Living
                 | Capability::ServerBlockTicks
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
@@ -339,6 +343,7 @@ impl Capability {
             Capability::SharedMessaging => "messaging",
             Capability::ServerState => "server-state",
             Capability::ServerUse => "server-use",
+            Capability::Living => "living-hooks",
             Capability::ServerBlockTicks => "server-block-ticks",
 
             Capability::ClientFx => "client-fx",
@@ -390,6 +395,7 @@ impl Capability {
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
                 | Capability::Wearables
+                | Capability::Living
                 | Capability::Screens
                 | Capability::ClientRenderStages
         )
@@ -461,6 +467,9 @@ impl Capability {
             }
             Capability::ServerUse => {
                 "hear use, interaction and attack actions, and refuse use or attack"
+            }
+            Capability::Living => {
+                "hear knockback, falls, healing, drowning, shields, totems, equipment, mob effects, criticals, sweeps, arrows, projectiles and target changes, and refuse or rewrite them"
             }
             Capability::ServerBlockTicks => {
                 "watch blocks, receive server block tick events and shorten pending tick delays"
@@ -558,6 +567,9 @@ impl Capability {
         if interface == "server-block-ticks-events" {
             return Ok(Some(Capability::ServerBlockTicks));
         }
+        if interface == "living-hooks" {
+            return Ok(Some(Capability::Living));
+        }
         Capability::ALL
             .into_iter()
             .filter(|c| *c != Capability::Registries)
@@ -609,6 +621,7 @@ impl fmt::Display for Capability {
             Capability::SharedMessaging => "shared-messaging",
             Capability::ServerState => "server-state",
             Capability::ServerUse => "server-use",
+            Capability::Living => "living",
             Capability::ServerBlockTicks => "server-block-ticks",
 
             Capability::ClientFx => "client-fx",
@@ -1397,18 +1410,23 @@ side = "client"
             Capability::of_import("horizon:mods/wearables@0.1.0"),
             Ok(Some(Capability::Wearables))
         );
-        assert!(m
-            .check_code_imports(["horizon:mods/wearables@0.1.0"], &[])
-            .is_ok());
-        assert!(Manifest::parse(base)
-            .unwrap()
-            .check_code_imports(["horizon:mods/wearables@0.1.0"], &[])
-            .unwrap_err()
-            .contains("capability wearables"));
+        assert!(
+            m.check_code_imports(["horizon:mods/wearables@0.1.0"], &[])
+                .is_ok()
+        );
+        assert!(
+            Manifest::parse(base)
+                .unwrap()
+                .check_code_imports(["horizon:mods/wearables@0.1.0"], &[])
+                .unwrap_err()
+                .contains("capability wearables")
+        );
         let client = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = [\"wearables\"]\nexperimental = [\"wearables\"]\n".to_string();
-        assert!(Manifest::parse(&client)
-            .unwrap_err()
-            .contains("capability wearables is for server mods"));
+        assert!(
+            Manifest::parse(&client)
+                .unwrap_err()
+                .contains("capability wearables is for server mods")
+        );
     }
 
     #[test]
@@ -1547,9 +1565,11 @@ mod channel_tests {
             "id = \"messaging_denied\"\nname = \"Messaging denied\"\nversion = \"1.0.0\"\napi = \"0.1\"\nside = \"client\"\ncapabilities = []\n",
         )
         .unwrap();
-        assert!(denied
-            .check_imports(["horizon:mods/messaging-ext@0.1.0"])
-            .unwrap_err()
-            .contains("shared-messaging"));
+        assert!(
+            denied
+                .check_imports(["horizon:mods/messaging-ext@0.1.0"])
+                .unwrap_err()
+                .contains("shared-messaging")
+        );
     }
 }

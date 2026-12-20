@@ -1,0 +1,7 @@
+id = "living_fixture"
+name = "Living combat fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "living"]
+experimental = ["players", "living"]

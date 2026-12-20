@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 87,
+ "reviewed_api_level": 88,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -1007,6 +1007,60 @@
      "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion",
      "crates/horizon-mods/tests/entity_ai78.rs::api78_entity_ai_registers_classes_runs_prioritized_goals_and_isolates_traps",
      "crates/horizon-mods/tests/entity_ai78.rs::api78_entity_ai_spawns_own_class_queries_near_and_rejects_capability_denied"
+    ]
+   }
+  },
+  {
+   "id": "server-living",
+   "group": "server",
+   "family": "Living-entity combat events",
+   "java": [
+    "Forge/NeoForge LivingKnockBack, LivingFall, LivingHeal, LivingBreathe/Drown, LivingShieldBlock, LivingUseTotem, LivingEquipmentChange, MobEffectEvent, CriticalHitEvent, SweepAttack, ArrowNock/ArrowLoose, ProjectileImpact, LivingChangeTarget",
+    "Fabric ArrowNock/ArrowLoose callbacks"
+   ],
+   "symbols": [
+    "living-hooks.subscribe",
+    "living-events.knockback",
+    "living-events.falling",
+    "living-events.healing",
+    "living-events.breathe",
+    "living-events.shield-block",
+    "living-events.totem-used",
+    "living-events.equipment-changed",
+    "living-events.mob-effect-changed",
+    "living-events.critical-hit",
+    "living-events.sweep-attack",
+    "living-events.arrow-nocked",
+    "living-events.arrow-loosed",
+    "living-events.projectile-impact",
+    "living-events.target-changed"
+   ],
+   "side": "server",
+   "phase": "before the combat step applies / after air and equipment change",
+   "powers": [
+    "observe",
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "living"
+   ],
+   "api_floor": 88,
+   "status": "partial",
+   "limitations": "Additive capability `living` on the `living-mod` world; legacy server components keep instantiating. Opt-in per family via living-hooks.subscribe; at most 256 calls/mod/tick shared, bounded fuel, load order; the first cancel wins and later mods hear nothing; replaces must be finite and nonnegative. A trap, fuel or budget overrun fails open (the vanilla step proceeds), stops only that mod and discards its outputs. Air, totem, equipment, mob effects and arrows are observe-only; vanilla keeps the recovery decision.",
+   "residual": "The host runtime, SDK and registry exist and are behaviourally tested, but no engine call site dispatches these events yet: horizon-world's living paths (knockback and fall in living_hurt.rs, heal and air in the health/air tick, shield block via HurtWorld::apply_blocking, totem via death_protection, equipment, mob effects, critical/sweep in the melee path, bow nock/loose, projectile impact and mob target changes) and horizon-client's server-thread living ticks do not call the Mods::living_* dispatchers, so no callback fires in a live game.",
+   "contract": "docs/mods.md#api-level-88-living-entity-combat-events",
+   "fixture": "fixtures/ports/living88",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/living88.rs::living_callbacks_deliver_exact_arguments_and_decisions",
+     "crates/horizon-mods/tests/living88.rs::living_subscriptions_filter_families_and_cancel_short_circuits_load_order",
+     "crates/horizon-mods/tests/living88.rs::living_veto_trap_fails_open_stops_only_that_mod_and_discards_outputs",
+     "crates/horizon-mods/tests/living88.rs::living_observe_trap_stops_only_that_mod_and_discards_outputs",
+     "crates/horizon-mods/tests/living88.rs::living_budget_overrun_stops_mod_and_fails_open",
+     "crates/horizon-mods/tests/living88.rs::missing_living_capability_is_refused_at_load",
+     "crates/horizon-mods/tests/living88.rs::legacy_component_still_instantiates_and_runs_alongside_living_events"
     ]
    }
   },

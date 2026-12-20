@@ -3019,6 +3019,75 @@ interface server-use-events {
     after-interact: func(player: string, block: tuple<string, s32, s32, s32>, changed: bool);
 }
 
+/// API 88 opt-in living-entity combat hooks, separate from the legacy server world.
+interface living-hooks {
+    /// Select the living-event families delivered to this mod; all default false.
+    record living-config {
+        knockback: bool,
+        falling: bool,
+        healing: bool,
+        breathe: bool,
+        shield: bool,
+        totem: bool,
+        equipment: bool,
+        mob-effects: bool,
+        critical: bool,
+        sweep: bool,
+        arrows: bool,
+        projectiles: bool,
+        target: bool,
+    }
+    /// Replace this mod's family flags. Requires capability `living` on a
+    /// server mod; without it the host leaves the flags off.
+    subscribe: func(config: living-config);
+}
+interface living-events {
+    use living-hooks.{living-config};
+    /// `cancel` vetoes the combat step: no knockback, a pierced block, no
+    /// critical or sweep, an ignored projectile hit, the old target kept.
+    enum decision { allow, cancel }
+    /// API 88: `replace(f32)` is the new fall distance or heal amount; values
+    /// must be finite and nonnegative, an invalid value allows.
+    variant amount-decision { allow, cancel, replace(f32) }
+    /// A living entity is about to take its hurt knockback; `strength` is the
+    /// vanilla horizontal strength before it is applied. Cancel removes it.
+    knockback: func(dimension: string, entity-id: s32, entity-kind: string, attacker: option<s32>, strength: f32) -> decision;
+    /// A living entity is about to take fall damage for `distance` blocks;
+    /// `replace` rewrites the distance before it becomes damage. Cancel skips the damage.
+    falling: func(dimension: string, entity-id: s32, entity-kind: string, distance: f32) -> amount-decision;
+    /// A living entity is about to heal `amount`. `replace` rewrites it; cancel skips the heal.
+    healing: func(dimension: string, entity-id: s32, entity-kind: string, amount: f32) -> amount-decision;
+    /// A living entity's air supply was ticked. Observe only; `drowning`
+    /// reports whether vanilla is about to deal drowning damage this tick.
+    breathe: func(dimension: string, entity-id: s32, entity-kind: string, air: s32, max-air: s32, drowning: bool);
+    /// A living entity blocked damage with a shield, absorbing `blocked`.
+    /// Cancel pierces the block: vanilla continues without the block's effects.
+    shield-block: func(dimension: string, entity-id: s32, entity-kind: string, attacker: option<s32>, blocked: f32) -> decision;
+    /// A totem of undying just saved a dying entity from its slot `item`.
+    /// Observe only: vanilla decides the recovery.
+    totem-used: func(dimension: string, entity-id: s32, entity-kind: string, item: string);
+    /// A living entity's equipment slot changed; the states are `minecraft:`
+    /// item ids or `-` for empty.
+    equipment-changed: func(dimension: string, entity-id: s32, entity-kind: string, slot: string, previous: string, current: string);
+    /// A mob effect was added or expired/removed on a living entity.
+    mob-effect-changed: func(dimension: string, entity-id: s32, entity-kind: string, effect: string, added: bool);
+    /// A hit is about to become a critical hit. Cancel makes it a normal hit.
+    critical-hit: func(dimension: string, attacker: option<s32>, entity-id: s32, entity-kind: string) -> decision;
+    /// A hit is about to sweep. Cancel suppresses the sweep's area damage.
+    sweep-attack: func(dimension: string, attacker: option<s32>, entity-id: s32, entity-kind: string) -> decision;
+    /// A player started drawing a bow (or crossbow loading). Observe only.
+    arrow-nocked: func(player: string, item: string);
+    /// A player released a drawn bow; `power` is 0..1 of the charged shot.
+    /// Observe only; the projectile itself fires after.
+    arrow-loosed: func(player: string, item: string, power: f32);
+    /// A projectile is about to hit an entity or a block. Cancel ignores the
+    /// hit: the projectile keeps flying and later mods hear nothing of it.
+    projectile-impact: func(dimension: string, projectile-id: s32, projectile-kind: string, hit-entity: option<s32>, hit-block: option<tuple<s32, s32, s32>>) -> decision;
+    /// A mob's attack target changed from its previous one to `to` (none: it
+    /// lost its target). Cancel keeps the previous target.
+    target-changed: func(dimension: string, entity-id: s32, entity-kind: string, previous: option<s32>, to: option<s32>) -> decision;
+}
+
 /// API 68 server block tick watches, subscriptions and shortening requests.
 /// Delivered events are capped at 32 per mod per tick; callbacks trap-isolated.
 interface server-block-ticks {
@@ -4570,6 +4639,20 @@ world server-block-ticks-mod {
     include horizon-server-mod;
     import server-block-ticks;
     export server-block-ticks-events;
+}
+
+/// API 88 opt-in living-entity combat hooks, separate from the legacy server world.
+world living-host {
+    import living-hooks;
+    export living-events;
+}
+
+/// API 88 living-combat hooks for SDK mods; legacy server components keep
+/// using earlier worlds without the additional import or export.
+world living-mod {
+    include horizon-server-mod;
+    import living-hooks;
+    export living-events;
 }
 
 /// A mod with widgets (capability `ui`): the SDK builds every mod against

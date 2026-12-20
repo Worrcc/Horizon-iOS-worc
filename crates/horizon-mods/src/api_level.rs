@@ -7,13 +7,14 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 87;
+pub const LEVEL: u32 = 88;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 360] = [
+pub const FUNCTIONS: [(&str, u32); 361] = [
+    ("living-hooks.subscribe", 88),
     ("wearables.synced-slots", 87),
     ("worldgen.register", 86),
     ("worldgen.unregister", 86),
@@ -377,7 +378,21 @@ pub const FUNCTIONS: [(&str, u32); 360] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 55] = [
+pub const EVENT_EXPORTS: [(&str, u32); 69] = [
+    ("living-events.knockback", 88),
+    ("living-events.falling", 88),
+    ("living-events.healing", 88),
+    ("living-events.breathe", 88),
+    ("living-events.shield-block", 88),
+    ("living-events.totem-used", 88),
+    ("living-events.equipment-changed", 88),
+    ("living-events.mob-effect-changed", 88),
+    ("living-events.critical-hit", 88),
+    ("living-events.sweep-attack", 88),
+    ("living-events.arrow-nocked", 88),
+    ("living-events.arrow-loosed", 88),
+    ("living-events.projectile-impact", 88),
+    ("living-events.target-changed", 88),
     ("client-render-stages-events.frame", 85),
     ("entity-ai-events.goal-tick", 78),
     ("server-block-ticks-events.neighbour", 68),
@@ -434,7 +449,10 @@ pub const EVENT_EXPORTS: [(&str, u32); 55] = [
     ("server-events.item-dropped", 48),
     ("server-events.entity-died", 48),
 ];
-pub const EVENT_TYPES: [(&str, u32); 18] = [
+pub const EVENT_TYPES: [(&str, u32); 21] = [
+    ("living-events.decision", 88),
+    ("living-events.amount-decision", 88),
+    ("living-hooks.living-config", 88),
     ("server-use-events.decision", 68),
     ("server-use.use-context", 68),
     ("server-state.team", 68),
@@ -518,7 +536,7 @@ pub fn too_new(level: u32, function: Option<&str>) -> Option<String> {
 #[cfg(any(feature = "runtime", feature = "index"))]
 pub fn imports(wasm: &[u8]) -> Result<Vec<String>, String> {
     use wasmparser::{
-        component_types::ComponentEntityType, Parser, Payload, Validator, WasmFeatures,
+        Parser, Payload, Validator, WasmFeatures, component_types::ComponentEntityType,
     };
     let types = Validator::new_with_features(WasmFeatures::all())
         .validate_all(wasm)
@@ -564,10 +582,12 @@ mod tests {
                 "{name} twice"
             );
         }
-        assert!(FUNCTIONS
-            .iter()
-            .chain(EVENT_EXPORTS.iter())
-            .any(|&(_, level)| level == LEVEL));
+        assert!(
+            FUNCTIONS
+                .iter()
+                .chain(EVENT_EXPORTS.iter())
+                .any(|&(_, level)| level == LEVEL)
+        );
     }
 
     #[test]
@@ -630,7 +650,7 @@ mod tests {
             needed(["game.world-id", "input.focused"]),
             (77, Some("input.focused"))
         );
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 88);
         assert_eq!(too_new(76, None), None);
         assert_eq!(too_new(77, None), None);
         assert_eq!(too_new(78, None), None);
@@ -665,7 +685,7 @@ mod tests {
         ] {
             assert_eq!(needed(["game.world-id", name]), (79, Some(name)));
         }
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 88);
         assert_eq!(too_new(79, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
         assert_eq!(level_of("registries-read.tag-contains"), Some(47));
@@ -682,7 +702,7 @@ mod tests {
         ] {
             assert_eq!(needed(["game.world-id", name]), (80, Some(name)));
         }
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 88);
         assert_eq!(too_new(80, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -706,7 +726,7 @@ mod tests {
             (67, Some("messaging.define-packet"))
         );
         assert_eq!(needed(["channel.send"]), (28, Some("channel.send")));
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 88);
         assert_eq!(too_new(81, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -720,7 +740,7 @@ mod tests {
         assert_eq!(needed(["http.fetch"]), (67, Some("http.fetch")));
         assert_eq!(needed(["http.get"]), (57, Some("http.get")));
         assert_eq!(level_of("http.send"), Some(82));
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 88);
     }
 
     #[test]
@@ -737,7 +757,7 @@ mod tests {
             (76, Some("client-fx.spawn-particle"))
         );
         assert_eq!(level_of("client-fx.spawn-particle"), Some(76));
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 88);
         assert_eq!(too_new(84, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -753,7 +773,7 @@ mod tests {
             (43, Some("worldgen.register-feature"))
         );
         assert_eq!(level_of("worldgen.site-for-chunk"), Some(43));
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 88);
         assert_eq!(too_new(86, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -901,7 +921,7 @@ mod tests {
         }
         assert_eq!(level_of("screens.current"), Some(83));
         assert_eq!(level_of("http.send"), Some(82));
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 88);
     }
 
     #[test]
