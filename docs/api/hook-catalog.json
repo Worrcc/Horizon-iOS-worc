@@ -35,10 +35,10 @@
    ],
    "api_floor": 90,
    "status": "partial",
-   "limitations": "The corresponding native event paths exist, but native mod dispatch does not call Wasm guests. No capability-gated server-player-items WIT interface, SDK export binding, host dispatch or behavioral tests are wired.",
-   "residual": "All 11 symbols remain partial: bridge the existing native hooks in crates/horizon-client/src/game/native_hooks.rs (including the LAN station and action callers) to capability-gated guest callbacks, add API level 90 and server-player-items manifest/runtime/registry support, then add per-symbol behavioral coverage. Native callbacks alone do not establish guest behavior.",
+   "limitations": "Existing native server hooks cover anvil preparation/crafting, enchanting, and villager trades, but none dispatch to WebAssembly guests. The other requested workflows lack engine hook call sites.",
+   "residual": "All 11 symbols remain partial. Bridge native hooks for anvil update/craft, enchant item, and villager trade to capability-gated guest callbacks; add API level 90 and server-player-items WIT, SDK, manifest, runtime, and registry support; add behavioral tests for each symbol. Missing engine call sites: grindstone result/update, item fished, player set spawn, wake up, can sleep, hotbar slot switch, and item stacked on other.",
    "contract": "docs/api/mods-reference.md",
-   "fixture": "",
+   "fixture": "fixtures/ports/server-player-items",
    "test": {
     "state": "missing",
     "refs": []
@@ -1747,48 +1747,6 @@
      "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx"
     ]
    }
-  },
- {
-  "id": "server-player-items",
-  "group": "server",
-  "family": "Player item and sleep workflows",
-  "java": [
-   "NeoForge player item events",
-   "Fabric player item callbacks"
-  ],
-  "symbols": [
-   "server-player-items.anvil-update",
-   "server-player-items.anvil-craft",
-   "server-player-items.grindstone",
-   "server-player-items.enchant-item",
-   "server-player-items.villager-trade",
-   "server-player-items.item-fished",
-   "server-player-items.set-spawn",
-   "server-player-items.wake-up",
-   "server-player-items.can-sleep",
-   "server-player-items.hotbar-slot-switch",
-   "server-player-items.item-stacked-on-other"
-  ],
-  "side": "server",
-  "phase": "intercept / modify",
-  "powers": [
-   "observe",
-   "modify",
-   "cancel"
-  ],
-  "gates": [
-   "server-player-items"
-  ],
-  "api_floor": 90,
-  "status": "partial",
-  "limitations": "The catalog entry is reserved; no server-player-items WIT interface, SDK export binding, capability-gated runtime dispatch, or behavioural tests are wired.",
-  "residual": "No server-player-items interface, SDK binding, host runtime, registry, or behavioural tests exist. The client station UI does not expose server event call sites; no server-side anvil, grindstone, enchant, villager trade, fishing, spawn, sleep, hotbar-switch, or item-stacked event source was found in horizon-world or horizon-client. Remains partial until all symbols have tested dispatch and the available engine sources are wired.",
-  "contract": "docs/api/mods-reference.md",
-  "fixture": "fixtures/ports/server-player-items",
-  "test": {
-   "state": "missing",
-   "refs": []
   }
- }
  ]
 }
