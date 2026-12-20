@@ -218,9 +218,13 @@ pub enum Capability {
     ClientRenderStages,
     /// Optional client presentation and movement callbacks (API 91).
     ClientRenderEvents,
+    /// API 98: optional client player-state callbacks (heart type, game type,
+    /// pause, resources, recipes, debug flags, camera, effect tooltips,
+    /// spectator shaders, toasts and music).
+    ClientPlayerState,
 }
 impl Capability {
-    pub const ALL: [Capability; 50] = [
+    pub const ALL: [Capability; 51] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -271,6 +275,7 @@ impl Capability {
         Capability::Screens,
         Capability::ClientRenderStages,
         Capability::ClientRenderEvents,
+        Capability::ClientPlayerState,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -366,6 +371,7 @@ impl Capability {
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
             Capability::ClientRenderEvents => "client-render-events",
+            Capability::ClientPlayerState => "client-player-state",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -415,6 +421,7 @@ impl Capability {
                 | Capability::Screens
                 | Capability::ClientRenderStages
                 | Capability::ClientRenderEvents
+                | Capability::ClientPlayerState
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -511,6 +518,9 @@ impl Capability {
             }
             Capability::ClientRenderEvents => {
                 "change movement, camera and music, hide models and name tags, and block screenshots, toasts and sounds"
+            }
+            Capability::ClientPlayerState => {
+                "hear and adjust your client player state: hearts, game mode, pause, resources, recipes, debug flags, camera distance, effect tooltips, spectator shaders, toasts and music"
             }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
@@ -659,6 +669,7 @@ impl fmt::Display for Capability {
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
             Capability::ClientRenderEvents => "client-render-events",
+            Capability::ClientPlayerState => "client-player-state",
         };
         f.write_str(name)
     }
@@ -1352,6 +1363,31 @@ side = "client"
         assert!(
             e.contains("capability world-read is for client mods"),
             "{e}"
+        );
+    }
+
+    #[test]
+    fn client_player_state_is_an_experimental_client_capability() {
+        let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\n";
+        let text = format!("{base}capabilities = [\"client-player-state\"]\n");
+        assert!(
+            Manifest::parse(&text)
+                .unwrap_err()
+                .contains("experimental = [\"client-player-state\"]")
+        );
+        let m =
+            Manifest::parse(&format!("{text}experimental = [\"client-player-state\"]\n")).unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/client-player-state@0.1.0"),
+            Ok(Some(Capability::ClientPlayerState))
+        );
+        assert!(m.capabilities.contains(&Capability::ClientPlayerState));
+        let server = format!("{text}experimental = [\"client-player-state\"]\nside = \"server\"\n")
+            .replace("0.1", "0.3");
+        assert!(
+            Manifest::parse(&server)
+                .unwrap_err()
+                .contains("capability client-player-state is for client mods")
         );
     }
 

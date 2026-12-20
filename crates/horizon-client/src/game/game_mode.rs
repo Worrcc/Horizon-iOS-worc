@@ -12,6 +12,14 @@ pub(super) fn mode_id_of(mode: GameMode) -> i32 {
         GameMode::Spectator => 3,
     }
 }
+pub(super) fn mode_name(mode: GameMode) -> &'static str {
+    match mode {
+        GameMode::Survival => "survival",
+        GameMode::Creative => "creative",
+        GameMode::Adventure => "adventure",
+        GameMode::Spectator => "spectator",
+    }
+}
 pub(super) fn mode_from_id(id: i32) -> GameMode {
     match id {
         1 => GameMode::Creative,
@@ -46,6 +54,15 @@ impl Game<'_> {
     pub(super) fn set_mode(&mut self, mode: GameMode) {
         let was_spectator = self.spectator();
         let changed = mode != self.mode;
+        #[cfg(feature = "mods")]
+        if changed
+            && self
+                .mods
+                .mods
+                .game_type_change(mode_name(self.mode), mode_name(mode))
+        {
+            return;
+        }
         // MultiPlayerGameMode.setLocalMode: the mode it leaves.
         if changed {
             self.previous_mode = Some(self.mode);

@@ -418,6 +418,8 @@ impl Game<'_> {
             && let Some(types) = self.recipe_tables.received.take()
         {
             self.native_recipes_received(&types);
+            #[cfg(feature = "mods")]
+            self.mods.mods.recipes_received(&types);
         }
     }
     /// `OnDatapackSyncEvent.sendRecipes`: the recipe types the native mods

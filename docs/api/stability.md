@@ -42,8 +42,9 @@ Level 88 adds [living combat events](../mods.md#api-level-88-living-entity-comba
 Level 89 adds [server world events](../mods.md#api-level-89-server-world-events).
 Level 90 adds optional `server-player-items` callbacks for item workflows, respawn points and sleep.
 Level 91 adds the optional [`client-render-events`](mods-reference.md#client-render-events) export for client rendering, camera, input, screenshots, toasts, sound and music.
-A mod needs the highest level among its imported functions and its `server-player-items` and
-`client-render-events` callbacks. The registry counts these exports even when the component adds no imports.
+Level 98 adds the optional [`client-player-state`](mods-reference.md#client-player-state) export for client player hearts, game type and pause changes, resource reload completion, recipes received, debug flags, detached camera distance, effect tooltips, spectator shaders, toasts and music selection.
+A mod needs the highest level among its imported functions and its `server-player-items`,
+`client-render-events` and `client-player-state` callbacks. The registry counts these exports even when the component adds no imports.
 The level is read from the file,
 never declared:
 

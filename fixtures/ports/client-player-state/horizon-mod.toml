@@ -1,0 +1,6 @@
+id = "client_player_state98"
+name = "Client player state 98"
+version = "0.1.0"
+api = "0.1"
+capabilities = ["chat", "client-player-state"]
+experimental = ["client-player-state"]

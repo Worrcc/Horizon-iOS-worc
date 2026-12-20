@@ -275,6 +275,32 @@ impl Game<'_> {
             },
             false,
         );
+        let adjusted_distance = (!kind.is_first_person()).then(|| {
+            let (scale, distance) = entity
+                .living
+                .as_ref()
+                .map_or((1.0f32, 4.0f32), |l| (l.scale, l.camera_distance as f32));
+            let (mount_scale, mount_distance) = entity.mount.unwrap_or((scale, distance as f64));
+            let vanilla = horizon_client::camera::java_max(
+                scale * distance,
+                mount_scale * mount_distance as f32,
+            );
+            let mut distance = vanilla;
+            self.native_camera_distance(partial, kind.is_mirrored(), &entity, &mut distance);
+            #[cfg(feature = "mods")]
+            {
+                distance = self.mods.mods.detached_camera_distance(
+                    partial,
+                    kind.is_mirrored(),
+                    f64::from(distance),
+                ) as f32;
+            }
+            if distance.is_finite() && (0.0..=1024.0).contains(&distance) {
+                distance
+            } else {
+                vanilla
+            }
+        });
         let mut rays = VisualRays {
             scene: SceneCollisions {
                 world: &self.world,
@@ -288,11 +314,7 @@ impl Game<'_> {
             &entity,
             partial,
             kind,
-            |distance| {
-                let mut distance = distance;
-                self.native_camera_distance(partial, kind.is_mirrored(), &entity, &mut distance);
-                distance
-            },
+            |vanilla| adjusted_distance.unwrap_or(vanilla),
             |from, to| {
                 let hit = clip_world(
                     &mut rays,

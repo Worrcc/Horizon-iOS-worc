@@ -23,6 +23,7 @@ mod entity_ai_host;
 mod http_host;
 mod hud_host;
 mod lifecycle_host;
+mod player_state_host;
 mod registry_edit_host;
 mod render_events_host;
 mod render_stages_host;
@@ -1264,6 +1265,8 @@ struct Running {
     /// API 85: the mod's `client-render-stages-events.frame` export.
     render_stages: render_stages_host::RenderStageCallbacks,
     render_events: Option<render_events_host::RenderEventsHost>,
+    /// API 98: the mod's optional `client-player-state` export.
+    player_state: Option<player_state_host::PlayerStateHost>,
     /// API 57: the mod's `http-events.response` export.
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
@@ -2459,6 +2462,14 @@ impl Mods {
         } else {
             None
         };
+        let player_state = if !server
+            && m.capabilities
+                .contains(&crate::Capability::ClientPlayerState)
+        {
+            player_state_host::PlayerStateHost::new(&mut store, &instance).ok()
+        } else {
+            None
+        };
         let render_stages = if !server
             && m.capabilities
                 .contains(&crate::Capability::ClientRenderStages)
@@ -2563,6 +2574,7 @@ impl Mods {
             hud,
             render_stages,
             render_events,
+            player_state,
             http,
             tooltip,
             lifecycle,

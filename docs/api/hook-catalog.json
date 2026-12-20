@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 91,
+ "reviewed_api_level": 98,
  "rows": [
   {
    "id": "client-player-state",
@@ -37,14 +37,20 @@
     "client-player-state"
    ],
    "api_floor": 98,
-   "status": "partial",
-   "limitations": "No API symbols or behavioral tests are implemented yet. Existing client-render-events covers toast and music selection only.",
-   "residual": "Missing the additive WIT/SDK binding, capability-gated host and registry wiring, and engine dispatch call sites for all listed client player state events.",
+   "status": "supported",
+   "limitations": "Experimental client export. All 11 callbacks are dispatched in load order with bounded, validated modifications: heart types, game type changes, pause changes, resource load completion, recipes received, debug overlay flags, detached camera distance, effect tooltip lines, spectator shaders, toasts and music selection. A trap discards that call's outputs and stops only the failing mod. No raw engine pointers, files or network handles cross.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md#client-player-state",
    "fixture": "fixtures/ports/client-player-state",
    "test": {
-    "state": "unverified",
-    "refs": []
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/client_player_state98.rs::player_state_events_modify_and_veto_in_load_order",
+     "crates/horizon-mods/tests/client_player_state98.rs::trap_discards_output_and_keeps_original_distance",
+     "crates/horizon-mods/tests/client_player_state98.rs::denied_and_legacy_guests_load_without_callbacks",
+     "crates/horizon-mods/src/api_level.rs::api98_client_player_state_has_an_additive_level",
+     "crates/horizon-mods/src/manifest.rs::client_player_state_is_an_experimental_client_capability"
+    ]
    }
   },
   {

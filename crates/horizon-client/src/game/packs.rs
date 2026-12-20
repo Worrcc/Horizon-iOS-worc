@@ -492,6 +492,7 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         {
             self.observe_mods(horizon_mods::Mods::resources_reloaded);
+            self.mods.mods.resource_load_finished();
         }
         Ok(())
     }

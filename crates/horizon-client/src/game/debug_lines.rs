@@ -38,16 +38,24 @@ pub(super) struct ServerDebug {
 
 impl Game<'_> {
     /// Every enabled entry's lines, by identifier.
-    pub(super) fn debug_entry_lines(&self, d: &mut Displayer, framebuffer: [i32; 2]) {
+    pub(super) fn debug_entry_lines(&mut self, d: &mut Displayer, framebuffer: [i32; 2]) {
         let reduced = self.reduced_debug_info();
-        let mut paths: Vec<&str> = ENTRIES
+        let mut paths: Vec<String> = ENTRIES
             .iter()
-            .map(|e| e.path)
+            .map(|e| e.path.to_owned())
             .filter(|path| self.debug_entries.enabled(path, self.debug, reduced))
             .collect();
         paths.sort_unstable();
-        let server = self.server_debug(paths.iter().any(|p| SERVER_ENTRIES.contains(p)));
-        for path in paths {
+        #[cfg(feature = "mods")]
+        {
+            paths = self.mods.mods.debug_subscription_flags(&paths);
+            paths.retain(|p| ENTRIES.iter().any(|e| e.path == p));
+            paths.sort_unstable();
+            paths.dedup();
+        }
+        let server = self.server_debug(paths.iter().any(|p| SERVER_ENTRIES.contains(&p.as_str())));
+        for path in &paths {
+            let path = path.as_str();
             match path {
                 "biome" => self.debug_biome_line(d),
                 "chunk_render_stats" => self.debug_chunk_render_line(d),

@@ -638,6 +638,51 @@ world render-events-host {
     export client-render-events;
 }
 
+/// API level 98, experimental. Optional client player-state callbacks for mods
+/// declaring `client-player-state` in both `capabilities` and `experimental`.
+/// Implement `client_player_state::Guest` and use `client_player_state::export!(MyHooks)`
+/// alongside `export_mod!`. Modifiers compose in load order; invalid replacements
+/// are discarded. A trap discards the failing call's outputs and stops that mod.
+/// No raw engine pointers, files or network handles cross.
+interface client-player-state {
+    /// Replace the local player's heart type: `normal`, `poisoned`, `withered`
+    /// or `frozen`. Any other value keeps the current type.
+    heart-type: func(kind: string, hardcore: bool) -> string;
+    /// Before the local player's game type changes between `survival`,
+    /// `creative`, `adventure` and `spectator`. True vetoes the change.
+    game-type-change: func(previous: string, current: string) -> bool;
+    /// Before the local game pauses or unpauses. True vetoes the change.
+    pause-change: func(paused: bool) -> bool;
+    /// After a client resource pack reload has been applied.
+    resource-load-finished: func();
+    /// After the server's recipe types reach this client.
+    recipes-received: func(recipe-types: list<string>);
+    /// Replace the active debug overlay flags with known entry names,
+    /// deduplicated; at most 64 names of 64 `[a-z0-9_]` characters.
+    debug-subscription-flags: func(names: list<string>) -> list<string>;
+    /// Replace the detached camera's maximum distance before collision rays;
+    /// finite values from 0 to 1024 blocks are accepted.
+    detached-camera-distance: func(partial: f32, mirrored: bool, distance: f64) -> f64;
+    /// Extra tooltip lines for a status effect with its amplifier: at most 16
+    /// lines, each at most 256 characters without control characters.
+    effect-tooltips: func(effect: string, amplifier: u32, lines: list<string>) -> list<string>;
+    /// Select the spectator screen shader for a spectated entity kind. None
+    /// keeps the current shader, an empty string clears it and a loaded
+    /// namespaced post-effect ID replaces it.
+    spectator-shaders: func(kind: string) -> option<string>;
+    /// Before a new client toast enters the queue. True vetoes it.
+    toast: func(kind: string, id: string) -> bool;
+    /// Select situational music. None keeps the current choice, an empty
+    /// string silences it and a loaded namespaced sound event ID replaces it.
+    music-select: func(event: string) -> option<string>;
+}
+
+/// Optional client player-state exports, separate from the original client world.
+world player-state-host {
+    export client-player-state;
+}
+
+
 /// Capability `hud`: one panel of text lines per mod, drawn by the game
 /// every frame until the mod changes or clears it (no call per frame).
 interface hud {

@@ -2800,6 +2800,23 @@ impl Game<'_> {
                     .map(|line| (Text::literal(line), u32::MAX)),
             );
         }
+        // API 98: extra effect tooltip lines from client player-state mods.
+        #[cfg(feature = "mods")]
+        if self.mods.mods.wants_player_state()
+            && let Some(potion) = stack.potion().and_then(horizon_client::brewing::potion)
+        {
+            for &(effect, _, amplifier) in potion.effects {
+                let extra = self
+                    .mods
+                    .mods
+                    .effect_tooltips(effect, amplifier.max(0) as u32, &[]);
+                lines.extend(
+                    extra
+                        .into_iter()
+                        .map(|line| (Text::literal(line), u32::MAX)),
+                );
+            }
+        }
         // The component's height does not depend on where it is drawn, so a
         // probe at the origin gives the box its extra height.
         let probe = horizon_client::bundle::tooltip_layout(self.items(), stack, 0.0, 0.0, 96.0);
