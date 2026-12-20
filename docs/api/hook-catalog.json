@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 90,
+ "reviewed_api_level": 91,
  "rows": [
   {
    "id": "server-player-items",
@@ -306,6 +306,59 @@
      "crates/horizon-mods/tests/fixture_client.rs::tooltip_known_unknown_and_unicode_bounds",
      "crates/horizon-mods/tests/fixture_client.rs::no_tooltip_export_is_optional",
      "crates/horizon-mods/tests/fixture_client.rs::malformed_tooltip_return_pointer_is_bounded"
+    ]
+   }
+  },
+  {
+   "id": "client-render-events",
+   "group": "client",
+   "family": "Client rendering, camera, input and presentation events",
+   "java": [
+    "NeoForge RenderLiving/RenderPlayer/RenderHand/RenderNameTag pre and post, ComputeFovModifier, CalculatePlayerTurn, MovementInputUpdate, ScreenshotEvent, ToastAdd, PlaySound and SelectMusic",
+    "Fabric client rendering, camera, input, screenshot, toast and audio callbacks"
+   ],
+   "symbols": [
+    "client-render-events.living-pre",
+    "client-render-events.living-post",
+    "client-render-events.player-pre",
+    "client-render-events.player-post",
+    "client-render-events.hand-pre",
+    "client-render-events.hand-post",
+    "client-render-events.name-tag-pre",
+    "client-render-events.name-tag-post",
+    "client-render-events.fov-modifier",
+    "client-render-events.camera-turn",
+    "client-render-events.movement-input",
+    "client-render-events.screenshot",
+    "client-render-events.toast",
+    "client-render-events.sound-play",
+    "client-render-events.music-select"
+   ],
+   "side": "client",
+   "phase": "pre / post / select / intercept",
+   "powers": [
+    "observe",
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "client-render-events"
+   ],
+   "api_floor": 91,
+   "status": "supported",
+   "limitations": "World model submissions, first-person hands and visible tags only. Player models use their own pair. Veto skips the matching post. Screenshot covers the player shortcut. Sound veto precedes mixer start and music selection uses loaded event IDs. No pixels, paths, engine handles or custom drawing.",
+   "residual": "",
+   "contract": "docs/api/mods-reference.md#client-render-events",
+   "fixture": "fixtures/ports/client-render-events",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/client_render_events91.rs::render_pairs_report_subjects_and_pre_can_veto",
+     "crates/horizon-mods/tests/client_render_events91.rs::camera_and_input_accept_only_valid_replacements",
+     "crates/horizon-mods/tests/client_render_events91.rs::screenshot_toast_sound_and_music_decisions",
+     "crates/horizon-mods/tests/client_render_events91.rs::trap_discards_chat_and_keeps_original_factor",
+     "crates/horizon-mods/tests/client_render_events91.rs::denied_and_legacy_guests_load_without_callbacks",
+     "crates/horizon-client-render/src/sound_engine.rs::intercepted_sounds_start_and_notify_only_when_allowed"
     ]
    }
   },

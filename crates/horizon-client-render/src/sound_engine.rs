@@ -873,6 +873,13 @@ struct Handle {
     streaming: bool,
     stopped: bool,
 }
+struct PendingStart {
+    id: InstanceId,
+    handle: u64,
+    sound: Sound,
+    looping: bool,
+    notification: Option<Notification>,
+}
 pub struct SoundEngine {
     pub registry: SoundRegistry,
     /// `loaded`: the library opened.
@@ -904,6 +911,9 @@ pub struct SoundEngine {
     /// listener: 0 as vanilla, `HEARD_RESERVE` with the `uiSoundReserve` extra.
     pub listener_reserve: usize,
     pub notifications: Vec<Notification>,
+    /// Hold mixer starts until the game can consult its client mods.
+    pub intercept_starts: bool,
+    pending_starts: Vec<PendingStart>,
 }
 fn handle_channel(h: &Handle) -> Option<ChannelId> {
     h.channel
@@ -932,6 +942,8 @@ impl SoundEngine {
             listening: false,
             listener_reserve: 0,
             notifications: Vec::new(),
+            intercept_starts: false,
+            pending_starts: Vec::new(),
         }
     }
     /// Hand an instance to the engine. A retained instance stays until
@@ -1083,6 +1095,7 @@ impl SoundEngine {
             self.release_handle(h, backend);
         }
         self.handles.clear();
+        self.pending_starts.clear();
         self.queued.clear();
         self.ticking.clear();
         self.instance_by_source.clear();
@@ -1276,7 +1289,21 @@ impl SoundEngine {
         backend.set_looping(channel, looping && !streaming);
         backend.set_position(channel, position);
         backend.set_relative(channel, relative);
-        backend.start(channel, &sound, looping);
+        if self.intercept_starts {
+            self.pending_starts.push(PendingStart {
+                id,
+                handle,
+                sound,
+                looping,
+                notification: if self.listening {
+                    self.notifications.pop()
+                } else {
+                    None
+                },
+            });
+        } else {
+            backend.start(channel, &sound, looping);
+        }
         if tickable {
             self.ticking.push(id);
         }
@@ -1284,6 +1311,38 @@ impl SoundEngine {
             PlayResult::StartedSilently
         } else {
             PlayResult::Started
+        }
+    }
+    /// Called on the game thread, outside the mixer lock. The channel limits
+    /// bound pending starts, including delayed sounds and automatic replays.
+    pub fn flush_starts(
+        &mut self,
+        backend: &mut impl Backend,
+        mut veto: impl FnMut(&str, f32, f32) -> bool,
+    ) {
+        for start in std::mem::take(&mut self.pending_starts) {
+            let Some(channel) = self.handles.get(&start.handle).and_then(handle_channel) else {
+                continue;
+            };
+            let id = start.id;
+            let instance = &self.instances[&id];
+            if backend.stopped(channel)
+                || veto(&instance.identifier, instance.volume, instance.pitch)
+            {
+                self.release_handle(start.handle, backend);
+                if self.channel_of(id) == Some(start.handle) {
+                    self.instance_to_channel.retain(|(i, _)| *i != id);
+                    self.instance_by_source.retain(|(_, i)| *i != id);
+                    self.delete_time.remove(&id);
+                    self.ticking.retain(|i| *i != id);
+                    self.collect(id);
+                }
+                continue;
+            }
+            if let Some(notification) = start.notification {
+                self.notifications.push(notification);
+            }
+            backend.start(channel, &start.sound, start.looping);
         }
     }
     /// `queueTickingSound`.
@@ -1595,6 +1654,35 @@ pub mod test_backend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn intercepted_sounds_start_and_notify_only_when_allowed() {
+        let mut registry = SoundRegistry::default();
+        registry.add_file(
+            "example",
+            br#"{"click":{"sounds":["ui/click"]}}"#,
+            &|_, _| true,
+        );
+        let mut engine = SoundEngine::new(registry);
+        engine.intercept_starts = true;
+        engine.listening = true;
+        let mut backend = test_backend::Null::default();
+        let click = || SoundInstance::for_ui("example:click", 1.0, 0.25, LegacyRandom::new(0));
+        let (first, _) = engine.play_new(click(), false, &mut backend);
+        let (second, _) = engine.play_new(click(), false, &mut backend);
+        assert!(engine.notifications.is_empty());
+        let mut calls = 0;
+        engine.flush_starts(&mut backend, |event, _, _| {
+            assert_eq!(event, "example:click");
+            calls += 1;
+            calls == 1
+        });
+        assert_eq!(calls, 2);
+        assert!(engine.instance(first).is_none());
+        assert!(engine.is_active(second));
+        assert_eq!(engine.notifications.len(), 1);
+        assert_eq!(backend.stopped.len(), 1);
+    }
 
     #[test]
     fn native_owned_loop_applies_updates_and_stops_through_the_ordinary_engine() {

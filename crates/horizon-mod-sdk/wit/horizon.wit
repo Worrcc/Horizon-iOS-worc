@@ -588,6 +588,56 @@ world render-stages-host {
     export client-render-stages-events;
 }
 
+/// API level 91, experimental. Optional client callbacks for mods declaring
+/// `client-render-events` in both `capabilities` and `experimental`. Implement
+/// `client_render_events::Guest` and use `client_render_events::export!(MyHooks)`
+/// alongside `export_mod!`. Return
+/// true to veto a pre event, screenshot, toast or sound. A veto ends dispatch
+/// and skips the matching post. Modifiers compose in load order. A trap
+/// discards the failing call's outputs and stops that mod. Numeric entity IDs
+/// are local to the current world. No renderer, file or audio handles cross.
+interface client-render-events {
+    /// Before submitting a visible mob model, with its entity type ID.
+    living-pre: func(entity: u32, kind: string) -> bool;
+    /// After submitting that model and its layers, before final occlusion.
+    living-post: func(entity: u32, kind: string);
+    /// Before submitting a player model, including the local player's model.
+    player-pre: func(entity: u32, local: bool) -> bool;
+    /// After submitting that player's model and layers.
+    player-post: func(entity: u32, local: bool);
+    /// Before a first-person hand. An empty item ID means an empty arm.
+    hand-pre: func(offhand: bool, item: string) -> bool;
+    /// After the arm, map or held item has been submitted.
+    hand-post: func(offhand: bool, item: string);
+    /// Before drawing an entity's visible name tag, including its score.
+    name-tag-pre: func(entity: u32) -> bool;
+    /// After all passes of that name tag.
+    name-tag-post: func(entity: u32);
+    /// Replace the player's FOV factor before smoothing. Accepts 0.01 through 10.
+    fov-modifier: func(factor: f32) -> f32;
+    /// Replace horizontal and vertical turn deltas before player rotation.
+    /// Each must be finite and at most 2400 in magnitude.
+    camera-turn: func(x: f64, y: f64) -> tuple<f64, f64>;
+    /// Replace local input before movement and packet construction. Both axes
+    /// must be finite and in [-1, 1]. Invalid replacements leave input alone.
+    movement-input: func(forward: f32, strafe: f32, jump: bool, sneak: bool) -> tuple<f32, f32, bool, bool>;
+    /// Before the player's screenshot shortcut queues a capture. No pixels or paths.
+    screenshot: func() -> bool;
+    /// Before a new toast enters the queue.
+    toast: func(kind: string, id: string) -> bool;
+    /// Veto a resolved sound before mixer start, with its volume and pitch.
+    /// While subscribed, starts wait for the next sound tick or frame.
+    sound-play: func(event: string, volume: f32, pitch: f32) -> bool;
+    /// Select situational music. None keeps the current choice, an empty
+    /// string silences it and a loaded namespaced sound event ID replaces it.
+    music-select: func(event: string) -> option<string>;
+}
+
+/// Optional client presentation exports, separate from the original client world.
+world render-events-host {
+    export client-render-events;
+}
+
 /// Capability `hud`: one panel of text lines per mod, drawn by the game
 /// every frame until the mod changes or clears it (no call per frame).
 interface hud {

@@ -14991,18 +14991,26 @@ impl Game<'_> {
             };
             // The main hand on its arm, the off hand on the other one.
             let left = self.settings.main_hand_left != (hand == Hand::Off);
+            // Only the visible main arm is submitted without an item.
+            if item.is_none() && (hand == Hand::Off || self.own_invisible()) {
+                continue;
+            }
+            #[cfg(feature = "mods")]
+            if self
+                .mods
+                .mods
+                .hand_pre(hand == Hand::Off, item.as_ref().map_or("", |s| &s.item))
+            {
+                continue;
+            }
             let Some(stack) = item else {
-                // renderArmWithItem: only the main hand's empty arm shows,
-                // on the main arm (the left one with the main hand set to
-                // left), and not while the player is invisible.
-                if hand == Hand::Off || self.own_invisible() {
-                    continue;
-                }
                 // renderPlayerArm
                 let m = to_world
                     * horizon_client::first_person::player_arm_pose(left, inverse_height, attack);
                 runs.push((out.len() as u32, 0));
                 self.first_person_arm(left, m, packed, &mut out);
+                #[cfg(feature = "mods")]
+                self.mods.mods.hand_post(false, "");
                 continue;
             };
             let item_id = self.rendered_item_id(&stack.item);
@@ -15035,6 +15043,8 @@ impl Game<'_> {
                         &mut out,
                     ),
                 }
+                #[cfg(feature = "mods")]
+                self.mods.mods.hand_post(hand == Hand::Off, &stack.item);
                 continue;
             }
             let mut owner = self.player_owner(Some(&stack));
@@ -15146,6 +15156,8 @@ impl Game<'_> {
                 block_entity_render::vertex_light(light),
                 &mut out,
             );
+            #[cfg(feature = "mods")]
+            self.mods.mods.hand_post(hand == Hand::Off, &stack.item);
         }
         // The hand has its own submit storage, which never uses improved
         // transparency (`LevelRenderer` alone calls `setUseImprovedTransparency`):

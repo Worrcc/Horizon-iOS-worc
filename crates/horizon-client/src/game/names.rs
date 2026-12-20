@@ -242,6 +242,7 @@ impl Game<'_> {
                         m.position.z.floor() as i32,
                     );
                     tags.push(NameTag {
+                        id: m.id,
                         at: p,
                         lines: vec![(text, 0.0)],
                         light: l,
@@ -297,6 +298,7 @@ impl Game<'_> {
                 Marks::default()
             };
             tags.push(NameTag {
+                id: m.id,
                 at: p,
                 lines,
                 light: l,
@@ -379,6 +381,7 @@ impl Game<'_> {
                 at.z.floor() as i32,
             );
             tags.push(NameTag {
+                id: a.id,
                 at: glam::DVec3::new(at.x, at.y + height + 0.5, at.z),
                 lines,
                 light: l,
@@ -430,6 +433,7 @@ impl Game<'_> {
                 // 0.3 toward its facing and -0.25 vertically.
                 let step = frame.step();
                 tags.push(NameTag {
+                    id: frame.id,
                     at: center
                         + glam::DVec3::new(
                             f64::from(step[0] as f32 * 0.3),
@@ -467,6 +471,10 @@ impl Game<'_> {
         const FADED: u32 = 0x7F;
         let mut patches = Vec::new();
         for tag in self.name_tags(camera, alpha) {
+            #[cfg(feature = "mods")]
+            if self.mods.mods.name_tag_pre(tag.id) {
+                continue;
+            }
             let o = tag.at - camera;
             // `gbuffers_entities` draws name tag text (2.3); a sneaking player's faded tag, on its
             // background, blends.
@@ -484,6 +492,8 @@ impl Game<'_> {
                     out,
                     tag.marks,
                 ));
+                #[cfg(feature = "mods")]
+                self.mods.mods.name_tag_post(tag.id);
                 continue;
             }
             // LightCoordsUtil.lightCoordsWithEmission(lightCoords, 2).
@@ -513,6 +523,8 @@ impl Game<'_> {
                 see_through,
                 tag.marks,
             ));
+            #[cfg(feature = "mods")]
+            self.mods.mods.name_tag_post(tag.id);
         }
         self.map_patches.extend(patches);
     }
@@ -728,6 +740,8 @@ pub(super) fn name_tag_at(m: &Mob, alpha: f64) -> glam::DVec3 {
 /// A name tag: where it hangs, its lines (text, lift), the packed light at
 /// the entity and whether it is discrete.
 struct NameTag {
+    #[cfg_attr(not(feature = "mods"), allow(dead_code))]
+    id: u32,
     at: glam::DVec3,
     lines: Vec<(Text, f64)>,
     light: u8,

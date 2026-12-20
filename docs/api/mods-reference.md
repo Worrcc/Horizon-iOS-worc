@@ -56,6 +56,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `wearables` | [`wearables`](#wearables) | register extra equipment slots and move your items into and out of them |
 | `screens` | [`screens`](#screens) | see the buttons and widgets of your open game screen, press them or close it |
 | `client-render-stages` | [`client-render-stages`](#client-render-stages) | draw in your game's world and camera render passes at engine stages |
+| `client-render-events` | [`client-render-events`](#client-render-events) | change movement, camera and music, hide models and name tags, and block screenshots, toasts and sounds |
 
 ## World `hud-host`
 
@@ -70,6 +71,13 @@ The game's client render-stage imports and the mod's engine-stage callback.
 
 - Imports (what the game offers): `client-render-stages`
 - Exports (what the mod provides): `client-render-stages-events`
+
+## World `render-events-host`
+
+Optional client presentation exports, separate from the original client world.
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `client-render-events`
 
 ## World `http-host`
 
@@ -976,6 +984,30 @@ The same enum as `client-render-stages`'s, repeated so importing one interface n
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `frame` | `func(stage: render-stage)` | Called once per frame for each subscribed, dirty stage, before the game draws that stage's world layers and (for `camera`) camera layers: the mod refreshes them with `client-render-stages` here (a set-layer during the call makes the stage dirty again for the next frame). At most one call per mod and stage per frame, within the frame hook's own work limit; a trap or a work overrun lets the frame draw without this mod and stops it (its layers go with it). A mod whose `init` failed hears nothing. |
+
+## `client-render-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 91, experimental. Optional client callbacks for mods declaring `client-render-events` in both `capabilities` and `experimental`. Implement `client_render_events::Guest` and use `client_render_events::export!(MyHooks)` alongside `export_mod!`. Return true to veto a pre event, screenshot, toast or sound. A veto ends dispatch and skips the matching post. Modifiers compose in load order. A trap discards the failing call's outputs and stops that mod. Numeric entity IDs are local to the current world. No renderer, file or audio handles cross.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `living-pre` | `func(entity: u32, kind: string) -> bool` | Before submitting a visible mob model, with its entity type ID. |
+| `living-post` | `func(entity: u32, kind: string)` | After submitting that model and its layers, before final occlusion. |
+| `player-pre` | `func(entity: u32, local: bool) -> bool` | Before submitting a player model, including the local player's model. |
+| `player-post` | `func(entity: u32, local: bool)` | After submitting that player's model and layers. |
+| `hand-pre` | `func(offhand: bool, item: string) -> bool` | Before a first-person hand. An empty item ID means an empty arm. |
+| `hand-post` | `func(offhand: bool, item: string)` | After the arm, map or held item has been submitted. |
+| `name-tag-pre` | `func(entity: u32) -> bool` | Before drawing an entity's visible name tag, including its score. |
+| `name-tag-post` | `func(entity: u32)` | After all passes of that name tag. |
+| `fov-modifier` | `func(factor: f32) -> f32` | Replace the player's FOV factor before smoothing. Accepts 0.01 through 10. |
+| `camera-turn` | `func(x: f64, y: f64) -> tuple<f64, f64>` | Replace horizontal and vertical turn deltas before player rotation. Each must be finite and at most 2400 in magnitude. |
+| `movement-input` | `func(forward: f32, strafe: f32, jump: bool, sneak: bool) -> tuple<f32, f32, bool, bool>` | Replace local input before movement and packet construction. Both axes must be finite and in [-1, 1]. Invalid replacements leave input alone. |
+| `screenshot` | `func() -> bool` | Before the player's screenshot shortcut queues a capture. No pixels or paths. |
+| `toast` | `func(kind: string, id: string) -> bool` | Before a new toast enters the queue. |
+| `sound-play` | `func(event: string, volume: f32, pitch: f32) -> bool` | Veto a resolved sound before mixer start, with its volume and pitch. While subscribed, starts wait for the next sound tick or frame. |
+| `music-select` | `func(event: string) -> option<string>` | Select situational music. None keeps the current choice, an empty string silences it and a loaded namespaced sound event ID replaces it. |
 
 ## `hud`
 

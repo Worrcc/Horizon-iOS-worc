@@ -1241,6 +1241,9 @@ impl Audio {
         }
         changed
     }
+    pub fn flush_starts(&mut self, veto: impl FnMut(&str, f32, f32) -> bool) {
+        self.engine.flush_starts(&mut self.backend, veto);
+    }
     /// `SoundManager.tick(paused)`, once per client tick.
     pub fn tick(&mut self, paused: bool, ctx: &TickContext) {
         #[cfg(feature = "audio")]
