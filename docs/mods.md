@@ -2592,3 +2592,57 @@ A boolean result of `true` cancels the action. The first veto or valid cost
 edit wins in load order. Each mod gets 256 callbacks per tick across this
 interface and the usual event work limit per call. A trap or limit violation
 stops that listener, discards its pending outputs and lets later mods run.
+
+## API level 92: server registration events
+
+Experimental server capability `server-registration-events` adds host-owned,
+validated registration-time entries behind the import-only
+`server-registration-events` interface. Add the capability and experimental
+opt-in to `horizon-mod.toml`, then call the re-exported
+`horizon_mod_sdk::server::server_registration_events` functions from `init`.
+The new SDK server world is `server-registration-events-mod`; older components
+built against `registries-edit-mod` keep instantiating because the interface
+is only imported when used. The host links a separate
+`server-registration-events-host` world, so legacy worlds never import it.
+
+| Function | Validated entry |
+|---|---|
+| `register-game-test` | id, structure resource id, max-ticks `1..=100000`, required-successes `1..=1000` at most max-ticks |
+| `register-loot-context-param` | id and context kind (`number`, `flag`, `text`, `entity`, `item`, `block`) |
+| `register-recipe-property` | id and value kind (`number`, `flag`, `text`) |
+| `register-cauldron-interaction` | id, cauldron, item and result resource ids |
+| `register-spawn-placement` | id, entity and block resource ids, heightmap (`motion-blocking`, `world-surface`, `ocean-floor`) |
+| `register-poi-type` | id, block resource id, ticket-count `0..=64`, search-radius `1..=128` |
+| `register-structure-conversion` | id, from and to resource ids |
+| `add-creative-tab-contents` | id, tab and item resource ids, position `0..=1024` |
+| `register-pack-finder` | id, pack resource id, priority `-1000..=1000`, required flag |
+| `set-default-data-component` | id, item and component resource ids, opaque value of 1..=4096 bytes without NUL |
+| `register-block-entity-block` | id, block and entity-type resource ids, ticking flag |
+| `unregister` | removes one of the mod's own entries by kind and id |
+| `clear` | removes all of the mod's entries and returns the count removed |
+
+Every entry id must be a resource id in the calling mod's own manifest-id
+namespace. Registering a kind and id the mod already owns replaces its entry
+and returns the mod's total entry count; an id owned by another mod is
+refused. Each mod gets at most 128 entries across all kinds and 64 calls per
+server tick (invalid calls included). `unregister` returns whether an own
+entry was removed; an invalid id is an error. A trap, stop, reload or failed
+start removes all of that mod's entries and discards its queued outputs;
+other mods' entries stay.
+
+The runtime exposes the combined entries through
+`Mods::server_registration_snapshot()`, sorted by kind then id. These are data
+only: no raw engine pointers, filesystem or network access are granted, and
+entries are not persisted. **Engine consumption is not wired yet**: the
+registration call sites in `horizon-world` and `horizon-client` still use
+their built-in data for game tests, loot context params, recipe properties,
+cauldron interactions, spawn placements, POI types, structure conversions,
+creative-tab contents, pack finders, default data components and
+block-entity-type blocks. The catalog row stays `partial` with that residual
+until those call sites consume the snapshot.
+
+`fixtures/ports/server-registration-events` and
+`crates/horizon-mods/tests/server_registration_events.rs` cover all eleven
+kinds, own replacement, foreign/invalid vetoes, unregister and clear, the
+64-call tick budget and next-tick recovery, trap output discard and entry
+cleanup, capability denial and a legacy server mod loading unchanged.

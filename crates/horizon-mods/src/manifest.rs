@@ -218,9 +218,14 @@ pub enum Capability {
     ClientRenderStages,
     /// Optional client presentation and movement callbacks (API 91).
     ClientRenderEvents,
+    /// API 92: registration-time entries for game tests, loot context params,
+    /// recipe properties, cauldron interactions, spawn placements, POI types,
+    /// structure conversions, creative-tab contents, pack finders, default
+    /// data components and block-entity-type blocks.
+    ServerRegistrationEvents,
 }
 impl Capability {
-    pub const ALL: [Capability; 50] = [
+    pub const ALL: [Capability; 51] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -271,6 +276,7 @@ impl Capability {
         Capability::Screens,
         Capability::ClientRenderStages,
         Capability::ClientRenderEvents,
+        Capability::ServerRegistrationEvents,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -309,6 +315,7 @@ impl Capability {
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
                 | Capability::Wearables
+                | Capability::ServerRegistrationEvents
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -366,6 +373,7 @@ impl Capability {
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
             Capability::ClientRenderEvents => "client-render-events",
+            Capability::ServerRegistrationEvents => "server-registration-events",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -415,6 +423,7 @@ impl Capability {
                 | Capability::Screens
                 | Capability::ClientRenderStages
                 | Capability::ClientRenderEvents
+                | Capability::ServerRegistrationEvents
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -511,6 +520,9 @@ impl Capability {
             }
             Capability::ClientRenderEvents => {
                 "change movement, camera and music, hide models and name tags, and block screenshots, toasts and sounds"
+            }
+            Capability::ServerRegistrationEvents => {
+                "register bounded server registration-time entries for game tests, loot context parameters, recipe properties, cauldron interactions, spawn placements, POI types, structure conversions, creative tabs, pack finders, default data components and block-entity-type blocks"
             }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
@@ -659,6 +671,7 @@ impl fmt::Display for Capability {
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
             Capability::ClientRenderEvents => "client-render-events",
+            Capability::ServerRegistrationEvents => "server-registration-events",
         };
         f.write_str(name)
     }
@@ -1455,6 +1468,42 @@ side = "client"
             Manifest::parse(&client)
                 .unwrap_err()
                 .contains("capability wearables is for server mods")
+        );
+    }
+
+    #[test]
+    fn registration_events_is_an_experimental_server_capability() {
+        let base = "id = \"registration92\"\nname = \"R\"\nversion = \"1\"\napi = \"0.3\"\nside = \"server\"\n";
+        let text = format!("{base}capabilities = [\"server-registration-events\"]\n");
+        assert!(
+            Manifest::parse(&text)
+                .unwrap_err()
+                .contains("experimental = [\"server-registration-events\"]")
+        );
+        let m = Manifest::parse(&format!(
+            "{text}experimental = [\"server-registration-events\"]\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/server-registration-events@0.1.0"),
+            Ok(Some(Capability::ServerRegistrationEvents))
+        );
+        assert!(
+            m.check_code_imports(["horizon:mods/server-registration-events@0.1.0"], &[])
+                .is_ok()
+        );
+        assert!(
+            Manifest::parse(base)
+                .unwrap()
+                .check_code_imports(["horizon:mods/server-registration-events@0.1.0"], &[])
+                .unwrap_err()
+                .contains("capability server-registration-events")
+        );
+        let client = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = [\"server-registration-events\"]\nexperimental = [\"server-registration-events\"]\n";
+        assert!(
+            Manifest::parse(client)
+                .unwrap_err()
+                .contains("capability server-registration-events is for server mods")
         );
     }
 

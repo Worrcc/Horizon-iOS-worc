@@ -110,6 +110,11 @@
 //! Level 85 adds [`client_render_stages`] (experimental capability `client-render-stages`):
 //! per-stage engine render callbacks ([`Mod::render_stage`]) and layers of world-space and
 //! camera-space shapes drawn in the world and camera passes.
+//! Level 92 adds [`server::server_registration_events`] (experimental capability
+//! `server-registration-events`): registration-time entries for game tests, loot context
+//! parameters, recipe properties, cauldron interactions, spawn placements, POI types,
+//! structure conversions, creative-tab contents, pack finders, default data components
+//! and block-entity-type blocks.
 //! Level 86 adds world-owned registrations through [`server::worldgen::register`],
 //! [`server::worldgen::unregister`] and [`server::worldgen::clear`].
 //! Level 87 adds [`wearables::synced_slots`] for synced equipment and its attribute modifiers.
@@ -1383,7 +1388,7 @@ pub mod client_render_stages {
 pub mod server {
     wit_bindgen::generate!({
         path: "wit",
-        world: "registries-edit-mod",
+        world: "server-registration-events-mod",
         pub_export_macro: true,
         export_macro_name: "__export_horizon_server_mod",
         default_bindings_module: "horizon_mod_sdk::server",
@@ -1432,7 +1437,7 @@ pub mod server {
         advancements, attachment_types, attachments, block_entities, block_watch_ext, bossbars,
         channel, energy, entity_attributes, fake_player, fluids, lookup, loot_tables, menus, net,
         registries_edit, registries_read, scoreboard, server_hooks, server_lifecycle,
-        shared_attachments, teams, text, worldgen, worldgen_events,
+        server_registration_events, shared_attachments, teams, text, worldgen, worldgen_events,
     };
     pub use lookup::TargetKind;
     pub use menus::MenuItem;

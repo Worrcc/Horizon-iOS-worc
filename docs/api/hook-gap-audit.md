@@ -1,6 +1,10 @@
-# Hook gap audit (loader events vs the 39 catalog rows)
+# Hook gap audit (loader events vs the 40 catalog rows)
 
-The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes in `event/`, `client/event/`, `network/`, `common/`) and Fabric API 0.161.0+26.2 (44 modules, 81 event/callback types). It listed class names without running the jars. The classifications follow `horizon.wit` and `hook-catalog.json` at API level 91. **Covered** means a catalog row backs the event, **approx** indicates a coarser hook and **gap** means no Horizon hook.
+The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes in `event/`, `client/event/`, `network/`, `common/`) and Fabric API 0.161.0+26.2 (44 modules, 81 event/callback types). It listed class names without running the jars. The classifications follow `horizon.wit` and `hook-catalog.json` at API level 92. **Covered** means a catalog row backs the event, **approx** indicates a coarser hook and **gap** means no Horizon hook.
+
+## API level 92 update
+
+[`server-registration-events`](../mods.md#api-level-92-server-registration-events) adds a validated host registry for game tests, loot context parameters, recipe properties, cauldron interactions, spawn placements, POI types, structure conversions, creative-tab contents, pack finders, default data components and block-entity-type blocks. Ownership, bounds, tick budgets, capability denial and trap cleanup have behavioural coverage, but the corresponding `horizon-world`/`horizon-client` registration call sites do not consume the registry yet, so the row stays **partial** and the gameplay gaps below remain.
 
 ## API level 89 update
 
@@ -21,7 +25,7 @@ EntityTickEvent (machine/block-entity ticks only), BlockDropsEvent (entity-loot/
 - Entity: EntityMobGriefing, EntityInvulnerabilityCheck, EntityTravelToDimension, ItemExpire.
 - World/blocks: BlockGrowFeature, CreateFluidSource, AlterGround, ChunkWatch, ChunkTicketLevelUpdated, VanillaGameEvent, ModifyCustomSpawners, VillageSiege, MobDespawn.
 - Player/items: EnchantmentLevel events, PotionBrew, PlayerSpawnPhantoms, ItemAttributeModifier, StatAward, PlayerDestroyItem, PermissionsChanged.
-- Registration: RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders, creative-tab contents, data-generation APIs (Fabric/Neo datagen is build-time, out of scope).
+- Registration: RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders and creative-tab contents now have a partial level-92 host registry (`server-registration-events`) but no engine consumption call sites yet; data-generation APIs (Fabric/Neo datagen is build-time, out of scope).
 - Client rendering: RenderArm, RegisterColorHandlers, RegisterItemModels/BlockModels/SpecialModelRenderer/Fluid models, RegisterRenderPipelines, RegisterTextureAtlases/SpriteSources, FrameGraphSetup, ViewportEvent, SoundEngineLoad, RegisterClientCommands, RegisterDebugRenderers, AddClientReloadListeners.
 
 ## Original estimates at API level 87

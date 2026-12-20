@@ -1,0 +1,7 @@
+id = "registration92"
+name = "Server registration events fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-registration-events"]
+experimental = ["players", "server-registration-events"]

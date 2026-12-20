@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 91,
+ "reviewed_api_level": 92,
  "rows": [
   {
    "id": "server-player-items",
@@ -1910,6 +1910,56 @@
      "crates/horizon-mods/tests/server_world_events.rs::world_event_import_requires_capability",
      "crates/horizon-mods/tests/server_world_events.rs::old_server_without_world_hooks_still_runs",
      "crates/horizon-world/src/level/tests.rs::world_event_vetoes_preserve_crops_notes_and_piston_bases"
+    ]
+   }
+  },
+  {
+   "id": "server-registration-events",
+   "group": "server",
+   "family": "Registration-time tests, loot, recipes, cauldrons, spawns, POIs, structures, tabs, packs, components and block entities",
+   "java": [
+    "NeoForge RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders",
+    "NeoForge/Fabric creative-tab contents, default data components and block-entity-type block registration"
+   ],
+   "symbols": [
+    "server-registration-events.register-game-test",
+    "server-registration-events.register-loot-context-param",
+    "server-registration-events.register-recipe-property",
+    "server-registration-events.register-cauldron-interaction",
+    "server-registration-events.register-spawn-placement",
+    "server-registration-events.register-poi-type",
+    "server-registration-events.register-structure-conversion",
+    "server-registration-events.add-creative-tab-contents",
+    "server-registration-events.register-pack-finder",
+    "server-registration-events.set-default-data-component",
+    "server-registration-events.register-block-entity-block",
+    "server-registration-events.unregister",
+    "server-registration-events.clear"
+   ],
+   "side": "server",
+   "phase": "registration / replace / remove",
+   "powers": [
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "server-registration-events"
+   ],
+   "api_floor": 92,
+   "status": "partial",
+   "limitations": "Experimental host-owned registry only; engine consumption is not wired, so entries do not yet change gameplay, datapack loading, world generation or creative tabs. Server mods only. Entries live in runtime memory and are not saved. Every id must be in the calling mod's own namespace; at most 128 entries per mod across all kinds and 64 calls per mod per tick (invalid calls included). A mod can replace or remove its own entries, not another mod's. Default data component values are opaque strings of at most 4096 bytes. No engine handles, filesystem or network access.",
+   "residual": "Engine call sites in horizon-world/horizon-client are missing for all eleven registration kinds: gameplay game-test loading, loot context parameter parsing, recipe property lookup, cauldron interaction dispatch, spawn placement lookup, POI type lookup, structure conversion selection, creative-tab contents, pack finder enumeration, default data component application and block-entity block creation. Mods::server_registration_snapshot() exposes validated entries ready to wire, but no mod-visible registration call site consumes them yet, so this row stays partial until each engine source calls the registry.",
+   "contract": "docs/mods.md#api-level-92-server-registration-events",
+   "fixture": "fixtures/ports/server-registration-events",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_registration_events.rs::registration_events_register_all_kinds_and_replace_own_entry",
+     "crates/horizon-mods/tests/server_registration_events.rs::registration_events_unregister_and_clear",
+     "crates/horizon-mods/tests/server_registration_events.rs::registration_events_tick_budget_recovers_next_tick",
+     "crates/horizon-mods/tests/server_registration_events.rs::registration_events_trap_discards_output_and_removes_entries",
+     "crates/horizon-mods/tests/server_registration_events.rs::registration_events_require_capability_and_old_mod_still_instantiates",
+     "crates/horizon-mods/src/manifest.rs::registration_events_is_an_experimental_server_capability"
     ]
    }
   }

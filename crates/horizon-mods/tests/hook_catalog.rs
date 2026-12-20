@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 91);
+    assert_eq!(c.reviewed_api_level, 92);
     assert_eq!(
-        LEVEL, 91,
+        LEVEL, 92,
         "API level moved: review the next batch's catalog scope"
     );
     let living = c.rows.iter().find(|r| r.id == "server-living").unwrap();
@@ -464,9 +464,118 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-living", 88),
         ("server-player-items", 90),
         ("client-render-events", 91),
+        ("server-registration-events", 92),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }
+}
+
+#[test]
+fn server_registration_events_is_partial_with_host_registry_tests_and_engine_residual() {
+    let c = catalog();
+    let row = c
+        .rows
+        .iter()
+        .find(|r| r.id == "server-registration-events")
+        .unwrap();
+    assert_eq!(row.api_floor, 92);
+    assert_eq!(row.status, "partial");
+    assert_eq!(row.test.state, "verified");
+    assert_eq!(row.group, "server");
+    assert_eq!(row.side, "server");
+    assert_eq!(row.gates, ["server-registration-events"]);
+    assert_eq!(
+        row.fixture.as_deref(),
+        Some("fixtures/ports/server-registration-events")
+    );
+    assert!(row.residual.contains("horizon-world/horizon-client"));
+    assert!(row.residual.contains("partial"));
+    for symbol in [
+        "server-registration-events.register-game-test",
+        "server-registration-events.register-loot-context-param",
+        "server-registration-events.register-recipe-property",
+        "server-registration-events.register-cauldron-interaction",
+        "server-registration-events.register-spawn-placement",
+        "server-registration-events.register-poi-type",
+        "server-registration-events.register-structure-conversion",
+        "server-registration-events.add-creative-tab-contents",
+        "server-registration-events.register-pack-finder",
+        "server-registration-events.set-default-data-component",
+        "server-registration-events.register-block-entity-block",
+        "server-registration-events.unregister",
+        "server-registration-events.clear",
+    ] {
+        assert!(row.symbols.iter().any(|s| s == symbol), "{symbol}");
+        assert_eq!(level_of(symbol), Some(92), "{symbol}");
+    }
+    for reference in &row.test.refs {
+        assert!(
+            reference.contains("server_registration_events.rs::")
+                || reference.contains("manifest.rs::registration_events_"),
+            "{reference}"
+        );
+    }
+    assert!(row.test.refs.iter().any(|r| r.contains(
+        "server_registration_events.rs::registration_events_trap_discards_output_and_removes_entries"
+    )));
+    assert!(row.test.refs.iter().any(|r| r.contains(
+        "server_registration_events.rs::registration_events_require_capability_and_old_mod_still_instantiates"
+    )));
+}
+
+#[test]
+fn server_registration_events_is_an_additive_world_for_legacy_components() {
+    let (all, _) = contract();
+    for symbol in [
+        "server-registration-events.register-game-test",
+        "server-registration-events.register-loot-context-param",
+        "server-registration-events.register-recipe-property",
+        "server-registration-events.register-cauldron-interaction",
+        "server-registration-events.register-spawn-placement",
+        "server-registration-events.register-poi-type",
+        "server-registration-events.register-structure-conversion",
+        "server-registration-events.add-creative-tab-contents",
+        "server-registration-events.register-pack-finder",
+        "server-registration-events.set-default-data-component",
+        "server-registration-events.register-block-entity-block",
+        "server-registration-events.unregister",
+        "server-registration-events.clear",
+    ] {
+        assert!(all.contains(symbol), "{symbol}");
+    }
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve
+        .push_dir(root().join("crates/horizon-mod-sdk/wit"))
+        .unwrap();
+    let package = &resolve.packages[pkg];
+    let has = |world: &wit_parser::World, name: &str, imports: bool| {
+        let items = if imports {
+            &world.imports
+        } else {
+            &world.exports
+        };
+        items.values().any(|item| match item {
+            WorldItem::Interface { id, .. } => {
+                resolve.interfaces[*id].name.as_deref() == Some(name)
+            }
+            _ => false,
+        })
+    };
+    for name in [
+        "horizon-mod",
+        "worldgen-mod",
+        "horizon-server-mod",
+        "registries-edit-mod",
+        "entity-ai-mod",
+        "server-player-items-mod",
+    ] {
+        let world = &resolve.worlds[package.worlds[name]];
+        assert!(!has(world, "server-registration-events", true), "{name}");
+    }
+    let world = &resolve.worlds[package.worlds["server-registration-events-mod"]];
+    assert!(has(world, "server-registration-events", true));
+    let host = &resolve.worlds[package.worlds["server-registration-events-host"]];
+    assert!(has(host, "server-registration-events", true));
 }
 
 #[test]
