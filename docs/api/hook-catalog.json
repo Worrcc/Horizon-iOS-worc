@@ -296,8 +296,8 @@
    ],
    "api_floor": 91,
    "status": "partial",
-   "limitations": "No Wasm event imports or engine bridge are implemented yet. The existing native-mod hooks do not make these events available to Wasm mods.",
-   "residual": "Missing Wasm API contract, SDK binding, capability checks, host runtime dispatch and engine call sites for every listed symbol. No behavioral tests exist; support must remain partial until each event is wired and tested.",
+   "limitations": "No capability-gated Wasm event imports or host dispatch are implemented. Existing native-mod call sites for hand rendering, FOV, movement input and toast insertion are not available to Wasm mods.",
+   "residual": "All 15 symbols still lack a Wasm contract, SDK binding, capability checks, host runtime dispatch and passing Wasm behavioral tests. Native engine call sites exist for hand-pre, fov-modifier, movement-input and toast; living/player/name-tag render pre/post, hand-post, camera-turn, screenshot, sound-play and music-select still need engine call sites as well as Wasm dispatch. Keep partial until each symbol is wired and tested.",
    "contract": "docs/api/mods-reference.md#client-render-events",
    "fixture": null,
    "test": {
