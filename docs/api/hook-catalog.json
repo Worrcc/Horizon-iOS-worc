@@ -1048,7 +1048,7 @@
    "api_floor": 88,
    "status": "partial",
    "limitations": "Additive capability `living` on the `living-mod` world; legacy server components keep instantiating. Opt-in per family via living-hooks.subscribe; at most 256 calls/mod/tick shared, bounded fuel, load order; the first cancel wins and later mods hear nothing; replaces must be finite and nonnegative. A trap, fuel or budget overrun fails open (the vanilla step proceeds), stops only that mod and discards its outputs. Air, totem, equipment, mob effects and arrows are observe-only; vanilla keeps the recovery decision.",
-   "residual": "The host runtime, SDK and registry exist and are behaviourally tested, but no engine call site dispatches these events yet: horizon-world's living paths (knockback and fall in living_hurt.rs, heal and air in the health/air tick, shield block via HurtWorld::apply_blocking, totem via death_protection, equipment, mob effects, critical/sweep in the melee path, bow nock/loose, projectile impact and mob target changes) and horizon-client's server-thread living ticks do not call the Mods::living_* dispatchers, so no callback fires in a live game.",
+   "residual": "Engine side partially wired: knockback (native_hooks.rs::living_knockback + v2, exercised by tests/test_living_knockback_hook.py), fall (landing.rs::native_living_fall), heal (hunger.rs::native_living_heal), breathe/drown (breathing.rs::native_living_breathe/drown) and equipment change (native_hooks.rs::living_equipment_change) now dispatch through the mod runtime. Still missing engine call sites for shield block (HurtWorld::apply_blocking), totem use (death_protection), mob effect add/remove, critical hit, sweep attack, arrow nock/loose, projectile impact and living target change, so those callbacks never fire in a live game; status stays partial until those sources are wired and behaviourally tested.",
    "contract": "docs/mods.md#api-level-88-living-entity-combat-events",
    "fixture": "fixtures/ports/living88",
    "test": {
@@ -1060,7 +1060,8 @@
      "crates/horizon-mods/tests/living88.rs::living_observe_trap_stops_only_that_mod_and_discards_outputs",
      "crates/horizon-mods/tests/living88.rs::living_budget_overrun_stops_mod_and_fails_open",
      "crates/horizon-mods/tests/living88.rs::missing_living_capability_is_refused_at_load",
-     "crates/horizon-mods/tests/living88.rs::legacy_component_still_instantiates_and_runs_alongside_living_events"
+     "crates/horizon-mods/tests/living88.rs::legacy_component_still_instantiates_and_runs_alongside_living_events",
+     "tests/test_living_knockback_hook.py::test_attacker_versions_cancellation_and_validation"
     ]
    }
   },
