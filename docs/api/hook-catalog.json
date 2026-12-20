@@ -3,6 +3,51 @@
  "reviewed_api_level": 91,
  "rows": [
   {
+   "id": "client-player-state",
+   "group": "client",
+   "family": "Client player state and presentation changes",
+   "java": [
+    "NeoForge client player heart type, game type and pause changes",
+    "NeoForge resource load completion and recipes received",
+    "NeoForge debug subscription flags, detached camera distance and effect tooltips",
+    "NeoForge spectator shaders, client toasts and music selection",
+    "Fabric client player state, resource reload, recipe and presentation callbacks"
+   ],
+   "symbols": [
+    "client-player-state.heart-type",
+    "client-player-state.game-type-change",
+    "client-player-state.pause-change",
+    "client-player-state.resource-load-finished",
+    "client-player-state.recipes-received",
+    "client-player-state.debug-subscription-flags",
+    "client-player-state.detached-camera-distance",
+    "client-player-state.effect-tooltips",
+    "client-player-state.spectator-shaders",
+    "client-player-state.toast",
+    "client-player-state.music-select"
+   ],
+   "side": "client",
+   "phase": "observe / modify / intercept",
+   "powers": [
+    "observe",
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "client-player-state"
+   ],
+   "api_floor": 98,
+   "status": "partial",
+   "limitations": "No API symbols or behavioral tests are implemented yet. Existing client-render-events covers toast and music selection only.",
+   "residual": "Missing the additive WIT/SDK binding, capability-gated host and registry wiring, and engine dispatch call sites for all listed client player state events.",
+   "contract": "docs/api/mods-reference.md#client-player-state",
+   "fixture": "fixtures/ports/client-player-state",
+   "test": {
+    "state": "unverified",
+    "refs": []
+   }
+  },
+  {
    "id": "server-player-items",
    "group": "server",
    "family": "Player item and sleep workflows",
