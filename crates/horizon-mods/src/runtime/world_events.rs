@@ -60,6 +60,7 @@ impl Mods {
     }
 }
 
+#[allow(clippy::derivable_impls)] // generated bindings type: cannot derive here
 impl Default for WorldEventConfig {
     fn default() -> Self {
         Self {
