@@ -2592,3 +2592,47 @@ A boolean result of `true` cancels the action. The first veto or valid cost
 edit wins in load order. Each mod gets 256 callbacks per tick across this
 interface and the usual event work limit per call. A trap or limit violation
 stops that listener, discards its pending outputs and lets later mods run.
+
+
+## API level 93: declarative client render registry
+
+Experimental client capability `client-render-registry` lets a client mod
+register declarative rendering data without engine pointers, shader source,
+filesystem paths or network access. List `client-render-registry` in both
+`capabilities` and `experimental`; a component importing it without the
+capability is refused at load, while old mods that never import it keep
+instantiating unchanged. The SDK exposes the records, enums and 13 functions in
+`horizon_mod_sdk::client_render_registry`. See the
+[contract](api/mods-reference.md#client-render-registry) and the
+[fixture](../fixtures/ports/client-render-registry/src/lib.rs).
+
+The interface covers block and item colour handlers, item/block/fluid model
+bindings, built-in special model renderer families (chest, bed, banner, shield,
+sign, decorated pot, skull, bell, conduit, trident), texture atlases, atlas
+sprite sources (directory, single, filter, unstitch and paletted permutations),
+bounded render-pipeline descriptions (built-in program family, blend mode and
+depth/cull flags), particle groups, boolean/select item model properties and
+item decorations (bar, border, badge). Registration names are local
+`[a-z0-9_.-]{1,32}` and each category holds at most 64 entries per mod.
+Targets must be the mod's own block/item/fluid resource ids; referenced models,
+textures, atlases, sprites, sprite sets and properties must be vanilla or the
+mod's own resource ids, never another mod's. Invalid calls return an error and
+change nothing (no partial registration); re-registering the same category and
+name replaces the value in place and keeps its id. `clear()` removes every
+entry this mod owns, returns the count and restarts ids at 1.
+
+The host validates and stores each mod's entries in its runtime state and
+exposes them through `Mods::client_render_registry_snapshot()`. Stopping,
+reloading or trapping a mod drops its entries, and a trap discards the call's
+outputs and stops only that mod. The catalog row is `partial` because engine
+consumers are not wired yet: tint lookup in the mesher/BlockColors, model
+selection, special renderer dispatch, atlas/sprite source loading, pipeline
+creation, particle group lookup, item model property evaluation and item
+decoration drawing still need call sites that read the snapshot.
+
+`fixtures/ports/client-render-registry`,
+`fixtures/ports/client-render-registry-legacy` and
+`crates/horizon-mods/tests/client_render_registry93.rs` cover registration of
+every category, in-place modification, invalid-call veto, clear and id restart,
+trap output discard and per-mod cleanup, capability denial and a legacy client
+mod still loading with an API floor below 93.

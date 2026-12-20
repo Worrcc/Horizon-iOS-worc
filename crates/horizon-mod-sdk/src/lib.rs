@@ -371,6 +371,17 @@ pub mod server_world_events {
     pub use horizon::mods::server_world_events::subscribe;
 }
 
+/// API 93 declarative render registrations. Available to client mods that
+/// declare `client-render-registry` in their manifest.
+pub mod client_render_registry {
+    wit_bindgen::generate!({
+        path: "wit", world: "client-render-registry-host",
+        pub_export_macro: false,
+        default_bindings_module: "horizon_mod_sdk::client_render_registry",
+    });
+    pub use horizon::mods::client_render_registry::*;
+}
+
 /// API 68 server block-tick imports and callbacks, isolated from legacy server worlds.
 pub mod server_block_ticks_api {
     wit_bindgen::generate!({

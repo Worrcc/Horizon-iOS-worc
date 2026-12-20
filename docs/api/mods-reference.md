@@ -57,6 +57,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `screens` | [`screens`](#screens) | see the buttons and widgets of your open game screen, press them or close it |
 | `client-render-stages` | [`client-render-stages`](#client-render-stages) | draw in your game's world and camera render passes at engine stages |
 | `client-render-events` | [`client-render-events`](#client-render-events) | change movement, camera and music, hide models and name tags, and block screenshots, toasts and sounds |
+| `client-render-registry` | [`client-render-registry`](#client-render-registry) | stage declarative client render registrations |
 
 ## World `hud-host`
 
@@ -410,6 +411,11 @@ The game's side of capability `game-read`'s client audio mix query.
 The game's side of capability `client-fx` (imports only).
 
 - Imports (what the game offers): `client-fx`
+- Exports (what the mod provides): none
+
+## World `client-render-registry-host`
+
+- Imports (what the game offers): `client-render-registry`
 - Exports (what the mod provides): none
 
 ## `log`
@@ -1009,11 +1015,260 @@ API level 91, experimental. Optional client callbacks for mods declaring `client
 | `sound-play` | `func(event: string, volume: f32, pitch: f32) -> bool` | Veto a resolved sound before mixer start, with its volume and pitch. While subscribed, starts wait for the next sound tick or frame. |
 | `music-select` | `func(event: string) -> option<string>` | Select situational music. None keeps the current choice, an empty string silences it and a loaded namespaced sound event ID replaces it. |
 
+## `client-render-registry`
+
+Access: capability `client-render-registry`.
+
+API level 93, experimental. Requires client capability and experimental opt-in `client-render-registry` (see the manifest's `experimental` list). A client mod registers declarative client rendering data without engine pointers, files or network access: block and item colour handlers, item, block and fluid models, built-in special model renderer families, texture atlases, atlas sprite sources, bounded render-pipeline descriptions, particle groups, conditional/select item model properties and item decorations. Every target block, item or fluid id must be in one of the mod's owned namespaces (its manifest id or `namespaces`); referenced model, texture, atlas and sprite resources may be vanilla's or the mod's own, never another mod's. Local registration names are `[a-z0-9_.-]{1,32}`. Re-registering the same category and name replaces that entry and keeps its id; invalid calls change nothing. Each category holds up to 64 entries per mod and all registrations belong to the mod and disappear when it stops, reloads or traps. `clear` removes all of this mod's entries and returns how many went. A trap discards the failing call's registrations and outputs. No GPU handles, shaders, paths or callbacks: the game consumes the validated registry snapshot in its own renderer.
+
+### record `color-handler`
+
+A block or item tint: target resource id, tint index, RGB colour and an optional block-state property/value condition.
+
+| Field | Type | |
+| --- | --- | --- |
+| `target` | `string` | Owned block or item resource id this handler colours. |
+| `tint-index` | `u32` | Tint layer index, 0 or 1 (vanilla's two block/item tint slots). |
+| `color` | `u32` | Fixed RGB colour, 0x000000 through 0xFFFFFF. |
+| `property` | `option<string>` | Optional block-state property name; both or neither condition fields. |
+| `value` | `option<string>` | Optional block-state property value paired with `property`. |
+
+### record `model`
+
+A model binding for an owned item, block or fluid resource id.
+
+| Field | Type | |
+| --- | --- | --- |
+| `target` | `string` | Owned item, block or fluid id the model is bound to. |
+| `model` | `string` | Model resource id (`namespace:path`), vanilla or the mod's own. |
+
+### enum `special-renderer-kind`
+
+Built-in special model renderer families a mod may bind to its items.
+
+| Case | |
+| --- | --- |
+| `chest` |  |
+| `bed` |  |
+| `banner` |  |
+| `shield` |  |
+| `sign` |  |
+| `decorated-pot` |  |
+| `skull` |  |
+| `bell` |  |
+| `conduit` |  |
+| `trident` |  |
+
+### record `special-renderer`
+
+A special model renderer binding: which built-in family draws `target`, with an optional texture resource id.
+
+| Field | Type | |
+| --- | --- | --- |
+| `target` | `string` | Owned item or block id the renderer draws. |
+| `kind` | `special-renderer-kind` | Built-in special renderer family. |
+| `texture` | `option<string>` | Optional texture resource id, vanilla or the mod's own. |
+
+### record `texture-atlas`
+
+A named texture atlas: its resource id and the up-to-256 sprite resource ids it includes.
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `string` | Atlas resource id, vanilla's or the mod's own. |
+| `sprites` | `list<string>` | Distinct sprite resource ids, 1 through 256. |
+
+### enum `sprite-source-kind`
+
+The kinds of atlas sprite source (`atlases/*.json` sources).
+
+| Case | |
+| --- | --- |
+| `directory` |  |
+| `single` |  |
+| `filter` |  |
+| `unstitch` |  |
+| `paletted-permutations` |  |
+
+### record `sprite-region`
+
+One unstitch region inside a sprite sheet, in divisor units.
+
+| Field | Type | |
+| --- | --- | --- |
+| `sprite` | `string` | Sprite resource id the region produces. |
+| `x` | `f32` | Region origin and size in source pixels, finite and non-negative. |
+| `y` | `f32` | Region origin and size in source pixels, finite and non-negative. |
+| `width` | `f32` | Region origin and size in source pixels, finite and non-negative. |
+| `height` | `f32` | Region origin and size in source pixels, finite and non-negative. |
+| `divisor-x` | `f32` | Positive finite divisor per axis, at most 1024. |
+| `divisor-y` | `f32` | Positive finite divisor per axis, at most 1024. |
+
+### record `sprite-permutation`
+
+One palette permutation entry for a sprite source.
+
+| Field | Type | |
+| --- | --- | --- |
+| `key` | `string` | Permutation key, `[a-z0-9_.-]{1,32}`. |
+| `palette` | `string` | Palette resource id, vanilla or the mod's own. |
+
+### record `sprite-source`
+
+One atlas sprite source. Which optional fields are required depends on `kind`: directory needs `source` and `prefix`; single needs `source` and optional `sprite`; filter needs `pattern`; unstitch needs `source` and 1..32 `regions`; paletted-permutations needs `source`, 1..64 `textures`, 1..64 `permutations` and optional `separator`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `atlas` | `string` | Atlas resource id this source feeds, vanilla's or the mod's own. |
+| `kind` | `sprite-source-kind` | Source kind selecting the required fields. |
+| `source` | `option<string>` | Directory name, texture/palette resource id depending on `kind`. |
+| `sprite` | `option<string>` | Optional sprite id override or separator for single/sprites. |
+| `prefix` | `option<string>` | Directory prefix for `directory`. |
+| `pattern` | `option<string>` | Pattern for `filter` (`namespace:path` with `*`/`?` wildcards). |
+| `separator` | `option<string>` | Permutation separator for `paletted-permutations` (default `_`). |
+| `textures` | `list<string>` | Textures to permute, for `paletted-permutations`. |
+| `permutations` | `list<sprite-permutation>` | One palette permutation key and palette resource id. |
+| `regions` | `list<sprite-region>` | Unstitch regions, for `unstitch`. |
+
+### enum `pipeline-program`
+
+Bounded engine program families a pipeline may describe.
+
+| Case | |
+| --- | --- |
+| `solid` |  |
+| `cutout` |  |
+| `translucent` |  |
+| `entity` |  |
+| `item` |  |
+| `gui` |  |
+| `text` |  |
+| `lines` |  |
+| `sky` |  |
+
+### enum `pipeline-blend`
+
+Blend modes a pipeline description may use.
+
+| Case | |
+| --- | --- |
+| `opaque` |  |
+| `cutout` |  |
+| `translucent` |  |
+| `additive` |  |
+| `overlay` |  |
+| `invert` |  |
+| `none` |  |
+
+### record `render-pipeline`
+
+A bounded render-pipeline description: built-in program family, blend mode and depth/cull flags. No shader source or GPU handle crosses.
+
+| Field | Type | |
+| --- | --- | --- |
+| `program` | `pipeline-program` | Built-in program family to describe. |
+| `blend` | `pipeline-blend` | Blend mode. |
+| `depth-test` | `bool` | Whether depth testing is enabled. |
+| `depth-write` | `bool` | Whether depth writing is enabled. |
+| `cull` | `bool` | Whether back-face culling is enabled. |
+
+### enum `particle-blend`
+
+Particle blending when quads are submitted.
+
+| Case | |
+| --- | --- |
+| `opaque` |  |
+| `translucent` |  |
+| `additive` |  |
+
+### record `particle-group`
+
+A particle render group: the sprite set it draws, its 1..4096 particle cap and its blending.
+
+| Field | Type | |
+| --- | --- | --- |
+| `sprite-set` | `string` | Sprite set resource id, vanilla or the mod's own. |
+| `max` | `u32` | Maximum live particles in the group, 1 through 4096. |
+| `blend` | `particle-blend` | Blend mode for submitted quads. |
+
+### enum `property-kind`
+
+How a conditional item model property selects models.
+
+| Case | |
+| --- | --- |
+| `boolean` |  |
+| `select` |  |
+
+### record `model-property-case`
+
+One value-to-model case of an item model property.
+
+| Field | Type | |
+| --- | --- | --- |
+| `when` | `string` | Value matched: `true`/`false` for boolean or a selector value. |
+| `model` | `string` | Model resource id selected for this value, vanilla or the mod's own. |
+
+### record `item-model-property`
+
+A conditional/select item model property bound to an owned item id.
+
+| Field | Type | |
+| --- | --- | --- |
+| `property` | `string` | Property resource id (`minecraft:` or the mod's own namespace). |
+| `item` | `string` | Owned item id this property applies to. |
+| `kind` | `property-kind` | Boolean predicate or multi-case selector. |
+| `threshold` | `option<f32>` | Optional finite numeric threshold for a boolean property. |
+| `fallback` | `option<string>` | Optional fallback model resource id when no case matches. |
+| `cases` | `list<model-property-case>` | Cases: 0..2 unique `true`/`false` for boolean, 1..16 for select. |
+
+### enum `decoration-kind`
+
+The decoration shapes an item may draw over its slot icon.
+
+| Case | |
+| --- | --- |
+| `bar` |  |
+| `border` |  |
+| `badge` |  |
+
+### record `item-decoration`
+
+A bounded item icon decoration: shape, RGB colour, offset in GUI pixels (-16..16), size 1..16 and an optional threshold.
+
+| Field | Type | |
+| --- | --- | --- |
+| `item` | `string` | Owned item id this decoration draws for. |
+| `kind` | `decoration-kind` | Decoration shape family. |
+| `color` | `u32` | RGB colour, 0x000000 through 0xFFFFFF. |
+| `x` | `s32` | Horizontal offset in GUI pixels, -16 through 16. |
+| `y` | `s32` | Vertical offset in GUI pixels, -16 through 16. |
+| `width` | `u32` | Shape width in GUI pixels, 1 through 16. |
+| `height` | `u32` | Shape height in GUI pixels, 1 through 16. |
+| `threshold` | `option<u32>` | Optional count/condition threshold. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `register-block-color-handler` | `func(name: string, handler: color-handler) -> result<u32, string>` | Register a block colour handler. Returns its id, 1 and up; same name replaces it and keeps its id. |
+| `register-item-color-handler` | `func(name: string, handler: color-handler) -> result<u32, string>` | Register an item colour handler. Returns its id, 1 and up; same name replaces it and keeps its id. |
+| `register-item-model` | `func(name: string, model: model) -> result<u32, string>` | Bind an item model to an owned item id. Returns its id, 1 and up. |
+| `register-block-model` | `func(name: string, model: model) -> result<u32, string>` | Bind a block model to an owned block id. Returns its id, 1 and up. |
+| `register-fluid-model` | `func(name: string, model: model) -> result<u32, string>` | Bind a fluid model to an owned fluid id. Returns its id, 1 and up. |
+| `register-special-model-renderer` | `func(name: string, renderer: special-renderer) -> result<u32, string>` | Bind a built-in special model renderer family. Returns its id, 1 and up. |
+| `register-texture-atlas` | `func(name: string, atlas: texture-atlas) -> result<u32, string>` | Register a texture atlas. Returns its id, 1 and up. |
+| `register-sprite-source` | `func(name: string, source: sprite-source) -> result<u32, string>` | Register an atlas sprite source. Returns its id, 1 and up. |
+| `register-render-pipeline` | `func(name: string, pipeline: render-pipeline) -> result<u32, string>` | Register a bounded render-pipeline description. Returns its id, 1 and up. |
+| `register-particle-group` | `func(name: string, group: particle-group) -> result<u32, string>` | Register a particle group. Returns its id, 1 and up. |
+| `register-item-model-property` | `func(name: string, property: item-model-property) -> result<u32, string>` | Register a conditional/select item model property. Returns its id, 1 and up. |
+| `register-item-decoration` | `func(name: string, decoration: item-decoration) -> result<u32, string>` | Register an item icon decoration. Returns its id, 1 and up. |
+| `clear` | `func() -> result<u32, string>` | Remove every registration this mod owns and return how many were removed. |
+
 ## `hud`
 
 Access: capability `hud`.
 
-Capability `hud`: one panel of text lines per mod, drawn by the game every frame until the mod changes or clears it (no call per frame).
+Client render registration imports, linked separately for legacy mods. Capability `hud`: one panel of text lines per mod, drawn by the game every frame until the mod changes or clears it (no call per frame).
 
 ### enum `corner`
 

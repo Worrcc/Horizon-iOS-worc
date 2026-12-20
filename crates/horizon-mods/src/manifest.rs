@@ -218,9 +218,11 @@ pub enum Capability {
     ClientRenderStages,
     /// Optional client presentation and movement callbacks (API 91).
     ClientRenderEvents,
+    /// API 93: declarative client render registrations.
+    ClientRenderRegistry,
 }
 impl Capability {
-    pub const ALL: [Capability; 50] = [
+    pub const ALL: [Capability; 51] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -271,6 +273,7 @@ impl Capability {
         Capability::Screens,
         Capability::ClientRenderStages,
         Capability::ClientRenderEvents,
+        Capability::ClientRenderRegistry,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -366,6 +369,7 @@ impl Capability {
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
             Capability::ClientRenderEvents => "client-render-events",
+            Capability::ClientRenderRegistry => "client-render-registry",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -415,6 +419,7 @@ impl Capability {
                 | Capability::Screens
                 | Capability::ClientRenderStages
                 | Capability::ClientRenderEvents
+                | Capability::ClientRenderRegistry
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -512,6 +517,7 @@ impl Capability {
             Capability::ClientRenderEvents => {
                 "change movement, camera and music, hide models and name tags, and block screenshots, toasts and sounds"
             }
+            Capability::ClientRenderRegistry => "stage declarative client render registrations",
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::SharedAttachments => {
@@ -659,6 +665,7 @@ impl fmt::Display for Capability {
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
             Capability::ClientRenderEvents => "client-render-events",
+            Capability::ClientRenderRegistry => "client-render-registry",
         };
         f.write_str(name)
     }
@@ -1388,6 +1395,44 @@ side = "client"
             Manifest::parse(&server)
                 .unwrap_err()
                 .contains("capability client-fx is for client mods")
+        );
+    }
+
+    #[test]
+    fn client_render_registry_is_an_experimental_client_capability() {
+        let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\n";
+        let text = format!("{base}capabilities = [\"client-render-registry\"]\n");
+        assert!(
+            Manifest::parse(&text)
+                .unwrap_err()
+                .contains("experimental = [\"client-render-registry\"]")
+        );
+        let m = Manifest::parse(&format!(
+            "{text}experimental = [\"client-render-registry\"]\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/client-render-registry@0.1.0"),
+            Ok(Some(Capability::ClientRenderRegistry))
+        );
+        assert!(
+            m.check_code_imports(["horizon:mods/client-render-registry@0.1.0"], &[])
+                .is_ok()
+        );
+        assert!(
+            Manifest::parse(base)
+                .unwrap()
+                .check_code_imports(["horizon:mods/client-render-registry@0.1.0"], &[])
+                .unwrap_err()
+                .contains("capability client-render-registry")
+        );
+        let server =
+            format!("{text}experimental = [\"client-render-registry\"]\nside = \"server\"\n")
+                .replace("0.1", "0.3");
+        assert!(
+            Manifest::parse(&server)
+                .unwrap_err()
+                .contains("capability client-render-registry is for client mods")
         );
     }
 

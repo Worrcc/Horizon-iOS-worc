@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 91,
+ "reviewed_api_level": 93,
  "rows": [
   {
    "id": "server-player-items",
@@ -415,6 +415,63 @@
      "crates/horizon-mods/tests/client_render_stages85.rs::a_work_overrun_stops_only_that_mod_and_drops_its_layers",
      "crates/horizon-mods/tests/client_render_stages85.rs::an_over_budget_world_stage_loses_only_its_layers_and_a_camera_flood_loses_all_camera_layers",
      "crates/horizon-mods/tests/client_render_stages85.rs::a_stripped_export_an_old_mod_and_a_capability_denied_mod_behave_honestly"
+    ]
+   }
+  },
+  {
+   "id": "client-render-registry",
+   "group": "client",
+   "family": "Client render registration",
+   "java": [
+    "NeoForge RegisterColorHandlersEvent",
+    "NeoForge RegisterItemModelsEvent, RegisterBlockModelsEvent, RegisterSpecialModelRendererEvent, RegisterFluidModelsEvent",
+    "NeoForge RegisterTextureAtlasesEvent, RegisterSpriteSourceTypesEvent, RegisterRenderPipelinesEvent, RegisterParticleProvidersEvent",
+    "Fabric item model, block color, item color, particle, atlas and render pipeline registration"
+   ],
+   "symbols": [
+    "client-render-registry.register-block-color-handler",
+    "client-render-registry.register-item-color-handler",
+    "client-render-registry.register-item-model",
+    "client-render-registry.register-block-model",
+    "client-render-registry.register-fluid-model",
+    "client-render-registry.register-special-model-renderer",
+    "client-render-registry.register-texture-atlas",
+    "client-render-registry.register-sprite-source",
+    "client-render-registry.register-render-pipeline",
+    "client-render-registry.register-particle-group",
+    "client-render-registry.register-item-model-property",
+    "client-render-registry.register-item-decoration",
+    "client-render-registry.clear"
+   ],
+   "side": "client",
+   "phase": "register",
+   "powers": [
+    "modify"
+   ],
+   "gates": [
+    "client-render-registry"
+   ],
+   "api_floor": 93,
+   "status": "partial",
+   "limitations": "Experimental client capability with a host runtime registration store: each mod's bounded, validated registrations (colour handlers, item/block/fluid models, special model renderers, atlases, sprite sources, pipelines, particle groups, item model properties and decorations) are replaced by name, cleared, and dropped when the mod stops, reloads or traps, and exposed as a snapshot. Does not apply registrations to the running game yet.",
+   "residual": "Engine consumers are not wired: mesher/BlockColors tint lookup, item/block/fluid model selection in horizon-assets and item_render, special renderer dispatch, atlas_sources/sprites source loading, gfx pipeline creation, particle group lookup, item model property evaluation and item decoration drawing have no call sites reading Mods::client_render_registry_snapshot().",
+   "contract": "docs/api/mods-reference.md#client-render-registry",
+   "fixture": "fixtures/ports/client-render-registry",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/client_render_registry93.rs::all_categories_register_modify_and_invalid_are_refused",
+     "crates/horizon-mods/tests/client_render_registry93.rs::clear_removes_all_registrations_and_restarts_ids",
+     "crates/horizon-mods/tests/client_render_registry93.rs::trap_discards_registrations_and_stops_only_that_mod",
+     "crates/horizon-mods/tests/client_render_registry93.rs::capability_denied_mod_is_refused_and_old_mod_still_instantiates",
+     "crates/horizon-mods/src/runtime/client_render_registry_host.rs::all_registration_categories_validate_and_store",
+     "crates/horizon-mods/src/runtime/client_render_registry_host.rs::invalid_values_are_refused_without_changing_the_registry",
+     "crates/horizon-mods/src/runtime/client_render_registry_host.rs::re_registering_replaces_and_clear_removes_everything",
+     "crates/horizon-mods/src/runtime/client_render_registry_host.rs::server_state_refuses_client_registry_calls",
+     "crates/horizon-mods/src/client_render_registry.rs::resource_ids_reject_traversal_and_foreign_namespaces",
+     "crates/horizon-mods/src/client_render_registry.rs::registry_replaces_by_name_and_clears_with_count",
+     "crates/horizon-mods/src/api_level.rs::api93_client_render_registry_has_an_additive_level",
+     "crates/horizon-mods/src/manifest.rs::client_render_registry_is_an_experimental_client_capability"
     ]
    }
   },

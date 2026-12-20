@@ -1,0 +1,7 @@
+id = "client_render_registry_legacy"
+name = "Client render registry legacy fixture"
+version = "0.1.0"
+description = "Client mod built without importing client-render-registry"
+api = "0.1"
+side = "client"
+capabilities = ["chat"]

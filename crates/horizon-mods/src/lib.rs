@@ -10,6 +10,7 @@ pub mod atmosphere;
 pub mod atmosphere_fx;
 pub mod atmosphere_sky;
 pub mod client_queries;
+pub mod client_render_registry;
 #[cfg(feature = "runtime")]
 pub mod commands;
 pub mod content;
@@ -27,6 +28,13 @@ pub mod testing;
 pub mod worldgen_registry;
 pub mod zip_import;
 
+pub use client_render_registry::{
+    ClientRenderRegistrySnapshot, ColorHandler, DecorationKind, ItemDecoration, ItemModelProperty,
+    ModRenderRegistry, ModelBinding, ModelKind, ModelPropertyCase, ParticleBlend, ParticleGroup,
+    PipelineBlend, PipelineProgram, PropertyKind, Registered, RenderPipeline, SpecialModelRenderer,
+    SpecialRendererKind, SpritePermutation, SpriteRegion, SpriteSource, SpriteSourceKind,
+    TextureAtlas,
+};
 pub use content::Content;
 pub use manifest::{Capability, Manifest, Package, Side, find};
 #[cfg(feature = "runtime")]
