@@ -1705,6 +1705,48 @@
      "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx"
     ]
    }
+  },
+ {
+  "id": "server-player-items",
+  "group": "server",
+  "family": "Player item and sleep workflows",
+  "java": [
+   "NeoForge player item events",
+   "Fabric player item callbacks"
+  ],
+  "symbols": [
+   "server-player-items.anvil-update",
+   "server-player-items.anvil-craft",
+   "server-player-items.grindstone",
+   "server-player-items.enchant-item",
+   "server-player-items.villager-trade",
+   "server-player-items.item-fished",
+   "server-player-items.set-spawn",
+   "server-player-items.wake-up",
+   "server-player-items.can-sleep",
+   "server-player-items.hotbar-slot-switch",
+   "server-player-items.item-stacked-on-other"
+  ],
+  "side": "server",
+  "phase": "intercept / modify",
+  "powers": [
+   "observe",
+   "modify",
+   "cancel"
+  ],
+  "gates": [
+   "server-player-items"
+  ],
+  "api_floor": 90,
+  "status": "partial",
+  "limitations": "Catalog reservation only; no additive WIT/SDK binding or Wasmtime runtime/registry is wired for these workflows, so no mod can subscribe to them.",
+  "residual": "No server-player-items interface, SDK export binding, capability-gated runtime dispatch, or behavioural tests exist. Native engine hooks cover some neighboring workflows, but the WIT mod API has no call sites. Keep partial until every symbol is implemented and behavior-tested.",
+  "contract": "docs/api/mods-reference.md",
+  "fixture": "fixtures/ports/server-player-items",
+  "test": {
+   "state": "missing",
+   "refs": []
   }
+ }
  ]
 }
