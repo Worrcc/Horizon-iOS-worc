@@ -1722,24 +1722,36 @@
     "NeoForge EntityMountEvent",
     "NeoForge EntityStruckByLightningEvent"
    ],
-   "symbols": [],
+   "symbols": [
+    "server-world-events.subscribe",
+    "server-world-hooks.on-event"
+   ],
    "side": "server",
-   "phase": "observe",
+   "phase": "before action and after rule changes",
    "powers": [
-    "observe"
+    "observe",
+    "cancel",
+    "modify"
    ],
    "gates": [
-    "world"
+    "server-world-events"
    ],
-   "api_floor": 0,
-   "status": "partial",
-   "limitations": "No mod-facing symbols yet: the engine-side call sites for these events are not wired into the mod host.",
-   "residual": "Missing engine call sites: explosion detonate/affect blocks; piston extend/retract; crop growth; bonemeal; note block; sleep finished; game rule changed; entity teleport/mount/lightning.",
-   "contract": "docs/mods.md#api-level-60-server-world-events",
-   "fixture": null,
+   "api_floor": 89,
+   "status": "supported",
+   "limitations": "Experimental server subscription. A mod receives at most 256 events per tick. Explosion block vetoes spare the whole target set. Crop growth covers crop age updates. Only note tuning and sleep time accept replacements. Game rule changes are observations. Teleports cover commands, player pearls, chorus fruit, End gateways and mob AI. Dimension travel remains separate.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-89-server-world-events",
+   "fixture": "fixtures/ports/server-world-events",
    "test": {
-    "state": "none",
-    "refs": []
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_world_events.rs::world_events_deliver_payloads_and_apply_only_valid_decisions",
+     "crates/horizon-mods/tests/server_world_events.rs::world_event_budget_recovers_next_tick",
+     "crates/horizon-mods/tests/server_world_events.rs::world_event_trap_discards_broadcast_and_stops_guest",
+     "crates/horizon-mods/tests/server_world_events.rs::world_event_import_requires_capability",
+     "crates/horizon-mods/tests/server_world_events.rs::old_server_without_world_hooks_still_runs",
+     "crates/horizon-world/src/level/tests.rs::world_event_vetoes_preserve_crops_notes_and_piston_bases"
+    ]
    }
   }
  ]

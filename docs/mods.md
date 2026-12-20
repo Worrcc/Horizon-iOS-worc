@@ -2439,6 +2439,32 @@ The mixer is cleared when its mod stops or reloads. Both APIs keep older
 components instantiating: components built before API 84 simply import fewer
 functions, and mods without `client-fx` are refused if they import it.
 
+## API level 89 server world events
+
+List `server-world-events` in both `capabilities` and `experimental` on a server mod.
+Use `horizon_mod_sdk::export_server_mod!(MyMod, world_events)`, call
+`server_world_events::subscribe(true)` in `init` and implement
+`ServerMod::world_event(&mut self, dimension: &str, event: WorldEvent) -> Decision`.
+The [fixture](../fixtures/ports/server-world-events/src/lib.rs) uses the optional
+`server-world-hooks.on-event` export. The legacy server world remains unchanged.
+Calling `subscribe(false)` stops delivery.
+
+| Event | Timing and decision |
+|---|---|
+| `ExplosionDetonate`, `ExplosionAffectBlocks` | Cancel the blast before effects, or spare all targeted blocks and prevent ignition after entity damage. The second callback receives the target count. |
+| `PistonExtend`, `PistonRetract` | Cancel at the base position after checking power and before movement. |
+| `Bonemeal`, `CropGrowth` | Refuse a valid bonemeal target before use, or prevent a crop age change from a random tick or bonemeal. A growth veto alone still consumes the meal. |
+| `NoteTune`, `NotePlay` | Refuse tuning or playback. Replace a proposed tuning with a pitch from 0 through 24. Playback veto also stops a pending manual tune. |
+| `SleepFinished` | Receive current and proposed day time. Cancel the skip or replace the absolute wake time from now through `i64::MAX - 24000`. Sleepers still wake. |
+| `GameRuleChanged` | Observe the rule name without the Minecraft namespace and its new value after a change. Decisions are ignored. |
+| `EntityTeleport`, `EntityMount`, `EntityLightning` | Refuse an individual teleport, boarding or dismount, or a bolt hit. Teleports include commands, player pearls, chorus fruit, End gateways and mob AI. The callback receives the entity id, origin and proposed destination in xyz order. |
+
+Events carry copied values. No world handle, filesystem or network access is granted.
+In load order, `Allow` and invalid replacements pass to the next subscriber.
+The first valid `Cancel` or `Replace` wins. A trap stops that mod and discards
+its queued outputs. Delivery resumes with the next subscriber. Each mod receives
+up to 256 callbacks per server tick. Further events pass through until the next tick.
+
 ## API level 86: world-owned worldgen registrations
 
 Experimental server capability `worldgen` adds three additive functions to the

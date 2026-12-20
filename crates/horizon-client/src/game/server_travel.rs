@@ -627,6 +627,10 @@ impl Game<'_> {
         };
         let (job, destination) = self.gateway_job(gateway);
         let at = [destination.x, destination.y, destination.z];
+        let player = &host.hub.guests[i];
+        if !self.wasm_teleport_allowed(player.entity_id as u32, player.position, at) {
+            return;
+        }
         // Relative.union(DELTA, ROTATION).
         host.hub.teleport_keeping_motion(i, at);
         if let GatewayJob::Known { exact: true, .. } = job {

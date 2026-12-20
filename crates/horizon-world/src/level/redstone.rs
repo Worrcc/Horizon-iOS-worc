@@ -1267,7 +1267,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         }
         self.note_play_unchecked(pos, state);
     }
-    pub(crate) fn note_play_allowed(&self, pos: BlockPos, state: BlockStateId) -> bool {
+    pub(crate) fn note_play_allowed(&mut self, pos: BlockPos, state: BlockStateId) -> bool {
         let b = self.b;
         let instrument = b.table.text(state, b.props.instrument);
         let note = b.table.int(state, b.props.note);

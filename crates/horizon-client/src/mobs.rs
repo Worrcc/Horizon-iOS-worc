@@ -3111,7 +3111,17 @@ pub struct MobWorld<'a> {
 /// `shouldApplyEffectTickThisTick` and `applyEffectTick`, which the game's
 /// native mods answer. False removes the effect.
 pub trait ModEffectTicks {
+    /// Server decision before a mob commits an AI teleport.
+    fn allow_teleport(&self, _id: u32, _from: Vec3, _to: Vec3) -> bool {
+        true
+    }
     fn tick_mod_effect(&self, effect: &str, mob: u32, tick_count: i32, amplifier: i32) -> bool;
+}
+impl MobWorld<'_> {
+    fn allow_teleport(&self, mob: &Mob, to: Vec3) -> bool {
+        self.mod_effects
+            .is_none_or(|host| host.allow_teleport(mob.id, mob.position, to))
+    }
 }
 /// `Entity.getTeam` of the player and of the mobs on a team.
 #[derive(Clone, Debug, Default)]

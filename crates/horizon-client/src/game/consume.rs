@@ -386,7 +386,12 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
             let y = to[1].clamp(f64::from(shape.min_y), f64::from(high));
             *target = Vec3::new(to[0], y, to[2]);
         }
-        Ok(!cancel)
+        Ok(!cancel
+            && self.0.wasm_teleport_allowed(
+                self.0.native_acting_entity(),
+                [from.x, from.y, from.z],
+                [target.x, target.y, target.z],
+            ))
     }
     fn random_teleport(&mut self, target: Vec3) -> Result<bool, Infallible> {
         Ok(self

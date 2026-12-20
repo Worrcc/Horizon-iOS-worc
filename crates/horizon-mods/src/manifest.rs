@@ -188,6 +188,8 @@ pub enum Capability {
     ServerUse,
     /// API 68: observe watched block ticks and shorten their pending delays.
     ServerBlockTicks,
+    /// API 89: synchronous decisions on server world events.
+    ServerWorldEvents,
 
     /// API 76 and 84: the mod's own particle kinds, host-owned particle
     /// renderers, sounds and per-category mixer gains, made from its pack's
@@ -212,7 +214,7 @@ pub enum Capability {
     ClientRenderStages,
 }
 impl Capability {
-    pub const ALL: [Capability; 46] = [
+    pub const ALL: [Capability; 47] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -253,6 +255,7 @@ impl Capability {
         Capability::ServerState,
         Capability::ServerUse,
         Capability::ServerBlockTicks,
+        Capability::ServerWorldEvents,
         Capability::ClientFx,
         Capability::EntityAi,
         Capability::RegistriesEdit,
@@ -291,6 +294,7 @@ impl Capability {
                 | Capability::ServerState
                 | Capability::ServerUse
                 | Capability::ServerBlockTicks
+                | Capability::ServerWorldEvents
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
                 | Capability::Wearables
@@ -340,6 +344,7 @@ impl Capability {
             Capability::ServerState => "server-state",
             Capability::ServerUse => "server-use",
             Capability::ServerBlockTicks => "server-block-ticks",
+            Capability::ServerWorldEvents => "server-world-events",
 
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",
@@ -386,6 +391,7 @@ impl Capability {
                 | Capability::ServerState
                 | Capability::ServerUse
                 | Capability::ServerBlockTicks
+                | Capability::ServerWorldEvents
                 | Capability::ClientFx
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
@@ -464,6 +470,9 @@ impl Capability {
             }
             Capability::ServerBlockTicks => {
                 "watch blocks, receive server block tick events and shorten pending tick delays"
+            }
+            Capability::ServerWorldEvents => {
+                "observe rule changes, veto world and entity actions, and change notes and wake times"
             }
             Capability::ClientFx => {
                 "show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains"
@@ -610,6 +619,7 @@ impl fmt::Display for Capability {
             Capability::ServerState => "server-state",
             Capability::ServerUse => "server-use",
             Capability::ServerBlockTicks => "server-block-ticks",
+            Capability::ServerWorldEvents => "server-world-events",
 
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",

@@ -1,8 +1,96 @@
 #![cfg_attr(not(feature = "mods"), allow(unused_variables))]
 //! API 60 adapters at the existing server lifecycle transitions.
 use super::Game;
+#[cfg(feature = "mods")]
+use horizon_mods::{WorldDecision, WorldEvent};
+
+#[cfg(feature = "mods")]
+impl super::GameLevel<'_> {
+    pub(super) fn wasm_block_event(&mut self, event: WorldEvent) -> WorldDecision {
+        if !self.native_authoritative || self.client_side {
+            return WorldDecision::Allow;
+        }
+        self.behaviour_mods.world_event(
+            self.behaviour_tick,
+            super::server_mods::run::dimension_id(self.dimension),
+            event,
+        )
+    }
+
+    pub(super) fn wasm_growth_allowed(
+        &mut self,
+        pos: horizon_core::position::BlockPos,
+        state: horizon_world::registry::BlockStateId,
+        meal: bool,
+    ) -> bool {
+        if !self.behaviour_mods.wants_world_events() {
+            return true;
+        }
+        let Some(block) = self.registry.state(state) else {
+            return true;
+        };
+        let payload = ((pos.x, pos.y, pos.z), block.name.clone());
+        let event = if meal {
+            WorldEvent::Bonemeal(payload)
+        } else {
+            WorldEvent::CropGrowth(payload)
+        };
+        !matches!(self.wasm_block_event(event), WorldDecision::Cancel)
+    }
+}
 
 impl Game<'_> {
+    pub(super) fn wasm_rule_changed(
+        &mut self,
+        name: &str,
+        before: Option<horizon_client::gamerules::Value>,
+    ) {
+        #[cfg(feature = "mods")]
+        if let Some(value) = self.ui.rules.get(name)
+            && before != Some(value)
+        {
+            self.wasm_world_event(WorldEvent::GameRuleChanged((
+                name.trim_start_matches("minecraft:").into(),
+                value.to_string(),
+            )));
+        }
+    }
+
+    #[cfg(feature = "mods")]
+    pub(super) fn wasm_world_event(&mut self, event: WorldEvent) -> WorldDecision {
+        if !self.mods.server || self.remote.is_some() {
+            return WorldDecision::Allow;
+        }
+        self.mods.mods.world_event(self.ticks, self.dim.id(), event)
+    }
+
+    pub(super) fn wasm_teleport_allowed(
+        &mut self,
+        entity: u32,
+        from: [f64; 3],
+        to: [f64; 3],
+    ) -> bool {
+        #[cfg(feature = "mods")]
+        if matches!(
+            self.wasm_world_event(WorldEvent::EntityTeleport((entity, from.into(), to.into()))),
+            WorldDecision::Cancel
+        ) {
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn wasm_lightning_allowed(&mut self, entity: u32, at: [f64; 3]) -> bool {
+        #[cfg(feature = "mods")]
+        if matches!(
+            self.wasm_world_event(WorldEvent::EntityLightning((entity, at.into()))),
+            WorldDecision::Cancel
+        ) {
+            return false;
+        }
+        true
+    }
+
     #[cfg(feature = "mods")]
     fn world_mod_event<R: Default + Send>(
         &mut self,

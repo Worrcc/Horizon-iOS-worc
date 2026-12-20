@@ -297,7 +297,7 @@ fn the_hook_catalog_is_well_formed() {
     assert!(c.reviewed_api_level <= LEVEL);
     assert!(
         EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n))
-            && EVENT_TYPES.len() == 18
+            && EVENT_TYPES.len() == 20
             && FUNCTIONS.len() > 100
     );
     let entities = c.rows.iter().find(|r| r.id == "server-entities").unwrap();
@@ -428,6 +428,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-state", 68),
         ("server-use", 68),
         ("server-block-ticks", 68),
+        ("server-world-events", 89),
         ("server-lifecycle", 69),
         ("server-worldgen", 86),
         ("client-containers", 73),

@@ -2,6 +2,64 @@
 use super::*;
 
 #[allow(clippy::derivable_impls)]
+impl server_world_bindings::horizon::mods::server_world_events::Host for State {
+    fn subscribe(&mut self, enabled: bool) {
+        if let Some(active) = &mut self.world_events_enabled {
+            *active = enabled;
+        }
+    }
+}
+
+impl Mods {
+    pub fn wants_world_events(&self) -> bool {
+        self.entries
+            .iter()
+            .filter_map(|entry| entry.run.as_ref())
+            .any(|run| run.store.data().world_events_enabled == Some(true))
+    }
+
+    /// API 89. Only committed decisions take effect. Excess events pass through
+    /// until the next tick, so a redstone clock cannot exhaust the server.
+    pub fn world_event(&mut self, tick: u64, dimension: &str, event: WorldEvent) -> WorldDecision {
+        use WorldDecision::{Allow, Cancel, Replace};
+        for i in 0..self.entries.len() {
+            let Some(run) = self.entries[i].run.as_mut() else {
+                continue;
+            };
+            let Hooks::Server(callbacks, _) = &run.hooks else {
+                continue;
+            };
+            let Some(callback) = callbacks.world_event else {
+                continue;
+            };
+            let state = run.store.data_mut();
+            if state.world_events_enabled != Some(true)
+                || !channel_host::allowance(&mut state.world_events_budget, tick, 256)
+            {
+                continue;
+            }
+            self.set_event_tick(tick);
+            let decision = self.call(i, FUEL_EVENT, |run| {
+                let (decision,) =
+                    callback.call(&mut run.store, (dimension.to_owned(), event.clone()))?;
+                Ok(decision)
+            });
+            match (&event, decision) {
+                (WorldEvent::GameRuleChanged(_), _) => {}
+                (_, Some(Cancel)) => return Cancel,
+                (WorldEvent::NoteTune(_), Some(Replace(n @ 0..=24))) => return Replace(n),
+                (WorldEvent::SleepFinished((now, _)), Some(Replace(n)))
+                    if n >= *now && n <= i64::MAX - 24000 =>
+                {
+                    return Replace(n);
+                }
+                _ => {}
+            }
+        }
+        Allow
+    }
+}
+
 impl Default for WorldEventConfig {
     fn default() -> Self {
         Self {

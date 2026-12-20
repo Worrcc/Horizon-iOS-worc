@@ -1855,8 +1855,31 @@ impl Game<'_> {
             _ => {}
         }
     }
+    fn filter_teleports(&mut self, targets: &mut Vec<Target>, pos: [f64; 3]) {
+        #[cfg(feature = "mods")]
+        if !self.mods.mods.wants_world_events() {
+            return;
+        }
+        #[cfg(not(feature = "mods"))]
+        let _ = (targets, pos);
+        #[cfg(feature = "mods")]
+        targets.retain(|&target| {
+            self.in_target_level(target, |game| {
+                let Some(from) = game.target_position(target) else {
+                    return true;
+                };
+                let id = match target {
+                    Target::Player => game.native_acting_entity(),
+                    _ => game.network_entity_id(target).unwrap_or_default() as u32,
+                };
+                game.wasm_teleport_allowed(id, from, pos)
+            })
+            .unwrap_or(true)
+        });
+    }
+
     fn cmd_teleport(&mut self, id: &str, ctx: &Context) -> R<i32> {
-        let targets = if id.starts_with("teleport.targets") {
+        let mut targets = if id.starts_with("teleport.targets") {
             self.entities(ctx, "targets", false)?
         } else {
             vec![
@@ -1876,6 +1899,10 @@ impl Game<'_> {
                     )
                 })
                 .ok_or_else(|| err("argument.entity.notfound.entity", &[]))?;
+            self.filter_teleports(&mut targets, pos);
+            if targets.is_empty() {
+                return Ok(0);
+            }
             let target_name = (targets.len() == 1).then(|| {
                 self.in_target_level(targets[0], |game| game.target_name(targets[0]))
                     .unwrap_or_else(Text::empty)
@@ -1909,6 +1936,10 @@ impl Game<'_> {
             || !(-20_000_000.0..20_000_000.0).contains(&pos[1])
         {
             return Err(err("commands.teleport.invalidPosition", &[]));
+        }
+        self.filter_teleports(&mut targets, pos);
+        if targets.is_empty() {
+            return Ok(0);
         }
         let rotation = match ctx.get("rotation") {
             Some(Arg::Coords(c @ Coordinates::World(axes))) => Some((
@@ -3299,8 +3330,10 @@ impl Game<'_> {
     /// world follows it, and a dedicated server tells the event stream (`MinecraftServer.onGameRuleChanged`
     /// tells the management protocol's clients).
     pub(super) fn set_game_rule(&mut self, rule: &gamerules::Rule, value: Value) {
+        let before = self.ui.rules.get(rule.name);
         self.ui.rules.set(rule.name, value);
         self.sync_rules();
+        self.wasm_rule_changed(rule.name, before);
         if self.options.dedicated.is_some() {
             let (value_type, json) = match value {
                 Value::Bool(b) => ("boolean", serde_json::json!(b)),

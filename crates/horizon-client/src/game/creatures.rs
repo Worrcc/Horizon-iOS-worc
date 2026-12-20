@@ -1009,7 +1009,17 @@ impl Game<'_> {
         let mut snapshot: Vec<Seen> = self.mobs.iter().map(|m| seen(m, uuid)).collect();
         let mut events = Vec::new();
         #[cfg(feature = "mods")]
-        let damage_scope = self.begin_player_damage();
+        let damage_scope = self.begin_player_damage().or_else(|| {
+            use super::server_mod_events::damage;
+            (damage::available() && self.hears_players() && self.mods.mods.wants_world_events())
+                .then(|| {
+                    damage::enter(
+                        std::mem::take(&mut self.mods.mods),
+                        self.dim.id().into(),
+                        None,
+                    )
+                })
+        });
         let mut mobs = std::mem::take(&mut self.mobs);
         let mut dead = Vec::new();
         let mut corpses = Vec::new();
@@ -5302,7 +5312,16 @@ impl Game<'_> {
                         self.sleeping.is_some(),
                     )
                 });
-                if p.owner == Some(Who::Player) && taken && !cancel {
+                if p.owner == Some(Who::Player)
+                    && taken
+                    && !cancel
+                    && let Some(from) = self.player.as_ref().map(|pl| pl.position)
+                    && self.wasm_teleport_allowed(
+                        self.native_acting_entity(),
+                        [from.x, from.y, from.z],
+                        [to.x, to.y, to.z],
+                    )
+                {
                     // ThrownEnderpearl: 5% endermite where the player was
                     // (when monsters spawn), teleport, 5 damage.
                     if self.world.random.next_float() < 0.05

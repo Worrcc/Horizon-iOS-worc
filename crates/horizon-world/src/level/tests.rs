@@ -171,6 +171,18 @@ impl LevelAccess for TestLevel {
     fn allow_spread(&self, _kind: Spread, _from: BlockPos, to: BlockPos) -> bool {
         !self.guarded.contains(&to)
     }
+    fn allow_piston_event(&mut self, pos: BlockPos, _: bool) -> bool {
+        !self.guarded.contains(&pos)
+    }
+    fn allow_crop_growth(&mut self, pos: BlockPos, _: BlockStateId) -> bool {
+        !self.guarded.contains(&pos)
+    }
+    fn allow_bonemeal(&mut self, pos: BlockPos, _: BlockStateId) -> bool {
+        !self.guarded.contains(&pos)
+    }
+    fn allow_note_play(&mut self, pos: BlockPos, _: &str, _: i32) -> bool {
+        !self.guarded.contains(&pos)
+    }
     fn allow_piston_move(
         &self,
         _piston: BlockPos,
@@ -1180,6 +1192,54 @@ fn repeater_delays_and_torch_inverts() {
     w.tick();
     w.tick();
     assert_eq!(w.prop(BlockPos::new(5, 2, 0), "lit"), "false");
+}
+
+#[test]
+fn world_event_vetoes_preserve_crops_notes_and_piston_bases() {
+    let mut w = world!();
+    let pos = BlockPos::new(0, 1, 0);
+    w.level.guarded.insert(pos);
+    w.put(
+        BlockPos::new(0, 0, 0),
+        w.id("farmland", &[("moisture", "7")]),
+    );
+    w.put(pos, w.id("wheat", &[]));
+    assert!(!w.b().grow_crop(&mut w.level, &mut w.ticks, pos));
+    for _ in 0..400 {
+        w.b().random_tick(&mut w.level, &mut w.ticks, pos);
+    }
+    assert_eq!(w.prop(pos, "age"), "0");
+    w.level.guarded.clear();
+    assert!(w.b().grow_crop(&mut w.level, &mut w.ticks, pos));
+    assert_ne!(w.prop(pos, "age"), "0");
+
+    w.put(pos, w.id("note_block", &[]));
+    w.level.guarded.insert(pos);
+    w.use_block(pos);
+    assert_eq!(w.prop(pos, "note"), "0");
+    w.level.guarded.clear();
+    w.use_block(pos);
+    assert_eq!(w.prop(pos, "note"), "1");
+
+    let power = BlockPos::new(-1, 1, 0);
+    let redstone = w.id("redstone_block", &[]);
+    let air = w.b().air();
+    w.set(pos, w.id("piston", &[("facing", "east")]));
+    w.level.guarded.insert(pos);
+    w.set(power, redstone);
+    w.full_tick();
+    assert_eq!(w.prop(pos, "extended"), "false");
+    w.set(power, air);
+    w.level.guarded.clear();
+    w.set(power, redstone);
+    for _ in 0..4 {
+        w.full_tick();
+    }
+    assert_eq!(w.prop(pos, "extended"), "true");
+    w.level.guarded.insert(pos);
+    w.set(power, air);
+    w.full_tick();
+    assert_eq!(w.prop(pos, "extended"), "true");
 }
 
 #[test]

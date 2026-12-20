@@ -1015,7 +1015,7 @@ struct InteractTarget {
 /// The client world as seen by the vanilla block-behaviour library.
 struct GameLevel<'w> {
     #[cfg(feature = "mods")]
-    behaviour_mods: &'w horizon_mods::Mods,
+    behaviour_mods: &'w mut horizon_mods::Mods,
     #[cfg(feature = "mods")]
     behaviour_tick: u64,
     world: &'w mut World,
@@ -1370,8 +1370,29 @@ impl LevelAccess for GameLevel<'_> {
         }
         !cancel
     }
+    #[cfg(feature = "mods")]
+    fn allow_piston_event(&mut self, pos: BlockPos, extending: bool) -> bool {
+        use horizon_mods::WorldEvent::{PistonExtend, PistonRetract};
+        let at = (pos.x, pos.y, pos.z);
+        !matches!(
+            self.wasm_block_event(if extending {
+                PistonExtend(at)
+            } else {
+                PistonRetract(at)
+            }),
+            horizon_mods::WorldDecision::Cancel
+        )
+    }
+    #[cfg(feature = "mods")]
+    fn allow_crop_growth(&mut self, pos: BlockPos, state: BlockStateId) -> bool {
+        self.wasm_growth_allowed(pos, state, false)
+    }
+    #[cfg(feature = "mods")]
+    fn allow_bonemeal(&mut self, pos: BlockPos, state: BlockStateId) -> bool {
+        self.wasm_growth_allowed(pos, state, true)
+    }
     fn note_block_change(
-        &self,
+        &mut self,
         pos: BlockPos,
         instrument: &str,
         old: i32,
@@ -1386,10 +1407,23 @@ impl LevelAccess for GameLevel<'_> {
                 old_note: old,
             };
             self.native_note_block_change(&context, &mut new, &mut cancel);
+            #[cfg(feature = "mods")]
+            if !cancel {
+                let event = horizon_mods::WorldEvent::NoteTune((
+                    (pos.x, pos.y, pos.z),
+                    instrument.into(),
+                    new,
+                ));
+                match self.wasm_block_event(event) {
+                    horizon_mods::WorldDecision::Cancel => return None,
+                    horizon_mods::WorldDecision::Replace(n) => new = n as i32,
+                    _ => {}
+                }
+            }
         }
         (!cancel).then_some(new)
     }
-    fn allow_note_play(&self, pos: BlockPos, instrument: &str, note: i32) -> bool {
+    fn allow_note_play(&mut self, pos: BlockPos, instrument: &str, note: i32) -> bool {
         let mut cancel = false;
         if self.native_authoritative {
             self.native_note_play(
@@ -1400,6 +1434,18 @@ impl LevelAccess for GameLevel<'_> {
                 note,
                 &mut cancel,
             );
+            #[cfg(feature = "mods")]
+            if !cancel {
+                let event = horizon_mods::WorldEvent::NotePlay((
+                    (pos.x, pos.y, pos.z),
+                    instrument.into(),
+                    note,
+                ));
+                cancel = matches!(
+                    self.wasm_block_event(event),
+                    horizon_mods::WorldDecision::Cancel
+                );
+            }
         }
         !cancel
     }
@@ -4853,7 +4899,7 @@ impl Game<'_> {
         let native_authoritative = self.native_authoritative();
         let mut level = GameLevel {
             #[cfg(feature = "mods")]
-            behaviour_mods: &self.mods.mods,
+            behaviour_mods: &mut self.mods.mods,
             #[cfg(feature = "mods")]
             behaviour_tick: self.ticks,
             redstone_experiments: self
@@ -15639,7 +15685,15 @@ impl Game<'_> {
                     target = asked;
                 }
                 let mut cancel = false;
-                self.native_time_skip(self.dim.id(), t, target, "sleep", &mut cancel);
+                #[cfg(feature = "mods")]
+                match self.wasm_world_event(horizon_mods::WorldEvent::SleepFinished((t, target))) {
+                    horizon_mods::WorldDecision::Replace(wake) => target = wake,
+                    horizon_mods::WorldDecision::Cancel => cancel = true,
+                    _ => {}
+                }
+                if !cancel {
+                    self.native_time_skip(self.dim.id(), t, target, "sleep", &mut cancel);
+                }
                 if !cancel {
                     self.world.day_time = target;
                 }

@@ -365,9 +365,19 @@ pub trait LevelAccess {
     fn allow_block_form(&self, _pos: BlockPos, _from: BlockStateId, _to: BlockStateId) -> bool {
         true
     }
+    /// Before the piston base or its head changes, including empty retractions.
+    fn allow_piston_event(&mut self, _pos: BlockPos, _extending: bool) -> bool {
+        true
+    }
+    fn allow_crop_growth(&mut self, _pos: BlockPos, _state: BlockStateId) -> bool {
+        true
+    }
+    fn allow_bonemeal(&mut self, _pos: BlockPos, _state: BlockStateId) -> bool {
+        true
+    }
     /// Returns the new note, or None to cancel tuning.
     fn note_block_change(
-        &self,
+        &mut self,
         _pos: BlockPos,
         _instrument: &str,
         _old: i32,
@@ -375,7 +385,7 @@ pub trait LevelAccess {
     ) -> Option<i32> {
         Some(new)
     }
-    fn allow_note_play(&self, _pos: BlockPos, _instrument: &str, _note: i32) -> bool {
+    fn allow_note_play(&mut self, _pos: BlockPos, _instrument: &str, _note: i32) -> bool {
         true
     }
     fn allow_bell_ring(&self, _pos: BlockPos) -> bool {

@@ -118,13 +118,17 @@ pub fn teleport_to(
     if !w.no_collision(b) || w.fluids(b, ny + m.eye_height()).in_water || w.fluids(b, ny).in_lava {
         return false;
     }
+    let to = Vec3::new(x, ny, z);
+    if !w.allow_teleport(m, to) {
+        return false;
+    }
     let old = m.center();
     let old_block = [
         m.position.x.floor() as i32,
         m.position.y.floor() as i32,
         m.position.z.floor() as i32,
     ];
-    m.position = Vec3::new(x, ny, z);
+    m.position = to;
     m.previous = m.position;
     m.velocity = Vec3::ZERO;
     m.ai.nav.stop();

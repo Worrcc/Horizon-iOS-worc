@@ -2118,6 +2118,19 @@ impl Game<'_> {
 
 /// A mob's content mod effects tick in its own tick (`ai::tick_effects`).
 impl horizon_client::mobs::ModEffectTicks for Game<'_> {
+    #[cfg(feature = "mods")]
+    fn allow_teleport(&self, id: u32, from: Vec3, to: Vec3) -> bool {
+        let event = horizon_mods::WorldEvent::EntityTeleport((
+            id,
+            (from.x, from.y, from.z),
+            (to.x, to.y, to.z),
+        ));
+        !matches!(
+            super::server_mod_events::damage::world_event(self.ticks, event),
+            horizon_mods::WorldDecision::Cancel
+        )
+    }
+
     fn tick_mod_effect(&self, effect: &str, mob: u32, tick_count: i32, amplifier: i32) -> bool {
         self.mod_effect_tick(effect, Some(mob as i32), tick_count, amplifier)
     }

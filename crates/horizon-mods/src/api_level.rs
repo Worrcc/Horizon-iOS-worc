@@ -13,7 +13,8 @@ pub const LEVEL: u32 = 89;
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 360] = [
+pub const FUNCTIONS: [(&str, u32); 361] = [
+    ("server-world-events.subscribe", 89),
     ("wearables.synced-slots", 87),
     ("worldgen.register", 86),
     ("worldgen.unregister", 86),
@@ -377,7 +378,8 @@ pub const FUNCTIONS: [(&str, u32); 360] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 55] = [
+pub const EVENT_EXPORTS: [(&str, u32); 56] = [
+    ("server-world-hooks.on-event", 89),
     ("client-render-stages-events.frame", 85),
     ("entity-ai-events.goal-tick", 78),
     ("server-block-ticks-events.neighbour", 68),
@@ -434,7 +436,9 @@ pub const EVENT_EXPORTS: [(&str, u32); 55] = [
     ("server-events.item-dropped", 48),
     ("server-events.entity-died", 48),
 ];
-pub const EVENT_TYPES: [(&str, u32); 18] = [
+pub const EVENT_TYPES: [(&str, u32); 20] = [
+    ("server-world-hooks.world-event", 89),
+    ("server-world-hooks.decision", 89),
     ("server-use-events.decision", 68),
     ("server-use.use-context", 68),
     ("server-state.team", 68),
