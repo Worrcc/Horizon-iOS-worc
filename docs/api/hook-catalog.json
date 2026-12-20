@@ -260,6 +260,52 @@
    }
   },
   {
+   "id": "client-render-events",
+   "group": "client",
+   "family": "Client rendering, camera, input and presentation events",
+   "java": [
+    "NeoForge client render, camera, input, screenshot, toast and audio events",
+    "Fabric client rendering, camera, input, screenshot, toast and audio callbacks"
+   ],
+   "symbols": [
+    "client-render-events.living-pre",
+    "client-render-events.living-post",
+    "client-render-events.player-pre",
+    "client-render-events.player-post",
+    "client-render-events.hand-pre",
+    "client-render-events.hand-post",
+    "client-render-events.name-tag-pre",
+    "client-render-events.name-tag-post",
+    "client-render-events.fov-modifier",
+    "client-render-events.camera-turn",
+    "client-render-events.movement-input",
+    "client-render-events.screenshot",
+    "client-render-events.toast",
+    "client-render-events.sound-play",
+    "client-render-events.music-select"
+   ],
+   "side": "client",
+   "phase": "pre / post / select / intercept",
+   "powers": [
+    "observe",
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "client-render-events"
+   ],
+   "api_floor": 91,
+   "status": "partial",
+   "limitations": "No Wasm event imports or engine bridge are implemented yet. The existing native-mod hooks do not make these events available to Wasm mods.",
+   "residual": "Missing Wasm API contract, SDK binding, capability checks, host runtime dispatch and engine call sites for every listed symbol. No behavioral tests exist; support must remain partial until each event is wired and tested.",
+   "contract": "docs/api/mods-reference.md#client-render-events",
+   "fixture": null,
+   "test": {
+    "state": "unverified",
+    "refs": []
+   }
+  },
+  {
    "id": "client-hud",
    "group": "client",
    "family": "HUD and world overlays",
