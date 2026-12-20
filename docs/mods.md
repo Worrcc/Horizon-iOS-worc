@@ -2648,11 +2648,15 @@ or network access are granted.
 | Component reads | Item command predicates and registered native custom components use JSON values that pass network NBT validation. Explicit stack patches and removals take precedence. Other opaque values remain registry data. |
 | Block command parsing | Accept block-entity data for a known block mapped to a known block-entity type. |
 
-Coverage remains **partial**. Loot contexts and recipe properties lack typed
-extension points, structure conversion lacks a dispatcher, and creative tabs
-have no server-to-client registration sync. Villager POI tickets and search
-radii, world generation from discovered packs, shared item prototypes, and
-block-entity construction and ticking still use built-in behavior.
+Coverage remains **partial**. `creative.rs` applies server-synced tab entries,
+and the LAN chunk encoder binds supported registered block-entity types; the
+game can construct the existing chest and furnace implementations for those
+blocks. Loot contexts (`loot.rs`) and recipe properties (`stations.rs`,
+`game/campfire.rs`) lack typed extension points, structure conversion has no
+registration site, and villager POI tickets and search radii are not wired.
+Pack discovery does not update worldgen (`game/functions.rs`), item defaults
+do not rebuild shared prototypes (`item_defaults.rs`), and registered
+block-entity ticking has no call site (`game/block_entity_ticks.rs`).
 
 `fixtures/ports/server-registration-events` and
 `crates/horizon-mods/tests/server_registration_events.rs` cover all eleven
@@ -2660,4 +2664,6 @@ kinds, own replacement, foreign/invalid vetoes, unregister and clear, the
 64-call tick budget and next-tick recovery, trap output discard and entry
 cleanup, capability denial and a legacy server mod loading unchanged.
 `crates/horizon-client/src/game/server_registration_events.rs` tests server
-lookup replacement and cleanup, pack discovery, ownership and ordering.
+lookup replacement and cleanup, pack discovery, ownership and ordering;
+`crates/horizon-client/src/creative.rs` tests client application, malformed
+payload retention and clearing of synced creative-tab contents.

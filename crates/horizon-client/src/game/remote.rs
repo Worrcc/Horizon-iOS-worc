@@ -1235,6 +1235,7 @@ impl Game<'_> {
             self.native_client_disconnecting();
         }
         if let Some(mut r) = self.remote.take() {
+            self.creative_screen.sync_server_contents(b"[]");
             r.session.disconnect();
         }
         super::lan::forget_sync_data();
@@ -3305,6 +3306,9 @@ impl Game<'_> {
             // The synced attachments of a holder the server shows the window.
             C::CustomPayload(p) if p.channel == horizon_protocol::attachment_sync::CHANNEL => {
                 self.remote_attachment_sync(&p.data);
+            }
+            C::CustomPayload(p) if p.channel == horizon_client::creative::TAB_CHANNEL => {
+                self.creative_screen.sync_server_contents(&p.data);
             }
             // API 87: the server's synced extra-slot view of this player.
             C::CustomPayload(p) if p.channel == horizon_mods::wearables_sync::CHANNEL => {

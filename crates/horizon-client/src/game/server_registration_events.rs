@@ -2,23 +2,29 @@
 use super::{Game, test_instances::TestDef};
 use horizon_client::{
     command::Registries,
+    containers::{BlockEntity, FurnaceKind},
+    creative::{MAX_TAB_ADDITIONS, TAB_CHANNEL},
     datapack::{DataPack, ModPackRef},
     mobs::{spawn_rules::SpawnPlacements, spawn_selection::Heightmap},
 };
 use horizon_mods::{RegistrationKind as Kind, ServerRegistrationSnapshot};
 use horizon_world::nbt::Tag;
-use std::collections::HashMap;
+use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 #[derive(Default)]
 pub(super) struct Registrations {
     pub(super) tests: HashMap<String, TestDef>,
     pub(super) placements: SpawnPlacements,
+    creative_tabs: Option<Arc<[u8]>>,
     cauldrons: HashMap<String, HashMap<String, String>>,
     pois: HashMap<String, String>,
     defaults: HashMap<String, HashMap<String, Tag>>,
     pub(super) packs: Vec<(i64, String, bool)>,
     added_ids: Vec<(&'static str, String)>,
     added_blocks: Vec<String>,
+    bindings: HashMap<String, (String, bool)>,
+    pub(super) entity_types: Arc<HashMap<u32, String>>,
+    pub(super) ticking: Arc<HashSet<u32>>,
 }
 
 impl Registrations {
@@ -36,6 +42,7 @@ impl Registrations {
 
     pub(super) fn apply(&mut self, snapshot: ServerRegistrationSnapshot, reg: &mut Registries) {
         self.reset(reg);
+        let mut tabs = Vec::new();
         for entry in snapshot.entries {
             let Ok(mut data) = serde_json::from_str::<serde_json::Value>(&entry.data) else {
                 continue;
@@ -93,9 +100,26 @@ impl Registrations {
                         && reg
                             .ids("minecraft:block_entity_type")
                             .contains(&field("entity_type"))
-                        && reg.block_entities.insert(block.clone())
                     {
-                        self.added_blocks.push(block);
+                        if reg.block_entities.insert(block.clone()) {
+                            self.added_blocks.push(block.clone());
+                        }
+                        let kind = field("entity_type");
+                        let furnace = FurnaceKind::from_block(&kind).is_some();
+                        if self.added_blocks.contains(&block)
+                            && block.split_once(':').is_some_and(|(ns, _)| ns == entry.owner && ns != "minecraft")
+                            && (kind == "minecraft:chest" || furnace)
+                        {
+                            self.bindings.insert(block, (kind, furnace && data["ticking"] == true));
+                        }
+                    }
+                    continue;
+                }
+                Kind::CreativeTabContent => {
+                    if tabs.len() < MAX_TAB_ADDITIONS
+                        && let Some(position @ 0..=1024) = data["position"].as_u64()
+                    {
+                        tabs.push((field("tab"), field("item"), position));
                     }
                     continue;
                 }
@@ -121,6 +145,41 @@ impl Registrations {
             }
         }
         self.packs.sort_by_key(|p| p.0);
+        if !tabs.is_empty() {
+            self.creative_tabs = serde_json::to_vec(&tabs).ok().map(Arc::from);
+        }
+    }
+
+    pub(super) fn new_entity(&self, block: &str) -> Option<BlockEntity> {
+        BlockEntity::for_block(&self.bindings.get(block)?.0)
+    }
+
+    pub(super) fn bind_states<'a>(&mut self, names: impl Iterator<Item = &'a str>) {
+        if self.bindings.is_empty() {
+            return;
+        }
+        for (state, name) in names.enumerate() {
+            if let Some((kind, ticking)) = self.bindings.get(name) {
+                Arc::make_mut(&mut self.entity_types).insert(state as u32, kind.clone());
+                if *ticking {
+                    Arc::make_mut(&mut self.ticking).insert(state as u32);
+                }
+            }
+        }
+    }
+
+    pub(super) fn sync(&self, host: &mut super::lan::LanHost) {
+        use horizon_protocol::packets::{configuration::CustomPayload, play::Clientbound};
+        host.hub.bind_registered_entities(&self.entity_types);
+        for guest in &mut host.hub.guests {
+            if guest.reads_attachment_sync() && guest.creative_tabs != self.creative_tabs {
+                guest.send(&Clientbound::CustomPayload(CustomPayload {
+                    channel: TAB_CHANNEL.into(),
+                    data: self.creative_tabs.as_deref().unwrap_or(b"[]").to_vec(),
+                }));
+                guest.creative_tabs.clone_from(&self.creative_tabs);
+            }
+        }
     }
 
     pub(super) fn cauldron(&self, block: &str, item: &str) -> Option<&str> {

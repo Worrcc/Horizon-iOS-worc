@@ -1758,6 +1758,9 @@ impl Game<'_> {
             self.mods
                 .registrations
                 .apply(snapshot, &mut self.ui.registries);
+            self.mods.registrations.bind_states(
+                self.res.facts().states.iter().map(|state| state.name.as_ref()),
+            );
             if packs != self.mods.registrations.packs {
                 self.fns.loaded = false;
             }

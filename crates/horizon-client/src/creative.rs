@@ -10,6 +10,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+pub const TAB_CHANNEL: &str = "horizon:creative_tabs";
+pub const MAX_TAB_ADDITIONS: usize = 1024;
+
 #[derive(Clone, Debug)]
 pub struct Tab {
     pub id: String,
@@ -85,6 +88,7 @@ pub struct Creative {
     /// whether only permissions list them: `rebuild` keeps what is shown.
     exported: Vec<Exported>,
     exported_search: Vec<(ItemStack, SearchEntry, bool)>,
+    server_contents: Vec<(String, String, u16)>,
     /// The `hasPermissions` the tabs were last built with
     /// (`CreativeModeTabs.tryRebuildTabContents`).
     permissions: bool,
@@ -376,6 +380,7 @@ impl Creative {
             search_index: Vec::new(),
             exported,
             exported_search,
+            server_contents: Vec::new(),
             permissions: false,
             shown: Mutex::new(None),
             lines_cache: Mutex::new(None),
@@ -411,7 +416,36 @@ impl Creative {
             .filter(|(_, _, o)| keep(*o))
             .map(|(s, e, _)| (s.clone(), e.clone()))
             .unzip();
+        for (tab, item, position) in &self.server_contents {
+            // Reuse only stacks the current player can already see in search.
+            let Some(target) = self.tabs.iter_mut().find(|t| {
+                t.id == *tab && !t.inventory && !t.hotbar && !t.search
+            }) else {
+                continue;
+            };
+            if let Some(stack) = self.search_items.iter().find(|s| &*s.item == item)
+                && !target.items.iter().any(|s| same_components(s, stack))
+            {
+                target.items.insert(usize::from(*position).min(target.items.len()), stack.clone());
+            }
+        }
         self.forget_items();
+    }
+    /// A complete snapshot. Malformed payloads leave the last good view intact.
+    pub fn sync_server_contents(&mut self, data: &[u8]) {
+        if data.len() > MAX_TAB_ADDITIONS * 528 {
+            return;
+        }
+        let Ok(entries) = serde_json::from_slice::<Vec<(String, String, u16)>>(data) else {
+            return;
+        };
+        if entries.len() <= MAX_TAB_ADDITIONS
+            && entries.iter().all(|(tab, item, pos)| tab.len() <= 256 && item.len() <= 256 && *pos <= 1024)
+            && entries != self.server_contents
+        {
+            self.server_contents = entries;
+            self.rebuild();
+        }
     }
     /// `CreativeModeInventoryScreen.tryRefreshInvalidatedTabs`, which its
     /// constructor and `containerTick` run with `hasPermissions`
@@ -1069,6 +1103,27 @@ mod tests {
         assert!(tooltip_lists_tabs(true, false));
         assert!(tooltip_lists_tabs(false, true));
         assert!(tooltip_lists_tabs(false, false));
+    }
+
+    #[test]
+    fn server_creative_tab_contents_apply_clear_and_ignore_malformed_payloads() {
+        let mut c = tooltip_tabs();
+        c.sync_server_contents(
+            br#"[["minecraft:building_blocks","minecraft:dirt",0]]"#,
+        );
+        let tab = c.tabs.iter().find(|t| t.id == "minecraft:building_blocks").unwrap();
+        assert_eq!(tab.items[0].item.as_ref(), "minecraft:dirt");
+
+        c.sync_server_contents(b"not json");
+        assert_eq!(
+            c.tabs.iter().find(|t| t.id == "minecraft:building_blocks").unwrap().items[0].item.as_ref(),
+            "minecraft:dirt"
+        );
+        c.sync_server_contents(b"[]");
+        assert_eq!(
+            c.tabs.iter().find(|t| t.id == "minecraft:building_blocks").unwrap().items[0].item.as_ref(),
+            "minecraft:oak_log"
+        );
     }
 
     #[test]

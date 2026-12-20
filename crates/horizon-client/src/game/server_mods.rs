@@ -1322,6 +1322,9 @@ pub(super) mod run {
             self.maintain_wasm_menus();
             self.send_server_mod_commands();
             self.announce_wasm_channels();
+            if let Some(host) = &mut self.lan {
+                self.mods.registrations.sync(host);
+            }
             if !self.mods.server {
                 self.mods.interactions.clear();
                 self.mods.item_uses.clear();

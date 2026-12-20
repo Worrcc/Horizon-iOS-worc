@@ -9766,6 +9766,10 @@ impl Game<'_> {
         }
         let mut entity = None;
         self.native_block_entity(name, &mut entity);
+        #[cfg(feature = "mods")]
+        if entity.is_none() {
+            return self.mods.registrations.new_entity(name);
+        }
         let (id, nbt) = entity?;
         let items = horizon_client::containers::content_container(name)
             .map_or_else(Vec::new, |c| (0..c.container.slots).map(|_| None).collect());
