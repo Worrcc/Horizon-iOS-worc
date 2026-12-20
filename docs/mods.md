@@ -2592,3 +2592,39 @@ A boolean result of `true` cancels the action. The first veto or valid cost
 edit wins in load order. Each mod gets 256 callbacks per tick across this
 interface and the usual event work limit per call. A trap or limit violation
 stops that listener, discards its pending outputs and lets later mods run.
+
+## API level 95 mob lifecycle
+
+Add `server-mob-lifecycle` to both `capabilities` and `experimental` in a
+server manifest. Enable the SDK feature `server-mob-lifecycle-mod`, implement
+`horizon_mod_sdk::server_mob_lifecycle::Guest` and export it with
+`server_mob_lifecycle::export!(Fixture)` alongside `export_server_mod!(Fixture)`.
+See the [fixture](../fixtures/ports/server-mob-lifecycle/src/lib.rs) and the
+[WIT signatures](api/mods-reference.md#server-mob-lifecycle). The interface
+receives copied entity ids, kinds, item ids and positions; it grants no world
+handle, filesystem or network access. Older components and mods without the
+capability receive no calls.
+
+- `conversion` can veto a mob conversion; `split` can replace a slime or magma
+  cube child count with 0 through 64 (0 spawns none).
+- `despawn` can keep a mob from despawning; `spawn-cluster-size` can replace a
+  spawn cluster count with 0 through 64; `baby-spawn` can cancel a bred baby.
+- `animal-tame` can cancel taming; `enderman-anger` can cancel an enderman
+  becoming angry at a player.
+- `armor-hurt` can replace armor damage with 0 through 10000;
+  `equipment-drop-chance` can replace a drop chance with a finite value from
+  0 through 2.
+- `village-siege` can stop a siege; `custom-spawners` can replace a custom
+  spawner count with 0 through 64.
+- `mob-griefing` can deny a block-changing mob action;
+  `invulnerability-check` can make a mob invulnerable to a hit; `item-expire`
+  can replace an item's extra life with 0 through 32766 ticks.
+
+A boolean result of `true` vetoes the action (or marks the mob invulnerable).
+The first veto or valid replacement wins in load order; invalid replacements
+pass through. Each mod gets 256 callbacks per server tick across this
+interface and the usual per-call work limit. A trap or limit violation stops
+that listener, discards its pending outputs and lets later mods run. Conversion,
+split, baby spawn, village siege and item expiry are wired into the engine's
+existing hook points; the remaining callbacks wait for engine call sites in
+`horizon-client`.

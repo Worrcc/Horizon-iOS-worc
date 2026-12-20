@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 91,
+ "reviewed_api_level": 95,
  "rows": [
   {
    "id": "server-player-items",
@@ -1921,7 +1921,22 @@
     "NeoForge LivingConversion, MobSplit, BabyEntitySpawn, AnimalTame, EndermanAnger, ArmorHurt, equipment drop chance, VillageSiege, ModifyCustomSpawners, EntityMobGriefing, EntityInvulnerabilityCheck, ItemExpire, MobDespawn",
     "Fabric mob spawn, despawn, breeding, taming and entity interaction callbacks"
    ],
-   "symbols": [],
+   "symbols": [
+    "server-mob-lifecycle.conversion",
+    "server-mob-lifecycle.split",
+    "server-mob-lifecycle.despawn",
+    "server-mob-lifecycle.spawn-cluster-size",
+    "server-mob-lifecycle.baby-spawn",
+    "server-mob-lifecycle.animal-tame",
+    "server-mob-lifecycle.enderman-anger",
+    "server-mob-lifecycle.armor-hurt",
+    "server-mob-lifecycle.equipment-drop-chance",
+    "server-mob-lifecycle.village-siege",
+    "server-mob-lifecycle.custom-spawners",
+    "server-mob-lifecycle.mob-griefing",
+    "server-mob-lifecycle.invulnerability-check",
+    "server-mob-lifecycle.item-expire"
+   ],
    "side": "server",
    "phase": "intercept / modify",
    "powers": [
@@ -1932,15 +1947,21 @@
    "gates": [
     "server-mob-lifecycle"
    ],
-   "api_floor": 0,
-   "status": "missing",
-   "limitations": "No mod-facing WIT interface, SDK binding, manifest capability, host runtime, registry entry or behavioral tests are wired for this family. Existing native hooks cover conversion, split, baby spawn and item expiry; remaining requested decisions have no mod bridge.",
-   "residual": "Missing call sites: server mob despawn and spawn-cluster selection in horizon-client; animal tame and enderman anger decisions in horizon-client; armor hurt and equipment drop chance in horizon-client; village siege and custom spawner hooks in horizon-client; mob-griefing and invulnerability checks in horizon-client. Existing native hooks in crates/horizon-client/src/game/native_hooks.rs are not connected to the mod runtime.",
-   "contract": "docs/mods.md",
-   "fixture": null,
+   "api_floor": 95,
+   "status": "partial",
+   "limitations": "Additive experimental server capability `server-mob-lifecycle` with 14 synchronous callbacks for mob lifecycle decisions. Copied values only; no world handle, filesystem or network access. First valid veto or replacement wins in load order; a trap discards that mod's outputs and stops only it. Wired into existing engine hooks for conversion, slime/magma split, baby spawn and village siege. Remaining lifecycle decisions are exposed to mods with behavioural runtime tests but have no engine call site yet.",
+   "residual": "Missing engine call sites in horizon-client: server mob despawn and spawn-cluster selection; animal tame and enderman anger decisions; armor hurt and equipment drop chance; custom spawner hooks; mob-griefing and invulnerability checks; item-expiry interception. Existing native hooks for conversion, split, baby spawn and village siege now call the mod runtime; despawn, spawn-cluster, tame, anger, armor, equipment drop, custom spawner, griefing, invulnerability and item expiry remain runtime-only.",
+   "contract": "docs/mods.md#api-level-95-mob-lifecycle",
+   "fixture": "fixtures/ports/server-mob-lifecycle",
    "test": {
-    "state": "none",
-    "refs": []
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_mob_lifecycle.rs::conversion_split_despawn_spawn_cluster_and_baby_spawn",
+     "crates/horizon-mods/tests/server_mob_lifecycle.rs::animal_tame_enderman_anger_armor_and_equipment",
+     "crates/horizon-mods/tests/server_mob_lifecycle.rs::village_siege_custom_spawners_griefing_invulnerability_and_item_expire",
+     "crates/horizon-mods/tests/server_mob_lifecycle.rs::trap_discards_broadcast_and_stops_only_that_mod",
+     "crates/horizon-mods/tests/server_mob_lifecycle.rs::denied_and_legacy_mods_load_without_callbacks"
+    ]
    }
   }
  ]

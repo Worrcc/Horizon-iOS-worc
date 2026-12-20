@@ -5913,6 +5913,12 @@ impl Game<'_> {
             count,
             cancel,
         );
+        #[cfg(feature = "mods")]
+        if !*cancel
+            && let Some(new_count) = self.mods.mods.split(parent, kind, size, child_size, *count)
+        {
+            *count = new_count;
+        }
     }
 
     /// Two animals bred and a baby is about to be made (NeoForge's
@@ -5943,6 +5949,15 @@ impl Game<'_> {
             kind,
             cancel,
         );
+        #[cfg(feature = "mods")]
+        if !*cancel {
+            let player = if player == 0 {
+                String::new()
+            } else {
+                super::server_mods::run::uuid_string(player)
+            };
+            *cancel = self.mods.mods.baby_spawn(parent, partner, &player, kind);
+        }
     }
 
     /// The overworld clock is about to jump, from sleep or `/time`. Set
@@ -6034,6 +6049,18 @@ impl Game<'_> {
             attempted_pos,
             canceled,
         );
+        #[cfg(feature = "mods")]
+        if !*canceled {
+            let player = if player == 0 {
+                String::new()
+            } else {
+                super::server_mods::run::uuid_string(player)
+            };
+            *canceled = self
+                .mods
+                .mods
+                .village_siege(dimension, &player, attempted_pos);
+        }
     }
 
     /// A raid wave has been spawned at `pos`; `wave` is its one-based wave
@@ -6242,6 +6269,10 @@ impl Game<'_> {
             outcome,
             cancel,
         );
+        #[cfg(feature = "mods")]
+        if !*cancel {
+            *cancel = self.mods.mods.conversion(entity, kind, outcome);
+        }
     }
 
     /// A mob converted into another type (NeoForge's
@@ -7691,6 +7722,14 @@ impl Game<'_> {
         extra_life: &mut i32,
     ) {
         mod_api::dispatch_item_expire(self, mod_api::mods(), entity, stack, extra_life);
+        #[cfg(feature = "mods")]
+        if let Some(extra) =
+            self.mods
+                .mods
+                .item_expire(entity, &stack.item, stack.count.max(1) as u32, *extra_life)
+        {
+            *extra_life = extra;
+        }
     }
     /// A player took a crafting grid's result (`ResultSlot.onTake`, NeoForge's
     /// `PlayerEvent.ItemCraftedEvent`): `player` is the player's uuid, `recipe`

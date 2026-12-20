@@ -4255,6 +4255,51 @@ world server-player-items-mod {
     export server-player-items;
 }
 
+/// API 95, server-mob-lifecycle capability. Entity ids, kinds, item ids and
+/// positions are snapshots; no world handle, filesystem or network access is
+/// granted. Boolean results veto the proposed action unless documented
+/// otherwise. The first veto or valid replacement wins in load order. A trap
+/// discards that listener's outputs and lets later mods run.
+interface server-mob-lifecycle {
+    /// A mob is about to convert into `target`; true keeps it as it is.
+    conversion: func(entity: u32, source: string, target: string) -> bool;
+    /// A slime or magma cube is about to split into `count` children. None keeps it; Some(0..=64) replaces the count.
+    split: func(entity: u32, kind: string, size: s32, child-size: s32, count: u32) -> option<u32>;
+    /// A mob is about to despawn; true keeps it.
+    despawn: func(entity: u32, kind: string) -> bool;
+    /// A spawn cluster is being sized; Some(0..=64) replaces the proposed count.
+    spawn-cluster-size: func(kind: string, pos: tuple<s32, s32, s32>, proposed: u32) -> option<u32>;
+    /// Two animals are about to make a baby; true cancels the baby.
+    baby-spawn: func(parent: u32, partner: u32, player: string, kind: string) -> bool;
+    /// A player is about to tame a mob with `item`; true cancels the taming.
+    animal-tame: func(player: string, entity: u32, kind: string, item: string) -> bool;
+    /// An enderman is about to become angry at `player`; true cancels the anger.
+    enderman-anger: func(entity: u32, player: string) -> bool;
+    /// Armor is about to take `damage`; Some(0..=10000) replaces the damage.
+    armor-hurt: func(entity: u32, kind: string, slot: string, item: string, damage: s32) -> option<s32>;
+    /// A mob's equipment drop `chance` (0..=2) is being decided; Some(0..=2) replaces it.
+    equipment-drop-chance: func(entity: u32, kind: string, slot: string, item: string, chance: f32) -> option<f32>;
+    /// A village siege found a spawn position; true stops the siege.
+    village-siege: func(dimension: string, player: string, pos: tuple<f64, f64, f64>) -> bool;
+    /// A custom spawner is choosing how many mobs to spawn; Some(0..=64) replaces the count.
+    custom-spawners: func(kind: string, pos: tuple<s32, s32, s32>, count: s32) -> option<s32>;
+    /// A mob's `action` at `pos` would change blocks; true denies the griefing.
+    mob-griefing: func(entity: u32, kind: string, pos: tuple<s32, s32, s32>, action: string) -> bool;
+    /// A mob is about to take `amount` damage from `source`; true treats it as invulnerable.
+    invulnerability-check: func(entity: u32, kind: string, source: string, amount: f32) -> bool;
+    /// A dropped item reached its lifetime; Some(0..=32766) replaces the extra life in ticks.
+    item-expire: func(entity: u32, item: string, count: u32, extra-life: s32) -> option<s32>;
+}
+
+world server-mob-lifecycle-host {
+    export server-mob-lifecycle;
+}
+
+world server-mob-lifecycle-mod {
+    include horizon-server-mod;
+    export server-mob-lifecycle;
+}
+
 /// API 68 additive server block tick callbacks.
 world server-block-ticks-host {
     import server-block-ticks;

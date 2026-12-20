@@ -142,6 +142,8 @@ pub(super) struct ServerCallbacks {
         Option<TypedFunc<(String, i32, String, Option<i32>, Option<i32>), (LivingCombatDecision,)>>,
     pub player_items: Option<server_player_items::ServerPlayerItemsHost>,
     pub player_items_budget: (Option<u64>, usize),
+    pub mob_lifecycle: Option<server_mob_lifecycle::ServerMobLifecycleHost>,
+    pub mob_lifecycle_budget: (Option<u64>, usize),
 }
 impl ServerCallbacks {
     pub fn new(store: &mut Store<State>, instance: &Instance) -> wasmtime::Result<Self> {
@@ -289,6 +291,8 @@ impl ServerCallbacks {
             living_target_changed: living_callback!("target-changed"),
             player_items: None,
             player_items_budget: (None, 0),
+            mob_lifecycle: None,
+            mob_lifecycle_budget: (None, 0),
         })
     }
     /// API 68: bind the optional `server-state-events` exports only for a

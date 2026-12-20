@@ -1,0 +1,7 @@
+id = "server_mob_lifecycle_fixture"
+name = "Server mob lifecycle fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-mob-lifecycle"]
+experimental = ["players", "server-mob-lifecycle"]
