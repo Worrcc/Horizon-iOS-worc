@@ -1046,7 +1046,9 @@ experimental = ["ui", "recipes"]
         ] {
             let err = client.check_imports([import]).unwrap_err();
             assert!(
-                err.contains(&format!("uses capability {cap}, missing from horizon-mod.toml")),
+                err.contains(&format!(
+                    "uses capability {cap}, missing from horizon-mod.toml"
+                )),
                 "{import}: {err}"
             );
         }
@@ -1061,15 +1063,20 @@ experimental = ["ui", "recipes"]
             server
                 .check_code_imports(
                     ["horizon:mods/world@0.1.0"],
-                    &[
-                        "world.play-sound".into(),
-                        "world.spawn-particles".into(),
-                    ]
+                    &["world.play-sound".into(), "world.spawn-particles".into(),]
                 )
                 .is_ok()
         );
-        assert!(server.check_imports(["horizon:mods/atmosphere@0.1.0"]).is_err());
-        assert!(server.check_imports(["horizon:mods/audio-mix@0.1.0"]).is_err());
+        assert!(
+            server
+                .check_imports(["horizon:mods/atmosphere@0.1.0"])
+                .is_err()
+        );
+        assert!(
+            server
+                .check_imports(["horizon:mods/audio-mix@0.1.0"])
+                .is_err()
+        );
     }
 
     #[test]

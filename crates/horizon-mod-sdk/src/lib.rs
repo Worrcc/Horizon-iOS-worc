@@ -110,6 +110,9 @@
 //! Level 85 adds [`client_render_stages`] (experimental capability `client-render-stages`):
 //! per-stage engine render callbacks ([`Mod::render_stage`]) and layers of world-space and
 //! camera-space shapes drawn in the world and camera passes.
+//! Level 86 adds world-owned registrations through [`server::worldgen::register`],
+//! [`server::worldgen::unregister`] and [`server::worldgen::clear`].
+//! Level 87 adds [`wearables::synced_slots`] for synced equipment and its attribute modifiers.
 //! Level 78 adds [`server::entity_ai`] (server mods, experimental capability
 //! `entity-ai`): custom entity classes based on loaded mob templates and
 //! arbitrary ordered AI goals, answered per tick through
@@ -273,7 +276,8 @@ mod server_state_world_metadata {
 }
 
 /// API 80 wearables imports (`wearables-host` bindings). Capability `wearables`
-/// is required for the `wearables` import.
+/// is required for the `wearables` import. API 87 adds `synced_slots` (host
+/// extra-slot client sync and attribute modifiers) to the same interface.
 pub mod wearables_api {
     wit_bindgen::generate!({
         path: "wit",

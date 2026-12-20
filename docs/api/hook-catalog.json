@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 86,
+ "reviewed_api_level": 87,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -467,13 +467,13 @@
     "game"
    ],
    "api_floor": 66,
-   "status": "partial",
-   "limitations": "Incoming text filters, replacements and cancellation are behaviourally tested. Send calls are behaviorally tested through the WASM host, while their game-side routing is implemented but lacks a client-path behavioral test.",
-   "residual": "A client-path behavioral test must verify signed chat packet creation, unsigned command validation and refusal under Chat Delay/chat restrictions before this row can be fully supported.",
+   "status": "supported",
+   "limitations": "Incoming text filters, replacements and cancellation are behaviourally tested. Signed chat sends, unsigned command validation and Chat Delay/Chat option refusals are behaviourally tested on the client path and through the WASM host.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/client-chat",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/sandbox.rs::api55_incoming_chat_chains_suppresses_and_always_drains",
      "crates/horizon-mods/tests/sandbox.rs::api55_snapshot_reads_cross_the_component_boundary",
@@ -482,7 +482,11 @@
      "crates/horizon-mods/tests/client_chat66.rs::a_trap_lets_the_line_show_stops_that_mod_and_keeps_the_rest",
      "crates/horizon-mods/tests/client_chat66.rs::a_work_overrun_lets_the_line_show_and_stops_only_that_mod",
      "crates/horizon-mods/tests/client_chat66.rs::sends_ride_the_hook_trimmed_and_past_the_budget_are_refused",
-     "crates/horizon-mods/tests/client_chat66.rs::a_component_without_the_export_and_an_old_mod_are_silent"
+     "crates/horizon-mods/tests/client_chat66.rs::a_component_without_the_export_and_an_old_mod_are_silent",
+     "crates/horizon-client/src/game/remote_chat.rs::mod_chat_send_is_signed_and_refused_by_delay_and_option",
+     "crates/horizon-client/src/game/remote_chat.rs::mod_commands_are_validated_unsigned_and_refused_by_delay_and_option",
+     "crates/horizon-mods/src/runtime/client_chat_host.rs::sends_are_refused_without_the_capability_or_by_their_bounds",
+     "crates/horizon-mods/tests/client_chat66.rs::a_trap_discards_a_queued_send_and_the_rest_still_answers"
     ]
    }
   },
@@ -1491,7 +1495,8 @@
     "wearables.unregister-slot",
     "wearables.slots",
     "wearables.equip",
-    "wearables.unequip"
+    "wearables.unequip",
+    "wearables.synced-slots"
    ],
    "side": "server",
    "phase": "extra equipment slots",
@@ -1503,14 +1508,14 @@
     "players",
     "wearables"
    ],
-   "api_floor": 80,
-   "status": "partial",
-   "limitations": "Server-only extra slot kinds with authoritative inventory transfers, component preservation, item-tag checks and per-mod persistence. No UI, client sync or attribute cleanup.",
-   "residual": "Host prerequisite: extra-slot UI and client sync protocol, player data integration, and attribute cleanup.",
+   "api_floor": 87,
+   "status": "supported",
+   "limitations": "Server extra slot kinds with authoritative inventory transfers, component preservation, item-tag checks and per-mod persistence; host-window inventory extra-slot UI, merged per-player client sync protocol (`horizon:wearables`), synced attribute modifiers with cleanup on unequip/stop/trap, and per-player persisted state. Remote clients show synced slots; slot take/put clicks are handled by the host window's authoritative player.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/wearables",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
      "crates/horizon-mods/src/runtime.rs::api15_equipment_reads_the_lent_server_inventory",
      "crates/horizon-mods/tests/wearables.rs::wearables_register_equip_unequip_preserve_components_and_tags",
@@ -1519,8 +1524,16 @@
      "crates/horizon-mods/tests/wearables.rs::wearables_budget_overrun_stops_mod_and_discards_its_reply",
      "crates/horizon-mods/tests/wearables.rs::missing_wearables_capability_is_refused_at_load",
      "crates/horizon-mods/tests/wearables.rs::legacy_server_component_coexists_with_wearables_mod",
+     "crates/horizon-mods/tests/wearables.rs::wearables_synced_slots_expose_attributes_for_client_sync",
+     "crates/horizon-mods/tests/wearables.rs::wearables_stop_clears_synced_attributes_and_returns_stored_items",
+     "crates/horizon-mods/tests/wearables.rs::wearables_sync_protocol_rejects_malformed_and_unsafe_snapshots",
+     "crates/horizon-mods/tests/wearables.rs::wearables_ui_extra_slots_put_and_take_keep_tags_and_sync",
      "crates/horizon-mods/src/api_level.rs::api80_wearables_have_an_additive_level",
-     "crates/horizon-mods/src/manifest.rs::wearables_is_an_experimental_server_capability"
+     "crates/horizon-mods/src/api_level.rs::api87_wearables_synced_slots_has_an_additive_level",
+     "crates/horizon-mods/src/manifest.rs::wearables_is_an_experimental_server_capability",
+     "crates/horizon-client/src/mod_wearables.rs::client_sync_payload_lays_out_and_hits_extra_slots",
+     "crates/horizon-client/src/mod_wearables.rs::client_rejects_snapshot_with_attributes_on_empty_slot",
+     "crates/horizon-client/src/mod_wearables.rs::synced_stacks_decode_components_for_drawing"
     ]
    }
   },

@@ -275,6 +275,40 @@ fn a_trap_lets_the_line_show_stops_that_mod_and_keeps_the_rest() {
 }
 
 #[test]
+fn a_trap_discards_a_queued_send_and_the_rest_still_answers() {
+    let fixture = Fixture::new(0, 0);
+    let mut mods = fixture.load(false);
+    assert!(mods.command("cc66 trap_send"));
+    assert!(lines(&mut mods).is_empty());
+    let decision = mods.client_incoming_chat(message("hi"));
+    assert!(matches!(decision, D::Allow), "a trap lets the line show");
+    let out = mods.drain();
+    assert!(
+        !out.iter()
+            .any(|o| matches!(o, Output::ClientChatSend { text, .. } if text == "trap66 sent")),
+        "the trapped mod's queued send is discarded: {out:?}"
+    );
+    assert!(
+        !out.iter().any(|o| matches!(o, Output::Chat { text, .. }
+            if text == "before trap66")),
+        "the trapped mod's line is discarded: {out:?}"
+    );
+    assert!(
+        out.iter()
+            .any(|o| matches!(o, Output::Stopped { reason, .. } if reason.contains("panic"))),
+        "the stop is reported: {out:?}"
+    );
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+    assert_eq!(mods.entries()[1].status, Status::Running);
+    assert!(matches!(mods.client_incoming_chat(message("hi")), D::Allow));
+    let told = lines(&mut mods);
+    assert_eq!(
+        told.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(),
+        ["second_mod"]
+    );
+}
+
+#[test]
 fn a_work_overrun_lets_the_line_show_and_stops_only_that_mod() {
     let fixture = Fixture::new(0, 0);
     let mut mods = fixture.load(true);

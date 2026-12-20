@@ -1,8 +1,8 @@
 use super::*;
 use horizon_mods::{
     ActiveEffect, BlastKind, BlockChangePos, EntityPoint, EntityResources, EntitySound, ItemFilter,
-    PlayerDeath,
-    PlayerInventories, PlayerPoint, PlayerRespawn, PlayerVitals, WorldPoint, WorldView,
+    PlayerDeath, PlayerInventories, PlayerPoint, PlayerRespawn, PlayerVitals, WorldPoint,
+    WorldView,
 };
 use std::sync::{Arc, Mutex};
 
@@ -333,13 +333,18 @@ fn api15_world_play_sound_queues_at_the_point_and_refuses_invalid_input() {
 fn world_audio_fx_traps_discard_queued_sound_and_particles_and_stop_only_that_mod() {
     for (mode, marker, queued_particles) in [
         ("sound_trap", "discard trapped world sound output", false),
-        ("particles_trap", "discard trapped world particles output", true),
+        (
+            "particles_trap",
+            "discard trapped world particles output",
+            true,
+        ),
     ] {
         let (mut m, p, _) = setup();
         assert!(m.server_command(&p, &format!("pw31 {mode}")));
         let out = m.drain();
         assert!(
-            out.iter().any(|o| matches!(o, Output::Stopped { name, .. } if name == "API20 Server")),
+            out.iter()
+                .any(|o| matches!(o, Output::Stopped { name, .. } if name == "API20 Server")),
             "{mode}: {out:?}"
         );
         assert!(
@@ -349,7 +354,8 @@ fn world_audio_fx_traps_discard_queued_sound_and_particles_and_stop_only_that_mo
         );
         if queued_particles {
             assert!(
-                !out.iter().any(|o| matches!(o, Output::SpawnParticles { .. })),
+                !out.iter()
+                    .any(|o| matches!(o, Output::SpawnParticles { .. })),
                 "{mode}: {out:?}"
             );
         } else {
@@ -398,12 +404,16 @@ fn world_audio_fx_traps_discard_queued_sound_and_particles_and_stop_only_that_mo
         pair.drain();
         assert!(pair.server_command(&p, &format!("pw31 {mode}")));
         let out = pair.drain();
-        assert!(matches!(pair.entries()[0].status, Status::Failed(_)), "{mode}");
+        assert!(
+            matches!(pair.entries()[0].status, Status::Failed(_)),
+            "{mode}"
+        );
         assert_eq!(pair.entries()[1].status, Status::Running, "{mode}: {out:?}");
         assert!(pair.server_command(&p, "pcd vitals"), "{mode}");
         let out = pair.drain();
         assert!(
-            out.iter().any(|o| matches!(o, Output::Reply { text, error: false, .. }
+            out.iter()
+                .any(|o| matches!(o, Output::Reply { text, error: false, .. }
                 if text.starts_with("food 17 (sat 3.5), level 4"))),
             "{mode}: the other mod keeps answering: {out:?}"
         );

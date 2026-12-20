@@ -5008,7 +5008,10 @@ fn api33_effect_trap_discards_it_capability_is_denied_and_old_mods_load() {
     // No effect is left behind: a fresh define gets id 0.
     let mut fresh = load("horizon_mods_test_ui_guest.hmod");
     fresh.set_snapshot(with_sets(&["minecraft:end_rod"]));
-    assert_eq!(said(&mut fresh, "atmo_effect minecraft:end_rod").0, ["effect 0"]);
+    assert_eq!(
+        said(&mut fresh, "atmo_effect minecraft:end_rod").0,
+        ["effect 0"]
+    );
 
     // Without capability `atmosphere` the component is refused.
     let package = Package::read(&mods_dir().join("horizon_mods_test_ui_guest.hmod")).unwrap();

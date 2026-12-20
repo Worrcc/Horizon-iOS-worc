@@ -6,6 +6,7 @@
 //! is saved beside the mod's storage and survives reloads.
 use super::player_world;
 use super::{MachineStack, Mods, State, Status, resource_id};
+use crate::wearables_sync::{SyncedModifier, SyncedSlot, SyncedStack};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use wasmtime::component::{HasSelf, Linker};
@@ -159,6 +160,10 @@ impl State {
     fn wearables_save(&self, next: &WearablesState) -> Result<(), String> {
         next.save(&self.wearables_path)
     }
+
+    fn wearables_save_state(&self, next: &WearablesState) -> Result<(), String> {
+        next.save(&self.wearables_path)
+    }
 }
 
 fn wearables_stack_ok(stack: &MachineStack) -> Result<(), String> {
@@ -186,6 +191,261 @@ fn to_wit_stack(stack: StoredStack) -> wearables::Stack {
         count: stack.count,
         components: stack.components,
     }
+}
+
+fn modifier_number(tag: &horizon_world::nbt::Tag) -> Option<f64> {
+    use horizon_world::nbt::Tag;
+    Some(match tag {
+        Tag::Double(bits) => f64::from_bits(*bits),
+        Tag::Float(bits) => f64::from(f32::from_bits(*bits)),
+        Tag::Int(v) => f64::from(*v),
+        Tag::Long(v) => *v as f64,
+        Tag::Short(v) => f64::from(*v),
+        Tag::Byte(v) => f64::from(*v),
+        _ => return None,
+    })
+}
+
+fn modifier_string(tag: &horizon_world::nbt::Tag) -> Option<String> {
+    match tag {
+        horizon_world::nbt::Tag::String(s) => Some(s.to_string_lossy()),
+        _ => None,
+    }
+}
+
+fn cget<'a>(c: &'a horizon_world::nbt::Compound, key: &str) -> Option<&'a horizon_world::nbt::Tag> {
+    c.get(&horizon_world::nbt::JavaString::from(key))
+}
+
+/// Decode `minecraft:attribute_modifiers` from an item's network-NBT component
+/// patch. Invalid patches simply contribute no attributes.
+fn decode_modifiers(components: &Option<Vec<u8>>) -> Vec<SyncedModifier> {
+    use horizon_world::nbt::Tag;
+    let Some(bytes) = components else {
+        return Vec::new();
+    };
+    let Ok((Tag::Compound(root), used)) =
+        horizon_world::nbt::read_network(bytes, Default::default())
+    else {
+        return Vec::new();
+    };
+    if used != bytes.len() {
+        return Vec::new();
+    }
+    let Some(component) = cget(&root, "minecraft:attribute_modifiers") else {
+        return Vec::new();
+    };
+    let list = match component {
+        Tag::List(list) => Some(list),
+        Tag::Compound(c) => match cget(c, "modifiers") {
+            Some(Tag::List(list)) => Some(list),
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(list) = list else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in list {
+        if out.len() >= crate::wearables_sync::MAX_MODIFIERS {
+            break;
+        }
+        let Tag::Compound(m) = entry else { continue };
+        let Some(attribute) = cget(m, "type")
+            .or_else(|| cget(m, "attribute"))
+            .and_then(modifier_string)
+        else {
+            continue;
+        };
+        let Some(amount) = cget(m, "amount").and_then(modifier_number) else {
+            continue;
+        };
+        let operation = cget(m, "operation")
+            .and_then(modifier_string)
+            .unwrap_or_else(|| "add_value".into());
+        if !matches!(
+            operation.as_str(),
+            "add_value" | "add_multiplied_base" | "add_multiplied_total"
+        ) {
+            continue;
+        }
+        if !resource_id(&attribute) || !amount.is_finite() {
+            continue;
+        }
+        out.push(SyncedModifier {
+            attribute,
+            amount,
+            operation,
+        });
+    }
+    out
+}
+
+impl WearablesState {
+    /// API 87: this mod's synced slots for `player`, ordered by kind then index.
+    pub(super) fn synced_slots(&self, mod_id: &str, player: &str) -> Vec<SyncedSlot> {
+        let mut kinds: Vec<&StoredKind> = self.kinds.iter().collect();
+        kinds.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.name.cmp(&b.name)));
+        let mut out = Vec::new();
+        for kind in kinds {
+            for index in 0..kind.slots {
+                let stack = self.slot(player, kind.id, index).map(|s| s.stack.clone());
+                let modifiers = stack
+                    .as_ref()
+                    .map(|s| decode_modifiers(&s.components))
+                    .unwrap_or_default();
+                out.push(SyncedSlot {
+                    mod_id: mod_id.to_owned(),
+                    kind: kind.id,
+                    name: format!("{mod_id}:{}", kind.name),
+                    index,
+                    stack: stack.map(|s| SyncedStack {
+                        item: s.item,
+                        count: s.count,
+                        components: s.components,
+                    }),
+                    modifiers,
+                });
+            }
+        }
+        out
+    }
+
+    /// Drop a stopped mod's kinds and stacks, returning stored stacks so the
+    /// game can give them back to their players.
+    fn drain_for_stop(&mut self) -> Vec<(String, MachineStack)> {
+        self.kinds.clear();
+        self.next_id = 1;
+        self.stored
+            .drain(..)
+            .map(|slot| {
+                (
+                    slot.player,
+                    MachineStack {
+                        item: slot.stack.item,
+                        count: slot.stack.count,
+                        components: slot.stack.components,
+                    },
+                )
+            })
+            .collect()
+    }
+}
+
+/// The host's extra-slot UI takes a stacked item out of a mod's slot for the
+/// player to carry. The mod is not called; its slot state, saved file and
+/// synced view update together.
+pub(super) fn ui_take(
+    state: &mut State,
+    player: &str,
+    kind_id: u32,
+    index: u32,
+) -> Result<SyncedStack, String> {
+    let def = state
+        .wearables
+        .kinds
+        .iter()
+        .find(|k| k.id == kind_id)
+        .cloned()
+        .ok_or_else(|| format!("no slot kind {kind_id}"))?;
+    if index >= def.slots {
+        return Err(format!("slot index {index} is outside 0..{}", def.slots));
+    }
+    let stored = state
+        .wearables
+        .slot(player, kind_id, index)
+        .map(|s| s.stack.clone())
+        .ok_or_else(|| "that extra slot is empty".to_owned())?;
+    let mut next = state.wearables.clone();
+    next.take(player, kind_id, index);
+    state.wearables_save_state(&next)?;
+    state.wearables = next;
+    Ok(SyncedStack {
+        item: stored.item,
+        count: stored.count,
+        components: stored.components,
+    })
+}
+
+/// The host's extra-slot UI stores a carried stack in an empty slot after
+/// checking the kind's item tags against the lent authoritative inventory.
+pub(super) fn ui_put(
+    state: &mut State,
+    player: &str,
+    kind_id: u32,
+    index: u32,
+    stack: SyncedStack,
+) -> Result<(), String> {
+    let def = state
+        .wearables
+        .kinds
+        .iter()
+        .find(|k| k.id == kind_id)
+        .cloned()
+        .ok_or_else(|| format!("no slot kind {kind_id}"))?;
+    if index >= def.slots {
+        return Err(format!("slot index {index} is outside 0..{}", def.slots));
+    }
+    if state.wearables.slot(player, kind_id, index).is_some() {
+        return Err(format!("slot {kind_id}[{index}] is not empty"));
+    }
+    if !resource_id(&stack.item) || !(1..=99).contains(&stack.count) {
+        return Err("invalid stack for an extra slot".into());
+    }
+    if stack
+        .components
+        .as_ref()
+        .is_some_and(|c| c.len() > MAX_COMPONENTS)
+    {
+        return Err(format!(
+            "item component patch exceeds {MAX_COMPONENTS} bytes"
+        ));
+    }
+    if !def.tags.is_empty() {
+        let guard = state
+            .inventories
+            .lock()
+            .map_err(|_| "inventories unavailable".to_owned())?;
+        let inv = guard
+            .as_ref()
+            .ok_or_else(|| "no player inventories are lent".to_owned())?;
+        if !inv.wearable_item_allowed(&stack.item, &def.tags)? {
+            return Err(format!(
+                "item {} does not fit slot {}",
+                stack.item, def.name
+            ));
+        }
+    }
+    let mut next = state.wearables.clone();
+    next.put(
+        player,
+        kind_id,
+        index,
+        StoredStack {
+            item: stack.item,
+            count: stack.count,
+            components: stack.components,
+        },
+    );
+    state.wearables_save_state(&next)?;
+    state.wearables = next;
+    Ok(())
+}
+
+/// On a stopped mod: clear its kinds and items, save the cleared state and
+/// return the stacks that were stored so the host can give them back. The
+/// mod's extra-slot attributes and client UI entries disappear with it.
+pub(super) fn clear_on_stop(state: &mut State) -> Vec<(String, MachineStack)> {
+    if state.wearables.kinds.is_empty() && state.wearables.stored.is_empty() {
+        return Vec::new();
+    }
+    let next = WearablesState::default();
+    let items = state.wearables.drain_for_stop();
+    if let Err(e) = state.wearables_save_state(&next) {
+        log::warn!("Horizon: could not clear stopped mod wearables: {e}");
+    }
+    items
 }
 
 impl wearables::Host for State {
@@ -436,6 +696,33 @@ impl wearables::Host for State {
             components: stored.stack.components,
         }))
     }
+
+    fn synced_slots(&mut self, player: String) -> Result<Vec<wearables::SyncedSlot>, String> {
+        self.wearables_gate()?;
+        let player = self.wearables_player(&player)?;
+        let slots = self.wearables.synced_slots(&self.id, &player);
+        Ok(slots
+            .into_iter()
+            .map(|slot| wearables::SyncedSlot {
+                kind: slot.kind,
+                index: slot.index,
+                stack: slot.stack.map(|s| wearables::Stack {
+                    item: s.item,
+                    count: s.count,
+                    components: s.components,
+                }),
+                modifiers: slot
+                    .modifiers
+                    .into_iter()
+                    .map(|m| wearables::SyncedModifier {
+                        attribute: m.attribute,
+                        amount: m.amount,
+                        operation: m.operation,
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
 }
 
 impl State {
@@ -461,5 +748,109 @@ impl Mods {
                     .as_ref()
                     .is_some_and(|m| m.capabilities.contains(&crate::Capability::Wearables))
         })
+    }
+
+    /// API 87: the host's synced extra-slot view for `player` (by id or name),
+    /// merged across every running `wearables` mod and ordered by kind then
+    /// index. `None` when that player is not online.
+    pub fn wearables_sync_for(&self, player: &str) -> Option<crate::wearables_sync::WearablesSync> {
+        let canonical = self
+            .snapshot
+            .players
+            .iter()
+            .find(|p| p.id == player || p.name == player)
+            .map(|p| p.id.clone())?;
+        let mut slots = Vec::new();
+        for entry in &self.entries {
+            if entry.status != Status::Running {
+                continue;
+            }
+            let Some(m) = entry.manifest.as_ref() else {
+                continue;
+            };
+            if !m.capabilities.contains(&crate::Capability::Wearables) {
+                continue;
+            }
+            let Some(run) = entry.run.as_ref() else {
+                continue;
+            };
+            let state = run.store.data();
+            slots.extend(state.wearables.synced_slots(&state.id, &canonical));
+        }
+        slots.sort_by(|a, b| {
+            a.name
+                .cmp(&b.name)
+                .then_with(|| a.kind.cmp(&b.kind))
+                .then_with(|| a.index.cmp(&b.index))
+        });
+        Some(crate::wearables_sync::WearablesSync {
+            player: canonical,
+            slots,
+        })
+    }
+
+    /// API 87: every online player's synced extra-slot view.
+    pub fn wearables_sync_all(&self) -> Vec<crate::wearables_sync::WearablesSync> {
+        self.snapshot
+            .players
+            .iter()
+            .filter_map(|p| self.wearables_sync_for(&p.id))
+            .collect()
+    }
+
+    fn wearables_entry_mut(&mut self, mod_id: &str) -> Option<&mut State> {
+        self.entries
+            .iter_mut()
+            .find(|e| {
+                e.status == Status::Running && e.manifest.as_ref().is_some_and(|m| m.id == mod_id)
+            })
+            .and_then(|e| e.run.as_mut())
+            .map(|r| r.store.data_mut())
+    }
+
+    fn wearables_canonical(&self, player: &str) -> Result<String, String> {
+        self.snapshot
+            .players
+            .iter()
+            .find(|p| p.id == player || p.name == player)
+            .map(|p| p.id.clone())
+            .ok_or_else(|| format!("no online player {player}"))
+    }
+
+    /// API 87: the extra-slot UI moves a stored stack to the player's cursor.
+    pub fn wearables_ui_take(
+        &mut self,
+        player: &str,
+        mod_id: &str,
+        kind: u32,
+        index: u32,
+    ) -> Result<crate::wearables_sync::SyncedStack, String> {
+        let player = self.wearables_canonical(player)?;
+        let state = self
+            .wearables_entry_mut(mod_id)
+            .ok_or_else(|| format!("no running wearables mod {mod_id}"))?;
+        if !state.wearables_allowed {
+            return Err("wearables requires capability wearables".into());
+        }
+        ui_take(state, &player, kind, index)
+    }
+
+    /// API 87: the extra-slot UI puts the carried stack in an empty slot.
+    pub fn wearables_ui_put(
+        &mut self,
+        player: &str,
+        mod_id: &str,
+        kind: u32,
+        index: u32,
+        stack: crate::wearables_sync::SyncedStack,
+    ) -> Result<(), String> {
+        let player = self.wearables_canonical(player)?;
+        let state = self
+            .wearables_entry_mut(mod_id)
+            .ok_or_else(|| format!("no running wearables mod {mod_id}"))?;
+        if !state.wearables_allowed {
+            return Err("wearables requires capability wearables".into());
+        }
+        ui_put(state, &player, kind, index, stack)
     }
 }

@@ -4509,6 +4509,25 @@ One extra slot's content.
 | `index` | `u32` | Slot index within the kind, 0..slots-1. |
 | `stack` | `option<stack>` | Empty for none; count 0 for an empty stack. |
 
+### record `synced-modifier`
+
+| Field | Type | |
+| --- | --- | --- |
+| `attribute` | `string` |  |
+| `amount` | `f64` |  |
+| `operation` | `string` |  |
+
+### record `synced-slot`
+
+API 87: one extra slot's synced content and the attribute modifiers the host applies for a worn stack (slot group names from the game's item component rules). Modifiers are cleared when the slot empties, the mod stops, traps, or is removed.
+
+| Field | Type | |
+| --- | --- | --- |
+| `kind` | `u32` |  |
+| `index` | `u32` |  |
+| `stack` | `option<stack>` |  |
+| `modifiers` | `list<synced-modifier>` |  |
+
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `register-slot` | `func(kind: slot-kind) -> result<u32, string>` | Register (or update) one of this mod's slot kinds; returns its stable id, 1 and up. Updating a kind that holds any item errors. |
@@ -4516,6 +4535,7 @@ One extra slot's content.
 | `slots` | `func(player: string) -> result<list<slot>, string>` | Every slot of this mod's registered kinds for `player`, kinds by order then name, slots in index order. |
 | `equip` | `func(player: string, kind: string, index: u32, item: string, count: u32) -> result<stack, string>` | Move up to `count` (1..=99) of `item` from the online player's inventory into one empty slot, if the kind's tags accept it. Returns the stored stack. |
 | `unequip` | `func(player: string, kind: string, index: u32, count: u32) -> result<stack, string>` | Move up to `count` (1 and up) from the slot back to the online player's inventory, or drop overflow as the game does. Returns the stack moved. |
+| `synced-slots` | `func(player: string) -> result<list<synced-slot>, string>` | API 87: the player's extra slots as the host shows and syncs them to that player's extra-slot UI (in this game's window, or over the LAN and dedicated client sync protocol), with the kind's display name (`<mod id>:<name>`) and each stack's decoded extra-slot attribute modifiers (what the stack's vanilla attributes add while worn). Refreshes after equip/unequip; modifiers are empty when the slot is empty or the mod stopped. |
 
 ## `client-events`
 

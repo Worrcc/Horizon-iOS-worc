@@ -571,3 +571,243 @@ fn legacy_server_component_coexists_with_wearables_mod() {
     assert_eq!(mods.entries()[0].status, Status::Running);
     assert_eq!(mods.entries()[1].status, Status::Running);
 }
+
+fn attribute_patch(attribute: &str, amount: f64, operation: &str) -> Vec<u8> {
+    use horizon_world::nbt::{Tag, write_network};
+    let modifier = Tag::compound([
+        ("type", Tag::String(attribute.into())),
+        ("id", Tag::String("minecraft:test_bonus".into())),
+        ("amount", Tag::Double(amount.to_bits())),
+        ("operation", Tag::String(operation.into())),
+        ("slot", Tag::String("any".into())),
+    ]);
+    let tag = Tag::compound([("minecraft:attribute_modifiers", Tag::List(vec![modifier]))]);
+    write_network(&tag, Default::default()).unwrap()
+}
+
+#[test]
+fn wearables_synced_slots_expose_attributes_for_client_sync() {
+    let temp = Temp::new("synced");
+    let p = packages();
+    let patch = attribute_patch("minecraft:armor", 4.0, "add_value");
+    let inv = TestInventories::with_stacks(vec![TestStack {
+        item: "minecraft:diamond_helmet".into(),
+        count: 1,
+        components: Some(patch.clone()),
+    }]);
+    let mut mods = load_packages(&temp, &[(NORMAL_ID, &p.normal)], Some(inv));
+    assert_eq!(command(&mut mods, "wear register-demo"), "ok:1");
+    assert_eq!(
+        command(&mut mods, "wear equip charm 0 minecraft:diamond_helmet 1"),
+        format!(
+            "ok:minecraft:diamond_helmet x1 {}:{}",
+            patch.len(),
+            patch[0]
+        )
+    );
+    assert_eq!(
+        command(&mut mods, "wear synced"),
+        format!(
+            "ok:1:0=minecraft:diamond_helmet x1 {}:{}[minecraft:armor=4:add_value];1:1=[]",
+            patch.len(),
+            patch[0]
+        )
+    );
+
+    // The host's merged protocol snapshot decodes on a client and round-trips.
+    let sync = mods.wearables_sync_for("Alice").unwrap();
+    assert_eq!(sync.player, "alice");
+    assert_eq!(sync.slots.len(), 2);
+    assert_eq!(sync.slots[0].name, format!("{NORMAL_ID}:charm"));
+    assert_eq!(sync.slots[0].modifiers.len(), 1);
+    assert_eq!(sync.slots[0].modifiers[0].attribute, "minecraft:armor");
+    assert_eq!(sync.slots[0].modifiers[0].amount, 4.0);
+    assert_eq!(sync.slots[0].modifiers[0].operation, "add_value");
+    assert!(sync.slots[1].stack.is_none());
+    assert!(sync.slots[1].modifiers.is_empty());
+    let bytes = horizon_mods::wearables_sync::encode(&sync).unwrap();
+    assert_eq!(horizon_mods::wearables_sync::decode(&bytes).unwrap(), sync);
+
+    // Unequipping clears both the synced modifiers and the protocol snapshot.
+    assert!(command(&mut mods, "wear unequip charm 0 1").starts_with("ok:"));
+    let sync = mods.wearables_sync_for("alice").unwrap();
+    assert!(
+        sync.slots
+            .iter()
+            .all(|s| s.stack.is_none() && s.modifiers.is_empty())
+    );
+    assert_eq!(
+        horizon_mods::wearables_sync::decode(&horizon_mods::wearables_sync::encode(&sync).unwrap())
+            .unwrap(),
+        sync
+    );
+    // Unknown/offline players have no snapshot.
+    assert!(mods.wearables_sync_for("nobody").is_none());
+}
+
+#[test]
+fn wearables_stop_clears_synced_attributes_and_returns_stored_items() {
+    let temp = Temp::new("stop-cleanup");
+    let p = packages();
+    let patch = attribute_patch("minecraft:armor", 3.0, "add_value");
+    let inv = TestInventories::with_stacks(vec![TestStack {
+        item: "minecraft:diamond_helmet".into(),
+        count: 1,
+        components: Some(patch),
+    }]);
+    let mut mods = load_packages(&temp, &[(TRAP_ID, &p.trap)], Some(inv));
+    assert!(mods.server_command(&player(), "weartrap trapwear"));
+    let outputs = mods.drain();
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+    assert!(outputs.iter().any(|o| matches!(o, Output::Stopped { .. })));
+    assert!(!outputs.iter().any(|o| matches!(
+        o,
+        Output::Broadcast { text, .. } if text.contains("trap output")
+    )));
+    let cleared = outputs
+        .iter()
+        .find_map(|o| match o {
+            Output::WearablesCleared { mod_id, stacks } => Some((mod_id, stacks)),
+            _ => None,
+        })
+        .expect("stopped mod's wearables are cleared");
+    assert_eq!(cleared.0, TRAP_ID);
+    assert_eq!(cleared.1.len(), 1);
+    assert_eq!(cleared.1[0].0, "alice");
+    assert_eq!(cleared.1[0].1.item, "minecraft:diamond_helmet");
+    assert_eq!(cleared.1[0].1.count, 1);
+    let sync = mods.wearables_sync_for("alice").unwrap();
+    assert!(sync.slots.is_empty());
+
+    // A fresh load sees the cleared state, not the stopped mod's kinds or items.
+    let mut reloaded = load_packages(&temp, &[(TRAP_ID, &p.trap)], None);
+    let sync = reloaded.wearables_sync_for("alice").unwrap();
+    assert!(sync.slots.is_empty());
+    reloaded.drain();
+}
+
+#[test]
+fn wearables_sync_protocol_rejects_malformed_and_unsafe_snapshots() {
+    use horizon_mods::wearables_sync::{
+        self, SyncedModifier, SyncedSlot, SyncedStack, WearablesSync,
+    };
+    let slot = |stack: Option<SyncedStack>, modifiers: Vec<SyncedModifier>| SyncedSlot {
+        mod_id: "demo".into(),
+        kind: 1,
+        name: "demo:charm".into(),
+        index: 0,
+        stack,
+        modifiers,
+    };
+    let modifier = SyncedModifier {
+        attribute: "minecraft:armor".into(),
+        amount: 1.0,
+        operation: "add_value".into(),
+    };
+    let stack = SyncedStack {
+        item: "minecraft:diamond_helmet".into(),
+        count: 1,
+        components: None,
+    };
+    let good = WearablesSync {
+        player: "alice".into(),
+        slots: vec![slot(Some(stack.clone()), vec![modifier.clone()])],
+    };
+    let bytes = wearables_sync::encode(&good).unwrap();
+    assert_eq!(wearables_sync::decode(&bytes).unwrap(), good);
+
+    // An empty slot cannot carry attributes: cleanup must have happened.
+    let bad = WearablesSync {
+        player: "alice".into(),
+        slots: vec![slot(None, vec![modifier])],
+    };
+    assert!(wearables_sync::encode(&bad).is_err());
+    // Invalid operation, bogus item and payload/version limits are refused.
+    let bad_op = WearablesSync {
+        player: "alice".into(),
+        slots: vec![slot(
+            Some(stack),
+            vec![SyncedModifier {
+                attribute: "minecraft:armor".into(),
+                amount: 1.0,
+                operation: "set".into(),
+            }],
+        )],
+    };
+    assert!(wearables_sync::encode(&bad_op).is_err());
+    assert!(wearables_sync::decode(b"not json").is_err());
+    assert!(wearables_sync::decode(br#"{"version":99,"player":"alice","slots":[]}"#).is_err());
+    let mut huge = vec![b' '; wearables_sync::MAX_PAYLOAD + 1];
+    huge[0] = b'{';
+    assert!(wearables_sync::decode(&huge).is_err());
+}
+
+#[test]
+fn wearables_ui_extra_slots_put_and_take_keep_tags_and_sync() {
+    use horizon_mods::wearables_sync::SyncedStack;
+    let temp = Temp::new("ui");
+    let p = packages();
+    let inv = TestInventories::with_stacks(Vec::new());
+    let mut mods = load_packages(&temp, &[(NORMAL_ID, &p.normal)], Some(inv));
+    assert_eq!(command(&mut mods, "wear register-demo"), "ok:1");
+    let kind = 1;
+    // A stick does not fit the tagged charm kind: the UI refuses it.
+    assert!(
+        mods.wearables_ui_put(
+            "alice",
+            NORMAL_ID,
+            kind,
+            0,
+            SyncedStack {
+                item: "minecraft:stick".into(),
+                count: 1,
+                components: None,
+            },
+        )
+        .is_err()
+    );
+    assert!(
+        mods.wearables_sync_for("alice")
+            .unwrap()
+            .slots
+            .iter()
+            .all(|s| s.stack.is_none())
+    );
+    // A tagged item stores, syncs, and comes back through the UI take action.
+    let stack = SyncedStack {
+        item: "minecraft:diamond_helmet".into(),
+        count: 1,
+        components: None,
+    };
+    mods.wearables_ui_put("alice", NORMAL_ID, kind, 0, stack.clone())
+        .unwrap();
+    let sync = mods.wearables_sync_for("alice").unwrap();
+    assert_eq!(
+        sync.slots[0]
+            .stack
+            .as_ref()
+            .map(|s| (s.item.as_str(), s.count)),
+        Some((stack.item.as_str(), 1))
+    );
+    // A second put on the same occupied slot is refused unchanged.
+    assert!(
+        mods.wearables_ui_put("alice", NORMAL_ID, kind, 0, stack.clone())
+            .is_err()
+    );
+    let taken = mods.wearables_ui_take("alice", NORMAL_ID, kind, 0).unwrap();
+    assert_eq!(taken.item, "minecraft:diamond_helmet");
+    assert_eq!(taken.count, 1);
+    assert!(
+        mods.wearables_sync_for("alice")
+            .unwrap()
+            .slots
+            .iter()
+            .all(|s| s.stack.is_none())
+    );
+    // Unknown mods and offline players are refused.
+    assert!(
+        mods.wearables_ui_take("nobody", NORMAL_ID, kind, 0)
+            .is_err()
+    );
+    assert!(mods.wearables_ui_take("alice", LEGACY_ID, kind, 0).is_err());
+}

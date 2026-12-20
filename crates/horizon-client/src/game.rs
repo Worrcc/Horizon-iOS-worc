@@ -2874,6 +2874,10 @@ struct Game<'a> {
     /// autosave, counted down a tick at a time.
     ticks_until_autosave: i64,
     applied_modifiers: Vec<(String, String)>,
+    /// API 87: extra-slot item modifiers currently applied to the player's
+    /// attribute map; cleared and reapplied on every equipment refresh so a
+    /// slot emptied or a stopped mod leaves no attributes behind.
+    applied_wearable_modifiers: Vec<(String, String)>,
     experience: Experience,
     orbs: horizon_client::join_seq::JoinList<ExperienceOrb>,
     xp_delay: u32,
@@ -9991,6 +9995,10 @@ impl Game<'_> {
         }
         self.draw_hovered_slot_highlight(batch, false, ox, oy);
         self.draw_inventory_slots(batch, ox, oy);
+        #[cfg(feature = "mods")]
+        if self.container.is_none() && self.craft_size != 3 && !self.mount_active() {
+            self.draw_wearables_slots(batch, ox, oy);
+        }
         self.draw_hovered_slot_highlight(batch, true, ox, oy);
         self.draw_sort_buttons(batch, ox, oy);
         self.draw_recipe_book(batch);
@@ -11300,6 +11308,10 @@ impl Game<'_> {
             return;
         };
         let batch = HudBatch::new(size);
+        #[cfg(feature = "mods")]
+        if self.click_wearables_extra(&batch, right) {
+            return;
+        }
         let Some(slot) = self.slot_at(&batch, self.cursor.0, self.cursor.1) else {
             return;
         };
@@ -13431,6 +13443,7 @@ impl Game<'_> {
         self.riding = None;
         self.persist = Default::default();
         self.entity_attachments.clear();
+        self.mods.wearables_ui.clear();
         self.clear_remote_objects();
         self.clear_remote_projectiles();
         self.levels.clear();
@@ -13451,6 +13464,9 @@ impl Game<'_> {
             return;
         };
         for (attribute, id) in std::mem::take(&mut self.applied_modifiers) {
+            let _ = player.set_modifier_unclamped(&attribute, &id, 0.0, "add_value", false);
+        }
+        for (attribute, id) in std::mem::take(&mut self.applied_wearable_modifiers) {
             let _ = player.set_modifier_unclamped(&attribute, &id, 0.0, "add_value", false);
         }
         let slots = ["head", "chest", "legs", "feet"];
@@ -13477,6 +13493,35 @@ impl Game<'_> {
                     .is_ok()
                 {
                     self.applied_modifiers.push((attribute.clone(), id.clone()));
+                }
+            }
+        }
+        // API 85: attribute modifiers of items worn in synced extra slots.
+        // Rebuilt from the current sync each refresh, so unequipping, a mod
+        // stopping or a trap removes them with no stale attribute left.
+        if let Some(sync) = self.mods.wearables_ui.sync() {
+            for slot in &sync.slots {
+                if slot.stack.is_none() {
+                    continue;
+                }
+                for (i, modifier) in slot.modifiers.iter().enumerate() {
+                    let id = format!(
+                        "horizon:wearables/{}/{}/{}/{}",
+                        slot.mod_id, slot.kind, slot.index, i
+                    );
+                    if player
+                        .set_modifier_unclamped(
+                            &modifier.attribute,
+                            &id,
+                            modifier.amount,
+                            &modifier.operation,
+                            true,
+                        )
+                        .is_ok()
+                    {
+                        self.applied_wearable_modifiers
+                            .push((modifier.attribute.clone(), id));
+                    }
                 }
             }
         }
@@ -20107,6 +20152,7 @@ impl<'a> Game<'a> {
             // `computeNextAutosaveInterval` at the clock's 20 ticks a second.
             ticks_until_autosave: 6000,
             applied_modifiers: Vec::new(),
+            applied_wearable_modifiers: Vec::new(),
             experience: Experience::default(),
             orbs: Default::default(),
             xp_delay: 0,

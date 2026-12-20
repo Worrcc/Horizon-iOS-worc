@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 86);
+    assert_eq!(c.reviewed_api_level, 87);
     assert_eq!(
-        LEVEL, 86,
+        LEVEL, 87,
         "API level moved: review the next batch's catalog scope"
     );
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
@@ -328,6 +328,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     assert_eq!(entities.status, "supported");
     assert_eq!(entities.test.state, "verified");
     assert_eq!(level_of("wearables.equip"), Some(80));
+    assert_eq!(level_of("wearables.synced-slots"), Some(87));
     assert_eq!(level_of("messaging-ext.set-schema-version"), Some(81));
     assert_eq!(level_of("messaging-ext-events.raw"), Some(81));
     assert_eq!(level_of("http.send"), Some(82));
@@ -433,7 +434,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("client-fx", 84),
         ("server-entities", 78),
         ("server-registries", 79),
-        ("shared-wearables", 80),
+        ("shared-wearables", 87),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
     }
@@ -442,11 +443,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
 #[test]
 fn client_audio_fx_catalog_is_supported_with_renderer_mixer_and_behavioural_coverage() {
     let c = catalog();
-    let row = c
-        .rows
-        .iter()
-        .find(|r| r.id == "client-audio-fx")
-        .unwrap();
+    let row = c.rows.iter().find(|r| r.id == "client-audio-fx").unwrap();
     assert_eq!(row.api_floor, 84);
     assert_eq!(row.status, "supported");
     assert_eq!(row.test.state, "verified");

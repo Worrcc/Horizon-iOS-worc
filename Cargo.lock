@@ -1974,6 +1974,7 @@ dependencies = [
  "flate2",
  "horizon-client-core",
  "horizon-shader-api",
+ "horizon-world",
  "libc",
  "log",
  "minisign-verify",
