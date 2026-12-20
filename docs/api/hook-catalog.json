@@ -205,15 +205,20 @@
     "container"
    ],
    "api_floor": 73,
-   "status": "partial",
-   "limitations": "Server veto callback and client veto are covered independently; LAN click state and resend are not behaviorally asserted end to end.",
-   "residual": "Add a LAN ContainerClick behavioral test proving a veto leaves inventory and container contents unchanged and resends the authoritative menu.",
+   "status": "supported",
+   "limitations": "Container state, slot details, title, opened/closed events and client veto are exercised through the live container bridge; the server click veto runs before the LAN menu engine so a veto preserves inventory, cursor and container contents and resends the whole authoritative menu. Missing exports, capability denial, traps and fuel overruns fail open and discard the offending mod output. The engine-path LAN ContainerClick tests need prepared 26.3 resources (HORIZON_TEST_RESOURCES).",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
-   "fixture": null,
+   "fixture": "fixtures/ports/container73",
    "test": {
-    "state": "partial",
+    "state": "verified",
     "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::server_container_veto_refuses_and_old_mods_click"
+     "crates/horizon-mods/tests/sandbox.rs::container_calls_read_live_updates_and_events_are_optional",
+     "crates/horizon-mods/tests/sandbox.rs::api56_title_clock_and_container_veto_are_optional",
+     "crates/horizon-mods/tests/sandbox.rs::server_container_veto_refuses_and_old_mods_click",
+     "crates/horizon-client/src/game/lan_actions.rs::a_lan_container_click_veto_keeps_items_and_resends_the_authoritative_menu",
+     "crates/horizon-client/src/game/lan_actions.rs::a_trapped_lan_veto_fails_open_and_discards_its_output",
+     "crates/horizon-client/src/game/lan_actions.rs::a_lan_veto_without_the_container_capability_allows_the_click"
     ]
    }
   },
@@ -507,9 +512,9 @@
     "world"
    ],
    "api_floor": 69,
-   "status": "partial",
-   "limitations": "Save outcome after save; these callbacks do not cancel saving. save-begin precedes every level save, including an idle level eviction.",
-   "residual": "No behavioural test invokes Game::tick_server and Game::save_level to prove game-loop ordering and idle-level eviction wiring; Mods-level tests cover callback behavior, trapping, capability denial, and legacy exports.",
+   "status": "supported",
+   "limitations": "Save outcome after save; these callbacks do not cancel saving. save-begin precedes every level save, including an idle level eviction. The engine-path proofs through Game::tick_server and Game::save_level need the player's prepared 26.3 resources (HORIZON_TEST_RESOURCES).",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/lifecycle69",
    "test": {
@@ -522,7 +527,11 @@
      "crates/horizon-mods/tests/gap_lifecycle.rs::old_server_mod_without_save_begin_export_stays_running_and_silent",
      "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_import_is_denied_without_world_capability",
      "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_traps_and_fuel_overruns_stop_the_mod_and_discard_outputs",
-     "crates/horizon-mods/tests/lifecycle59/mod.rs::old_server_mod_without_lifecycle_exports_still_loads_and_runs"
+     "crates/horizon-mods/tests/lifecycle59/mod.rs::old_server_mod_without_lifecycle_exports_still_loads_and_runs",
+     "crates/horizon-client/src/game/levels_lifecycle_tests.rs::tick_server_and_save_level_follow_lifecycle_order_and_evict_idle_levels",
+     "crates/horizon-client/src/game/levels_lifecycle_tests.rs::trapped_save_begin_stops_mod_discards_output_and_save_level_succeeds",
+     "crates/horizon-client/src/game/levels_lifecycle_tests.rs::save_begin_without_world_capability_is_denied_and_game_loop_continues",
+     "crates/horizon-client/src/game/levels_lifecycle_tests.rs::old_server_mod_without_save_begin_runs_through_tick_server_and_save_level"
     ]
    }
   },

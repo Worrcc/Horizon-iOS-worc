@@ -480,6 +480,10 @@ impl Game<'_> {
         if server {
             self.native_configs_poll();
         }
+        // The tick's own counter (self.ticks advances inside `tick`), shared by
+        // the start and end callbacks so both report the same tick.
+        #[cfg(feature = "mods")]
+        let lifecycle_tick = self.ticks + 1;
         if let Some(running) = running
             && server
         {
@@ -492,10 +496,7 @@ impl Game<'_> {
                 mods.deliver_shared_changes();
             });
             #[cfg(feature = "mods")]
-            {
-                let tick = self.ticks;
-                self.with_mod_displays(|mods| mods.lifecycle_tick(true, tick));
-            }
+            self.with_mod_displays(|mods| mods.lifecycle_tick(true, lifecycle_tick));
             #[cfg(feature = "mods")]
             if self.mods.mods.wants_machine_ticks() {
                 let ticks = self.mod_machine_tick_snapshot();
@@ -575,14 +576,14 @@ impl Game<'_> {
             return Err(error);
         }
         // `ServerTickEnd`: an errored tick or an idle-close failure (at
-        // the `?` above) never reaches this site.
+        // the `?` above) never reaches this site. A paused pass observed no
+        // start, so it observes no end either.
         if !paused {
             self.tick_server_mods();
         }
         #[cfg(feature = "mods")]
-        {
-            let tick = self.ticks;
-            self.with_mod_displays(|mods| mods.lifecycle_tick(false, tick));
+        if running.is_some() && server {
+            self.with_mod_displays(|mods| mods.lifecycle_tick(false, lifecycle_tick));
         }
         self.native_lifecycle_server_tick_end(paused);
         Ok(())
@@ -831,6 +832,10 @@ fn slowest_steps(notes: &[(f32, String)]) -> String {
         .collect();
     format!("; slowest: {}", list.join(", "))
 }
+
+#[cfg(all(test, feature = "mods"))]
+#[path = "levels_lifecycle_tests.rs"]
+mod lifecycle_engine_tests;
 
 #[cfg(test)]
 mod tests {

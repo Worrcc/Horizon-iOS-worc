@@ -3706,8 +3706,12 @@ pub(in crate::game) mod engine_test_support {
         .clone()
     }
 
-    /// A server game (no window, no world open) with the fixture running.
-    pub(in crate::game) fn dispatch_game(role: ExecutionRole) -> Game<'static> {
+    /// A server game (no window, no world open) with the given server mod
+    /// packages running.
+    pub(in crate::game) fn server_game_with(
+        role: ExecutionRole,
+        packages: &[PathBuf],
+    ) -> Game<'static> {
         let root =
             PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").expect("prepared resources"));
         let settings = Settings::default();
@@ -3738,22 +3742,23 @@ pub(in crate::game) mod engine_test_support {
         )
         .unwrap();
         game.world_root =
-            std::env::temp_dir().join(format!("horizon-dispatch65-{}", std::process::id()));
+            std::env::temp_dir().join(format!("horizon-server-game-{}", std::process::id()));
         std::fs::create_dir_all(&game.world_root).unwrap();
         game.title = None;
         game.level.ensure_player_uuid();
-        game.mods.mods = horizon_mods::Mods::load_for(
-            horizon_mods::Runs::Server,
-            &[command65_package()],
-            |_| true,
-            |_| false,
-        );
+        game.mods.mods =
+            horizon_mods::Mods::load_for(horizon_mods::Runs::Server, packages, |_| true, |_| false);
         assert_eq!(
             game.mods.mods.entries()[0].status,
             horizon_mods::Status::Running
         );
         game.mods.server = game.mods.mods.runs_server();
         game
+    }
+
+    /// A server game (no window, no world open) with the fixture running.
+    pub(in crate::game) fn dispatch_game(role: ExecutionRole) -> Game<'static> {
+        server_game_with(role, &[command65_package()])
     }
 
     /// Tells the fixture its mode through its own server command, as a

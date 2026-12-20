@@ -1,0 +1,7 @@
+id = "container73"
+name = "Container 73 fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "world", "container"]
+experimental = ["players", "world", "container"]

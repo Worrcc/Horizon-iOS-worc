@@ -9,6 +9,7 @@ const ID: &str = "lifecycle69";
 struct Port {
     trap_save_begin: bool,
     spin_save_begin: bool,
+    log: Vec<String>,
 }
 
 impl ServerMod for Port {
@@ -17,6 +18,7 @@ impl ServerMod for Port {
             Self {
                 trap_save_begin: false,
                 spin_save_begin: false,
+                log: Vec::new(),
             },
             Registration::new().command(ID),
         ))
@@ -49,6 +51,8 @@ impl ServerMod for Port {
                 });
                 server_lifecycle::set_save_begin(false);
             }
+            "log" => return Ok(Some(format!("{ID} log {}", self.log.join("|")))),
+            "reset-log" => self.log.clear(),
             "trap-save-begin" => self.trap_save_begin = true,
             "spin-save-begin" => self.spin_save_begin = true,
             _ => return Err("unknown fixture command".into()),
@@ -57,14 +61,17 @@ impl ServerMod for Port {
     }
 
     fn server_tick_start(&mut self, tick: u64) {
+        self.log.push(format!("start {tick}"));
         players::broadcast(&format!("start {tick}"));
     }
 
     fn server_tick_end(&mut self, tick: u64) {
+        self.log.push(format!("end {tick}"));
         players::broadcast(&format!("end {tick}"));
     }
 
     fn save_begin(&mut self) {
+        self.log.push("save-begin".into());
         // The output before a trap must not reach the game.
         players::broadcast("save-begin");
         assert!(!self.trap_save_begin, "fixture save-begin trap");
@@ -76,10 +83,12 @@ impl ServerMod for Port {
     }
 
     fn before_save(&mut self) {
+        self.log.push("before-save".into());
         players::broadcast("before-save");
     }
 
     fn after_save(&mut self, saved: bool) {
+        self.log.push(format!("after-save {saved}"));
         players::broadcast(&format!("after-save {saved}"));
     }
 }
