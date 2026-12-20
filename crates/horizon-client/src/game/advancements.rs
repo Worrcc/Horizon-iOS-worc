@@ -2070,6 +2070,10 @@ impl Game<'_> {
     pub(super) fn toast_allowed(&mut self, kind: &str, id: &str) -> bool {
         let mut cancel = false;
         self.native_toast_add(kind, id, &mut cancel);
+        #[cfg(feature = "mods")]
+        if !cancel {
+            cancel = self.mods.mods.toast(kind, id);
+        }
         !cancel
     }
     /// The `AdvancementToast` or `RecipeToast` at `index` in its slot at `y`.

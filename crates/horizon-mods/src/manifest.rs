@@ -210,9 +210,11 @@ pub enum Capability {
     /// layered drawing (client mods; interface `client-render-stages`,
     /// experimental).
     ClientRenderStages,
+    /// Optional client presentation and movement callbacks (API 91).
+    ClientRenderEvents,
 }
 impl Capability {
-    pub const ALL: [Capability; 46] = [
+    pub const ALL: [Capability; 47] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -259,6 +261,7 @@ impl Capability {
         Capability::Wearables,
         Capability::Screens,
         Capability::ClientRenderStages,
+        Capability::ClientRenderEvents,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -347,6 +350,7 @@ impl Capability {
             Capability::Wearables => "wearables",
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
+            Capability::ClientRenderEvents => "client-render-events",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -392,6 +396,7 @@ impl Capability {
                 | Capability::Wearables
                 | Capability::Screens
                 | Capability::ClientRenderStages
+                | Capability::ClientRenderEvents
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -476,6 +481,9 @@ impl Capability {
             }
             Capability::ClientRenderStages => {
                 "draw in your game's world and camera render passes at engine stages"
+            }
+            Capability::ClientRenderEvents => {
+                "change movement, camera and music, hide models and name tags, and block screenshots, toasts and sounds"
             }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
@@ -617,6 +625,7 @@ impl fmt::Display for Capability {
             Capability::Wearables => "wearables",
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
+            Capability::ClientRenderEvents => "client-render-events",
         };
         f.write_str(name)
     }

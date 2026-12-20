@@ -87,6 +87,11 @@ impl Game<'_> {
             let base = field_of_view_modifier(&player, first_person, effect);
             let mut modifier = base;
             self.native_compute_fov_modifier(&player, base, &mut modifier);
+            #[cfg(feature = "mods")]
+            let modifier = self
+                .mods
+                .mods
+                .fov_modifier(valid_fov_modifier(modifier, base));
             valid_fov_modifier(modifier, base)
         });
         let target = self.zoomed_fov_target(target);

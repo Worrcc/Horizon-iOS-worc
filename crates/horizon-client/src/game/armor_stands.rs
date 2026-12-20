@@ -1109,7 +1109,7 @@ impl Game<'_> {
     }
     /// ArmorStandRenderer: the stand with its default pose, then armor layers.
     pub(super) fn armor_stand_geometry(
-        &self,
+        &mut self,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -1150,6 +1150,10 @@ impl Game<'_> {
             if culling.hides_entity() {
                 continue;
             }
+            #[cfg(feature = "mods")]
+            if self.mods.mods.living_pre(a.id, "minecraft:armor_stand") {
+                continue;
+            }
             let entity_start = out.len();
             // EntityRenderer: drawn between last tick's position and this one's.
             let at = a.render_position(alpha);
@@ -1184,6 +1188,8 @@ impl Game<'_> {
                 self.armor_stand_vertices(a, base, packed, None, out);
                 None
             };
+            #[cfg(feature = "mods")]
+            self.mods.mods.living_post(a.id, "minecraft:armor_stand");
             if !self.entity_glowing(a.id) {
                 self.cull_skinned(out, entity_start, skinned);
             }

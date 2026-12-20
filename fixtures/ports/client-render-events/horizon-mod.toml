@@ -1,0 +1,6 @@
+id = "client_render_events91"
+name = "Client render events 91"
+version = "0.1.0"
+api = "0.1"
+capabilities = ["chat", "client-render-events"]
+experimental = ["client-render-events"]

@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 87,
+ "reviewed_api_level": 91,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -264,7 +264,7 @@
    "group": "client",
    "family": "Client rendering, camera, input and presentation events",
    "java": [
-    "NeoForge client render, camera, input, screenshot, toast and audio events",
+    "NeoForge RenderLiving/RenderPlayer/RenderHand/RenderNameTag pre and post, ComputeFovModifier, CalculatePlayerTurn, MovementInputUpdate, ScreenshotEvent, ToastAdd, PlaySound and SelectMusic",
     "Fabric client rendering, camera, input, screenshot, toast and audio callbacks"
    ],
    "symbols": [
@@ -295,14 +295,21 @@
     "client-render-events"
    ],
    "api_floor": 91,
-   "status": "partial",
-   "limitations": "No capability-gated Wasm event imports or host dispatch are implemented. Existing native-mod call sites for hand rendering, FOV, movement input and toast insertion are not available to Wasm mods.",
-   "residual": "All 15 symbols still lack a Wasm contract, SDK binding, capability checks, host runtime dispatch and passing Wasm behavioral tests. Native engine call sites exist for hand-pre, fov-modifier, movement-input and toast; living/player/name-tag render pre/post, hand-post, camera-turn, screenshot, sound-play and music-select still need engine call sites as well as Wasm dispatch. Keep partial until each symbol is wired and tested.",
+   "status": "supported",
+   "limitations": "World model submissions, first-person hands and visible tags only. Player models use their own pair. Veto skips the matching post. Screenshot covers the player shortcut. Sound veto precedes mixer start and music selection uses loaded event IDs. No pixels, paths, engine handles or custom drawing.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md#client-render-events",
-   "fixture": null,
+   "fixture": "fixtures/ports/client-render-events",
    "test": {
-    "state": "unverified",
-    "refs": []
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/client_render_events91.rs::render_pairs_report_subjects_and_pre_can_veto",
+     "crates/horizon-mods/tests/client_render_events91.rs::camera_and_input_accept_only_valid_replacements",
+     "crates/horizon-mods/tests/client_render_events91.rs::screenshot_toast_sound_and_music_decisions",
+     "crates/horizon-mods/tests/client_render_events91.rs::trap_discards_chat_and_keeps_original_factor",
+     "crates/horizon-mods/tests/client_render_events91.rs::denied_and_legacy_guests_load_without_callbacks",
+     "crates/horizon-client-render/src/sound_engine.rs::intercepted_sounds_start_and_notify_only_when_allowed"
+    ]
    }
   },
   {

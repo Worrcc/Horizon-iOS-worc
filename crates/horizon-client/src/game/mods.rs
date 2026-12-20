@@ -1018,6 +1018,7 @@ impl Game<'_> {
         self.refresh_mod_registries();
         self.mods.mods.bind_worldgen_world(&self.world_root.clone());
         self.mods.mods.load_into(runs, &paths, on, reserved_command);
+        self.audio.engine.intercept_starts = self.mods.mods.wants_render_events();
         self.return_mod_displays();
         self.return_client_world();
         self.forget_client_world();
@@ -1668,7 +1669,9 @@ impl Game<'_> {
     }
     /// Once per frame: the frame hook, and dev mods' rebuilds.
     pub(super) fn mods_frame(&mut self, elapsed: Duration) {
+        self.flush_mod_sounds();
         self.reload_dev_mods();
+        self.audio.engine.intercept_starts = self.mods.mods.wants_render_events();
         if !self.mods.mods.is_running() {
             return;
         }
@@ -1689,6 +1692,10 @@ impl Game<'_> {
         self.return_client_world();
         self.upload_mod_canvas();
         self.show_mod_output();
+    }
+    pub(super) fn flush_mod_sounds(&mut self) {
+        self.audio
+            .flush_starts(|event, volume, pitch| self.mods.mods.sound_play(event, volume, pitch));
     }
     /// `/command` typed in chat: true when a mod owns it.
     pub(super) fn mod_command(&mut self, command: &str) -> bool {

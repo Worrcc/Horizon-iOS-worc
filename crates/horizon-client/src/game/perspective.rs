@@ -562,6 +562,8 @@ impl Game<'_> {
     /// The model's old pitch is the player's `xRotO`, which the turn moves
     /// with `xRot` (`turn_rotation`).
     pub(super) fn turn_player(&mut self, xo: f64, yo: f64) {
+        #[cfg(feature = "mods")]
+        let (xo, yo) = self.mods.mods.camera_turn(xo, yo);
         let pitch_o = self.player_model.as_ref().map(|m| m.previous_head_pitch);
         let rotation = turn_rotation(self.yaw, self.pitch, pitch_o, xo, yo);
         self.yaw = rotation.y_rot;
@@ -626,7 +628,7 @@ impl Game<'_> {
     }
     /// The player's model for the entity pass in third person.
     pub(super) fn player_model_geometry(
-        &self,
+        &mut self,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<horizon_client::mesher::Vertex>,
@@ -637,6 +639,11 @@ impl Game<'_> {
         let Some(m) = self.player_model.as_ref() else {
             return;
         };
+        let id = u32::try_from(self.own_entity_id()).unwrap_or(0);
+        #[cfg(feature = "mods")]
+        if self.mods.mods.player_pre(id, true) {
+            return;
+        }
         let eye = self
             .player
             .as_ref()
@@ -657,6 +664,8 @@ impl Game<'_> {
             local: true,
         };
         if body && self.mod_player_geometry(m, who, alpha as f32, camera, packed, out) {
+            #[cfg(feature = "mods")]
+            self.mods.mods.player_post(id, true);
             return;
         }
         // A spectator still draws its own model in third person: the poses'
@@ -713,7 +722,8 @@ impl Game<'_> {
             .effects
             .get("glowing")
             .map(|_| super::glowing::team_color(self.own_team()));
-        let id = u32::try_from(self.own_entity_id()).unwrap_or(0);
+        #[cfg(feature = "mods")]
+        self.mods.mods.player_post(id, true);
         if let Some(color) = self.entity_outline(id, "minecraft:player", vanilla) {
             // LivingEntityRenderer.getRenderType: an invisible glowing body
             // still draws its outline.

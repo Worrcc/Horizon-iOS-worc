@@ -7129,7 +7129,7 @@ impl Game<'_> {
         }
     }
 
-    pub(super) fn mob_geometry(&self, camera: glam::DVec3, alpha: f64, out: &mut Vec<Vertex>) {
+    pub(super) fn mob_geometry(&mut self, camera: glam::DVec3, alpha: f64, out: &mut Vec<Vertex>) {
         // The coarse mob bounds pay off only in dense async scenes; otherwise,
         // keep the existing exact mesh-culling path.
         if self.settings.horizon.entity_culling == EntityCullingMode::Asynchronous
@@ -7149,7 +7149,7 @@ impl Game<'_> {
     }
 
     fn mob_geometry_inner<const PRECHECK: bool>(
-        &self,
+        &mut self,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -7242,6 +7242,24 @@ impl Game<'_> {
             if culling.hides_entity() {
                 continue;
             }
+            #[cfg(feature = "mods")]
+            let post = {
+                let veto = if is_player {
+                    self.mods.mods.player_pre(mob.id, false)
+                } else {
+                    self.mods.mods.living_pre(mob.id, &mob.kind.id)
+                };
+                if veto {
+                    continue;
+                }
+                |mods: &mut horizon_mods::Mods| {
+                    if is_player {
+                        mods.player_post(mob.id, false);
+                    } else {
+                        mods.living_post(mob.id, &mob.kind.id);
+                    }
+                }
+            };
             let entity_start = out.len();
             self.mark_motion(entity_start, (1 << 32) | u64::from(mob.id));
             self.mark_entity(entity_start, &mob.kind.id);
@@ -7291,6 +7309,8 @@ impl Game<'_> {
                 !is_player && self.mod_mob_geometry(mob, alpha as f32, camera, packed, out)
             };
             if modded {
+                #[cfg(feature = "mods")]
+                post(&mut self.mods.mods);
                 if let Some(rgb) = outline {
                     self.mark_outline(&out[entity_start..], rgb);
                     if mob.invisible {
@@ -7432,6 +7452,8 @@ impl Game<'_> {
                 // `native_mob_layer`: a native mod's layer, over the vanilla ones.
                 self.mod_mob_layer_geometry(mob, who, alpha as f32, camera, packed, out);
             }
+            #[cfg(feature = "mods")]
+            post(&mut self.mods.mods);
             if let Some(rgb) = outline {
                 self.mark_outline(&out[entity_start..], rgb);
                 if let Some(((first, _, _), _)) = skinned {

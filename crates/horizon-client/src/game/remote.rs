@@ -6305,6 +6305,13 @@ impl Game<'_> {
         let [mut strafe, mut forward] = keys.direction();
         let original = [strafe, forward];
         self.native_movement_input(&mut forward, &mut strafe, &mut keys.jump, &mut keys.shift);
+        #[cfg(feature = "mods")]
+        {
+            (forward, strafe, keys.jump, keys.shift) = self
+                .mods
+                .mods
+                .movement_input(forward, strafe, keys.jump, keys.shift);
+        }
         if [strafe, forward] != original {
             if forward != original[1] {
                 keys.forward = forward > 0.0;

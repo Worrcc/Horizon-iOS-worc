@@ -18,6 +18,16 @@ impl Game<'_> {
         let (mut music, mut volume) = self.situational_music();
         // A native mod's own choice of track and volume, then its layers.
         self.native_music(&mut music, &mut volume);
+        #[cfg(feature = "mods")]
+        if let Some(track) = music.as_mut()
+            && let Some(event) = self.mods.mods.music_select(&track.sound)
+        {
+            if event.is_empty() {
+                music = None;
+            } else if self.audio.engine.registry.contains(&event) {
+                track.sound = event;
+            }
+        }
         let mut layers = Vec::new();
         self.native_music_layers(&mut layers);
         self.music_layers.tick(&layers, &mut self.audio);
@@ -201,6 +211,8 @@ impl Game<'_> {
         self.audio
             .set_listener_reserve(self.settings.extras.ui_sound_reserve);
         self.audio.tick(self.pause, &ctx);
+        #[cfg(feature = "mods")]
+        self.flush_mod_sounds();
     }
     /// `Minecraft.setLevel` -> `updateLevelInEngines`: `SoundManager.stop()`.
     /// The music manager keeps its stopped track and, on its next tick, waits

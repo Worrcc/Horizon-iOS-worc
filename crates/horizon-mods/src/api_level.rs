@@ -7,7 +7,7 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 87;
+pub const LEVEL: u32 = 91;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
@@ -377,7 +377,22 @@ pub const FUNCTIONS: [(&str, u32); 360] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 55] = [
+pub const EVENT_EXPORTS: [(&str, u32); 70] = [
+    ("client-render-events.living-pre", 91),
+    ("client-render-events.living-post", 91),
+    ("client-render-events.player-pre", 91),
+    ("client-render-events.player-post", 91),
+    ("client-render-events.hand-pre", 91),
+    ("client-render-events.hand-post", 91),
+    ("client-render-events.name-tag-pre", 91),
+    ("client-render-events.name-tag-post", 91),
+    ("client-render-events.fov-modifier", 91),
+    ("client-render-events.camera-turn", 91),
+    ("client-render-events.movement-input", 91),
+    ("client-render-events.screenshot", 91),
+    ("client-render-events.toast", 91),
+    ("client-render-events.sound-play", 91),
+    ("client-render-events.music-select", 91),
     ("client-render-stages-events.frame", 85),
     ("entity-ai-events.goal-tick", 78),
     ("server-block-ticks-events.neighbour", 68),
@@ -513,8 +528,8 @@ pub fn too_new(level: u32, function: Option<&str>) -> Option<String> {
     })
 }
 
-/// The functions a mod's component imports from Horizon (`horizon:mods/*`),
-/// as `interface.function`, in the component's order.
+/// Level-bearing functions as `interface.function`. Includes the opt-in
+/// client render exports and the component's `horizon:mods/*` imports.
 #[cfg(any(feature = "runtime", feature = "index"))]
 pub fn imports(wasm: &[u8]) -> Result<Vec<String>, String> {
     use wasmparser::{
@@ -525,6 +540,17 @@ pub fn imports(wasm: &[u8]) -> Result<Vec<String>, String> {
         .map_err(|e| format!("not a component: {e}"))?;
     let types = types.as_ref();
     let mut out = Vec::new();
+    // This opt-in world has no imports. Count its actual exports for both
+    // the registry and the loader, without raising older SDK mods' floors.
+    if let Some(item) = types.component_item_for_export("horizon:mods/client-render-events@0.1.0")
+        && let ComponentEntityType::Instance(id) = item.ty
+    {
+        for (function, export) in &types[id].exports {
+            if matches!(export.ty, ComponentEntityType::Func(_)) {
+                out.push(format!("client-render-events.{function}"));
+            }
+        }
+    }
     for payload in Parser::new(0).parse_all(wasm) {
         let Payload::ComponentImportSection(section) = payload.map_err(|e| e.to_string())? else {
             continue;
@@ -630,7 +656,7 @@ mod tests {
             needed(["game.world-id", "input.focused"]),
             (77, Some("input.focused"))
         );
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 91);
         assert_eq!(too_new(76, None), None);
         assert_eq!(too_new(77, None), None);
         assert_eq!(too_new(78, None), None);
@@ -665,7 +691,7 @@ mod tests {
         ] {
             assert_eq!(needed(["game.world-id", name]), (79, Some(name)));
         }
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 91);
         assert_eq!(too_new(79, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
         assert_eq!(level_of("registries-read.tag-contains"), Some(47));
@@ -682,7 +708,7 @@ mod tests {
         ] {
             assert_eq!(needed(["game.world-id", name]), (80, Some(name)));
         }
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 91);
         assert_eq!(too_new(80, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -706,7 +732,7 @@ mod tests {
             (67, Some("messaging.define-packet"))
         );
         assert_eq!(needed(["channel.send"]), (28, Some("channel.send")));
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 91);
         assert_eq!(too_new(81, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -720,7 +746,7 @@ mod tests {
         assert_eq!(needed(["http.fetch"]), (67, Some("http.fetch")));
         assert_eq!(needed(["http.get"]), (57, Some("http.get")));
         assert_eq!(level_of("http.send"), Some(82));
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 91);
     }
 
     #[test]
@@ -737,7 +763,7 @@ mod tests {
             (76, Some("client-fx.spawn-particle"))
         );
         assert_eq!(level_of("client-fx.spawn-particle"), Some(76));
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 91);
         assert_eq!(too_new(84, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -753,7 +779,7 @@ mod tests {
             (43, Some("worldgen.register-feature"))
         );
         assert_eq!(level_of("worldgen.site-for-chunk"), Some(43));
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 91);
         assert_eq!(too_new(86, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -901,7 +927,7 @@ mod tests {
         }
         assert_eq!(level_of("screens.current"), Some(83));
         assert_eq!(level_of("http.send"), Some(82));
-        assert_eq!(LEVEL, 87);
+        assert_eq!(LEVEL, 91);
     }
 
     #[test]

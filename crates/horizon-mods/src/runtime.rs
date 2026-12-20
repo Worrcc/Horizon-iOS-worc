@@ -24,6 +24,7 @@ mod http_host;
 mod hud_host;
 mod lifecycle_host;
 mod registry_edit_host;
+mod render_events_host;
 mod render_stages_host;
 mod tooltip_host;
 pub use http_host::{
@@ -1248,6 +1249,7 @@ struct Running {
     hud: hud_host::HudCallbacks,
     /// API 85: the mod's `client-render-stages-events.frame` export.
     render_stages: render_stages_host::RenderStageCallbacks,
+    render_events: Option<render_events_host::RenderEventsHost>,
     /// API 57: the mod's `http-events.response` export.
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
@@ -2421,6 +2423,14 @@ impl Mods {
         } else {
             hud_host::HudCallbacks::default()
         };
+        let render_events = if !server
+            && m.capabilities
+                .contains(&crate::Capability::ClientRenderEvents)
+        {
+            render_events_host::RenderEventsHost::new(&mut store, &instance).ok()
+        } else {
+            None
+        };
         let render_stages = if !server
             && m.capabilities
                 .contains(&crate::Capability::ClientRenderStages)
@@ -2518,6 +2528,7 @@ impl Mods {
             client_chat,
             hud,
             render_stages,
+            render_events,
             http,
             tooltip,
             lifecycle,
