@@ -13,6 +13,8 @@ use std::{
 
 #[derive(Default)]
 pub struct ParsedModels {
+    pub registrations: Arc<horizon_mods::ClientRenderRegistrySnapshot>,
+    pub registered_sprites: Arc<crate::atlas_sources::RegisteredSprites>,
     models: BTreeMap<String, Arc<CuboidModel>>,
     root: PathBuf,
 }
@@ -88,6 +90,8 @@ impl ParsedModels {
             .collect();
         Self {
             models,
+            registrations: Arc::default(),
+            registered_sprites: Arc::default(),
             root: root.to_owned(),
         }
     }

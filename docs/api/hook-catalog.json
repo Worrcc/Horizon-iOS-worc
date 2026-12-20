@@ -453,8 +453,8 @@
    ],
    "api_floor": 93,
    "status": "partial",
-   "limitations": "Experimental client capability with a host runtime registration store: each mod's bounded, validated registrations (colour handlers, item/block/fluid models, special model renderers, atlases, sprite sources, pipelines, particle groups, item model properties and decorations) are replaced by name, cleared, and dropped when the mod stops, reloads or traps, and exposed as a snapshot. Does not apply registrations to the running game yet.",
-   "residual": "Engine consumers are not wired: mesher/BlockColors tint lookup, item/block/fluid model selection in horizon-assets and item_render, special renderer dispatch, atlas_sources/sprites source loading, gfx pipeline creation, particle group lookup, item model property evaluation and item decoration drawing have no call sites reading Mods::client_render_registry_snapshot().",
+   "limitations": "Experimental client capability with a host runtime registration store: each mod's bounded, validated registrations (colour handlers, item/block/fluid models, special model renderers, atlases, sprite sources, pipelines, particle groups, item model properties and decorations) are replaced by name, cleared, and dropped when the mod stops, reloads or traps, and exposed as a snapshot. A snapshot change reloads the client's resources without resetting the player's pack selection. Engine consumers read the snapshot for block/item tints, item/block models, item model properties, supported special renderers, atlas/sprite loading, particle groups, item decorations and pipeline creation.",
+   "residual": "Engine consumers read Mods::client_render_registry_snapshot() for block/item tints, item/block models, special renderers (chest, banner, shield, decorated pot, skull, bell, conduit, trident), atlases/sprites, particle groups, item model properties, item decorations and pipeline creation. Still unwired: registered fluid models are baked into StateModels::fluid_model but mesher/fluid.rs still renders vanilla water/lava sprites (no fluid model selection call site); bed/sign special renderer kinds have no horizon-assets SpecialKind family and fall back to the base item model; compiled registered render pipelines are created at renderer construction but no draw call selects them.",
    "contract": "docs/api/mods-reference.md#client-render-registry",
    "fixture": "fixtures/ports/client-render-registry",
    "test": {
@@ -471,7 +471,16 @@
      "crates/horizon-mods/src/client_render_registry.rs::resource_ids_reject_traversal_and_foreign_namespaces",
      "crates/horizon-mods/src/client_render_registry.rs::registry_replaces_by_name_and_clears_with_count",
      "crates/horizon-mods/src/api_level.rs::api93_client_render_registry_has_an_additive_level",
-     "crates/horizon-mods/src/manifest.rs::client_render_registry_is_an_experimental_client_capability"
+     "crates/horizon-mods/src/manifest.rs::client_render_registry_is_an_experimental_client_capability",
+     "crates/horizon-client-render/src/mesher.rs::registered_block_color_overrides_only_matching_states_and_properties",
+     "crates/horizon-client-render/src/models/catalog.rs::registered_block_and_fluid_models_bake_independently",
+     "crates/horizon-client-render/src/atlas_sources.rs::registered_sources_filter_only_their_atlas_and_keep_aliases",
+     "crates/horizon-client-render/src/sprites.rs::registered_aliases_and_generated_regions_load_from_the_snapshot",
+     "crates/horizon-client-render/src/hud.rs::registered_sprite_aliases_enter_the_hud_atlas",
+     "crates/horizon-client-render/src/gfx.rs::registered_pipeline_blends_map_to_the_expected_fixed_function_state",
+     "crates/horizon-client-render/src/particles.rs::registered_particle_group_limits_static_frames_and_selects_layer",
+     "crates/horizon-client/src/item_render/registered.rs::registered_item_layers_follow_components_and_clear",
+     "crates/horizon-client/src/item_render/registered.rs::registered_border_uses_stack_threshold_and_icon_coordinates"
     ]
    }
   },

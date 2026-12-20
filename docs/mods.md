@@ -2624,11 +2624,14 @@ entry this mod owns, returns the count and restarts ids at 1.
 The host validates and stores each mod's entries in its runtime state and
 exposes them through `Mods::client_render_registry_snapshot()`. Stopping,
 reloading or trapping a mod drops its entries, and a trap discards the call's
-outputs and stops only that mod. The catalog row is `partial` because engine
-consumers are not wired yet: tint lookup in the mesher/BlockColors, model
-selection, special renderer dispatch, atlas/sprite source loading, pipeline
-creation, particle group lookup, item model property evaluation and item
-decoration drawing still need call sites that read the snapshot.
+outputs and stops only that mod. A snapshot change reloads the client's
+resources without resetting the player's pack selection. Engine consumers
+read the snapshot for block/item tints, item/block model selection, item model
+properties, supported special renderers, atlases and sprite sources, particle
+groups, item decorations and pipeline creation. The catalog row is `partial`
+because registered fluid models are baked but not yet selected by the fluid
+mesher, bed/sign special renderer kinds fall back to the base item model, and
+compiled registered pipelines are not selected by a draw call.
 
 `fixtures/ports/client-render-registry`,
 `fixtures/ports/client-render-registry-legacy` and

@@ -57,6 +57,7 @@ pub struct StateModels {
     baked: Vec<(Variant, BakedModel)>,
     /// Standalone models by id: their index in `baked`.
     standalone: BTreeMap<String, u32>,
+    fluids: BTreeMap<String, u32>,
 }
 fn key(variant: &Variant) -> VariantKey {
     (variant.model.clone(), variant.rotations, variant.uv_lock)
@@ -237,18 +238,33 @@ impl StateModels {
             // gets no model, and the other blocks still load. A file several
             // packs provide binds each pack's definition on its own, bottom
             // first (`loadBlockStateDefinitionStack`).
-            let layers = match horizon_core::prepared_files::read_to_string(
-                &root.join(format!("assets/{namespace}/blockstates/{path}.json")),
-            )
-            .map_err(|e| e.to_string())
-            .and_then(|text| definition_layers(&text))
-            {
-                Ok(layers) => layers,
-                Err(e) => {
-                    log::warn!(
-                        "Horizon: blockstate definition of {namespace}:{path} not loaded: {e}"
-                    );
-                    continue;
+            let binding = models
+                .registrations
+                .block_models
+                .iter()
+                .rev()
+                .find(|entry| entry.value.target == name);
+            let layers = if let Some(entry) = binding {
+                // A conditionless multipart selector binds every state, with
+                // or without block-state properties.
+                vec![
+                    serde_json::json!({"multipart":[{"apply":{"model":entry.value.model}}]})
+                        .to_string(),
+                ]
+            } else {
+                match horizon_core::prepared_files::read_to_string(
+                    &root.join(format!("assets/{namespace}/blockstates/{path}.json")),
+                )
+                .map_err(|e| e.to_string())
+                .and_then(|text| definition_layers(&text))
+                {
+                    Ok(layers) => layers,
+                    Err(e) => {
+                        log::warn!(
+                            "Horizon: blockstate definition of {namespace}:{path} not loaded: {e}"
+                        );
+                        continue;
+                    }
                 }
             };
             let mut loaded = Vec::with_capacity(layers.len());
@@ -355,12 +371,24 @@ impl StateModels {
         }
         // Every variant of every definition was baked above.
         let choices = choices.iter().map(|c| c.map(|v| index[&key(v)])).collect();
-        Ok(Self {
+        let mut catalog = Self {
             choices,
             states,
             baked,
-            standalone: BTreeMap::new(),
-        })
+            ..Default::default()
+        };
+        for entry in &models.registrations.fluid_models {
+            let binding = &entry.value;
+            catalog.bake_standalone(root, sprites, models, std::slice::from_ref(&binding.model))?;
+            if let Some(&index) = catalog.standalone.get(&binding.model) {
+                catalog.fluids.insert(binding.target.clone(), index);
+            }
+        }
+        Ok(catalog)
+    }
+    /// A registered fluid's model, separate from the block with the same id.
+    pub fn fluid_model(&self, fluid: &str) -> Option<&BakedModel> {
+        Some(&self.baked[*self.fluids.get(fluid)? as usize].1)
     }
     /// Bakes `names`, models no blockstate needs to name (vanilla's
     /// standalone models, NeoForge's `ModelEvent.RegisterStandalone`), as
@@ -540,6 +568,85 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn registered_block_and_fluid_models_bake_independently() -> Result<()> {
+        use horizon_mods::{ModRenderRegistry, ModelBinding, ModelKind};
+        use horizon_world::{DATA_VERSION, nbt::Tag};
+        let fixture = Fixture(
+            std::env::temp_dir().join(format!("horizon-render-registry-{}", std::process::id())),
+        );
+        let target = "demo:lamp";
+        let registry = BlockRegistry::from_nbt(&Tag::compound([
+            ("DataVersion", Tag::Int(DATA_VERSION)),
+            (
+                "states",
+                Tag::List(vec![
+                    Tag::compound([
+                        ("id", Tag::String(target.into())),
+                        (
+                            "properties",
+                            Tag::compound([("lit", Tag::String("false".into()))]),
+                        ),
+                    ]),
+                    Tag::compound([
+                        ("id", Tag::String(target.into())),
+                        (
+                            "properties",
+                            Tag::compound([("lit", Tag::String("true".into()))]),
+                        ),
+                    ]),
+                ]),
+            ),
+            ("defaults", Tag::compound([(target, Tag::Int(0))])),
+        ]))?;
+        let mut r = ModRenderRegistry::new(vec!["demo".into()]);
+        for (kind, name) in [(ModelKind::Block, "solid"), (ModelKind::Fluid, "liquid")] {
+            let model = format!("demo:block/{name}");
+            fixture.write(
+                &model,
+                &serde_json::json!({"textures":{"particle":model}}).to_string(),
+            );
+            r.register_model(
+                kind,
+                name.into(),
+                ModelBinding {
+                    target: target.into(),
+                    model,
+                },
+            )?;
+        }
+        let mut parsed = ParsedModels::load(&fixture.0);
+        r.snapshot_into("demo", std::sync::Arc::make_mut(&mut parsed.registrations));
+        let mut sprites = Sprites::default();
+        let facts = BTreeMap::from([(
+            target.into(),
+            serde_json::json!({
+                "schema":{"lit":{"named":["false","true"]}},
+                "states":[{"lit":"false"},{"lit":"true"}]
+            }),
+        )]);
+        let catalog = StateModels::from_facts_with_models(
+            &fixture.0,
+            &registry,
+            &[target],
+            &mut sprites,
+            &facts,
+            &parsed,
+        )?;
+        for state in 0..2 {
+            assert_eq!(
+                catalog.particle(BlockStateId(state)),
+                Some(sprites.layers["demo:block/solid"])
+            );
+        }
+        assert_eq!(
+            catalog.fluid_model(target).unwrap().particle,
+            Some(sprites.layers["demo:block/liquid"])
+        );
+        assert!(catalog.fluid_model("minecraft:water").is_none());
+        Ok(())
     }
 
     #[test]

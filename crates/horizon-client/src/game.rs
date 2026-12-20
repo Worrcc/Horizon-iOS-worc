@@ -2341,10 +2341,11 @@ impl PackResources {
     ) -> Result<Self> {
         let visibility = models::load_visibility(root, assets.registry)?;
         let tables = Arc::new(MeshTables::new(&assets, &render, facts, visibility)?);
-        let item_renderer = horizon_client::item_render::ItemRenderer::load_with_library(
+        let mut item_renderer = horizon_client::item_render::ItemRenderer::load_with_library(
             root,
             render.model_library.clone(),
         )?;
+        item_renderer.set_registrations(&render);
         Ok(Self::assemble(
             root,
             assets,
@@ -8987,6 +8988,12 @@ impl Game<'_> {
             &decorations,
             &self.gui.atlas.font,
         ));
+        horizon_client::item_render::registered_decorations(
+            &mut draws,
+            &self.pack.render.registrations,
+            &stack.item,
+            stack.count,
+        );
         draws.push(hud_layout::GuiDraw::Pop);
         hud_layout::paint(batch, &self.gui.atlas, &draws);
         self.native_item_decorations(stack, x, y, batch);
@@ -21866,7 +21873,7 @@ fn load_world_rest(
 /// CPU mip chains for the block sprites and world border.
 fn prepare_renderer_textures(pack: &PackResources) -> horizon_client::gfx::PreparedTextures {
     let assets = &pack.render;
-    horizon_client::gfx::PreparedTextures::new(
+    let mut textures = horizon_client::gfx::PreparedTextures::new(
         &assets.pixels.get(),
         assets.sprite_size,
         assets.texture_layers,
@@ -21878,7 +21885,9 @@ fn prepare_renderer_textures(pack: &PackResources) -> horizon_client::gfx::Prepa
         &assets.pbr_specular,
         assets.pbr_size,
         assets.texture_layers,
-    )
+    );
+    textures.pipelines = assets.registrations.render_pipelines.clone();
+    textures
 }
 
 /// Upload pack textures and create the renderer on the window's device.

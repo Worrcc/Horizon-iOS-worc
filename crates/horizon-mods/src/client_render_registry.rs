@@ -33,6 +33,21 @@ pub struct ColorHandler {
     pub value: Option<String>,
 }
 
+impl ColorHandler {
+    pub fn matches<'a>(
+        &self,
+        target: &str,
+        property: impl FnOnce(&str) -> Option<&'a str>,
+    ) -> bool {
+        self.target == target
+            && self.tint_index < 2
+            && self
+                .property
+                .as_deref()
+                .is_none_or(|key| property(key) == self.value.as_deref())
+    }
+}
+
 /// A model resource id bound to an owned item, block or fluid id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelBinding {
@@ -270,6 +285,7 @@ pub fn valid_local_name(name: &str) -> bool {
 
 fn valid_namespace(ns: &str) -> bool {
     (1..=64).contains(&ns.len())
+        && !matches!(ns, "." | "..")
         && ns
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b))
@@ -956,7 +972,9 @@ impl ModRenderRegistry {
             owner: &str,
             map: &BTreeMap<String, (u32, T)>,
         ) {
-            for (id, value) in map.values() {
+            let mut entries: Vec<_> = map.values().collect();
+            entries.sort_by_key(|(id, _)| *id);
+            for (id, value) in entries {
                 dst.push(Registered {
                     owner: owner.to_owned(),
                     id: *id,

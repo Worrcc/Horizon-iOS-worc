@@ -17,6 +17,30 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Instant};
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
+pub(crate) fn registered_blend(mode: horizon_mods::PipelineBlend) -> wgpu::BlendState {
+    use horizon_mods::PipelineBlend::*;
+    use wgpu::BlendFactor::{One, OneMinusDst, OneMinusSrc};
+    let color = match mode {
+        Opaque | Cutout | None => return wgpu::BlendState::REPLACE,
+        Translucent | Overlay => return wgpu::BlendState::ALPHA_BLENDING,
+        Additive => (One, One),
+        Invert => (OneMinusDst, OneMinusSrc),
+    };
+    let color = wgpu::BlendComponent {
+        src_factor: color.0,
+        dst_factor: color.1,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color,
+        alpha: if mode == Additive {
+            color
+        } else {
+            wgpu::BlendComponent::REPLACE
+        },
+    }
+}
+
 // RenderPipelines.CRUMBLING: dst * src + src * dst, alpha replaced.
 const CRUMBLING_BLEND: wgpu::BlendState = wgpu::BlendState {
     color: wgpu::BlendComponent {
@@ -1111,6 +1135,7 @@ pub struct Renderer {
     /// operation fails on a lost device (no error scope sees it).
     device_lost: Arc<std::sync::atomic::AtomicBool>,
     pub config: wgpu::SurfaceConfiguration,
+    _registered_pipelines: HashMap<(String, u32), wgpu::RenderPipeline>,
     solid: wgpu::RenderPipeline,
     /// `solid` split in two passes for the world pass (terrain.wgsl's `opaque_quad`).
     solid_opaque: wgpu::RenderPipeline,
@@ -1754,6 +1779,7 @@ fn terrain_group(
 /// CPU texture uploads prepared by the resource worker. Consumed by renderer
 /// construction so the temporary mip chains are released after GPU upload.
 pub struct PreparedTextures {
+    pub pipelines: Vec<horizon_mods::Registered<horizon_mods::RenderPipeline>>,
     sprites: Vec<(Vec<u8>, u32)>,
     /// The sprite layers per array `sprites` is cut by.
     split: u32,
@@ -1821,6 +1847,7 @@ impl PreparedTextures {
                 .collect(),
             split,
             forcefield: mip_chain(forcefield.0, forcefield.1, &[], 0, 1),
+            pipelines: Vec::new(),
             pbr: None,
         }
     }
@@ -3395,12 +3422,15 @@ impl Renderer {
             glint_armor_pixels,
         );
         let glint_armor_view = glint_armor_texture.create_view(&Default::default());
-        let mut hud = HudRenderer::new(
+        let mut registered_pipelines = HashMap::new();
+        let mut hud = HudRenderer::new_registered(
             &device,
             frame_format,
             &atlas_view,
             &glint_view,
             &glint_sampler,
+            &prepared.pipelines,
+            &mut registered_pipelines,
         )?;
         hud.atlas_texture = Some(atlas.clone());
         let entity_step = crate::spans::startup::step("renderer.entity_pipelines");
@@ -3717,6 +3747,66 @@ impl Renderer {
                 wgpu::ColorWrites::ALL,
             )
         };
+        for entry in &prepared.pipelines {
+            use horizon_mods::PipelineProgram::*;
+            let p = &entry.value;
+            let cull = p.cull.then_some(wgpu::Face::Back);
+            let blend = registered_blend(p.blend);
+            let compiled = match p.program {
+                Gui | Text => continue,
+                Entity | Item => entity_pipeline(
+                    "Registered entity",
+                    cull,
+                    p.depth_write,
+                    if p.depth_test {
+                        wgpu::CompareFunction::GreaterEqual
+                    } else {
+                        wgpu::CompareFunction::Always
+                    },
+                    Default::default(),
+                    blend,
+                    false,
+                ),
+                Lines => pipeline(
+                    "Registered lines",
+                    "vs_line",
+                    "fs_line",
+                    &debug_line_buffers,
+                    wgpu::PrimitiveTopology::TriangleStrip,
+                    cull,
+                    p.depth_write,
+                    p.depth_test,
+                    Some(blend),
+                ),
+                Sky => pipeline(
+                    "Registered sky",
+                    "vs_sky",
+                    "fs_sky",
+                    &[],
+                    tri,
+                    cull,
+                    p.depth_write,
+                    p.depth_test,
+                    Some(blend),
+                ),
+                Solid | Cutout | Translucent => pipeline(
+                    "Registered terrain",
+                    "vs_terrain",
+                    if p.program == Translucent {
+                        "fs_translucent"
+                    } else {
+                        "fs_solid"
+                    },
+                    &terrain_buffers,
+                    tri,
+                    cull,
+                    p.depth_write,
+                    p.depth_test,
+                    Some(blend),
+                ),
+            };
+            registered_pipelines.insert((entry.owner.clone(), entry.id), compiled);
+        }
         // RenderPipelines.WATER_MASK: the boat's water patch writes depth only.
         let water_mask_pipeline = entity_pipeline_with(
             "Water mask",
@@ -4612,6 +4702,7 @@ impl Renderer {
             config,
             solid,
             solid_opaque,
+            _registered_pipelines: registered_pipelines,
             solid_cutout,
             translucent,
             translucent_mark,
@@ -14064,6 +14155,48 @@ mod shadow_caster_tests {
         assert!(
             drawn(&|out| sections.visible(camera, 4, &view, |_| true, |_, _| false, out))
                 .is_empty()
+        );
+    }
+}
+
+#[cfg(test)]
+mod registry_pipeline_tests {
+    use super::registered_blend;
+    use horizon_mods::PipelineBlend;
+
+    #[test]
+    fn registered_pipeline_blends_map_to_the_expected_fixed_function_state() {
+        use wgpu::BlendFactor::{One, OneMinusDst, OneMinusSrc};
+        for opaque in [
+            PipelineBlend::Opaque,
+            PipelineBlend::Cutout,
+            PipelineBlend::None,
+        ] {
+            let b = registered_blend(opaque);
+            assert_eq!(b.color.src_factor, One);
+            assert_eq!(b.color.dst_factor, wgpu::BlendFactor::Zero);
+            assert_eq!(b.alpha.src_factor, One);
+            assert_eq!(b.alpha.dst_factor, wgpu::BlendFactor::Zero);
+        }
+        let translucent = registered_blend(PipelineBlend::Translucent);
+        assert_eq!(translucent.color.src_factor, wgpu::BlendFactor::SrcAlpha);
+        assert_eq!(
+            translucent.color.dst_factor,
+            wgpu::BlendFactor::OneMinusSrcAlpha
+        );
+        let additive = registered_blend(PipelineBlend::Additive);
+        assert_eq!(
+            (additive.color.src_factor, additive.color.dst_factor),
+            (One, One)
+        );
+        assert_eq!(
+            (additive.alpha.src_factor, additive.alpha.dst_factor),
+            (One, One)
+        );
+        let invert = registered_blend(PipelineBlend::Invert);
+        assert_eq!(
+            (invert.color.src_factor, invert.color.dst_factor),
+            (OneMinusDst, OneMinusSrc)
         );
     }
 }

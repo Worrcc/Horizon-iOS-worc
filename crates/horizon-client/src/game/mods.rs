@@ -75,6 +75,7 @@ impl ModFrameGate {
 
 #[derive(Default)]
 pub(super) struct ModsState {
+    pub(super) render_registry: std::sync::Arc<horizon_mods::ClientRenderRegistrySnapshot>,
     /// API 87: the extra-slot client view synced from the local host or a
     /// remote server, drawn beside the inventory and used for UI clicks.
     pub(super) wearables_ui: horizon_client::mod_wearables::WearablesUi,
@@ -1237,7 +1238,10 @@ impl Game<'_> {
     }
     /// API 83: apply mod-queued vanilla screen presses and closes through the
     /// game's own click and Escape input paths, skipping stale screens.
-    pub(super) fn apply_mod_screen_actions(&mut self, event_loop: &dyn super::event_loop::EventLoopCtl) {
+    pub(super) fn apply_mod_screen_actions(
+        &mut self,
+        event_loop: &dyn super::event_loop::EventLoopCtl,
+    ) {
         for action in std::mem::take(&mut self.mods.screen_actions) {
             let Some(current) = self.mod_screen_snapshot() else {
                 continue;
@@ -1671,6 +1675,21 @@ impl Game<'_> {
     pub(super) fn mods_frame(&mut self, elapsed: Duration) {
         self.flush_mod_sounds();
         self.reload_dev_mods();
+        // Init follows the first pack bake. Coalesce later changes (including
+        // a stopped mod) while a worker is still building the previous pack.
+        if self.pack_reload.is_none()
+            && self.rest_loader.is_none()
+            && (!self.mods.render_registry.is_empty()
+                || self.mods.mods.wants_client_render_registry())
+        {
+            let snapshot = self.mods.mods.client_render_registry_snapshot();
+            if snapshot != *self.mods.render_registry {
+                self.mods.render_registry = Arc::new(snapshot);
+                if let Err(e) = self.spawn_pack_reload(super::packs::ReloadKind::Registry) {
+                    log::warn!("Horizon: could not reload client render registrations: {e}");
+                }
+            }
+        }
         self.audio.engine.intercept_starts = self.mods.mods.wants_render_events();
         if !self.mods.mods.is_running() {
             return;
@@ -1828,14 +1847,7 @@ impl Game<'_> {
                     count,
                     speed,
                 } => {
-                    self.mod_particle_burst(
-                        &sprite_set,
-                        style.as_ref(),
-                        at,
-                        delta,
-                        count,
-                        speed,
-                    );
+                    self.mod_particle_burst(&sprite_set, style.as_ref(), at, delta, count, speed);
                     continue;
                 }
                 Output::ClientFxSound {
@@ -1953,14 +1965,11 @@ impl Game<'_> {
                     self.mod_give(&item, count, &components);
                     continue;
                 }
-                Output::ScreenPress {
-                    screen, widget, ..
-                } => {
+                Output::ScreenPress { screen, widget, .. } => {
                     if self.mods.screen_actions.len() < 64 {
-                        self.mods.screen_actions.push(PendingModScreen::Press {
-                            screen,
-                            widget,
-                        });
+                        self.mods
+                            .screen_actions
+                            .push(PendingModScreen::Press { screen, widget });
                     }
                     continue;
                 }

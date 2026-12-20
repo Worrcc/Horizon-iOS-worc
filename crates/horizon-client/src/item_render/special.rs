@@ -182,6 +182,16 @@ fn texture_sprite(id: &str) -> String {
     path.strip_suffix(".png").unwrap_or(path).to_owned()
 }
 fn mapped(directory: &str, id: &str) -> String {
+    if let Some((ns, path)) = id.split_once(':')
+        && let Some(sprite) = path.strip_prefix("textures/")
+    {
+        let sprite = sprite.strip_suffix(".png").unwrap_or(sprite);
+        return if ns == "minecraft" {
+            sprite.to_owned()
+        } else {
+            format!("{ns}:{sprite}")
+        };
+    }
     format!(
         "entity/{directory}/{}",
         id.strip_prefix("minecraft:").unwrap_or(id)
@@ -533,7 +543,13 @@ pub(super) fn submit(
         } => {
             let skin = texture
                 .as_deref()
-                .map(|t| format!("entity/{}", t.strip_prefix("minecraft:").unwrap_or(t)))
+                .map(|t| {
+                    if t.contains(":textures/") {
+                        mapped("", t)
+                    } else {
+                        format!("entity/{}", t.strip_prefix("minecraft:").unwrap_or(t))
+                    }
+                })
                 .unwrap_or_else(|| skull_texture(kind).to_owned());
             part(
                 skull_layer(kind),

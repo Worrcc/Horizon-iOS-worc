@@ -288,10 +288,11 @@ impl Game<'_> {
             self.pack.context.clone(),
         );
         let (unicode, japanese) = (self.settings.force_unicode, self.settings.japanese_glyphs);
+        let registry = self.mods.render_registry.clone();
         self.pack_reload = Some(PackReload::spawn(kind, move |progress| {
             stage_pack(
                 &vanilla, &selected, &server, &mods, &dev_mods, &assets, &res, &context, unicode,
-                japanese, progress,
+                japanese, progress, registry,
             )
             .map_err(|e| e.to_string())
         })?);
@@ -308,6 +309,11 @@ impl Game<'_> {
         let result =
             staged.and_then(|staged| self.apply_staged_pack(staged).map_err(|e| e.to_string()));
         match kind {
+            ReloadKind::Registry => {
+                if let Err(e) = result {
+                    log::warn!("Horizon: client render registration reload failed: {e}");
+                }
+            }
             ReloadKind::Selection => {
                 if let Err(e) = result {
                     self.selection_reload_failed(&e);
@@ -402,6 +408,8 @@ impl Game<'_> {
         // and the packs' sprite sets, or every particle draws a stale region.
         self.particles
             .reload(&root, &self.gui.atlas.sprites, &self.gui.atlas.translucent);
+        self.particles
+            .register_groups(&self.pack.render.registrations);
         #[cfg(feature = "mods")]
         {
             self.mods.particles.sets = None;
@@ -513,6 +521,7 @@ pub(super) fn stage_pack(
     force_unicode: bool,
     japanese: bool,
     progress: &super::Progress,
+    registry: Arc<horizon_mods::ClientRenderRegistrySnapshot>,
 ) -> horizon_client::Result<StagedPack> {
     let root = startup_root(vanilla_root, selected, server)?;
     let root = super::mods::content_root(&root, mods_enabled, dev_mods);
@@ -521,11 +530,20 @@ pub(super) fn stage_pack(
     // The world's models and sprites and the GUI atlas read the same root and nothing of
     // each other: about a second each, side by side.
     let mod_image = crate::game::mod_canvas::mod_image_slot();
+    let sprites = if registry.texture_atlases.is_empty() && registry.sprite_sources.is_empty() {
+        Arc::default()
+    } else {
+        use horizon_client::atlas_sources;
+        Arc::new(atlas_sources::registered_sprites(
+            &registry,
+            &atlas_sources::list_textures(&root),
+        ))
+    };
     // The sound events, the GUI sprites' metadata and the language are read here too, not in
     // the frame that applies the reload (about 20 ms of it).
     let (render, atlas, panorama, (sounds, ui_metadata, language)) = std::thread::scope(|s| {
         let atlas = s.spawn(|| {
-            HudAtlas::build_over_with_image(&root, vanilla_root, mod_image)
+            HudAtlas::build_registered(&root, vanilla_root, mod_image, &sprites)
                 .map_err(|e| e.to_string())
         });
         let panorama = s.spawn(|| horizon_client::gfx::panorama::Faces::load(&root, vanilla_root));
@@ -537,7 +555,12 @@ pub(super) fn stage_pack(
             )
         });
         (
-            assets.reload(&root),
+            {
+                let mut parsed = horizon_client::model_library::ParsedModels::load(&root);
+                parsed.registrations = registry.clone();
+                parsed.registered_sprites = sprites.clone();
+                assets.reload_with_models(&root, parsed)
+            },
             atlas.join(),
             panorama.join(),
             small
@@ -615,6 +638,8 @@ fn reload_waits(world_loading: bool, in_flight: bool) -> bool {
 /// Who asked for a pack reload: its outcome goes back there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ReloadKind {
+    /// A mod changing its registrations must never reset the player's selection.
+    Registry,
     /// The player's own selection (`Minecraft.reloadResourcePacks`).
     Selection,
     /// A server's packs (`DownloadedPackSource.startReload`).

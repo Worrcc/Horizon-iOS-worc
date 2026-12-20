@@ -95,7 +95,10 @@ impl ParticleStyle {
             particle.size = size[0];
             particle.rgba[3] = alpha[0];
             particle.behaviour = Behaviour::Mod { size, alpha };
-        } else if matches!(self.animation, ParticleAnimation::Age | ParticleAnimation::Loop) {
+        } else if matches!(
+            self.animation,
+            ParticleAnimation::Age | ParticleAnimation::Loop
+        ) {
             particle.behaviour = Behaviour::Animated;
         }
         if self.full_bright {
@@ -575,6 +578,8 @@ pub struct Particle {
     roll: f32,
     o_roll: f32,
     sprite: Sprite,
+    // Static frames stop animating but still count against their set's group.
+    group_set: Option<u32>,
     /// Age-driven sprite set (`setSpriteFromAge`).
     set: Option<u32>,
     /// A mod particle's `loop` animation: ticks per sprite, 0 for none.
@@ -942,6 +947,7 @@ impl Particle {
             o_roll: 0.0,
             sprite: Sprite::Index(u32::MAX),
             set: None,
+            group_set: None,
             uv: [0.0, 0.0, 1.0, 1.0],
             size_curve: Size::Fixed,
             light: Light::World,
@@ -1330,6 +1336,7 @@ impl ParticleLevel<'_> {
 
 /// `ParticleEngine` plus the sprite sets of `ParticleResources`.
 pub struct ParticleEngine {
+    groups: HashMap<u32, horizon_mods::ParticleGroup>,
     particles: Vec<Particle>,
     pending: Vec<Particle>,
     /// `ParticleEngine.random`, handed to every `ParticleProvider`.
@@ -1549,6 +1556,7 @@ impl ParticleEngine {
             atlas: HashMap::new(),
             sets: HashMap::new(),
             mod_sets: HashMap::new(),
+            groups: HashMap::new(),
             set_sprites: Vec::new(),
             emitters: Vec::new(),
             starters: Vec::new(),
@@ -1586,6 +1594,7 @@ impl ParticleEngine {
             .collect();
         self.sets.clear();
         self.mod_sets.clear();
+        self.groups.clear();
         self.set_sprites.clear();
         self.item_sprites.clear();
         self.load_sprites(root);
@@ -1791,6 +1800,26 @@ impl ParticleEngine {
     /// How many sprites the named set has.
     pub fn sprite_set_len(&self, name: &str) -> Option<usize> {
         self.named_set(name).map(|(_, len)| len)
+    }
+    pub fn register_groups(&mut self, registry: &horizon_mods::ClientRenderRegistrySnapshot) {
+        self.groups = registry
+            .particle_groups
+            .iter()
+            .filter_map(|entry| {
+                let (set, _) = self.named_set(&entry.value.sprite_set)?;
+                Some((set, entry.value.clone()))
+            })
+            .collect();
+    }
+    fn group(&self, particle: &Particle) -> Option<(u32, &horizon_mods::ParticleGroup)> {
+        if self.groups.is_empty() {
+            return None;
+        }
+        let set = particle
+            .group_set
+            .or(particle.set)
+            .or_else(|| self.set_of(particle.ty))?;
+        Some((set, self.groups.get(&set)?))
     }
     /// [`Self::controlled`] for a mod's own effect (capability `atmosphere`):
     /// any named set, vanilla's included, within `radius` blocks of the
@@ -2233,6 +2262,7 @@ impl ParticleEngine {
             q.rgba = [1.0; 4];
             q.lifetime = 20 + r.next_int_bound(20).unwrap_or(0);
             q.set = Some(set);
+            q.group_set = Some(set);
             let sprites = &self.set_sprites[set as usize];
             q.sprite = Sprite::Index(
                 sprites[r.next_int_bound(sprites.len() as i32).unwrap_or(0) as usize],
@@ -3861,6 +3891,14 @@ impl ParticleEngine {
         particles.retain(|p| !p.removed);
         self.particles = particles;
         let pending = std::mem::take(&mut self.pending);
+        let mut counts = HashMap::<u32, u32>::new();
+        if !self.groups.is_empty() && !pending.is_empty() {
+            for particle in &self.particles {
+                if let Some((set, _)) = self.group(particle) {
+                    *counts.entry(set).or_default() += 1;
+                }
+            }
+        }
         for mut p in pending {
             if p.pre_tick {
                 p.pre_tick = false;
@@ -3877,6 +3915,13 @@ impl ParticleEngine {
                 if self.random.next_float() >= free * free {
                     continue;
                 }
+            }
+            if let Some((set, group)) = self.group(&p) {
+                let count = counts.entry(set).or_default();
+                if *count >= group.max {
+                    continue;
+                }
+                *count += 1;
             }
             self.particles.push(p);
         }
@@ -4900,6 +4945,9 @@ impl ParticleEngine {
                 },
             };
             let Some(r) = rect else { continue };
+            let layer = self.group(p).map_or(layer, |(_, g)| {
+                g.blend != horizon_mods::ParticleBlend::Opaque
+            });
             let (center, size) = culled_geometry.unwrap_or_else(|| {
                 let a = f64::from(partial);
                 let pos = DVec3::new(
@@ -5283,10 +5331,7 @@ mod tests {
             nbt::Tag,
             registry::{BlockRegistry, BlockStateId},
         };
-        let dir = std::env::temp_dir().join(format!(
-            "horizon-mod-renderer-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("horizon-mod-renderer-{}", std::process::id()));
         let particles = dir.join("assets/mymod/particles");
         std::fs::create_dir_all(&particles).unwrap();
         std::fs::write(
@@ -5651,15 +5696,9 @@ mod tests {
         assert_eq!(sprite(&kept), 11, "no animation keeps the spawn sprite");
     }
 
-    #[test]
-    fn mod_particle_ticks_motion_curves_and_removal() {
-        use horizon_world::{
-            DATA_VERSION,
-            collision::CachedCollisionRegistry,
-            nbt::Tag,
-            registry::{BlockRegistry, BlockStateId},
-        };
-        let registry = BlockRegistry::from_nbt(&Tag::compound([
+    fn empty_particle_registry() -> horizon_world::registry::BlockRegistry {
+        use horizon_world::{DATA_VERSION, nbt::Tag, registry::BlockRegistry};
+        BlockRegistry::from_nbt(&Tag::compound([
             ("DataVersion", Tag::Int(DATA_VERSION)),
             (
                 "states",
@@ -5667,7 +5706,12 @@ mod tests {
             ),
             ("defaults", Tag::compound([("minecraft:air", Tag::Int(0))])),
         ]))
-        .unwrap();
+        .unwrap()
+    }
+    fn empty_particle_collision(
+        registry: &horizon_world::registry::BlockRegistry,
+    ) -> BlockCollisionRegistry<'_> {
+        use horizon_world::{DATA_VERSION, collision::CachedCollisionRegistry, nbt::Tag};
         let cached = CachedCollisionRegistry::from_nbt(
             &Tag::compound([
                 ("DataVersion", Tag::Int(DATA_VERSION)),
@@ -5678,16 +5722,27 @@ mod tests {
                 ("shapes", Tag::List(vec![])),
                 ("cached_shapes", Tag::IntArray(vec![-1])),
             ]),
-            &registry,
+            registry,
         )
         .unwrap();
-        let collision = BlockCollisionRegistry::new(std::sync::Arc::new(cached)).unwrap();
+        BlockCollisionRegistry::new(std::sync::Arc::new(cached)).unwrap()
+    }
+    fn empty_particle_world() -> (World, BlockFacts) {
+        use horizon_world::registry::BlockStateId;
         let facts = BlockFacts {
             states: vec![],
             air: BlockStateId(0),
             woods: HashMap::new(),
         };
         let world = World::new(BlockStateId(0), 0);
+        (world, facts)
+    }
+
+    #[test]
+    fn mod_particle_ticks_motion_curves_and_removal() {
+        let registry = empty_particle_registry();
+        let collision = empty_particle_collision(&registry);
+        let (world, facts) = empty_particle_world();
         let level = ParticleLevel {
             world: &world,
             facts: &facts,
@@ -5721,6 +5776,57 @@ mod tests {
         engine.tick_particle(&mut particle, &level);
         assert!(particle.removed);
         assert_eq!(particle.position, [1.5, 2.9, -1.5]);
+    }
+
+    #[test]
+    fn registered_particle_group_limits_static_frames_and_selects_layer() {
+        use horizon_mods::{ModRenderRegistry, ParticleBlend, ParticleGroup};
+        let mut engine = ParticleEngine::new(Path::new(""), &HashMap::new(), &HashSet::new());
+        engine.rects.push(Some(Rect {
+            u0: 0.,
+            v0: 0.,
+            u1: 1.,
+            v1: 1.,
+            w: 16,
+            h: 16,
+        }));
+        engine.mod_sets.insert("demo:spark".into(), (0, None));
+        engine.set_sprites.push(vec![0]);
+        let mut r = ModRenderRegistry::new(vec!["demo".into()]);
+        r.register_particle_group(
+            "sparks".into(),
+            ParticleGroup {
+                sprite_set: "demo:spark".into(),
+                max: 1,
+                blend: ParticleBlend::Translucent,
+            },
+        )
+        .unwrap();
+        let mut registry = Default::default();
+        r.snapshot_into("demo", &mut registry);
+        engine.register_groups(&registry);
+        let mut p = engine
+            .make(&ParticleOptions::named("demo:spark"), [0.; 3], [0.; 3], 7)
+            .unwrap();
+        p.set = None;
+        engine.pending.extend([p.clone(), p]);
+        let registry = empty_particle_registry();
+        let collision = empty_particle_collision(&registry);
+        let (world, facts) = empty_particle_world();
+        engine.tick(&ParticleLevel {
+            world: &world,
+            facts: &facts,
+            collision: &collision,
+            player: None,
+        });
+        let mut vertices = Vec::new();
+        engine.render(DVec3::ZERO, 0.0, 0.0, 0.0, &|_| 0, &mut vertices);
+        assert_eq!(vertices.len(), 4);
+        assert!(
+            vertices
+                .iter()
+                .all(|v| v.layer & crate::gfx::TRANSLUCENT_PARTICLE_OVERLAY != 0)
+        );
     }
 
     #[test]

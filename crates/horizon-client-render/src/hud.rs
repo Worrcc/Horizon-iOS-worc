@@ -586,7 +586,11 @@ fn walked_minecraft_texture(name: &str) -> bool {
 /// files already packed: generated ones (`paletted_permutations` such as the
 /// armour trim sprites, `unstitch` regions) and files listed under another id,
 /// such as other namespaces' item textures; and the animated ones' names.
-fn atlas_sprites(root: &Path, packed: &[PackedImage]) -> (Vec<PackedImage>, Vec<String>) {
+fn atlas_sprites(
+    root: &Path,
+    packed: &[PackedImage],
+    registered: &crate::atlas_sources::RegisteredSprites,
+) -> (Vec<PackedImage>, Vec<String>) {
     use crate::atlas_sources::{self, SpriteOrigin};
     let have: std::collections::HashSet<&str> = packed.iter().map(|i| i.0.as_str()).collect();
     let textures = atlas_sources::list_textures(root);
@@ -597,11 +601,17 @@ fn atlas_sprites(root: &Path, packed: &[PackedImage]) -> (Vec<PackedImage>, Vec<
     let mut names: Vec<(String, Vec<(usize, SpriteOrigin)>)> = Vec::new();
     let mut slots = std::collections::HashMap::new();
     let mut order = 0;
-    for (atlas, sources) in atlas_sources::atlases(root) {
+    for (atlas, origins) in std::iter::once(("minecraft:items".to_owned(), registered.clone()))
+        .chain(
+            atlas_sources::atlases(root)
+                .into_iter()
+                .map(|(atlas, sources)| (atlas, atlas_sources::list(&sources, &textures))),
+        )
+    {
         // The other atlases' renamed files (GUI sprites, particles...) are
         // looked up by their texture paths here.
         let item_models = atlas == "minecraft:blocks" || atlas == "minecraft:items";
-        for (id, origin) in atlas_sources::list(&sources, &textures) {
+        for (id, origin) in origins {
             if !item_models && matches!(origin, SpriteOrigin::File(_)) {
                 continue;
             }
@@ -857,7 +867,22 @@ impl HudAtlas {
     /// draws one: the slot costs 16 MiB of pixels, shared by native and
     /// sandboxed mods; a game without either holds none of them.
     pub fn build_over_with_image(root: &Path, defaults: &Path, mod_image: bool) -> Result<Self> {
-        let mut atlas = Self::pack(root, defaults, WALKED_TEXTURE_FOLDERS, true, mod_image)?;
+        Self::build_registered(root, defaults, mod_image, &Default::default())
+    }
+    pub fn build_registered(
+        root: &Path,
+        defaults: &Path,
+        mod_image: bool,
+        registered: &crate::atlas_sources::RegisteredSprites,
+    ) -> Result<Self> {
+        let mut atlas = Self::pack(
+            root,
+            defaults,
+            WALKED_TEXTURE_FOLDERS,
+            true,
+            mod_image,
+            registered,
+        )?;
         atlas.text_shader = pack_text::load(root, defaults);
         atlas.lines_shader = pack_text::load_core(
             root,
@@ -1113,6 +1138,7 @@ impl HudAtlas {
         folders: &[&str],
         full: bool,
         mod_image: bool,
+        registered: &crate::atlas_sources::RegisteredSprites,
     ) -> Result<Self> {
         let textures = root.join("assets/minecraft/textures");
         let default_textures =
@@ -1324,7 +1350,7 @@ impl HudAtlas {
         }
         let mut cit_names = HashSet::new();
         if full {
-            let (more, more_animated) = atlas_sprites(root, &images);
+            let (more, more_animated) = atlas_sprites(root, &images, registered);
             images.extend(more);
             animated.extend(more_animated);
             for (image, image_flags, is_animated) in cit_sprites(root, &images) {
@@ -2408,6 +2434,25 @@ impl HudRenderer {
         glint_view: &wgpu::TextureView,
         glint_sampler: &wgpu::Sampler,
     ) -> Result<Self> {
+        Self::new_registered(
+            device,
+            format,
+            view,
+            glint_view,
+            glint_sampler,
+            &[],
+            &mut HashMap::new(),
+        )
+    }
+    pub(crate) fn new_registered(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        view: &wgpu::TextureView,
+        glint_view: &wgpu::TextureView,
+        glint_sampler: &wgpu::Sampler,
+        registrations: &[horizon_mods::Registered<horizon_mods::RenderPipeline>],
+        pipelines: &mut HashMap<(String, u32), wgpu::RenderPipeline>,
+    ) -> Result<Self> {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Horizon HUD"),
             source: wgpu::ShaderSource::Wgsl(include_str!("hud.wgsl").into()),
@@ -2518,43 +2563,68 @@ impl HudRenderer {
         });
         let attributes =
             wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x2,2=>Unorm8x4,3=>Float32,4=>Float32x2];
-        let create = |label, blend, fragment_entry, depth: bool| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<HudVertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attributes,
-                    })],
-                },
-                primitive: Default::default(),
-                depth_stencil: depth.then_some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment_entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
+        let build =
+            |label, blend, fragment_entry, depth_test: bool, depth_write: bool, cull: bool| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<HudVertex>() as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &attributes,
+                        })],
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        cull_mode: cull.then_some(wgpu::Face::Back),
+                        ..Default::default()
+                    },
+                    depth_stencil: (depth_test || depth_write).then_some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: Some(depth_write),
+                        depth_compare: Some(if depth_test {
+                            wgpu::CompareFunction::LessEqual
+                        } else {
+                            wgpu::CompareFunction::Always
+                        }),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some(fragment_entry),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: Some(blend),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+        for entry in registrations {
+            use horizon_mods::PipelineProgram::{Gui, Text};
+            let p = &entry.value;
+            if matches!(p.program, Gui | Text) {
+                let compiled = build(
+                    "Registered HUD",
+                    crate::gfx::registered_blend(p.blend),
+                    "fs_main",
+                    p.depth_test,
+                    p.depth_write,
+                    p.cull,
+                );
+                pipelines.insert((entry.owner.clone(), entry.id), compiled);
+            }
+        }
+        let create =
+            |label, blend, fragment, depth| build(label, blend, fragment, depth, depth, false);
         let pipeline = create("HUD", wgpu::BlendState::ALPHA_BLENDING, "fs_main", false);
         let depth_pipeline = create(
             "HUD model",
@@ -3193,7 +3263,8 @@ mod tests {
             );
         }
         // No entity JSON or model names these variants.
-        let atlas = HudAtlas::pack(&root, &root, &["entity"], false, false).unwrap();
+        let atlas =
+            HudAtlas::pack(&root, &root, &["entity"], false, false, &Default::default()).unwrap();
         for name in ["blue_stage3", "blue_stage3_sleeping", "blue_stage3_eyes"] {
             assert!(
                 atlas
@@ -3201,6 +3272,29 @@ mod tests {
                     .contains_key(&format!("ruby:entity/dragon/{name}"))
             );
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn registered_sprite_aliases_enter_the_hud_atlas() {
+        let root =
+            std::env::temp_dir().join(format!("horizon-registered-hud-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let file = root.join("assets/minecraft/textures/item/base.png");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        write_strip(&file, 16, 16, &[[20, 40, 60, 255]], None);
+        let mut registered = crate::atlas_sources::RegisteredSprites::new();
+        registered.insert(
+            "demo:item/alias".into(),
+            crate::atlas_sources::SpriteOrigin::File("minecraft:item/base".into()),
+        );
+        let (images, _) = atlas_sprites(&root, &[], &registered);
+        let image = images
+            .iter()
+            .find(|i| i.0 == "demo:item/alias")
+            .expect("registered alias is packed");
+        assert_eq!((image.1, image.2), (16, 16));
+        assert_eq!(&image.3[..4], &[20, 40, 60, 255]);
         fs::remove_dir_all(root).unwrap();
     }
 

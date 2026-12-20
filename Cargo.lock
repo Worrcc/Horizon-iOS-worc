@@ -1812,6 +1812,7 @@ dependencies = [
  "horizon-ios",
  "horizon-items",
  "horizon-mod-api-gen",
+ "horizon-mods",
  "horizon-narrator",
  "horizon-optifine",
  "horizon-protocol",
