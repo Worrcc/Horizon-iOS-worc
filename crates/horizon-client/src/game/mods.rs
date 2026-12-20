@@ -1010,6 +1010,7 @@ impl Game<'_> {
         let runs = self.mod_runs();
         self.lend_initial_mod_displays();
         self.refresh_mod_registries();
+        self.mods.mods.bind_worldgen_world(&self.world_root.clone());
         self.mods.mods.load_into(runs, &paths, on, reserved_command);
         self.return_mod_displays();
         self.return_client_world();

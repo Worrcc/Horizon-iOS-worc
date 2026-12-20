@@ -4989,6 +4989,58 @@ fn api33_atmosphere_effects_need_a_loaded_sprite_set_of_the_mods_own_and_are_cap
 }
 
 #[test]
+fn api33_effect_trap_discards_it_capability_is_denied_and_old_mods_load() {
+    // A trap after define-effect discards the effect and the chat output.
+    let mut mods = load("horizon_mods_test_ui_guest.hmod");
+    mods.set_snapshot(with_sets(&["minecraft:end_rod"]));
+    assert!(mods.command("atmo_effect_trap"));
+    let out = mods.drain();
+    assert!(
+        out.iter().any(|o| matches!(o, Output::Stopped { .. })),
+        "{out:?}"
+    );
+    assert!(
+        !out.iter().any(|o| matches!(o,
+            Output::Chat { text, .. } if text == "discard trapped effect output")),
+        "trapped effect output must be discarded: {out:?}"
+    );
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+    // No effect is left behind: a fresh define gets id 0.
+    let mut fresh = load("horizon_mods_test_ui_guest.hmod");
+    fresh.set_snapshot(with_sets(&["minecraft:end_rod"]));
+    assert_eq!(said(&mut fresh, "atmo_effect minecraft:end_rod").0, ["effect 0"]);
+
+    // Without capability `atmosphere` the component is refused.
+    let package = Package::read(&mods_dir().join("horizon_mods_test_ui_guest.hmod")).unwrap();
+    let dir = std::env::temp_dir().join(format!("horizon-atmo-effect-cap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let denied = dir.join("denied.hmod");
+    let manifest = UI_MANIFEST.replace("\"atmosphere\", ", "");
+    assert!(!manifest.contains("\"atmosphere\""));
+    std::fs::write(
+        &denied,
+        Package::write(&manifest, package.wasm.as_ref().unwrap()).unwrap(),
+    )
+    .unwrap();
+    let denied = Mods::load(&[denied], |_| true, |_| false);
+    assert!(
+        matches!(&denied.entries()[0].status, Status::Failed(why) if why.contains("capability atmosphere")),
+        "{:?}",
+        denied.entries()[0].status
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // An old client mod with no atmosphere import still instantiates and runs.
+    let mut old = load("coords_hud.hmod");
+    assert_eq!(old.entries()[0].status, Status::Running);
+    assert!(!old.wants_atmosphere());
+    old.set_snapshot(player());
+    assert!(old.command("where"));
+    old.drain();
+    assert_eq!(old.entries()[0].status, Status::Running);
+}
+
+#[test]
 fn api33_atmosphere_emitters_start_move_stop_and_cap_at_48() {
     use horizon_mods::atmosphere_fx::Anchor;
     let mut mods = load("horizon_mods_test_ui_guest.hmod");

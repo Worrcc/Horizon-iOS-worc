@@ -147,8 +147,9 @@ pub enum Capability {
     /// Cross-mod messages between running server mods (capability `net`,
     /// API level 42, experimental).
     Net,
-    /// Deterministic feature sites and newly generated chunks (capability
-    /// `worldgen`, API level 43/71, experimental).
+    /// Deterministic feature sites, newly generated chunks and world-owned
+    /// worldgen registrations (capability `worldgen`, API level 43/71/86,
+    /// experimental).
     Worldgen,
     /// API 46: mod-owned server displays; experimental and opt-in.
     Bossbars,
@@ -482,7 +483,9 @@ impl Capability {
                 "read and write shared data on blocks, chunks, worlds and creatures with other server mods"
             }
             Capability::Net => "exchange messages with other server mods",
-            Capability::Worldgen => "query newly generated chunks and place registered structures",
+            Capability::Worldgen => {
+                "register biomes, features and dimensions for this world, query newly generated chunks and place deterministic structures"
+            }
             Capability::EntityAi => "add its own creatures and run their AI goals on the server",
             Capability::RegistriesEdit => {
                 "add its own registry ids and change tag membership at runtime"
@@ -1026,6 +1029,47 @@ experimental = ["ui", "recipes"]
                     .is_ok()
             );
         }
+    }
+
+    #[test]
+    fn client_audio_fx_symbols_each_require_their_manifest_capability() {
+        // Client mods with neither capability: world, atmosphere and audio-mix
+        // imports are each refused with the capability named.
+        let client = Manifest::parse(
+            "id = \"bare\"\nname = \"Bare\"\nversion = \"1\"\napi = \"0.1\"\nside = \"client\"\n",
+        )
+        .unwrap();
+        for (import, cap) in [
+            ("horizon:mods/world@0.1.0", "world"),
+            ("horizon:mods/atmosphere@0.1.0", "atmosphere"),
+            ("horizon:mods/audio-mix@0.1.0", "game-read"),
+        ] {
+            let err = client.check_imports([import]).unwrap_err();
+            assert!(
+                err.contains(&format!("uses capability {cap}, missing from horizon-mod.toml")),
+                "{import}: {err}"
+            );
+        }
+        // A server mod declaring `world` may import the world interface but
+        // has no client atmosphere or audio-mix.
+        let server = Manifest::parse(
+            "id = \"s\"\nname = \"S\"\nversion = \"0.1.0\"\napi = \"0.3\"\nside = \"server\"\n\
+             capabilities = [\"world\"]\nexperimental = [\"world\"]\n",
+        )
+        .unwrap();
+        assert!(
+            server
+                .check_code_imports(
+                    ["horizon:mods/world@0.1.0"],
+                    &[
+                        "world.play-sound".into(),
+                        "world.spawn-particles".into(),
+                    ]
+                )
+                .is_ok()
+        );
+        assert!(server.check_imports(["horizon:mods/atmosphere@0.1.0"]).is_err());
+        assert!(server.check_imports(["horizon:mods/audio-mix@0.1.0"]).is_err());
     }
 
     #[test]

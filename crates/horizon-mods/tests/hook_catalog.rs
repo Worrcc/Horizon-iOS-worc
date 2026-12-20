@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 85);
+    assert_eq!(c.reviewed_api_level, 86);
     assert_eq!(
-        LEVEL, 85,
+        LEVEL, 86,
         "API level moved: review the next batch's catalog scope"
     );
     assert_eq!(level_of("worldgen-events.new-chunks"), Some(71));
@@ -364,6 +364,25 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     }
     assert_eq!(level_of("client-fx.register-particle-renderer"), Some(84));
     assert_eq!(level_of("client-fx.set-mixer"), Some(84));
+    assert_eq!(level_of("worldgen.register"), Some(86));
+    assert_eq!(level_of("worldgen.unregister"), Some(86));
+    assert_eq!(level_of("worldgen.clear"), Some(86));
+    let worldgen = c.rows.iter().find(|r| r.id == "server-worldgen").unwrap();
+    assert_eq!(worldgen.api_floor, 86);
+    assert_eq!(worldgen.status, "supported");
+    assert_eq!(worldgen.test.state, "verified");
+    assert!(worldgen.residual.is_empty());
+    for symbol in [
+        "worldgen.register-feature",
+        "worldgen.site-for-chunk",
+        "worldgen.register",
+        "worldgen.unregister",
+        "worldgen.clear",
+        "worldgen-events.new-chunks",
+        "world.place-structure",
+    ] {
+        assert!(worldgen.symbols.iter().any(|s| s == symbol), "{symbol}");
+    }
     let fx = c.rows.iter().find(|r| r.id == "client-fx").unwrap();
     assert_eq!(fx.api_floor, 84);
     assert_eq!(fx.status, "supported");
@@ -409,7 +428,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-use", 68),
         ("server-block-ticks", 68),
         ("server-lifecycle", 69),
-        ("server-worldgen", 71),
+        ("server-worldgen", 86),
         ("client-containers", 73),
         ("client-fx", 84),
         ("server-entities", 78),
@@ -417,6 +436,50 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("shared-wearables", 80),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
+    }
+}
+
+#[test]
+fn client_audio_fx_catalog_is_supported_with_renderer_mixer_and_behavioural_coverage() {
+    let c = catalog();
+    let row = c
+        .rows
+        .iter()
+        .find(|r| r.id == "client-audio-fx")
+        .unwrap();
+    assert_eq!(row.api_floor, 84);
+    assert_eq!(row.status, "supported");
+    assert_eq!(row.test.state, "verified");
+    assert!(row.residual.is_empty());
+    for symbol in [
+        "world.play-sound",
+        "world.spawn-particles",
+        "atmosphere.define-effect",
+        "audio-mix.current",
+        "client-fx.register-particle",
+        "client-fx.register-particle-renderer",
+        "client-fx.spawn-particle",
+        "client-fx.register-sound",
+        "client-fx.play-sound",
+        "client-fx.set-ambient",
+        "client-fx.set-mixer",
+    ] {
+        assert!(row.symbols.iter().any(|s| s == symbol), "{symbol}");
+    }
+    for needle in [
+        "world_audio_fx_traps_discard_queued_sound_and_particles_and_stop_only_that_mod",
+        "world_audio_fx_requires_world_capability_and_old_mods_load",
+        "api33_effect_trap_discards_it_capability_is_denied_and_old_mods_load",
+        "an_old_client_mod_still_instantiates_without_client_fx",
+        "client_fx_requires_the_capability_in_the_manifest",
+        "client_fx_trap_discards_queued_work_and_stops_only_its_mod",
+        "a_registered_renderer_spawns_with_its_validated_style",
+        "mixer_gains_are_bounded_unique_and_replace_atomically",
+    ] {
+        assert!(
+            row.test.refs.iter().any(|r| r.contains(needle)),
+            "{needle} missing from client-audio-fx test refs"
+        );
     }
 }
 

@@ -1607,8 +1607,11 @@ struct State {
     net_budget: (Option<u64>, usize),
     /// API 44: shared energy reservations for this tick.
     energy_ledger: EnergyLedger,
-    /// API 43: this mod's structure placement definitions.
-    features: HashMap<String, WorldFeature>,
+    /// API 43/86: the shared, world-owned worldgen registry and this mod's
+    /// capability/budget gate.
+    worldgen: worldgen_host::WorldgenRegistrySlot,
+    worldgen_allowed: bool,
+    worldgen_budget: (Option<u64>, usize),
     /// API 39: energy operations allowed this tick (64).
     energy_budget: (Option<u64>, usize),
     fluid_budget: (Option<u64>, usize),
@@ -1669,6 +1672,8 @@ pub struct Mods {
     registries: registries_host::RegistrySlot,
     /// API 79: runtime registry edits owned by running mods.
     registry_edits: registries_host::RegistryEditSlot,
+    /// API 43/86: world-owned worldgen feature sites and registry entries.
+    worldgen: worldgen_host::WorldgenRegistrySlot,
     /// API 44: shared energy reservations for this tick.
     energy_ledger: EnergyLedger,
     fluid_ledger: fluids_host::Ledger,
@@ -2129,6 +2134,7 @@ impl Mods {
                                 }
                                 Err(e) => {
                                     mods.clear_registry_edits(&package.manifest.id);
+                                    mods.clear_worldgen_edits(&package.manifest.id);
                                     Status::Failed(e)
                                 }
                             };
@@ -2335,7 +2341,9 @@ impl Mods {
             incoming_budget: (None, 0),
             net_names: Vec::new(),
             net_budget: (None, 0),
-            features: HashMap::new(),
+            worldgen: self.worldgen.clone(),
+            worldgen_allowed: server && m.capabilities.contains(&crate::Capability::Worldgen),
+            worldgen_budget: (None, 0),
             energy_budget: (None, 0),
             fluid_budget: (None, 0),
             fluid_ledger: self.fluid_ledger.clone(),
@@ -2767,8 +2775,10 @@ impl Mods {
                 entry.status = Status::Failed(reason);
                 entry.run = None;
                 self.generation += 1;
-                // API 79: a stopped mod's runtime registry edits go with it.
+                // API 79/86: a stopped mod's runtime registry edits and
+                // worldgen registrations go with it.
                 self.clear_registry_edits(&mod_id);
+                self.clear_worldgen_edits(&mod_id);
                 None
             }
         };
@@ -3472,6 +3482,12 @@ impl Mods {
         if let Ok(shared) = self.shared.lock() {
             shared.save(&dirs);
         }
+        if let Ok(registry) = self.worldgen.lock()
+            && registry.path.is_some()
+            && let Err(e) = registry.persist()
+        {
+            log::warn!("Horizon: {e}");
+        }
     }
     /// API 63: deliver queued shared-attachment changes to the mods watching
     /// their prefixes, in write order, each mod in load order. Own writes are
@@ -3519,6 +3535,7 @@ impl Mods {
             self.entries[i].run = None;
             if let Some(id) = &old_id {
                 self.clear_registry_edits(id);
+                self.clear_worldgen_edits(id);
             }
             let path = self.entries[i].path.clone();
             let started = Package::read(&path).and_then(|p| {
@@ -3542,6 +3559,7 @@ impl Mods {
                 Err(e) => {
                     log::warn!("Horizon: mod {id} did not reload: {e}");
                     self.clear_registry_edits(&id);
+                    self.clear_worldgen_edits(&id);
                     self.entries[i].status = Status::Failed(e);
                 }
             }
@@ -6760,7 +6778,9 @@ mod entity_tests {
             incoming_budget: (None, 0),
             net_names: Vec::new(),
             net_budget: (None, 0),
-            features: HashMap::new(),
+            worldgen: Default::default(),
+            worldgen_allowed: false,
+            worldgen_budget: (None, 0),
             energy_budget: (None, 0),
             fluid_budget: (None, 0),
             fluid_ledger: Default::default(),

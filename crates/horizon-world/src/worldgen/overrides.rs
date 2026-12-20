@@ -510,4 +510,45 @@ mod tests {
         let (_, stem) = o.entries(DIMENSIONS).next().unwrap();
         assert!(!stem.contains("molten_peaks") && stem.contains("minecraft:plains"));
     }
+
+    #[test]
+    fn mod_entries_added_after_pack_finish_reach_the_engine_bundles() {
+        let mut o = WorldgenOverrides::default();
+        o.set("biomes", "pack:old", "{\"temperature\":0.2}".into());
+        let warnings = o.finish(|id| id == "pack:old");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        // API 86 entries are added after pack filtering: the world owns them
+        // and the game's biome table has already accepted registered biomes.
+        o.set("biomes", "mod:glow", "{\"temperature\":0.5}".into());
+        o.set(
+            "features",
+            "mod:ore",
+            "{\"type\":\"minecraft:no_op\"}".into(),
+        );
+        o.set(
+            "placed_features",
+            "mod:ore_placed",
+            "{\"feature\":\"mod:ore\"}".into(),
+        );
+        o.set(DIMENSIONS, "mod:dim", "{\"type\":\"mod:type\"}".into());
+        o.set(DIMENSION_TYPES, "mod:type", "{\"height\":256}".into());
+        let get = |bundle: &str| o.entries(bundle).collect::<Vec<_>>();
+        assert_eq!(
+            get("biomes"),
+            [
+                ("mod:glow", "{\"temperature\":0.5}"),
+                ("pack:old", "{\"temperature\":0.2}")
+            ]
+        );
+        assert_eq!(
+            get("features"),
+            [("mod:ore", "{\"type\":\"minecraft:no_op\"}")]
+        );
+        assert_eq!(
+            get("placed_features"),
+            [("mod:ore_placed", "{\"feature\":\"mod:ore\"}")]
+        );
+        assert_eq!(get(DIMENSIONS), [("mod:dim", "{\"type\":\"mod:type\"}")]);
+        assert_eq!(get(DIMENSION_TYPES), [("mod:type", "{\"height\":256}")]);
+    }
 }
