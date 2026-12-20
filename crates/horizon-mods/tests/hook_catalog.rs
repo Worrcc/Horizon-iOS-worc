@@ -473,9 +473,9 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         .iter()
         .find(|r| r.id == "client-render-pipeline")
         .unwrap();
-    assert_eq!(pipeline.status, "partial");
+    assert_eq!(pipeline.status, "supported");
     assert_eq!(pipeline.test.state, "verified");
-    assert!(pipeline.residual.contains("frame-graph-setup"));
+    assert!(pipeline.residual.is_empty());
     for symbol in [
         "client-render-pipeline.frame-graph-setup",
         "client-render-pipeline.viewport",

@@ -17217,7 +17217,13 @@ impl Game<'_> {
         let result = match self.renderer.as_mut() {
             Some(renderer) => {
                 renderer.set_pass_timing(self.debug || self.gpu_passes);
-                horizon_client::spans::time("renderer", || renderer.render(&frame))
+                horizon_client::spans::time("renderer", || {
+                    #[cfg(feature = "mods")]
+                    return renderer
+                        .render_with_pipeline(&frame, |w, h| self.mods.mods.pipeline_frame(w, h));
+                    #[cfg(not(feature = "mods"))]
+                    renderer.render(&frame)
+                })
             }
             None => Err("renderer".into()),
         };
@@ -17913,7 +17919,7 @@ impl Game<'_> {
         self.streaming
             .extra
             .extend(waiting.into_iter().map(|chunk| (chunk, 0)));
-        let (uploads, unloaded) =
+        let (mut uploads, unloaded) =
             horizon_client::spans::time("streaming", || self.streaming.update(&mut self.world));
         self.streaming.extra.truncate(areas);
         self.spawn_fresh_chunks();
@@ -18016,12 +18022,25 @@ impl Game<'_> {
         if let Some(renderer) = self.renderer.as_mut() {
             let g = &self.settings.horizon;
             let budgeted = g.chunk_updates > 0 || g.upload_budget_kib > 0;
+            let mut upload = |(x, y, z), mesh: &mut horizon_client::mesher::SectionMesh| {
+                #[cfg(feature = "mods")]
+                if self.mods.mods.wants_render_pipeline() {
+                    let vertices = mesh.solid.len() + mesh.translucent.len();
+                    let section_y = y + (self.world.shape.min_y >> 4);
+                    let keep =
+                        self.mods
+                            .mods
+                            .pipeline_section_geometry(x, section_y, z, vertices as u32);
+                    mesh.limit_vertices(keep as usize);
+                }
+                renderer.upload((x, y, z), mesh);
+            };
             // The meshes, once copied, are freed by a worker (`Streaming::free`).
             if !budgeted && self.pending_uploads.is_empty() && uploads.len() <= AUTO_UPLOADS_AT_ONCE
             {
                 horizon_client::spans::time("upload", || {
-                    for (key, mesh) in &uploads {
-                        renderer.upload(*key, mesh);
+                    for (key, mesh) in &mut uploads {
+                        upload(*key, mesh);
                     }
                 });
                 self.streaming.free(uploads);
@@ -18079,8 +18098,8 @@ impl Game<'_> {
                     {
                         break;
                     }
-                    let (key, mesh) = pending.pop().expect("checked above");
-                    renderer.upload(key, &mesh);
+                    let (key, mut mesh) = pending.pop().expect("checked above");
+                    upload(key, &mut mesh);
                     spent.push((key, mesh));
                     count += 1;
                     bytes += size;

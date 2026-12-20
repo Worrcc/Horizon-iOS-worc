@@ -114,6 +114,27 @@ fn chat_lines(mods: &mut Mods) -> Vec<String> {
 }
 
 #[test]
+fn pipeline_frame_veto_stops_before_the_next_stage() {
+    let mut mods = load_pair(false, true);
+    assert_eq!(mods.pipeline_frame(640, 480), None);
+    assert_eq!(chat_lines(&mut mods), ["graph 640 480"]);
+    assert_eq!(mods.pipeline_frame(320, 240), None);
+    assert_eq!(
+        chat_lines(&mut mods),
+        ["graph 320 240", "target main 320 240"]
+    );
+    assert_eq!(mods.pipeline_frame(800, 600), Some([1., 2., 1600., 300.]));
+    assert_eq!(
+        chat_lines(&mut mods),
+        [
+            "graph 800 600",
+            "target main 800 600",
+            "viewport 0 0 800 600"
+        ]
+    );
+}
+
+#[test]
 fn pipeline_callbacks_observe_and_modify_in_load_order() {
     let mut mods = load_many(false, true, 2);
     assert!(mods.wants_render_pipeline());

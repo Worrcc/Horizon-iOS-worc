@@ -645,31 +645,35 @@ world render-events-host {
 /// Callbacks receive copied values: no raw engine pointers, filesystem paths
 /// or GPU handles cross. A callback returning true vetoes that item; a trap
 /// or overrun discards the failing call's outputs and stops only that mod.
-/// Modifiers compose in load order. Several callbacks are wired to the game's
-/// renderer only where an engine call site exists; the rest stay host-reserved
-/// until wired (see the hook catalog residual).
+/// Modifiers compose in load order. The game checks frame setup, then the
+/// main target, then the world viewport. A veto skips the remaining steps.
 interface client-render-pipeline {
     /// Before the frame graph is built for a frame, with the main target's
     /// width and height in pixels. True skips the default frame graph pass.
     frame-graph-setup: func(width: u32, height: u32) -> bool;
     /// Replace the frame's viewport in pixels. Each value must be finite,
     /// x/y in [-1000000, 1000000] and w/h in [1, 1000000]; invalid
-    /// replacements leave the viewport unchanged.
+    /// replacements leave the viewport unchanged. The world pass clips the
+    /// result to the target and uses the full target for an empty intersection.
     viewport: func(x: f32, y: f32, w: f32, h: f32) -> tuple<f32, f32, f32, f32>;
     /// Before a named debug renderer draws (for example `water-levels` or
     /// `collision-boxes`). True hides that renderer for the frame.
     debug-renderer: func(name: string) -> bool;
     /// Before a picture-in-picture preview of `kind` draws at width by height
-    /// GUI pixels. True hides that preview.
+    /// GUI pixels. True hides that preview (`player`, `mount` or `banner`).
     picture-in-picture: func(kind: string, width: f32, height: f32) -> bool;
     /// Before `vertices` vertices of custom geometry are submitted to `stage`.
-    /// Returns how many to keep: 0 cancels, past the input clamps.
+    /// Stages are `sky`, `terrain`, `entities`, `world`, `hand` and `camera`.
+    /// Returns how many to keep, capped at the input and rounded down to
+    /// whole quads or expanded lines (four vertices each). Zero cancels.
     custom-geometry-submit: func(stage: string, vertices: u32) -> u32;
     /// Before the named main render target draws at width by height pixels.
-    /// True cancels that target's draw for the frame.
+    /// True cancels the `main` draw for the frame.
     main-render-target: func(target: string, width: u32, height: u32) -> bool;
     /// Before a chunk section at x, y, z submits `vertices` vertices.
-    /// Returns how many to keep: 0 culls the section, past the input clamps.
+    /// Coordinates are world section coordinates. The upload keeps at most
+    /// the returned vertex count in whole quads, solid before translucent.
+    /// Zero culls terrain until the section is meshed again.
     section-geometry: func(x: s32, y: s32, z: s32, vertices: u32) -> u32;
     /// After a client resource reload completes, with its monotonic version
     /// and the kind of resource (`client-resources`, `data`, `language`).

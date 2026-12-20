@@ -36,6 +36,23 @@ fn viewport_value(v: f32, min: f32, max: f32) -> bool {
 }
 
 impl Mods {
+    /// Resolve the main draw before acquiring a surface. A veto skips the
+    /// remaining callbacks for this frame.
+    pub fn pipeline_frame(&mut self, width: u32, height: u32) -> Option<[f32; 4]> {
+        if !self.wants_render_pipeline() {
+            return Some([0., 0., width as f32, height as f32]);
+        }
+        if self.pipeline_frame_graph_setup(width, height)
+            || self.pipeline_main_render_target("main", width, height)
+        {
+            return None;
+        }
+        Some(
+            self.pipeline_viewport(0., 0., width as f32, height as f32)
+                .into(),
+        )
+    }
+
     /// True when at least one running mod exported `client-render-pipeline`
     /// with the capability declared.
     pub fn wants_render_pipeline(&self) -> bool {

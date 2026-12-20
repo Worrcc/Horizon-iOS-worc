@@ -4,7 +4,7 @@ The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes i
 
 ## API level 94 update
 
-[`client-render-pipeline`](../mods.md#api-level-94-client-render-pipeline-callbacks) adds host callbacks for FrameGraphSetup, ViewportEvent, RenderArm, RegisterClientCommands, RegisterDebugRenderers and AddClientReloadListeners, plus picture-in-picture previews, geometry submission, main render targets and section geometry. Debug renderers, client commands, reload listeners and hand/arm rendering are wired to the game; the remaining callbacks have no engine call site yet and the catalog row stays partial with that residual.
+[`client-render-pipeline`](../mods.md#api-level-94-client-render-pipeline-callbacks) covers FrameGraphSetup, ViewportEvent, RenderArm, RegisterClientCommands, RegisterDebugRenderers and AddClientReloadListeners through bounded client callbacks. The engine also exposes player, mount and banner preview vetoes, main target cancellation and vertex budgets for custom stages and terrain section uploads.
 
 ## API level 89 update
 
@@ -26,7 +26,7 @@ EntityTickEvent (machine/block-entity ticks only), BlockDropsEvent (entity-loot/
 - World/blocks: BlockGrowFeature, CreateFluidSource, AlterGround, ChunkWatch, ChunkTicketLevelUpdated, VanillaGameEvent, ModifyCustomSpawners, VillageSiege, MobDespawn.
 - Player/items: EnchantmentLevel events, PotionBrew, PlayerSpawnPhantoms, ItemAttributeModifier, StatAward, PlayerDestroyItem, PermissionsChanged.
 - Registration: RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders, creative-tab contents, data-generation APIs (Fabric/Neo datagen is build-time, out of scope).
-- Client rendering: RegisterColorHandlers, RegisterItemModels/BlockModels/SpecialModelRenderer/Fluid models, RegisterRenderPipelines, RegisterTextureAtlases/SpriteSources, SoundEngineLoad. RenderArm, FrameGraphSetup, ViewportEvent, RegisterClientCommands, RegisterDebugRenderers and AddClientReloadListeners are partly covered by `client-render-pipeline` (API 94, partial: missing engine call sites for frame graph setup, viewport and geometry/target hooks).
+- Client rendering: RegisterColorHandlers, RegisterItemModels/BlockModels/SpecialModelRenderer/Fluid models, RegisterRenderPipelines, RegisterTextureAtlases/SpriteSources, SoundEngineLoad.
 
 ## Original estimates at API level 87
 Neo 240 listed classes: roughly 60 covered, 10 approx, 125 gap, rest base/abstract classes or build-time. These are estimates from a hand classification, not a generated diff.

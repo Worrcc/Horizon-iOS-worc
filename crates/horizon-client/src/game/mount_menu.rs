@@ -437,7 +437,7 @@ impl Game<'_> {
         }
     }
     /// `HorseInventoryScreen`'s background, slot frames and the mount.
-    pub(super) fn draw_mount_background(&self, batch: &mut HudBatch, ox: f32, oy: f32) {
+    pub(super) fn draw_mount_background(&mut self, batch: &mut HudBatch, ox: f32, oy: f32) {
         let Some(open) = self.mount_menu.open.as_ref() else {
             return;
         };
@@ -500,6 +500,14 @@ impl Game<'_> {
         let inventory = self.translate("container.inventory", "Inventory");
         batch.text(atlas, &inventory, ox + 8.0, oy + 72.0, grey, false);
         if let Some(m) = self.mobs.iter().find(|m| m.id == open.mob) {
+            #[cfg(feature = "mods")]
+            if self
+                .mods
+                .mods
+                .pipeline_picture_in_picture("mount", 52., 52.)
+            {
+                return;
+            }
             self.draw_mob_preview(
                 batch,
                 m,

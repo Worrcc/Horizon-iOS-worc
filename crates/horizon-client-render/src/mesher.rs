@@ -232,6 +232,28 @@ mod section_mesh_tests {
     use super::*;
 
     #[test]
+    fn pipeline_section_budget_keeps_whole_quads_and_rebuilds_draw_ranges() {
+        let vertex = TerrainVertex::new([1., 2., 3.], [0., 0.], 0, 0, 0);
+        let mut mesh = SectionMesh {
+            solid: vec![vertex; 8],
+            translucent: vec![vertex; 8],
+            visibility: 0,
+            ..Default::default()
+        };
+        mesh.sort_solid();
+        mesh.limit_vertices(15);
+        assert_eq!((mesh.solid.len(), mesh.translucent.len()), (8, 4));
+        assert_eq!(mesh.visibility, ALL_VISIBLE);
+        mesh.limit_vertices(7);
+        assert_eq!((mesh.solid.len(), mesh.sides.quads()), (4, 1));
+        assert!(mesh.translucent.is_empty());
+        mesh.limit_vertices(0);
+        assert!(mesh.solid.is_empty() && mesh.packed.is_empty());
+        assert_eq!(mesh.sides.quads(), 0);
+        assert_eq!(mesh.bounds, None);
+    }
+
+    #[test]
     fn compute_bounds_empty_solid_and_translucent() {
         let mut mesh = SectionMesh::default();
         assert_eq!(mesh.compute_bounds(), None);
@@ -311,6 +333,19 @@ impl Default for SectionMesh {
     }
 }
 impl SectionMesh {
+    /// Apply a submission budget without leaving stale packed vertices or
+    /// occluding neighbouring sections through newly opened holes.
+    pub fn limit_vertices(&mut self, limit: usize) {
+        if limit >= self.solid.len() + self.translucent.len() {
+            return;
+        }
+        let keep = limit / 4 * 4;
+        self.solid.truncate(keep);
+        self.translucent.truncate(keep - self.solid.len());
+        self.visibility = ALL_VISIBLE;
+        self.sort_solid();
+    }
+
     /// Record a sprite layer used by a quad. Opaque is a vertex-only flag and
     /// is removed here so the renderer can compare the actual atlas layer.
     pub fn note_sprite_layer(&mut self, layer: u16) {

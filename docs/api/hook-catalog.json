@@ -1944,15 +1944,19 @@
     "client-render-pipeline"
    ],
    "api_floor": 94,
-   "status": "partial",
-   "limitations": "Optional client callbacks with copied values only: no raw engine pointers, filesystem paths or GPU handles cross. Viewport replacements must be finite with sizes 1..1000000; geometry counts only clamp down (0 cancels and ends dispatch). Vetoes end dispatch at the first mod that returns true. A trap discards the failing call's outputs and stops only that mod. Wired callbacks: debug-renderer (debug geometry), client-command (before client mod commands), client-reload-listener (after a completed client resource reload) and hand-render (first-person hand/arm/item pass).",
-   "residual": "Missing engine call sites keep this row partial: frame-graph-setup, viewport, picture-in-picture, custom-geometry-submit, main-render-target and section-geometry. horizon-client-render has no callback bridge to the wgpu renderer/mesher for those hooks yet; their host callbacks are implemented and behaviourally tested but stay host-reserved until wired.",
+   "status": "supported",
+   "limitations": "Optional client callbacks receive copied values only. No engine pointers, filesystem paths or GPU handles cross. Frame setup and the main target can veto the draw. The viewport affects world passes, leaving HUD layout unchanged. Preview vetoes cover player, mount and loom banner previews. Geometry budgets only shrink whole primitives in the six custom stages or at terrain section upload. Debug geometry, client mod commands and first-person hand draws can be vetoed. Reload listeners observe completed client reloads. The first veto ends dispatch. A trap discards the failing call's outputs and stops only that mod.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md#client-render-pipeline",
    "fixture": "fixtures/ports/client-render-pipeline",
    "test": {
     "state": "verified",
     "refs": [
      "crates/horizon-mods/tests/client_render_pipeline94.rs::pipeline_callbacks_observe_and_modify_in_load_order",
+     "crates/horizon-mods/tests/client_render_pipeline94.rs::pipeline_frame_veto_stops_before_the_next_stage",
+     "crates/horizon-client-render/src/gfx.rs::pipeline_viewport_clips_before_scaling_to_world_pixels",
+     "crates/horizon-client-render/src/mesher.rs::pipeline_section_budget_keeps_whole_quads_and_rebuilds_draw_ranges",
+     "crates/horizon-client/src/game/world_primitives.rs::pipeline_geometry_budget_counts_expanded_lines_and_drops_partial_quads",
      "crates/horizon-mods/tests/client_render_pipeline94.rs::pipeline_vetoes_target_reload_command_and_hand_hooks",
      "crates/horizon-mods/tests/client_render_pipeline94.rs::trap_discards_outputs_and_keeps_the_original_decision",
      "crates/horizon-mods/tests/client_render_pipeline94.rs::denied_and_legacy_guests_load_without_callbacks",

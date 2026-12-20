@@ -20,6 +20,25 @@ pub(super) struct PrimitiveGeometry {
 }
 
 impl PrimitiveGeometry {
+    #[cfg(feature = "mods")]
+    fn submit(&mut self, budget: impl FnOnce(u32) -> u32) {
+        // The line shader expands each instance to a four-vertex strip.
+        let vertices = self.quads.iter().map(Vec::len).sum::<usize>()
+            + 4 * self.lines.iter().map(Vec::len).sum::<usize>();
+        if vertices == 0 {
+            return;
+        }
+        let mut remaining = budget(vertices as u32) as usize / 4;
+        for quads in &mut self.quads {
+            quads.truncate(remaining * 4);
+            remaining -= quads.len() / 4;
+        }
+        for lines in &mut self.lines {
+            lines.truncate(remaining);
+            remaining -= lines.len();
+        }
+    }
+
     pub(super) fn stage_batch(&self) -> StageBatch<'_> {
         StageBatch {
             quads: &self.quads[0],
@@ -173,6 +192,13 @@ impl Game<'_> {
             }
             out[stage] =
                 self.tessellate_world_primitives(camera, alpha, view, &primitives, stage == 3);
+            #[cfg(feature = "mods")]
+            out[stage].submit(|vertices| {
+                let name = ["sky", "terrain", "entities", "world", "hand", "camera"][stage];
+                self.mods
+                    .mods
+                    .pipeline_custom_geometry_submit(name, vertices)
+            });
         }
         out
     }
@@ -322,6 +348,24 @@ impl Game<'_> {
 
 fn finite(p: &[f64; 3]) -> bool {
     p.iter().all(|v| v.is_finite())
+}
+
+#[cfg(all(test, feature = "mods"))]
+#[test]
+fn pipeline_geometry_budget_counts_expanded_lines_and_drops_partial_quads() {
+    let mut geometry = PrimitiveGeometry {
+        quads: [vec![plain(glam::Vec3::ZERO, [0.; 2], 0); 4], vec![]],
+        lines: [vec![[0.; 8]; 2], vec![[0.; 8]], vec![]],
+    };
+    geometry.submit(|vertices| {
+        assert_eq!(vertices, 16);
+        11
+    });
+    let batch = geometry.stage_batch();
+    assert_eq!((batch.quads.len(), batch.lines.len()), (4, 1));
+    assert!(batch.lines_through.is_empty());
+    geometry.submit(|_| 3);
+    assert!(geometry.stage_batch().is_empty());
 }
 
 /// A vertex of a plain colour: the atlas's white texel.

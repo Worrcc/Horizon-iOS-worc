@@ -41,7 +41,7 @@ impl client_render_pipeline::Guest for Port {
     }
     fn main_render_target(target: String, width: u32, height: u32) -> bool {
         chat::show(&format!("target {target} {width} {height}"));
-        target == "shadow"
+        target == "shadow" || (target == "main" && width == 320)
     }
     fn section_geometry(x: i32, y: i32, z: i32, vertices: u32) -> u32 {
         chat::show(&format!("section {x} {y} {z} {vertices}"));

@@ -7254,6 +7254,16 @@ impl Renderer {
         }
     }
     pub fn render(&mut self, frame: &Frame) -> Result<bool> {
+        self.render_with_pipeline(frame, |w, h| Some([0., 0., w as f32, h as f32]))
+    }
+
+    /// The setup callback sees the actual target size, including scaled screenshots.
+    /// None skips drawing but still flushes the frame's pending uploads.
+    pub fn render_with_pipeline(
+        &mut self,
+        frame: &Frame,
+        setup: impl FnOnce(u32, u32) -> Option<[f32; 4]>,
+    ) -> Result<bool> {
         // A lost device cannot accept uploads either. Leave recovery to the
         // owner instead of submitting atlas patches to the invalid device.
         if self.device_lost() {
@@ -7264,9 +7274,13 @@ impl Renderer {
             self.capture_result = Some(result.map_err(|e| e.to_string()));
         }
         let scaled = self.screenshot_size();
-        let rendered = match scaled {
-            Some(size) => self.draw_scaled_frame(frame, size),
-            None => self.draw_frame(frame, None),
+        let [w, h] = scaled.unwrap_or([self.config.width, self.config.height]);
+        let rendered = match setup(w, h) {
+            None => Ok(false),
+            Some(viewport) => match scaled {
+                Some(size) => self.draw_scaled_frame(frame, size, viewport),
+                None => self.draw_frame(frame, None, viewport),
+            },
         };
         // A frame that was not drawn still submits the section copies and
         // atlas patches (glyphs, skins, maps), which the caller already took.
@@ -7325,7 +7339,12 @@ impl Renderer {
     /// every pass sizes itself by `config`, which says `size` for this frame, the HUD
     /// keeps its layout at a larger scale, and the world is drawn at `size` (a Resolution
     /// Scale below 100% stays as low). The window keeps its last frame.
-    fn draw_scaled_frame(&mut self, frame: &Frame, size: [u32; 2]) -> Result<bool> {
+    fn draw_scaled_frame(
+        &mut self,
+        frame: &Frame,
+        size: [u32; 2],
+        viewport: [f32; 4],
+    ) -> Result<bool> {
         let window = [self.config.width, self.config.height];
         let mut config = self.config.clone();
         [config.width, config.height] = size;
@@ -7360,7 +7379,7 @@ impl Renderer {
         let offscreen = self.offscreen.replace(target);
         let window_depth = std::mem::replace(&mut self.depth, depth);
         // The frame's own targets at `size` can run out of memory too.
-        let drawn = self.draw_frame(frame, Some(GpuChecks::push(&self.device)));
+        let drawn = self.draw_frame(frame, Some(GpuChecks::push(&self.device)), viewport);
         self.depth = window_depth;
         self.offscreen = offscreen;
         self.hdr = hdr;
@@ -7371,7 +7390,12 @@ impl Renderer {
         drawn
     }
     /// `checks`: the error scopes of a scaled screenshot's frame, checked before its PNG is written.
-    fn draw_frame(&mut self, frame: &Frame, checks: Option<GpuChecks>) -> Result<bool> {
+    fn draw_frame(
+        &mut self,
+        frame: &Frame,
+        checks: Option<GpuChecks>,
+        viewport: [f32; 4],
+    ) -> Result<bool> {
         // Its steps as spans (HORIZON_SPIKES): each lap names the step that just ended.
         let mut laps = crate::spans::laps();
         let landing = Instant::now();
@@ -9744,7 +9768,18 @@ impl Renderer {
         let keep_depth = keep_depth || material.is_some();
         // GPU culling's occlusion test splits the world pass as cull.rs's does.
         let gpu_occluding = gpu_frame && self.gpu_culling.as_ref().is_some_and(|g| g.occluding());
+        let viewport = world_viewport(
+            viewport,
+            size,
+            [
+                world_depth.texture().width(),
+                world_depth.texture().height(),
+            ],
+        );
         let pack_frame = |pass: &mut wgpu::RenderPass<'_>| {
+            if let Some([x, y, w, h]) = viewport {
+                pass.set_viewport(x, y, w, h, 0., 1.);
+            }
             if let Some((_, group)) = material {
                 pass.set_bind_group(horizon_shader_api::stages::GROUP, group, &[]);
             }
@@ -9763,6 +9798,7 @@ impl Renderer {
         // Solid terrain through the visibility buffer (`visbuffer`): flat frames without a
         // pack drawing terrain, a material stage, a surface target or a shadow pass.
         let vis_frame = flat_frame
+            && viewport.is_none()
             && !frame.title
             && !pack_terrain
             && !pack_draws_terrain
@@ -12149,8 +12185,36 @@ fn frustum(m: Mat4) -> [Vec4; 6] {
     planes.map(|p| p / p.truncate().length())
 }
 
+/// Clip in target pixels, then scale to the world's resolution. Use wgpu's
+/// default for an unchanged, invalid or completely off-screen rectangle.
+fn world_viewport(rect: [f32; 4], target: [u32; 2], world: [u32; 2]) -> Option<[f32; 4]> {
+    let [w, h] = target.map(|v| v as f32);
+    if rect == [0., 0., w, h] || !rect.into_iter().all(f32::is_finite) || w == 0. || h == 0. {
+        return None;
+    }
+    let [x, y, width, height] = rect;
+    let [sw, sh] = world.map(|v| v as f32);
+    let left = x.max(0.) / w * sw;
+    let top = y.max(0.) / h * sh;
+    let right = (x + width).min(w) / w * sw;
+    let bottom = (y + height).min(h) / h * sh;
+    (right > left && bottom > top).then_some([left, top, right - left, bottom - top])
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pipeline_viewport_clips_before_scaling_to_world_pixels() {
+        let viewport = |rect| super::world_viewport(rect, [800, 600], [400, 300]);
+        assert_eq!(
+            viewport([-20., 150., 420., 900.]),
+            Some([0., 75., 200., 225.])
+        );
+        assert_eq!(viewport([0., 0., 800., 600.]), None);
+        assert_eq!(viewport([800., 0., 40., 50.]), None);
+        assert_eq!(viewport([0., f32::NAN, 40., 50.]), None);
+    }
+
     #[test]
     fn opaque_gizmo_lines_upload_first_for_the_depth_writing_pipeline() {
         let line = |argb: u32| [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, f32::from_bits(argb), 2.5];
