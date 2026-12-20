@@ -510,7 +510,7 @@ fn client_audio_fx_catalog_is_supported_with_renderer_mixer_and_behavioural_cove
 }
 
 #[test]
-fn client_render_registry_is_partial_until_engine_hooks_read_the_snapshot() {
+fn client_render_registry_is_partial_for_the_remaining_engine_call_sites() {
     let c = catalog();
     let row = c
         .rows
@@ -524,10 +524,13 @@ fn client_render_registry_is_partial_until_engine_hooks_read_the_snapshot() {
         row.contract,
         "docs/api/mods-reference.md#client-render-registry"
     );
-    assert!(
-        row.residual
-            .contains("Mods::client_render_registry_snapshot()")
-    );
+    for residual in [
+        "mesher/fluid.rs",
+        "bed/sign special renderer",
+        "no draw call selects them",
+    ] {
+        assert!(row.residual.contains(residual), "{residual}");
+    }
     for symbol in [
         "client-render-registry.register-block-color-handler",
         "client-render-registry.register-item-color-handler",
