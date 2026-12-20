@@ -46,6 +46,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `shared-messaging` | [`messaging`](#messaging) | send typed or raw size-limited messages to the server and its players, negotiate packet schema versions and cancel server actions |
 | `server-state` | [`server-state`](#server-state) | hear and refuse its changes to advancements and teams, and observe scores |
 | `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
+| `server-player-items` | [`server-player-items`](#server-player-items) | observe trades, enchanting and waking, adjust anvil costs and refuse item, sleep or spawn changes |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains |
 | `entity-ai` | [`entity-ai`](#entity-ai) | add its own creatures and run their AI goals on the server |
@@ -124,6 +125,11 @@ API 68 additive raw server-use callbacks; legacy components remain unchanged.
 - Imports (what the game offers): `server-use`
 - Exports (what the mod provides): `server-use-events`
 
+## World `server-player-items-host`
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `server-player-items`
+
 ## World `server-block-ticks-host`
 
 API 68 additive server block tick callbacks.
@@ -158,6 +164,11 @@ A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs whe
 
 - Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-events`, `net-events`, `server-reload-events`
+
+## World `server-player-items-mod`
+
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-player-items`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-state-mod`
 
@@ -4219,6 +4230,26 @@ Same fields as `game.item-info`, repeated so this export does not `use` the `gam
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `lines` | `func(item: tooltip-item) -> list<string>` | Extra lines for a hovered item. The host keeps the answer for about a second, so a steady hover makes no call. At most 8 lines of 256 characters are kept. |
+
+## `server-player-items`
+
+Access: exported by the mod: the game calls it.
+
+API 90, server-player-items capability. Player names, item ids and block coordinates are snapshots. True vetoes the action. The first veto or valid edit wins in load order. A trap discards that listener's outputs and continues.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `anvil-update` | `func(player: string, pos: tuple<s32, s32, s32>, item: string, cost: s32) -> option<s32>` | Prepared result. None keeps the cost, 0 hides the result, 1..39 sets the level cost. Other values are ignored. |
+| `anvil-craft` | `func(player: string, pos: tuple<s32, s32, s32>, item: string) -> bool` | Veto taking the result before inputs, levels or durability are spent. |
+| `grindstone` | `func(player: string, pos: tuple<s32, s32, s32>, item: string) -> bool` | Veto a prepared grindstone result before the menu is sent. |
+| `enchant-item` | `func(player: string, pos: tuple<s32, s32, s32>, item: string, levels: s32)` | Observe the enchanted item and levels required after applying the enchantment. |
+| `villager-trade` | `func(player: string, merchant: u32, kind: string, item: string, count: u32)` | Observe each completed trade with a villager or wandering trader. |
+| `item-fished` | `func(player: string, item: string, count: u32) -> bool` | Veto one rolled catch before statistics, drops and experience. |
+| `set-spawn` | `func(player: string, dimension: string, pos: tuple<s32, s32, s32>, cause: string) -> bool` | Veto changing the player's respawn point. |
+| `wake-up` | `func(player: string, pos: tuple<s32, s32, s32>)` | Observe leaving a bed at its head position. |
+| `can-sleep` | `func(player: string, pos: tuple<s32, s32, s32>) -> bool` | Veto sleeping after the normal checks pass. |
+| `hotbar-slot-switch` | `func(player: string, previous: s32, requested: s32) -> bool` | Veto a requested selection change between zero-based hotbar slots. |
+| `item-stacked-on-other` | `func(player: string, carried: string, target: string, secondary: bool) -> bool` | Veto a primary or secondary pickup click with a carried stack on an occupied slot. |
 
 ## `bossbars`
 

@@ -2477,3 +2477,32 @@ generator.rs` checks the registrations reach `GeneratorData`'s biome, feature
 and dimension registries, `overrides.rs` checks the bundle layering, and
 `crates/horizon-client/src/game/world_loading.rs` checks the saved file merges
 into the engine's override bundles.
+
+## API level 90 player items and sleep
+
+Add `server-player-items` to both `capabilities` and `experimental` in a
+server manifest. Enable the SDK feature `server-player-items-mod`, implement
+`horizon_mod_sdk::server_player_items::Guest` and export it with
+`server_player_items::export!(Fixture)` alongside `export_server_mod!(Fixture)`.
+See the [working guest](../fixtures/ports/server-player-items/src/lib.rs)
+and the [WIT signatures](api/mods-reference.md#server-player-items).
+The optional interface receives player names, item ids and copied values.
+It grants no inventory, storage or network access. Older components and mods
+without the capability receive no calls.
+
+- `anvil-update` sees a prepared result. Return `None` to pass, `Some(0)`
+  to hide it or `Some(1)` through `Some(39)` to set the level cost. The
+  host ignores other values. `anvil-craft` can cancel the take before payment
+  and wear. `grindstone` can suppress a prepared result.
+- `enchant-item` and `villager-trade` report completed actions. `item-fished`
+  can suppress one rolled stack and its experience before the drop.
+- `set-spawn` can refuse a respawn point change. `can-sleep` can refuse a
+  bed after sleep checks pass. `wake-up` reports leaving the bed.
+- `hotbar-slot-switch` can refuse a selection change. `item-stacked-on-other`
+  can refuse a primary or secondary pickup click carrying a stack over an
+  occupied slot in a standard server menu. The server resends its state.
+
+A boolean result of `true` cancels the action. The first veto or valid cost
+edit wins in load order. Each mod gets 256 callbacks per tick across this
+interface and the usual event work limit per call. A trap or limit violation
+stops that listener, discards its pending outputs and lets later mods run.

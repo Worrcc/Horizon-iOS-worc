@@ -2066,6 +2066,21 @@ macro_rules! __export_wearables_mod_cabi {
     };
 }
 
+/// API 90. Implement [`server_player_items::Guest`] and call
+/// `server_player_items::export!(MyHooks)` alongside [`export_server_mod!`].
+#[cfg(feature = "server-player-items-mod")]
+pub mod server_player_items {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "server-player-items-host",
+        pub_export_macro: true,
+        export_macro_name: "export_player_items",
+        default_bindings_module: "horizon_mod_sdk::server_player_items",
+    });
+    pub use export_player_items as export;
+    pub use exports::horizon::mods::server_player_items::Guest;
+}
+
 /// API 68 server-use imports and callback types (`server-use-host` bindings).
 /// Capability `server-use` is required for the `server-use` import.
 pub mod server_use_api {

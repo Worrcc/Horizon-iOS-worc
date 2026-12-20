@@ -110,6 +110,8 @@ pub(super) struct ServerCallbacks {
     pub after_use: Option<TypedFunc<(String, String, bool), ()>>,
     pub before_attack: Option<TypedFunc<(String, i32, String), (ServerUseDecision,)>>,
     pub after_interact: Option<TypedFunc<(String, (String, i32, i32, i32), bool), ()>>,
+    pub player_items: Option<server_player_items::ServerPlayerItemsHost>,
+    pub player_items_budget: (Option<u64>, usize),
 }
 impl ServerCallbacks {
     pub fn new(store: &mut Store<State>, instance: &Instance) -> wasmtime::Result<Self> {
@@ -226,6 +228,8 @@ impl ServerCallbacks {
             after_use: None,
             before_attack: None,
             after_interact: None,
+            player_items: None,
+            player_items_budget: (None, 0),
         })
     }
     /// API 68: bind the optional `server-state-events` exports only for a

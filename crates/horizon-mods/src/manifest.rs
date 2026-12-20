@@ -186,6 +186,8 @@ pub enum Capability {
     ServerState,
     /// API 68: observe and refuse raw server use and attack actions.
     ServerUse,
+    /// API 90: server-side player item and sleep callbacks.
+    ServerPlayerItems,
     /// API 68: observe watched block ticks and shorten their pending delays.
     ServerBlockTicks,
 
@@ -212,7 +214,7 @@ pub enum Capability {
     ClientRenderStages,
 }
 impl Capability {
-    pub const ALL: [Capability; 46] = [
+    pub const ALL: [Capability; 47] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -252,6 +254,7 @@ impl Capability {
         Capability::SharedMessaging,
         Capability::ServerState,
         Capability::ServerUse,
+        Capability::ServerPlayerItems,
         Capability::ServerBlockTicks,
         Capability::ClientFx,
         Capability::EntityAi,
@@ -290,6 +293,7 @@ impl Capability {
                 | Capability::SharedMessaging
                 | Capability::ServerState
                 | Capability::ServerUse
+                | Capability::ServerPlayerItems
                 | Capability::ServerBlockTicks
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
@@ -339,6 +343,7 @@ impl Capability {
             Capability::SharedMessaging => "messaging",
             Capability::ServerState => "server-state",
             Capability::ServerUse => "server-use",
+            Capability::ServerPlayerItems => "server-player-items",
             Capability::ServerBlockTicks => "server-block-ticks",
 
             Capability::ClientFx => "client-fx",
@@ -385,6 +390,7 @@ impl Capability {
                 | Capability::SharedMessaging
                 | Capability::ServerState
                 | Capability::ServerUse
+                | Capability::ServerPlayerItems
                 | Capability::ServerBlockTicks
                 | Capability::ClientFx
                 | Capability::EntityAi
@@ -461,6 +467,9 @@ impl Capability {
             }
             Capability::ServerUse => {
                 "hear use, interaction and attack actions, and refuse use or attack"
+            }
+            Capability::ServerPlayerItems => {
+                "observe trades, enchanting and waking, adjust anvil costs and refuse item, sleep or spawn changes"
             }
             Capability::ServerBlockTicks => {
                 "watch blocks, receive server block tick events and shorten pending tick delays"
@@ -609,6 +618,7 @@ impl fmt::Display for Capability {
             Capability::SharedMessaging => "shared-messaging",
             Capability::ServerState => "server-state",
             Capability::ServerUse => "server-use",
+            Capability::ServerPlayerItems => "server-player-items",
             Capability::ServerBlockTicks => "server-block-ticks",
 
             Capability::ClientFx => "client-fx",

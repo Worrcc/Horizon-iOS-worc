@@ -1,14 +1,15 @@
 {
  "schema": 1,
- "reviewed_api_level": 87,
+ "reviewed_api_level": 90,
  "rows": [
   {
    "id": "server-player-items",
    "group": "server",
    "family": "Player item and sleep workflows",
    "java": [
-    "NeoForge player item events",
-    "Fabric player item callbacks"
+    "NeoForge AnvilUpdate, AnvilCraft.Pre, Grindstone, PlayerEnchantItem, TradeWithVillager, ItemFished",
+    "NeoForge PlayerSetSpawn, PlayerWakeUp, CanPlayerSleep, PlayerSwitchHotbarSlot, ItemStackedOnOther",
+    "Fabric player sleep and wake callbacks"
    ],
    "symbols": [
     "server-player-items.anvil-update",
@@ -34,14 +35,21 @@
     "server-player-items"
    ],
    "api_floor": 90,
-   "status": "partial",
-   "limitations": "Existing native server hooks cover anvil preparation/crafting, enchanting, and villager trades, but none dispatch to WebAssembly guests. The other requested workflows lack engine hook call sites.",
-   "residual": "All 11 symbols remain partial. Bridge native hooks for anvil update/craft, enchant item, and villager trade to capability-gated guest callbacks; add API level 90 and server-player-items WIT, SDK, manifest, runtime, and registry support; add behavioral tests for each symbol. Missing engine call sites: grindstone result/update, item fished, player set spawn, wake up, can sleep, hotbar slot switch, and item stacked on other.",
-   "contract": "docs/api/mods-reference.md",
+   "status": "supported",
+   "limitations": "Prepared results only. Anvil cost edits and vetoes, grindstone veto, completed trades, enchants and wake-up observations. Fishing veto per rolled stack. Sleep can be refused after normal checks. Stacking covers primary and secondary pickup on occupied slots in standard server menus.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-90-player-items-and-sleep",
    "fixture": "fixtures/ports/server-player-items",
    "test": {
-    "state": "missing",
-    "refs": []
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_player_items.rs::anvil_update_craft_and_grindstone",
+     "crates/horizon-mods/tests/server_player_items.rs::enchant_item_villager_trade_and_item_fished",
+     "crates/horizon-mods/tests/server_player_items.rs::set_spawn_can_sleep_and_wake_up",
+     "crates/horizon-mods/tests/server_player_items.rs::hotbar_slot_switch_and_item_stacked_on_other",
+     "crates/horizon-mods/tests/server_player_items.rs::trap_discards_broadcast_and_cost_edit",
+     "crates/horizon-mods/tests/server_player_items.rs::denied_and_legacy_mods_load_without_callbacks"
+    ]
    }
   },
   {
