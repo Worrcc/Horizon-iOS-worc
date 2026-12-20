@@ -1739,8 +1739,8 @@
   ],
   "api_floor": 90,
   "status": "partial",
-  "limitations": "Catalog reservation only; no additive WIT/SDK binding or Wasmtime runtime/registry is wired for these workflows, so no mod can subscribe to them.",
-  "residual": "No server-player-items interface, SDK export binding, capability-gated runtime dispatch, or behavioural tests exist. Native engine hooks cover some neighboring workflows, but the WIT mod API has no call sites. Keep partial until every symbol is implemented and behavior-tested.",
+  "limitations": "The catalog entry is reserved; no server-player-items WIT interface, SDK export binding, capability-gated runtime dispatch, or behavioural tests are wired.",
+  "residual": "No server-player-items interface, SDK binding, host runtime, registry, or behavioural tests exist. The client station UI does not expose server event call sites; no server-side anvil, grindstone, enchant, villager trade, fishing, spawn, sleep, hotbar-switch, or item-stacked event source was found in horizon-world or horizon-client. Remains partial until all symbols have tested dispatch and the available engine sources are wired.",
   "contract": "docs/api/mods-reference.md",
   "fixture": "fixtures/ports/server-player-items",
   "test": {
