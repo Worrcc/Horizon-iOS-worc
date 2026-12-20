@@ -505,7 +505,7 @@ fn zombified_piglin_step(m: &mut Mob, cx: &mut Cx) {
             }
         }
         if m.extra.anger == 0 {
-            m.ai.target = None;
+            m.set_target(None);
             m.extra.angry_at = None;
             m.extra.flag2 = false;
         }

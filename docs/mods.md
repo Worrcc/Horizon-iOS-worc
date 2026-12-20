@@ -2172,12 +2172,16 @@ projectile and target families independently, all off by default.
 knockback and `cancel` removes it; `falling(dimension, entity, kind,
 distance)` and `healing(dimension, entity, kind, amount)` return `allow`,
 `cancel` or `replace(f32)` (finite and nonnegative; invalid values allow);
-`shield-block(dimension, entity, kind, attacker, blocked)` cancels pierce
-the block; `critical-hit` and `sweep-attack(dimension, attacker, entity,
-kind)` cancel make a normal hit or suppress the sweep; `projectile-impact`
-cancel ignores the hit so the projectile keeps flying; and
-`target-changed(dimension, entity, kind, from, to)` cancel keeps the
-previous target. `breathe(dimension, entity, kind, air, max_air,
+`shield-block(dimension, entity, kind, attacker, blocked)` lets a mod
+pierce the block. Cancelling `critical-hit` or
+`sweep-attack(dimension, attacker, entity, kind)` removes the critical
+multiplier or suppresses the area attack. Cancelling
+`projectile-impact(dimension, projectile, kind, hit_entity, hit_block)`
+keeps the projectile flying. Cancelling
+`target-changed(dimension, entity, kind, from, to)` keeps the previous
+target. The optional entity IDs represent acquiring or losing a target.
+
+`breathe(dimension, entity, kind, air, max_air,
 drowning)`, `totem-used(dimension, entity, kind, item)`,
 `equipment-changed(dimension, entity, kind, slot, from, to)`,
 `mob-effect-changed(dimension, entity, kind, effect, added)`,
@@ -2194,20 +2198,23 @@ cover each callback, subscription filtering, veto and replace composition,
 trap isolation, budget, missing capability and legacy instantiation.
 
 The integrated and dedicated servers dispatch these events on the simulation
-thread. A living subscription alone enables the combat callbacks. The engine
-passes IDs and values to the component. A cancelled shield block absorbs
-no damage. A cancelled critical hit loses its multiplier, and a cancelled
-sweep skips the area attack. Bow and crossbow draws are reported only after
-use starts. A charged crossbow reports power 1 once per shot.
+thread. The component receives IDs and values. A living subscription alone
+enables the callbacks. Bow and crossbow draws are reported only after use
+starts. A charged crossbow reports power 1 once per shot. The impact veto
+covers the shared projectile tick, thrown tridents and thrown potions.
 
-Coverage remains partial. The target veto applies at AI selector and brain
-boundaries, to mob target events and to server mod orders. Direct resets
-during taming and forgiveness after player death bypass the veto. The
-impact veto covers the shared projectile tick, thrown tridents and thrown
-potions. The engine test in
-`crates/horizon-client/src/server_damage.rs` exercises mob knockback,
-fall damage, healing, effect addition and expiry, totem use, drowning and trap
-recovery.
+Each AI target change is decided before the next goal sees it, including
+acquisition and release within a single goal. The veto also applies to
+brain targets, server mod orders, taming and forgiveness after a player
+dies. It preserves the attack target only. Taming, sitting and changes to
+anger timers still take effect. Equipment slots report item IDs, with
+`-` for empty. Effect updates report additions and removals, including
+expiry and clearing, without a separate event for duration refreshes.
+
+The engine tests in `crates/horizon-client/src/server_damage.rs` and
+`crates/horizon-client/src/game/living88_tests.rs` use the same SDK fixture.
+The latter needs prepared 26.3 resources in `HORIZON_TEST_RESOURCES` and
+runs with `cargo test -p horizon-client --lib --features mods living88 -- --include-ignored`.
 
 ## API level 78: entity AI
 

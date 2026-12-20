@@ -114,7 +114,7 @@ pub struct Memories {
 /// This adds identity only; targeting and countdown keep their existing policy.
 pub fn set_guarded_anger_target(m: &mut Mob, player: Option<[i32; 4]>) {
     m.extra.anger = 600;
-    m.ai.target = Some(Who::Player);
+    m.set_target(Some(Who::Player));
     m.extra.piglin.guarded_angry_at = Some(player);
 }
 
@@ -675,7 +675,7 @@ fn hunt_wait(lr: &mut LegacyRandom) -> i32 {
 /// `HoglinAi.setAvoidTarget`: forget the attack target and the walk, and
 /// avoid `who`, standing at `at`, for a while.
 pub fn set_avoid_target(m: &mut Mob, lr: &mut LegacyRandom, who: Who, at: Vec3) {
-    m.ai.target = None;
+    m.set_target(None);
     m.nav_stop();
     let ticks = retreat_duration(lr);
     remember_avoid(m, who, at, ticks);
@@ -1283,7 +1283,7 @@ impl Goal for HuntHoglin {
     }
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         let Some(hoglin) = self.found else { return };
-        m.ai.target = Some(Who::Mob(hoglin));
+        m.set_target(Some(Who::Mob(hoglin)));
         m.extra.ints[0] = time_between_hunts(m);
         let range = m.attrs.follow_range;
         let pos = Vec3::new(m.position.x, m.eye_y(), m.position.z);
@@ -1304,7 +1304,7 @@ impl Goal for HuntHoglin {
         }
     }
     fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
-        m.ai.target = None;
+        m.set_target(None);
     }
 }
 pub fn register_brute(m: &mut Mob) {
@@ -1692,7 +1692,7 @@ fn hoglin_repellent(m: &mut Mob, w: &MobWorld) {
         && m.extra.piglin.activity != Activity::Avoid
     {
         m.extra.ints[0] = 200;
-        m.ai.target = None;
+        m.set_target(None);
     }
 }
 /// `StartCelebratingIfTargetDead` for a piglin (`scratch[0]` dancing,
@@ -1761,7 +1761,7 @@ pub fn ai_step(
             && w.target_info(who)
                 .is_none_or(|t| !t.alive || !t.can_be_seen_as_enemy)
         {
-            m.ai.target = None;
+            m.set_target(None);
         }
     }
     // `PiglinBrute.customServerAiStep`: `updateActivity`, then
@@ -1773,7 +1773,7 @@ pub fn ai_step(
     if m.extra.anger > 0 {
         m.extra.anger -= 1;
         if m.extra.anger == 0 && m.ai.target == Some(Who::Player) && !hostile_to_player(m, w) {
-            m.ai.target = None;
+            m.set_target(None);
         }
     }
     // `Brain.forgetOutdatedMemories`: `ADMIRING_DISABLED`, `DISABLE_WALK_TO_ADMIRE_ITEM`

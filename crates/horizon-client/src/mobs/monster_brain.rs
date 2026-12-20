@@ -234,7 +234,10 @@ fn fight_requirements(b: &Brain) -> bool {
 }
 /// `Mob.getTarget` is `getTargetFromBrain` for both species.
 fn sync_target(m: &mut Mob) {
-    m.ai.target = mem_ref(m).attack_target.value();
+    if !m.set_target(mem_ref(m).attack_target.value()) {
+        let previous = m.ai.target;
+        mem(m).attack_target.set_opt(previous);
+    }
 }
 /// Sets or erases the attack target (and the mob's view of it).
 pub fn set_attack_target(m: &mut Mob, who: Option<Who>) {
@@ -242,8 +245,9 @@ pub fn set_attack_target(m: &mut Mob, who: Option<Who>) {
         let seed = i64::from(m.id);
         init(m, seed);
     }
-    mem(m).attack_target.set_opt(who);
-    m.ai.target = who;
+    if m.set_target(who) {
+        mem(m).attack_target.set_opt(who);
+    }
 }
 /// The attack target the brain remembers.
 pub fn attack_target(m: &Mob) -> Option<Who> {

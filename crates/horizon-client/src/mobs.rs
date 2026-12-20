@@ -4129,6 +4129,28 @@ impl Mob {
         }
         !(self.kind.flags.undead && matches!(effect, "minecraft:poison" | "minecraft:regeneration"))
     }
+    /// Clear one namespaced effect, or all effects when drinking milk.
+    pub fn remove_effects(&mut self, effect: Option<&str>) -> bool {
+        let before = self.extra.effects.len();
+        self.extra.effects.retain(|e| {
+            if effect.is_some_and(|id| id != e.0) {
+                return true;
+            }
+            #[cfg(feature = "mods")]
+            crate::server_damage::living(|mods, dim| {
+                mods.living_mob_effect_changed(dim, self.id as i32, &self.kind.id, e.0, false);
+            });
+            false
+        });
+        let left = &self.extra.effects;
+        self.extra
+            .hidden_effects
+            .retain(|h| left.iter().any(|x| x.0 == *h));
+        self.extra
+            .ambient_effects
+            .retain(|h| left.iter().any(|x| x.0 == *h));
+        left.len() != before
+    }
     pub fn add_effect(&mut self, effect: &'static str, ticks: i32, amplifier: i32) {
         let effect = horizon_client_core::potions::namespaced(effect);
         // LivingEntity.addEffect: an effect the mob refuses is never added, so it

@@ -181,6 +181,13 @@ mod tests {
         mob.add_effect("speed", 1, 0);
         crate::mobs::ai::tick_effects(&mut mob, None);
         assert!(!mob.has_effect("minecraft:speed"));
+        mob.add_effect("weakness", 60, 0);
+        mob.add_effect("slowness", 60, 0);
+        assert!(mob.remove_effects(Some("minecraft:weakness")));
+        assert!(!mob.remove_effects(Some("minecraft:weakness")));
+        assert!(mob.has_effect("minecraft:slowness"));
+        assert!(mob.remove_effects(None));
+        assert!(!mob.has_effect("minecraft:slowness"));
         mob.extra.off_hand = Some("minecraft:totem_of_undying".into());
         assert!(mob.damage(1000., hit));
         assert_eq!(mob.health, 1.);
@@ -210,6 +217,12 @@ mod tests {
         );
         assert!(messages.contains(&"living88 mob-effect-changed minecraft:overworld 17 minecraft:replace minecraft:speed true"));
         assert!(messages.contains(&"living88 mob-effect-changed minecraft:overworld 17 minecraft:replace minecraft:speed false"));
+        for effect in ["weakness", "slowness"] {
+            let removed = format!(
+                "living88 mob-effect-changed minecraft:overworld 17 minecraft:replace minecraft:{effect} false"
+            );
+            assert_eq!(messages.iter().filter(|m| **m == removed).count(), 1);
+        }
         assert!(messages.contains(&"living88 totem-used minecraft:overworld 17 minecraft:replace minecraft:totem_of_undying"));
         assert!(!messages.contains(&"trap output"));
         assert!(outputs.iter().any(|o| matches!(o, Output::Stopped { .. })));

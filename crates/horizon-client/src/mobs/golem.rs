@@ -227,10 +227,10 @@ impl Goal for DefendVillage {
         })
     }
     fn start(&mut self, m: &mut Mob, _cx: &mut Cx) {
-        m.ai.target = Some(Who::Player);
+        m.set_target(Some(Who::Player));
     }
     fn stop(&mut self, m: &mut Mob, _cx: &mut Cx) {
-        m.ai.target = None;
+        m.set_target(None);
     }
 }
 /// `MoveTowardsTargetGoal`: close in on a target within range.
@@ -420,7 +420,7 @@ pub fn iron_ai_step(m: &mut Mob) {
     if m.extra.anger > 0 {
         m.extra.anger -= 1;
         if m.extra.anger == 0 && m.ai.target == Some(Who::Player) {
-            m.ai.target = None;
+            m.set_target(None);
         }
     }
 }

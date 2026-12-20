@@ -62,11 +62,11 @@ impl Game<'_> {
         else {
             return;
         };
-        if let Some(reinforcement) = self.mobs.iter_mut().find(|m| m.id == id) {
-            reinforcement.ai.target = Some(target);
+        if let Some(i) = self.mobs.iter().position(|m| m.id == id) {
+            self.change_mob_target(i, Some(target), None);
             // ZOMBIE_REINFORCEMENT_CALLEE_CHARGE.
             finalize::add_modifier(
-                reinforcement,
+                &mut self.mobs[i],
                 Attr::SpawnReinforcements,
                 "minecraft:reinforcement_callee_charge",
                 -f64::from(0.05f32),

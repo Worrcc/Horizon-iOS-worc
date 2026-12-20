@@ -4320,7 +4320,13 @@ impl Game<'_> {
             // ServerPlayer.die: the neutral mobs near a guest in this level
             // forget their anger at them.
             if here {
-                self.tell_neutral_mobs_player_died(at, Some(conn), &host.mob_players);
+                self.tell_neutral_mobs_player_died(
+                    at,
+                    Some(conn),
+                    #[cfg(feature = "mods")]
+                    id,
+                    &host.mob_players,
+                );
             }
             // The death's last blow, read before the death message empties the
             // combat record: ServerPlayer.die's triggers read it from a record

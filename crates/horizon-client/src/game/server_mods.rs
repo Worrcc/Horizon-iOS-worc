@@ -2246,19 +2246,12 @@ pub(super) mod run {
                 EntityOrder::Effect(effect) => {
                     if let Some(id) = super::super::potions::mob_effect_id(&effect.id) {
                         if effect.seconds == 0 {
-                            let previous = m.extra.effects.len();
-                            m.extra.effects.retain(|e| e.0 != id);
-                            if previous != m.extra.effects.len() {
-                                self.mods.mods.set_event_tick(self.ticks);
-                                self.mods.mods.living_mob_effect_changed(
-                                    self.dim.id(),
-                                    m.id as i32,
-                                    &m.kind.id,
-                                    id,
-                                    false,
-                                );
-                            }
-                            m.extra.hidden_effects.retain(|e| *e != id);
+                            crate::game::server_world_events::damage_call(
+                                &mut self.mods,
+                                self.dim.id(),
+                                self.ticks,
+                                || m.remove_effects(Some(id)),
+                            );
                         } else {
                             let ticks =
                                 effect.seconds.saturating_mul(20).min(i32::MAX as u32) as i32;

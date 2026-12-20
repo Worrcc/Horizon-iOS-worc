@@ -85,9 +85,9 @@ impl Game<'_> {
                     m.extra.owner = Some(acting);
                     m.persistent = true;
                     m.nav_stop();
-                    m.ai.target = None;
+                    self.change_mob_target(index, None, None);
                 }
-                let sound = nautilus::eat_sound(m);
+                let sound = nautilus::eat_sound(&self.mobs[index]);
                 // TamableAnimal.spawnTamingParticles (entity event 7 or 6).
                 self.mob_event_particles(self.mobs[index].id, if tamed { 7 } else { 6 });
                 self.nautilus_sound(index, sound);

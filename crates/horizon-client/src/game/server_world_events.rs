@@ -112,7 +112,12 @@ impl Game<'_> {
     ) -> bool {
         let mob = &self.mobs[index];
         #[cfg(feature = "mods")]
-        if self.hears_players() && self.mods.mods.wants_living(|c| c.target) {
+        if self.hears_players()
+            && (self.mods.mods.wants_living(|c| c.target)
+                || super::server_mod_events::damage::living(|mods, _| {
+                    mods.wants_living(|c| c.target)
+                }) == Some(true))
+        {
             use horizon_client::mobs::Who;
             let id = |who, explicit: Option<[i32; 4]>| match who {
                 Who::Mob(id) => Some(id as i32),

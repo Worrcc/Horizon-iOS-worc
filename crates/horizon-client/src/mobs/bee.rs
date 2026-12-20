@@ -204,7 +204,7 @@ pub fn angry(m: &Mob, w: &MobWorld) -> bool {
 pub fn stop_being_angry(m: &mut Mob) {
     m.ai.last_hurt_by = None;
     m.ai.last_hurt_by_time = m.age as i32;
-    m.ai.target = None;
+    m.set_target(None);
     let b = st(m);
     b.angry_at = None;
     b.anger_end = -1;

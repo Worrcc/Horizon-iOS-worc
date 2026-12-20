@@ -68,6 +68,9 @@ pub struct Ai {
     pub zza: f32,
     pub speed: f32,
     pub target: Option<Who>,
+    /// The server entity represented by Who::Player during this mob's tick.
+    #[cfg(feature = "mods")]
+    pub target_player_id: Option<i32>,
     pub last_hurt_by: Option<Who>,
     pub last_hurt_by_time: i32,
     /// Ticks left during which kills count as player kills.
@@ -605,7 +608,7 @@ fn drop_invalid_player_target(m: &mut Mob, w: &MobWorld) {
     if m.ai.target == Some(Who::Player)
         && w.player.as_ref().is_some_and(|p| p.creative || p.spectator)
     {
-        m.ai.target = None;
+        m.set_target(None);
         if matches!(m.species(), Species::ZombifiedPiglin | Species::IronGolem) {
             m.extra.anger = 0;
         }
@@ -640,10 +643,10 @@ pub fn tick(
         m.ai.last_hurt_by_player -= 1;
     }
     #[cfg(feature = "mods")]
-    let old_target = m.ai.target;
+    {
+        m.ai.target_player_id = w.player.as_ref().map(|p| p.entity_id);
+    }
     drop_invalid_player_target(m, w);
-    #[cfg(feature = "mods")]
-    check_target(m, w, old_target);
     // Mob.tick pre-update hooks (Creeper.tick swells before super.tick).
     pre_tick(m, w, events);
     if m.removed {
@@ -1718,11 +1721,7 @@ fn push_entities(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
             && w.seen(id).is_some_and(super::golem::golem_prey)
             && m.random.next_int_bound(20).unwrap_or(1) == 0
         {
-            #[cfg(feature = "mods")]
-            let previous = m.ai.target;
-            m.ai.target = Some(who);
-            #[cfg(feature = "mods")]
-            check_target(m, w, previous);
+            m.set_target(Some(who));
         }
         // Entity.push: passengers of the same vehicle (a rider and its mount
         // among them) never push each other.
@@ -1788,26 +1787,29 @@ fn sun_burn_tick(m: &mut Mob, w: &MobWorld) -> bool {
     let wet = m.fluids.in_water || in_rain(m, w);
     br > 0.5 && m.random.next_float() * 30.0 < (br - 0.4) * 2.0 && !wet && w.can_see_sky(x, y, z)
 }
-#[cfg(feature = "mods")]
-fn check_target(m: &mut Mob, w: &MobWorld, previous: Option<Who>) {
-    if previous == m.ai.target {
-        return;
-    }
-    let id = |who: Who| match who {
-        Who::Mob(id) => Some(id as i32),
-        Who::Player => w.player.as_ref().map(|p| p.entity_id),
-    };
-    if crate::server_damage::living(|mods, dim| {
-        mods.living_target_changed(
-            dim,
-            m.id as i32,
-            &m.kind.id,
-            previous.and_then(id),
-            m.ai.target.and_then(id),
-        )
-    }) == Some(false)
-    {
-        m.ai.target = previous;
+impl Mob {
+    /// Decide each transition before another goal can read or replace it.
+    pub fn set_target(&mut self, target: Option<Who>) -> bool {
+        #[cfg(feature = "mods")]
+        if self.ai.target != target
+            && crate::server_damage::living(|mods, dim| {
+                let id = |who| match who {
+                    Who::Mob(id) => Some(id as i32),
+                    Who::Player => self.ai.target_player_id,
+                };
+                mods.living_target_changed(
+                    dim,
+                    self.id as i32,
+                    &self.kind.id,
+                    self.ai.target.and_then(id),
+                    target.and_then(id),
+                )
+            }) == Some(false)
+        {
+            return false;
+        }
+        self.ai.target = target;
+        true
     }
 }
 
@@ -1841,15 +1843,11 @@ fn server_ai_step(
         };
         let running = id_based % 2 != 0 && tick_count > 1;
         for selector in [&mut targets, &mut goals] {
-            #[cfg(feature = "mods")]
-            let previous = m.ai.target;
             if running {
                 selector.tick_running(m, &mut cx, false);
             } else {
                 selector.tick(m, &mut cx);
             }
-            #[cfg(feature = "mods")]
-            check_target(m, w, previous);
         }
     }
     m.ai.targets = targets;
@@ -1864,8 +1862,6 @@ fn server_ai_step(
     // A server mod's walk or look order holds a mob with a brain too (mobs/orders.rs): the
     // brain, which would steer it after the goals, waits until the order ends.
     let obeying = m.orders.walk.is_some() || m.orders.look.is_some();
-    #[cfg(feature = "mods")]
-    let previous = m.ai.target;
     if !obeying && super::monster_brain::has_brain(m.species()) {
         // Breeze/Creaking.customServerAiStep: the brain, then updateActivity.
         super::monster_brain::tick(m, w, level_random, events);
@@ -1897,8 +1893,6 @@ fn server_ai_step(
         };
         custom_server_ai_step(m, &mut cx);
     }
-    #[cfg(feature = "mods")]
-    check_target(m, w, previous);
     if frozen {
         m.ai.jumping = false;
         return;
@@ -2806,7 +2800,7 @@ pub fn forgive_dead_player(m: &mut Mob) {
             if m.ai.target == Some(Who::Player) {
                 m.ai.last_hurt_by = None;
                 m.ai.last_hurt_by_time = m.age as i32;
-                m.ai.target = None;
+                m.set_target(None);
             }
         }
         // The iron golem keeps a timer and its target (the hurt-by goal
@@ -2816,7 +2810,7 @@ pub fn forgive_dead_player(m: &mut Mob) {
                 m.ai.last_hurt_by = None;
                 m.ai.last_hurt_by_time = m.age as i32;
                 m.extra.anger = 0;
-                m.ai.target = None;
+                m.set_target(None);
             }
         }
         _ => super::tame::forgive_dead_player(m),

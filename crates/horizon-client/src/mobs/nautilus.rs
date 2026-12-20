@@ -321,7 +321,8 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
         m.extra.anger -= 1;
     }
     if m.ai.target.is_none() && m.alive() && !m.no_ai {
-        m.ai.target = find_target(m, w);
+        let target = find_target(m, w);
+        m.set_target(target);
     }
 }
 /// `spawnBubbles`: more as it swims faster, from behind its mouth.
@@ -486,7 +487,7 @@ impl Goal for Charge {
     }
     fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
         m.extra.counter2 = TIME_BETWEEN_ATTACKS;
-        m.ai.target = None;
+        m.set_target(None);
     }
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
         let Some(who) = m.ai.target else { return };
@@ -533,7 +534,7 @@ impl Goal for Charge {
             });
             m.velocity = Vec3::new(m.velocity.x * 0.6, m.velocity.y, m.velocity.z * 0.6);
         }
-        m.ai.target = None;
+        m.set_target(None);
     }
 }
 /// The body texture: the baby's, the adult's, or the zombie's variant.

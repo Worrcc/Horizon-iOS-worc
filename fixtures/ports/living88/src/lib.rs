@@ -194,14 +194,19 @@ impl ServerMod for Fixture {
         attacker: Option<i32>,
         blocked: f32,
     ) -> Decision {
-        veto(
+        let decision = veto(
             kind,
             "shield-block",
             format!(
                 "{dimension} {entity} {kind} {} {blocked}",
                 attacker.unwrap_or(-1)
             ),
-        )
+        );
+        if attacker == Some(88) {
+            Decision::Cancel
+        } else {
+            decision
+        }
     }
 
     fn totem_used(&mut self, dimension: &str, entity: i32, kind: &str, item: &str) {
@@ -301,7 +306,7 @@ impl ServerMod for Fixture {
         hit_entity: Option<i32>,
         hit_block: Option<(i32, i32, i32)>,
     ) -> Decision {
-        veto(
+        let decision = veto(
             kind,
             "projectile-impact",
             format!(
@@ -309,7 +314,12 @@ impl ServerMod for Fixture {
                 hit_entity.unwrap_or(-1),
                 hit_block.map_or("-".into(), |(x, y, z)| format!("{x},{y},{z}"))
             ),
-        )
+        );
+        if hit_block == Some((0, 65, 2)) {
+            Decision::Cancel
+        } else {
+            decision
+        }
     }
 
     fn target_changed(

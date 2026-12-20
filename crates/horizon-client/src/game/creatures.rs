@@ -1140,8 +1140,9 @@ impl Game<'_> {
                             .take()
                             .filter(|v| v.uuid == uuid && v.alive && !v.creative && !v.spectator);
                         if w.player.is_none() {
-                            m.ai.target = None;
-                            m.orders.target_player = None;
+                            if m.set_target(None) {
+                                m.orders.target_player = None;
+                            }
                         }
                     }
                     let kept = horizon_client::mobs::ai::despawn_check(m, &w);
@@ -1197,8 +1198,9 @@ impl Game<'_> {
                         .take()
                         .filter(|v| v.uuid == uuid && v.alive && !v.creative && !v.spectator);
                     if w.player.is_none() {
-                        m.ai.target = None;
-                        m.orders.target_player = None;
+                        if m.set_target(None) {
+                            m.orders.target_player = None;
+                        }
                     }
                 }
                 let kept =
@@ -3296,6 +3298,7 @@ impl Game<'_> {
         &mut self,
         feet: [f64; 3],
         conn: Option<u32>,
+        #[cfg(feature = "mods")] player_id: i32,
         bindings: &horizon_client::fast_hash::FxHashMap<u32, u32>,
     ) {
         // A client of someone else's world has the server's mobs only to show.
@@ -3308,11 +3311,17 @@ impl Game<'_> {
             Vec3::new(block[0] + 1.0, block[1] + 1.0, block[2] + 1.0),
         )
         .inflate(Vec3::new(32.0, 10.0, 32.0));
-        for m in self.mobs.iter_mut() {
-            if bindings.get(&m.id).copied() == conn && m.bounds().intersects(area) {
-                horizon_client::mobs::ai::forgive_dead_player(m);
+        super::server_world_events::damage_call(&mut self.mods, self.dim.id(), self.ticks, || {
+            for m in self.mobs.iter_mut() {
+                if bindings.get(&m.id).copied() == conn && m.bounds().intersects(area) {
+                    #[cfg(feature = "mods")]
+                    {
+                        m.ai.target_player_id = Some(player_id);
+                    }
+                    horizon_client::mobs::ai::forgive_dead_player(m);
+                }
             }
-        }
+        });
     }
     /// Animal.spawnChildFromBreeding
     fn breed(
@@ -6205,11 +6214,11 @@ impl Game<'_> {
                 m.extra.sitting = !m.extra.sitting;
                 m.ai.jumping = false;
                 m.nav_stop();
-                m.ai.target = None;
                 self.world.modified.insert((
                     m.position.x.floor() as i32 >> 4,
                     m.position.z.floor() as i32 >> 4,
                 ));
+                self.change_mob_target(index, None, None);
             }
             Species::Wolf
                 if !m.extra.tame
@@ -6223,8 +6232,8 @@ impl Game<'_> {
                     m.extra.owner = Some(acting);
                     m.persistent = true;
                     m.nav_stop();
-                    m.ai.target = None;
                     m.extra.sitting = true;
+                    self.change_mob_target(index, None, None);
                 }
                 // TamableAnimal.spawnTamingParticles (entity event 7 or 6).
                 self.mob_event_particles(self.mobs[index].id, if tamed { 7 } else { 6 });
@@ -8094,6 +8103,10 @@ fn mob_effect_instance(
     instance.ambient = ambient;
     Some(instance)
 }
+
+#[cfg(all(test, feature = "mods"))]
+#[path = "living88_tests.rs"]
+mod living88_tests;
 
 #[cfg(test)]
 mod tests {

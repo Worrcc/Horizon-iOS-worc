@@ -118,7 +118,9 @@ impl Game<'_> {
                 .next_int_bound(zombie_villager::WAIT_SPREAD)
                 .unwrap_or(0);
         let mut events = Vec::new();
-        zombie_villager::start_converting(&mut self.mobs[index], starter, time, &mut events);
+        super::server_world_events::damage_call(&mut self.mods, self.dim.id(), self.ticks, || {
+            zombie_villager::start_converting(&mut self.mobs[index], starter, time, &mut events);
+        });
         let _ = self.handle_mob_events(events);
         self.swing_arm();
         true
@@ -143,7 +145,9 @@ impl Game<'_> {
         let Some(v) = self.mobs.iter_mut().find(|m| m.id == vid) else {
             return;
         };
-        convert_to_villager(&old, v);
+        super::server_world_events::damage_call(&mut self.mods, self.dim.id(), self.ticks, || {
+            convert_to_villager(&old, v);
+        });
         // `level.getPlayerByUUID(conversionStarter)`: the player who fed the
         // apple, if still in this level (the host or a server's guest).
         let starter = zombie_villager::cure(&old).and_then(|c| c.starter);

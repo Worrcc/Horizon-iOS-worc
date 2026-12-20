@@ -139,36 +139,12 @@ impl Game<'_> {
                     })
                     .unwrap_or(false),
                 (Target::Mob(id), e) => match self.mobs.iter_mut().find(|m| m.id == id) {
-                    Some(m) => {
-                        let before = m.extra.effects.len();
-                        crate::game::server_world_events::damage_call(
-                            &mut self.mods,
-                            self.dim.id(),
-                            self.ticks,
-                            || {
-                                m.extra.effects.retain(|x| {
-                                    let keep = e.is_some_and(|e| x.0 != namespaced(e.id));
-                                    #[cfg(feature = "mods")]
-                                    if !keep {
-                                        horizon_client::server_damage::living(|mods, dim| {
-                                            mods.living_mob_effect_changed(
-                                                dim, id as i32, &m.kind.id, x.0, false,
-                                            );
-                                        });
-                                    }
-                                    keep
-                                });
-                            },
-                        );
-                        let left = &m.extra.effects;
-                        m.extra
-                            .hidden_effects
-                            .retain(|h| left.iter().any(|x| x.0 == *h));
-                        m.extra
-                            .ambient_effects
-                            .retain(|h| left.iter().any(|x| x.0 == *h));
-                        m.extra.effects.len() != before
-                    }
+                    Some(m) => crate::game::server_world_events::damage_call(
+                        &mut self.mods,
+                        self.dim.id(),
+                        self.ticks,
+                        || m.remove_effects(e.map(|e| namespaced(e.id))),
+                    ),
                     None => false,
                 },
                 _ => continue,

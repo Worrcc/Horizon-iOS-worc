@@ -193,18 +193,23 @@ impl Game<'_> {
             &mut GameHive { game: self },
         );
         let sedated = beehive::smokey(&self.mob_world_base(&[]), at);
+        self.target_released_bees(&released, sedated);
+        self.anger_nearby_bees(at);
+    }
+
+    fn target_released_bees(&mut self, released: &[u32], sedated: bool) {
         if let Some(p) = self.player_view().map(|p| p.position) {
-            for m in self.mobs.iter_mut().filter(|m| released.contains(&m.id)) {
-                if m.distance_sqr(p) <= 16.0 {
+            for i in 0..self.mobs.len() {
+                let m = &mut self.mobs[i];
+                if released.contains(&m.id) && m.distance_sqr(p) <= 16.0 {
                     if sedated {
                         bee::set_stay_out_of_hive_countdown(m);
                     } else {
-                        m.ai.target = Some(Who::Player);
+                        self.change_mob_target(i, Some(Who::Player), None);
                     }
                 }
             }
         }
-        self.anger_nearby_bees(at);
     }
     /// `BeehiveBlock.useItemOn` with `held` in the acting hand: shears take
     /// the honeycombs and a glass bottle a honey bottle from a full hive
@@ -299,13 +304,7 @@ impl Game<'_> {
             self.world
                 .block_entities
                 .put(key, BlockEntity::Beehive(hive));
-            if let Some(p) = self.player_view().map(|p| p.position) {
-                for m in self.mobs.iter_mut().filter(|m| released.contains(&m.id)) {
-                    if m.distance_sqr(p) <= 16.0 {
-                        m.ai.target = Some(Who::Player);
-                    }
-                }
-            }
+            self.target_released_bees(&released, false);
         }
         // ServerPlayerGameMode.useItemOn: the action was consumed.
         self.trigger_block("minecraft:item_used_on_block", pos, held);
@@ -357,7 +356,12 @@ impl Game<'_> {
                 .random
                 .next_int_bound(players.len() as i32)
                 .unwrap_or(0) as usize;
-            self.mobs[i].ai.target = Some(Who::Player);
+            let player = players[pick]
+                .and_then(|conn| self.lan.as_ref()?.hub.guest(conn))
+                .map(|g| horizon_client::lan::playerdata::uuid_ints(g.uuid));
+            if !self.change_mob_target(i, Some(Who::Player), player) {
+                continue;
+            }
             // The player a mob sees is its guest binding, else the window's.
             if let Some(host) = self.lan.as_mut() {
                 match players[pick] {

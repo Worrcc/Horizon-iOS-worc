@@ -533,7 +533,11 @@ pub fn tick(m: &mut Mob, w: &MobWorld, lr: &mut LegacyRandom, events: &mut Vec<M
             .play_dead_ticks
             .value()
             .is_some_and(|ticks| ticks > 0);
-        m.ai.target = mem(m).attack_target.value();
+        let target = mem(m).attack_target.value();
+        if !m.set_target(target) {
+            let previous = m.ai.target;
+            mem(m).attack_target.set_opt(previous);
+        }
     }
 }
 
@@ -2398,9 +2402,11 @@ fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i
             {
                 return false;
             }
+            if !m.set_target(Some(target)) {
+                return false;
+            }
             mem(m).attack_target.set(target);
             mem(m).cant_reach_walk_target_since.clear();
-            m.ai.target = Some(target);
             true
         }
         StopAttack => {
@@ -2418,10 +2424,9 @@ fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i
                         Who::Mob(id) => cx.w.seen(id).is_some_and(|s| !s.playing_dead),
                         Who::Player => true,
                     };
-            if tired || !valid {
+            if (tired || !valid) && m.set_target(None) {
                 super::axolotl::on_stop_attacking(m, cx.w, target, cx.events);
                 mem(m).attack_target.clear();
-                m.ai.target = None;
             }
             true
         }
@@ -2483,7 +2488,9 @@ fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i
                 return false;
             }
             if matches!(action, EraseAttackBreeding) {
-                mem(m).attack_target.clear();
+                if m.set_target(None) {
+                    mem(m).attack_target.clear();
+                }
             } else {
                 mem(m).play_dead_ticks.clear();
             }
