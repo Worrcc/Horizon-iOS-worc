@@ -4,7 +4,7 @@
 
 use super::Game;
 use horizon_client::block_entity_render::{BeamShape, beam};
-use horizon_client::gfx::world_primitives::Batch;
+use horizon_client::gfx::world_primitives::{Batch, StageBatch};
 use horizon_client::gizmos::{self, Gizmos, Line};
 use horizon_client::mesher::Vertex;
 use horizon_client::text::Text;
@@ -20,8 +20,8 @@ pub(super) struct PrimitiveGeometry {
 }
 
 impl PrimitiveGeometry {
-    pub(super) fn batch(&self) -> Batch<'_> {
-        Batch {
+    pub(super) fn stage_batch(&self) -> StageBatch<'_> {
+        StageBatch {
             quads: &self.quads[0],
             quads_through: &self.quads[1],
             lines: &self.lines[0],
@@ -31,18 +31,164 @@ impl PrimitiveGeometry {
     }
 }
 
+/// The six engine stages' primitives in render order, for `Frame::world_primitives`.
+pub(super) fn stages_batch(geometry: &[PrimitiveGeometry; 6]) -> Batch<'_> {
+    Batch {
+        stages: std::array::from_fn(|i| geometry[i].stage_batch()),
+        ..Default::default()
+    }
+}
+
+#[cfg(feature = "mods")]
+fn push_world_shape(primitives: &mut WorldPrimitives, shape: &horizon_mods::WorldShape) {
+    use horizon_mods::WorldShape as S;
+    match shape {
+        S::Line {
+            from,
+            to,
+            color,
+            width,
+            through_walls,
+        } => {
+            let p = primitives.push(PrimitiveShape::Line {
+                from: *from,
+                to: *to,
+                color: *color,
+                width: *width,
+            });
+            if *through_walls {
+                p.through_walls();
+            }
+            return;
+        }
+        S::BoxOutline {
+            min,
+            max,
+            color,
+            width,
+            through_walls,
+        } => {
+            let p = primitives.push(PrimitiveShape::BoxOutline {
+                min: *min,
+                max: *max,
+                color: *color,
+                width: *width,
+            });
+            if *through_walls {
+                p.through_walls();
+            }
+            return;
+        }
+        S::FilledBox {
+            min,
+            max,
+            color,
+            through_walls,
+        } => {
+            let p = primitives.push(PrimitiveShape::FilledBox {
+                min: *min,
+                max: *max,
+                color: *color,
+            });
+            if *through_walls {
+                p.through_walls();
+            }
+            return;
+        }
+        S::Beam {
+            base,
+            height,
+            color,
+            through_walls,
+        } => {
+            let p = primitives.push(PrimitiveShape::Beam {
+                base: *base,
+                height: *height,
+                color: *color,
+            });
+            if *through_walls {
+                p.through_walls();
+            }
+            return;
+        }
+        S::Text {
+            at,
+            text,
+            color,
+            scale,
+            scale_with_distance,
+            background,
+            through_walls,
+        } => {
+            let p = primitives.push(PrimitiveShape::Text {
+                at: *at,
+                text: text.clone(),
+                color: *color,
+                scale: *scale,
+                scale_with_distance: *scale_with_distance,
+                background: *background,
+            });
+            if *through_walls {
+                p.through_walls();
+            }
+            return;
+        }
+    };
+}
+
 impl Game<'_> {
-    /// Asks the mods for this frame's primitives and tessellates them, `alpha` ticks past the
-    /// last tick, seen from `camera` through `view` (the camera's rotation).
-    pub(super) fn world_primitive_geometry(
+    /// API 85: asks the mods for each engine stage in draw order, then tessellates the six
+    /// stages. `World` (index 3) also holds the native mods' primitives and `render.set-world-lines`.
+    pub(super) fn render_stage_geometry(
         &mut self,
         camera: glam::DVec3,
         alpha: f64,
         view: glam::Mat4,
+    ) -> [PrimitiveGeometry; 6] {
+        let mut out: [PrimitiveGeometry; 6] = Default::default();
+        for stage in 0..6 {
+            let mut primitives = WorldPrimitives::default();
+            #[cfg(feature = "mods")]
+            {
+                let stage = match stage {
+                    0 => horizon_mods::RenderStage::Sky,
+                    1 => horizon_mods::RenderStage::Terrain,
+                    2 => horizon_mods::RenderStage::Entities,
+                    3 => horizon_mods::RenderStage::World,
+                    4 => horizon_mods::RenderStage::Hand,
+                    _ => horizon_mods::RenderStage::Camera,
+                };
+                self.mods.mods.render_stage_frame(stage);
+                if stage == horizon_mods::RenderStage::World {
+                    self.native_world_primitives(alpha as f32, camera.to_array(), &mut primitives);
+                }
+                for shape in self.mods.mods.render_stage_world_layers(stage) {
+                    push_world_shape(&mut primitives, shape);
+                }
+            }
+            #[cfg(not(feature = "mods"))]
+            {
+                let _ = stage;
+                self.native_world_primitives(alpha as f32, camera.to_array(), &mut primitives);
+            }
+            out[stage] =
+                self.tessellate_world_primitives(camera, alpha, view, &primitives, stage == 3);
+        }
+        out
+    }
+
+    /// Tessellates one stage's world primitives, `alpha` ticks past the last tick, seen from
+    /// `camera` through `view` (the camera's rotation).
+    fn tessellate_world_primitives(
+        &mut self,
+        camera: glam::DVec3,
+        alpha: f64,
+        view: glam::Mat4,
+        primitives: &WorldPrimitives,
+        world_lines: bool,
     ) -> PrimitiveGeometry {
-        let mut primitives = WorldPrimitives::default();
-        self.native_world_primitives(alpha as f32, camera.to_array(), &mut primitives);
         let mut out = PrimitiveGeometry::default();
+        let _ = world_lines;
 
         let atlas = &self.gui.atlas;
         let white = horizon_client::gfx::lightning::white_uv(&atlas.font.white());
@@ -53,7 +199,7 @@ impl Game<'_> {
         let mut lines: [Vec<Line>; 3] = Default::default();
         let mut texts = Vec::new();
         #[cfg(feature = "mods")]
-        if !self.ui.hide_gui {
+        if world_lines && !self.ui.hide_gui {
             for batch in self.mods.mods.world_lines() {
                 for segment in &batch.lines {
                     for (pass, color) in [(0, batch.color), (2, batch.hidden_color)] {

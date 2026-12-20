@@ -52,6 +52,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `registries-edit` | [`registries-edit`](#registries-edit) | add its own registry ids and change tag membership at runtime |
 | `wearables` | [`wearables`](#wearables) | register extra equipment slots and move your items into and out of them |
 | `screens` | [`screens`](#screens) | see the buttons and widgets of your open game screen, press them or close it |
+| `client-render-stages` | [`client-render-stages`](#client-render-stages) | draw in your game's world and camera render passes at engine stages |
 
 ## World `hud-host`
 
@@ -59,6 +60,13 @@ The game's client-hud imports and the mod's per-stage frame export.
 
 - Imports (what the game offers): `client-hud`
 - Exports (what the mod provides): `client-hud-events`
+
+## World `render-stages-host`
+
+The game's client render-stage imports and the mod's engine-stage callback.
+
+- Imports (what the game offers): `client-render-stages`
+- Exports (what the mod provides): `client-render-stages-events`
 
 ## World `http-host`
 
@@ -623,11 +631,11 @@ A chat line the player is about to see, after the API-55 filters and earlier mod
 
 Access: capability `client-hud`.
 
-API level 66, experimental. Requires capability and experimental opt-in `client-hud`. Layers of shapes the mod keeps on the game's heads-up display, drawn by the game's own HUD renderer at six fixed insertion points. Arbitrary engine stages, world-space drawing and camera render passes are not exposed. The mod subscribes to the stages it wants `client-hud-events.frame` for and stores shapes per stage and layer; the game draws every stage's layers, each layer in layer order and each mod's in load order, clipped to the GUI rect. Vanilla's HUD stays in control: nothing here replaces or hides it, and `hud`'s and `render`'s drawings continue unchanged. Runs in the player's game only, and the hooks fire while a world is open.
+API level 66, experimental. Requires capability and experimental opt-in `client-hud`. Layers of shapes the mod keeps on the game's heads-up display, drawn by the game's own HUD renderer at six fixed insertion points. Engine render stages, world-space drawing and camera-pass drawing are provided separately by `client-render-stages` (API level 85). The mod subscribes to the stages it wants `client-hud-events.frame` for and stores shapes per stage and layer; the game draws every stage's layers, each layer in layer order and each mod's in load order, clipped to the GUI rect. Vanilla's HUD stays in control: nothing here replaces or hides it, and `hud`'s and `render`'s drawings continue unchanged. Runs in the player's game only, and the hooks fire while a world is open.
 
 ### enum `stage`
 
-Where in the frame's draw order the game puts the mod's layers. These are fixed GUI insertion points, not arbitrary engine render stages. All stages draw in the HUD pass over the 3D world: `under-world` and `world` draw before vanilla HUD elements, `under-hud` and `hud` bracket the main HUD, `screen` draws over the screen and `overlay` over toasts. World-space drawing and camera render passes are not exposed. The HUD's visibility (F1) hides `under-hud` and `hud`; the other stages draw whatever it says. The same enum as `client-hud-events`'s, repeated so importing this interface never makes a mod export `client-hud-events` and exporting it never makes one import `client-hud`.
+Where in the frame's draw order the game puts the mod's layers. These are fixed GUI insertion points, not arbitrary engine render stages. All stages draw in the HUD pass over the 3D world: `under-world` and `world` draw before vanilla HUD elements, `under-hud` and `hud` bracket the main HUD, `screen` draws over the screen and `overlay` over toasts. World-space and camera-pass drawing are in `client-render-stages`. The HUD's visibility (F1) hides `under-hud` and `hud`; the other stages draw whatever it says. The same enum as `client-hud-events`'s, repeated so importing this interface never makes a mod export `client-hud-events` and exporting it never makes one import `client-hud`.
 
 | Case | |
 | --- | --- |
@@ -739,6 +747,198 @@ Where in the frame's draw order the game puts the mod's layers. The same enum as
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `frame` | `func(stage: stage)` | Called once per frame for each subscribed, dirty stage, before the game draws that stage's layers: the mod refreshes them with `client-hud.set-layer` here (a `set-layer` during the call makes the stage dirty again for the next frame). At most one call per mod and stage per frame, within the frame hook's own work limit; a trap or a work overrun lets the frame draw without this mod and stops it (its layers go with it). A mod whose `init` failed hears nothing. |
+
+## `client-render-stages`
+
+Access: capability `client-render-stages`.
+
+API level 85, experimental. Requires capability and experimental opt-in `client-render-stages`. Render callbacks at named engine stages and layers of world-space and camera-space shapes drawn in the engine's world and camera passes. Unlike `client-hud`'s fixed GUI points, these callbacks run in the engine's own draw order: `sky`, `terrain`, `entities`, `world`, `hand` and `camera`. The mod subscribes to the stages it wants `client-render-stages-events.frame` for and stores world shapes per stage and layer (drawn in the world pass at that stage) and camera shapes per layer (drawn in the camera pass over the world and hand, under the HUD). Vanilla's renderer stays in control: nothing here replaces or hides it, and the stages draw only while a world is open. Runs in the player's game only. A mod never supplies shaders or GPU handles.
+
+### enum `render-stage`
+
+Where in the engine's frame the game fires the callback and draws the stage's world layers. `sky` draws in the world pass after the sky and before terrain; `terrain` after opaque terrain and before entities; `entities` after entities, weather and borders and before the end of the world pass; `world` at the end of the world pass before the hand; `hand` after the first-person hand; `camera` after the world and hand in the camera pass, where its camera layers draw over the camera image and under the HUD.
+
+| Case | |
+| --- | --- |
+| `sky` |  |
+| `terrain` |  |
+| `entities` |  |
+| `world` |  |
+| `hand` |  |
+| `camera` |  |
+
+### record `point3`
+
+A point in world coordinates, in blocks.
+
+| Field | Type | |
+| --- | --- | --- |
+| `x` | `f64` |  |
+| `y` | `f64` |  |
+| `z` | `f64` |  |
+
+### record `world-line`
+
+| Field | Type | |
+| --- | --- | --- |
+| `from` | `point3` |  |
+| `to` | `point3` |  |
+| `color` | `u32` | 0xAARRGGBB. |
+| `width` | `f32` | Line width in frame pixels, 0.5 to 16. |
+| `through-walls` | `bool` | Drawn over everything without a depth test instead of hidden by the world in front of it. |
+
+### record `world-box-outline`
+
+| Field | Type | |
+| --- | --- | --- |
+| `min` | `point3` |  |
+| `max` | `point3` |  |
+| `color` | `u32` | 0xAARRGGBB. |
+| `width` | `f32` | Edge width in frame pixels, 0.5 to 16. |
+| `through-walls` | `bool` |  |
+
+### record `world-filled-box`
+
+| Field | Type | |
+| --- | --- | --- |
+| `min` | `point3` |  |
+| `max` | `point3` |  |
+| `color` | `u32` | 0xAARRGGBB. |
+| `through-walls` | `bool` |  |
+
+### record `world-beam`
+
+| Field | Type | |
+| --- | --- | --- |
+| `base` | `point3` | Centre of the beam's foot. |
+| `height` | `u32` | Up from the base, at most 2048 blocks. |
+| `color` | `u32` | 0xAARRGGBB; its alpha scales the beacon's own. |
+| `through-walls` | `bool` |  |
+
+### record `world-text`
+
+| Field | Type | |
+| --- | --- | --- |
+| `at` | `point3` |  |
+| `text` | `string` | Up to 256 characters, facing the camera. |
+| `color` | `u32` | 0xAARRGGBB. |
+| `scale` | `f32` | 1.0 is a name tag's text size. |
+| `scale-with-distance` | `bool` | Keep the same size on screen as it moves away. |
+| `background` | `bool` | Draw a name tag's translucent dark background. |
+| `through-walls` | `bool` |  |
+
+### variant `world-shape`
+
+One world-space shape, drawn in the world pass at its stage with the world's own depth, resolution and jitter. Non-finite coordinates, widths or scales are skipped.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `line` | `world-line` |  |
+| `box-outline` | `world-box-outline` |  |
+| `filled-box` | `world-filled-box` |  |
+| `beam` | `world-beam` |  |
+| `text` | `world-text` |  |
+
+### record `rect`
+
+A rectangle in GUI pixels: the top left corner and the size.
+
+| Field | Type | |
+| --- | --- | --- |
+| `x` | `f32` |  |
+| `y` | `f32` |  |
+| `w` | `f32` |  |
+| `h` | `f32` |  |
+
+### record `point`
+
+A point in GUI pixels from the screen's top left.
+
+| Field | Type | |
+| --- | --- | --- |
+| `x` | `f32` |  |
+| `y` | `f32` |  |
+
+### record `fill-shape`
+
+| Field | Type | |
+| --- | --- | --- |
+| `rect` | `rect` |  |
+| `color` | `u32` | 0xAARRGGBB. |
+
+### record `quad-shape`
+
+| Field | Type | |
+| --- | --- | --- |
+| `corners` | `tuple<point, point, point, point>` |  |
+| `color` | `u32` | 0xAARRGGBB. |
+
+### record `sprite-shape`
+
+| Field | Type | |
+| --- | --- | --- |
+| `sprite` | `string` | One of the game's GUI sprites, as `gui/sprites/` names them. |
+| `rect` | `rect` |  |
+| `color` | `u32` | A tint, 0xAARRGGBB. |
+
+### record `item-shape`
+
+| Field | Type | |
+| --- | --- | --- |
+| `item` | `string` | `minecraft:diamond`, `<mod>:<path>`; an unknown one draws nothing. |
+| `at` | `point` |  |
+| `scale` | `f32` | 1.0 is the hotbar's 16 × 16. |
+
+### record `text-shape`
+
+| Field | Type | |
+| --- | --- | --- |
+| `text` | `string` | Up to 256 characters, one line. |
+| `at` | `point` |  |
+| `color` | `u32` | 0xRRGGBB. |
+| `centered` | `bool` |  |
+| `shadow` | `bool` |  |
+
+### variant `camera-shape`
+
+One camera-space shape, drawn in the camera pass over the world and hand and under the HUD, clipped to the GUI rect.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `fill` | `fill-shape` |  |
+| `quad` | `quad-shape` |  |
+| `sprite` | `sprite-shape` |  |
+| `item` | `item-shape` |  |
+| `text` | `text-shape` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(stages: list<render-stage>) -> result<_, string>` | Replaces which stages the mod hears `frame` for (all six at most; the list may repeat stages harmlessly). A stage newly subscribed is dirty: the next frame calls `frame` for it once. |
+| `set-world-layer` | `func(stage: render-stage, layer: u32, shapes: list<world-shape>) -> result<_, string>` | Replaces one world layer of this mod's shapes for `stage`; an empty list removes the layer. At most 16 layers per stage, 64 shapes per layer, and 64 shapes per stage and mod: a call past a budget refuses (an `Err`) and drops this mod's whole stage — its other stages and the other mods keep theirs. Text and sprite names are cut to 256 characters, widths and scales are clamped, and shapes with non-finite coordinates are skipped. The stage is dirty again so `frame` runs before the game's next draw of it. |
+| `set-camera-layer` | `func(layer: u32, shapes: list<camera-shape>) -> result<_, string>` | Replaces one camera layer of this mod's shapes; an empty list removes the layer. At most 16 layers and 64 shapes per mod: a call past a budget refuses (an `Err`) and drops all this mod's camera layers. The `camera` stage is dirty again. Errors without the `client-render-stages` capability. |
+
+## `client-render-stages-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 85: the mod's per-stage engine render callback for capability `client-render-stages`. Its own world, so a mod built before API 85 (or one that never asks for `client-render-stages`) loads unchanged. It owns the `render-stage` enum so exporting it never makes a mod import `client-render-stages`, as `http-events` repeats `http`'s types.
+
+### enum `render-stage`
+
+The same enum as `client-render-stages`'s, repeated so importing one interface never drags the other in (see `http-events`).
+
+| Case | |
+| --- | --- |
+| `sky` |  |
+| `terrain` |  |
+| `entities` |  |
+| `world` |  |
+| `hand` |  |
+| `camera` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `frame` | `func(stage: render-stage)` | Called once per frame for each subscribed, dirty stage, before the game draws that stage's world layers and (for `camera`) camera layers: the mod refreshes them with `client-render-stages` here (a set-layer during the call makes the stage dirty again for the next frame). At most one call per mod and stage per frame, within the frame hook's own work limit; a trap or a work overrun lets the frame draw without this mod and stops it (its layers go with it). A mod whose `init` failed hears nothing. |
 
 ## `hud`
 

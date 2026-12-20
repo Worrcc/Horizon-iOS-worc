@@ -2572,6 +2572,7 @@ impl Game<'_> {
         claimed: &mut bool,
     ) {
         mod_api::dispatch_interact_entity(self, mod_api::mods(), entity, kind, stack, claimed);
+        self.wasm_interact_entity(entity, stack, claimed);
     }
     /// A player left-clicks the block `state` at `pos`, `face` the face hit
     /// (`[0, 1, 0]` is the top): where `ServerPlayerGameMode.handleBlockBreakAction`
@@ -6728,6 +6729,12 @@ impl Game<'_> {
             duration,
             result,
         );
+        if entity.is_none() {
+            let consumed = result
+                .as_ref()
+                .is_some_and(|r| r.item != stack.item || r.count < stack.count);
+            self.mod_after_use_finished(stack, consumed);
+        }
     }
     /// NeoForge's `LivingEntityUseItemEvent.Tick`: each tick `entity` uses
     /// `stack` in `hand`, where `LivingEntity.updatingUsingItem` starts,

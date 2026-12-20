@@ -274,6 +274,7 @@ impl Game<'_> {
     pub(super) fn mod_input_frame(&mut self) {
         if self.player.is_none() || self.title.is_some() {
             self.mods.mods.clear_world_lines();
+            self.mods.mods.clear_render_stages();
         }
         let playing = self.mod_playing();
         let was_playing = self.mods.playing;

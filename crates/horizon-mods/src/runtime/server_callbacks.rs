@@ -1,6 +1,9 @@
 //! Resolve server exports individually so pre-28 components stay loadable.
 use super::*;
 use server_bindings::horizon::mods::attachment_types::AttachmentTarget;
+use server_use_bindings::exports::horizon::mods::server_use_events::{
+    Decision as ServerUseDecision, UseContext as ServerUseContext,
+};
 
 type InteractionParams = (
     ServerPlayer,
@@ -91,6 +94,22 @@ pub(super) struct ServerCallbacks {
     pub block_tick_random: Option<TypedFunc<(String, i32, i32, i32, String), ()>>,
     pub block_tick_neighbour: Option<TypedFunc<(String, i32, i32, i32, String, String), ()>>,
     pub block_tick_ticked: Option<TypedFunc<(String, i32, i32, i32, String, u32), ()>>,
+    /// API 68: separate optional `server-use-events` export.
+    pub before_use: Option<
+        TypedFunc<
+            (
+                String,
+                String,
+                Option<(String, i32, i32, i32)>,
+                Option<i32>,
+                ServerUseContext,
+            ),
+            (ServerUseDecision,),
+        >,
+    >,
+    pub after_use: Option<TypedFunc<(String, String, bool), ()>>,
+    pub before_attack: Option<TypedFunc<(String, i32, String), (ServerUseDecision,)>>,
+    pub after_interact: Option<TypedFunc<(String, (String, i32, i32, i32), bool), ()>>,
 }
 impl ServerCallbacks {
     pub fn new(store: &mut Store<State>, instance: &Instance) -> wasmtime::Result<Self> {
@@ -203,20 +222,27 @@ impl ServerCallbacks {
             block_tick_random,
             block_tick_neighbour,
             block_tick_ticked,
+            before_use: None,
+            after_use: None,
+            before_attack: None,
+            after_interact: None,
         })
     }
     /// API 68: bind the optional `server-state-events` exports only for a
     /// server mod whose manifest grants `server-state`. Missing or wrongly
     /// typed callbacks stay silent, like other optional exports.
-    pub fn bind_server_state(&mut self, store: &mut Store<State>, instance: &Instance, allowed: bool) {
+    pub fn bind_server_state(
+        &mut self,
+        store: &mut Store<State>,
+        instance: &Instance,
+        allowed: bool,
+    ) {
         if !allowed {
             return;
         }
-        let Some(interface) = instance.get_export_index(
-            &mut *store,
-            None,
-            "horizon:mods/server-state-events@0.1.0",
-        ) else {
+        let Some(interface) =
+            instance.get_export_index(&mut *store, None, "horizon:mods/server-state-events@0.1.0")
+        else {
             return;
         };
         macro_rules! get {
@@ -229,6 +255,35 @@ impl ServerCallbacks {
         self.advancement_added = get!("advancement-added");
         self.team_changed = get!("team-changed");
         self.score_changed = get!("score-changed");
+    }
+    /// API 68: bind the optional `server-use-events` exports only for a
+    /// server mod whose manifest grants `server-use`. Missing or wrongly
+    /// typed callbacks stay silent.
+    pub fn bind_server_use(
+        &mut self,
+        store: &mut Store<State>,
+        instance: &Instance,
+        allowed: bool,
+    ) {
+        if !allowed {
+            return;
+        }
+        let Some(interface) =
+            instance.get_export_index(&mut *store, None, "horizon:mods/server-use-events@0.1.0")
+        else {
+            return;
+        };
+        macro_rules! get {
+            ($name:literal) => {
+                instance
+                    .get_export_index(&mut *store, Some(&interface), $name)
+                    .and_then(|i| instance.get_typed_func(&mut *store, i).ok())
+            };
+        }
+        self.before_use = get!("before-use");
+        self.after_use = get!("after-use");
+        self.before_attack = get!("before-attack");
+        self.after_interact = get!("after-interact");
     }
     pub fn horizon_mods_server_events(&self) -> &Self {
         self

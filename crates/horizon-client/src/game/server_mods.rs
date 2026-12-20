@@ -68,6 +68,19 @@ impl Game<'_> {
         _canceled: &mut bool,
     ) {
     }
+    pub(in crate::game) fn wasm_interact_entity(
+        &mut self,
+        _entity: i32,
+        _stack: Option<&horizon_client::items::ItemStack>,
+        _claimed: &mut bool,
+    ) {
+    }
+    pub(in crate::game) fn mod_after_use_finished(
+        &mut self,
+        _stack: &horizon_client::items::ItemStack,
+        _consumed: bool,
+    ) {
+    }
     pub(in crate::game) fn wasm_chunk_unloaded(&mut self, _dimension: &str, _chunk: [i32; 2]) {}
     pub(in crate::game) fn wasm_item_picked_up(&mut self, _item: &str, _canceled: &mut bool) {}
     pub(super) fn wasm_menu_event(
@@ -1137,6 +1150,145 @@ pub(super) mod run {
                 self.mods.consumed_uses.insert(conn, self.ticks);
                 self.mods.restore_uses.insert(conn);
             }
+        }
+        fn server_use_context(
+            &self,
+            hit: Option<[f64; 3]>,
+            face: i32,
+        ) -> horizon_mods::ServerUseContext {
+            horizon_mods::ServerUseContext {
+                hand: match self.hand {
+                    horizon_client::first_person::Hand::Main => 0,
+                    horizon_client::first_person::Hand::Off => 1,
+                },
+                sneaking: self.keys.contains(&winit::keyboard::KeyCode::ShiftLeft),
+                hit: hit.map(|h| (h[0], h[1], h[2])),
+                face,
+            }
+        }
+        fn server_use_player(
+            &mut self,
+            player_id: Option<&str>,
+            host: Option<&LanHost>,
+        ) -> Option<ServerPlayer> {
+            let id = player_id
+                .map(str::to_owned)
+                .or_else(|| self.lan_acting_uuid.map(uuid_string))
+                .unwrap_or_else(|| self.player_uuid_string());
+            let players = self.server_players(host);
+            players.into_iter().find(|p| p.id == id).or_else(|| {
+                self.player.as_ref().map(|p| ServerPlayer {
+                    id,
+                    name: self.acting_player_name().to_owned(),
+                    dimension: self.dim.id().to_owned(),
+                    x: p.position.x,
+                    y: p.position.y,
+                    z: p.position.z,
+                    game_mode: mode(self.mode_id()),
+                    health: p.health.health(),
+                })
+            })
+        }
+        pub(in crate::game) fn server_use_before(
+            &mut self,
+            item: &str,
+            block: Option<(String, [i32; 3])>,
+            entity: Option<i32>,
+            hit: Option<[f64; 3]>,
+            face: i32,
+        ) -> bool {
+            if !self.hears_players() {
+                return false;
+            }
+            let Some(player) = self.server_use_player(None, None) else {
+                return false;
+            };
+            let mut players = self.server_players(None);
+            players.retain(|p| p.id != player.id);
+            players.push(player.clone());
+            let snapshot = self.server_snapshot(players, None);
+            self.mods.mods.set_snapshot(snapshot);
+            self.lend_world(None);
+            let ctx = self.server_use_context(hit, face);
+            let block_ref = block
+                .as_ref()
+                .map(|(state, pos)| (state.as_str(), pos[0], pos[1], pos[2]));
+            let decision = self.with_machine_mods(None, |mods| {
+                mods.before_use(&player.id, item, block_ref, entity, &ctx)
+            });
+            self.return_world();
+            self.show_mod_output();
+            matches!(decision, horizon_mods::ServerUseDecision::Cancel)
+        }
+        pub(in crate::game) fn server_use_before_attack(
+            &mut self,
+            entity: i32,
+            item: &str,
+        ) -> bool {
+            if !self.hears_players() {
+                return false;
+            }
+            let Some(player) = self.server_use_player(None, None) else {
+                return false;
+            };
+            let mut players = self.server_players(None);
+            players.retain(|p| p.id != player.id);
+            players.push(player.clone());
+            let snapshot = self.server_snapshot(players, None);
+            self.mods.mods.set_snapshot(snapshot);
+            self.lend_world(None);
+            let decision =
+                self.with_machine_mods(None, |mods| mods.before_attack(&player.id, entity, item));
+            self.return_world();
+            self.show_mod_output();
+            matches!(decision, horizon_mods::ServerUseDecision::Cancel)
+        }
+        pub(in crate::game) fn server_use_after_use(
+            &mut self,
+            mut host: Option<&mut LanHost>,
+            player_id: Option<&str>,
+            item: &str,
+            consumed: bool,
+        ) {
+            if !self.hears_players() {
+                return;
+            }
+            let Some(player) = self.server_use_player(player_id, host.as_deref()) else {
+                return;
+            };
+            let players = self.server_players(host.as_deref());
+            let snapshot = self.server_snapshot(players, host.as_deref());
+            self.mods.mods.set_snapshot(snapshot);
+            self.lend_world(host.as_deref());
+            self.with_machine_mods(host.as_deref_mut(), |mods| {
+                mods.after_use(&player.id, item, consumed)
+            });
+            self.return_world();
+            self.route_mod_output(host.as_deref_mut());
+        }
+        pub(in crate::game) fn server_use_after_interact(
+            &mut self,
+            mut host: Option<&mut LanHost>,
+            player_id: &str,
+            pos: [i32; 3],
+            state: &str,
+            changed: bool,
+        ) {
+            if !self.hears_players() {
+                return;
+            }
+            let Some(player) = self.server_use_player(Some(player_id), host.as_deref()) else {
+                return;
+            };
+            let players = self.server_players(host.as_deref());
+            let snapshot = self.server_snapshot(players, host.as_deref());
+            self.mods.mods.set_snapshot(snapshot);
+            self.lend_world(host.as_deref());
+            self.with_machine_mods(host.as_deref_mut(), |mods| {
+                mods.after_interact(&player.id, (state, pos[0], pos[1], pos[2]), changed)
+            });
+            self.return_world();
+            self.route_mod_output(host.as_deref_mut());
         }
 
         pub(in crate::game) fn dispatch_wasm_menu(
@@ -3290,6 +3442,14 @@ impl Game<'_> {
                 self.pack.assets.registry,
                 self.world.block(pos[0], pos[1], pos[2]),
             );
+            let face_id = crate::game::server_mods::run::face_id(face);
+            if self.server_use_before(&stack.item, Some((state.clone(), pos)), None, None, face_id)
+            {
+                *claimed = true;
+                self.use_failed = true;
+                self.mod_consume_followups();
+                return;
+            }
             *claimed = self.mod_behaviour(
                 horizon_mods::BehaviourFamily::ItemOn,
                 &stack.item,
@@ -3313,12 +3473,42 @@ impl Game<'_> {
             }
         }
     }
+    pub(in crate::game) fn wasm_interact_entity(
+        &mut self,
+        entity: i32,
+        stack: Option<&horizon_client::items::ItemStack>,
+        claimed: &mut bool,
+    ) {
+        if !*claimed {
+            let item = stack
+                .map(|s| s.item.to_string())
+                .unwrap_or_else(|| "minecraft:air".into());
+            *claimed = self.server_use_before(&item, None, Some(entity), None, 0);
+            if *claimed {
+                self.use_failed = true;
+                self.mod_consume_followups();
+            }
+        }
+    }
+    pub(in crate::game) fn mod_after_use_finished(
+        &mut self,
+        stack: &horizon_client::items::ItemStack,
+        consumed: bool,
+    ) {
+        self.server_use_after_use(None, None, &stack.item, consumed);
+    }
     pub(in crate::game) fn wasm_use_item(
         &mut self,
         stack: &horizon_client::items::ItemStack,
         claimed: &mut bool,
     ) {
         if !*claimed {
+            if self.server_use_before(&stack.item, None, None, None, 0) {
+                *claimed = true;
+                self.use_failed = true;
+                self.mod_consume_followups();
+                return;
+            }
             *claimed = self.mod_behaviour(
                 horizon_mods::BehaviourFamily::ItemUse,
                 &stack.item,
@@ -3383,6 +3573,10 @@ impl Game<'_> {
                 .held()
                 .map(|s| s.item.to_string())
                 .unwrap_or_else(|| "minecraft:air".into());
+            if self.server_use_before_attack(entity, &item) {
+                *canceled = true;
+                return;
+            }
             *canceled =
                 self.mod_behaviour(horizon_mods::BehaviourFamily::ItemHit, &item, |mods, p| {
                     mods.item_hit_entity(p, &item, kind, entity)
@@ -3405,6 +3599,7 @@ impl Game<'_> {
     pub(super) fn clear_mod_behaviour_ticks(&mut self) {
         self.mods.mods.clear_behaviour_ticks();
         self.mods.mods.clear_server_block_ticks();
+        self.mods.mods.clear_server_use();
     }
     /// API 68: apply validated shortening requests from successful mod calls
     /// to the real vanilla scheduler. Requests for another dimension are

@@ -24,6 +24,7 @@ mod http_host;
 mod hud_host;
 mod lifecycle_host;
 mod registry_edit_host;
+mod render_stages_host;
 mod tooltip_host;
 pub use http_host::{
     Fetcher, HttpRequest, RawResponse, RequestFetcher, set_http_fetcher, set_http_request_fetcher,
@@ -64,6 +65,9 @@ mod server_state_bindings {
 mod server_block_ticks_bindings {
     wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-block-ticks-host" });
 }
+mod server_use_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-use-host" });
+}
 /// Capability `ui`'s world beyond `horizon-mod` (docs/mods.md): a second
 /// world, so mods built before it (no `ui-events` export) still instantiate
 /// as `horizon-mod` and simply hear nothing of their widgets.
@@ -91,6 +95,7 @@ use bindings::{
 pub use chat_host::{IncomingChat, IncomingChatDecision};
 pub use client_chat_host::{ClientChatDecision, ClientChatMessage};
 pub use hud_host::HudStage;
+pub use render_stages_host::{RenderStage, WorldShape};
 pub use server_bindings::{
     exports::horizon::mods::server_events::{
         Argument, ArgumentKind, ArgumentValue, BlockPos, ChatDecision, ChunkCoord, CommandDecision,
@@ -178,10 +183,12 @@ pub use block_ticks_host::{
 
 mod browser_events_host;
 mod server_state;
+mod server_use;
+pub use server_use::{SERVER_USE_CALLS_PER_TICK, ServerUseContext, ServerUseDecision};
 
 mod events;
-mod messaging_host;
 mod messaging_ext_host;
+mod messaging_host;
 pub use messaging_ext_host::MessagingVersions;
 mod net_host;
 mod player_world;
@@ -201,8 +208,8 @@ mod atmosphere_host;
 mod audio_host;
 
 mod client_fx_host;
-mod wearables_host;
 mod screens_host;
+mod wearables_host;
 pub use screens_host::{
     SCREEN_MUTATIONS_PER_CALL, SCREEN_TEXT_CHARS, SCREEN_WIDGETS, ScreenSnapshot, ScreenWidget,
     ScreenWidgetKind,
@@ -1233,6 +1240,8 @@ struct Running {
     client_chat: client_chat_host::ClientChatCallbacks,
     /// API 66: the mod's `client-hud-events.frame` export.
     hud: hud_host::HudCallbacks,
+    /// API 85: the mod's `client-render-stages-events.frame` export.
+    render_stages: render_stages_host::RenderStageCallbacks,
     /// API 57: the mod's `http-events.response` export.
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
@@ -1482,6 +1491,9 @@ struct State {
     screen_calls: u32,
     /// API 66: the mod's subscribed HUD stages, dirty flags and layers.
     hud: hud_host::HudState,
+    /// API 85: capability `client-render-stages`'s gate and engine-stage layers.
+    client_render_stages_allowed: bool,
+    render_stages: render_stages_host::RenderStagesState,
     /// API 66: send budgets (4 messages and 1 command per second, burst 8).
     client_chat_sends: client_chat_host::ChatRate,
     client_chat_commands: client_chat_host::ChatRate,
@@ -1567,6 +1579,10 @@ struct State {
     server_state_budget: (Option<u64>, usize),
     server_state_score_budget: (Option<u64>, usize),
     server_state_scores: Vec<server_state::ScoreChange>,
+    /// API 68: raw server-use subscription, capability gate and call budget.
+    server_use_allowed: bool,
+    server_use_subscriptions: (bool, bool, bool),
+    server_use_budget: (Option<u64>, usize),
     server_block_ticks_allowed: bool,
     server_block_tick_watches: Vec<String>,
     server_block_tick_subscriptions: (bool, bool, bool),
@@ -2230,6 +2246,10 @@ impl Mods {
             client_chat_sends: client_chat_host::ChatRate::new(4.0),
             client_chat_commands: client_chat_host::ChatRate::new(1.0),
             client_hud_allowed: m.capabilities.contains(&crate::Capability::ClientHud),
+            client_render_stages_allowed: m
+                .capabilities
+                .contains(&crate::Capability::ClientRenderStages),
+            render_stages: Default::default(),
             screens_allowed: m.capabilities.contains(&crate::Capability::Screens),
             screen_calls: 0,
             hud: Default::default(),
@@ -2294,6 +2314,9 @@ impl Mods {
             server_state_budget: (None, 0),
             server_state_score_budget: (None, 0),
             server_state_scores: Vec::new(),
+            server_use_allowed: server && m.capabilities.contains(&crate::Capability::ServerUse),
+            server_use_subscriptions: (false, false, false),
+            server_use_budget: (None, 0),
             server_block_ticks_allowed: m
                 .capabilities
                 .contains(&crate::Capability::ServerBlockTicks),
@@ -2384,6 +2407,14 @@ impl Mods {
         } else {
             hud_host::HudCallbacks::default()
         };
+        let render_stages = if !server
+            && m.capabilities
+                .contains(&crate::Capability::ClientRenderStages)
+        {
+            render_stages_host::RenderStageCallbacks::new(&mut store, &instance)
+        } else {
+            render_stages_host::RenderStageCallbacks::default()
+        };
         let http = if !server && m.capabilities.contains(&crate::Capability::Http) {
             http_host::HttpCallbacks::new(&mut store, &instance)
         } else {
@@ -2412,11 +2443,17 @@ impl Mods {
         store.data_mut().messaging_ext_callback = messaging_ext_callback;
         store.data_mut().messaging_action_callback = messaging_action_callback;
         let (mut hooks, ui) = if server {
-            let mut exports = HorizonServerMod::new(&mut store, &instance).map_err(|e| reason(&e))?;
+            let mut exports =
+                HorizonServerMod::new(&mut store, &instance).map_err(|e| reason(&e))?;
             exports.bind_server_state(
                 &mut store,
                 &instance,
                 m.capabilities.contains(&crate::Capability::ServerState),
+            );
+            exports.bind_server_use(
+                &mut store,
+                &instance,
+                m.capabilities.contains(&crate::Capability::ServerUse),
             );
             let r = exports
                 .horizon_mods_server_events()
@@ -2466,6 +2503,7 @@ impl Mods {
             chat,
             client_chat,
             hud,
+            render_stages,
             http,
             tooltip,
             lifecycle,
@@ -3526,6 +3564,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     messaging_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     messaging_ext_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     state_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    server_use::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     lifecycle_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
@@ -3583,6 +3622,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
         .map_err(|e| e.to_string())?;
     hud_host::client_hud::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
+    render_stages_host::add_to_linker(&mut linker)?;
 
     audio_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
@@ -6640,6 +6680,8 @@ mod entity_tests {
             client_chat_commands: client_chat_host::ChatRate::new(1.0),
             client_hud_allowed: false,
             screens_allowed: false,
+            client_render_stages_allowed: false,
+            render_stages: Default::default(),
             screen_calls: 0,
             hud: Default::default(),
             tooltip_hook: false,
@@ -6699,6 +6741,9 @@ mod entity_tests {
             server_state_budget: (None, 0),
             server_state_score_budget: (None, 0),
             server_state_scores: Vec::new(),
+            server_use_allowed: false,
+            server_use_subscriptions: (false, false, false),
+            server_use_budget: (None, 0),
             server_block_ticks_allowed: false,
             server_block_tick_watches: Vec::new(),
             server_block_tick_subscriptions: (false, false, false),
@@ -6876,7 +6921,12 @@ mod entity_tests {
     fn legacy_and_server_state_server_worlds_instantiate() {
         use wit_parser::{ManglingAndAbi, Resolve};
 
-        for world_name in ["horizon-server-mod", "server-state-mod", "wearables-mod"] {
+        for world_name in [
+            "horizon-server-mod",
+            "server-state-mod",
+            "server-use-mod",
+            "wearables-mod",
+        ] {
             let mut resolve = Resolve::default();
             let package = resolve
                 .push_str(
@@ -6952,7 +7002,12 @@ mod entity_tests {
             widget(6, ScreenWidgetKind::Slot, "Slot", true),
         ];
         while widgets.len() < 70 {
-            widgets.push(widget(widgets.len() as u32, ScreenWidgetKind::Button, "x", true));
+            widgets.push(widget(
+                widgets.len() as u32,
+                ScreenWidgetKind::Button,
+                "x",
+                true,
+            ));
         }
         s.snapshot = Arc::new(Snapshot {
             screen: Some(ScreenSnapshot {
@@ -7046,8 +7101,7 @@ mod entity_tests {
         for (_, interface) in resolve.interfaces.iter_mut() {
             let prefix = interface.name.clone().unwrap_or_default();
             interface.functions.retain(|name, _| {
-                crate::api_level::level_of(&format!("{prefix}.{name}"))
-                    .is_none_or(|l| l < 84)
+                crate::api_level::level_of(&format!("{prefix}.{name}")).is_none_or(|l| l < 84)
             });
         }
         let world = resolve
@@ -7059,8 +7113,7 @@ mod entity_tests {
             matches!(item, WorldItem::Interface { id, .. }
                 if interfaces[*id].name.as_deref() == Some("client-fx"))
         });
-        let mut module =
-            wit_component::dummy_module(&resolve, world, ManglingAndAbi::Standard32);
+        let mut module = wit_component::dummy_module(&resolve, world, ManglingAndAbi::Standard32);
         wit_component::embed_component_metadata(
             &mut module,
             &resolve,

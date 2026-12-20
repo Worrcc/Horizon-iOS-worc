@@ -95,6 +95,10 @@ name = "server_state"
 required-features = ["runtime", "pack"]
 
 [[test]]
+name = "server_use"
+required-features = ["runtime", "pack"]
+
+[[test]]
 name = "gap_services"
 required-features = ["runtime", "pack"]
 
