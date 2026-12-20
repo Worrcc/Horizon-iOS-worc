@@ -48,6 +48,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
 | `living` | [`living-hooks`](#living-hooks) | hear knockback, falls, healing, drowning, shields, totems, equipment, mob effects, criticals, sweeps, arrows, projectiles and target changes, and refuse or rewrite them |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
+| `server-world-events` | [`server-world-events`](#server-world-events) | observe rule changes, veto world and entity actions, and change notes and wake times |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains |
 | `entity-ai` | [`entity-ai`](#entity-ai) | add its own creatures and run their AI goals on the server |
 | `registries-edit` | [`registries-edit`](#registries-edit) | add its own registry ids and change tag membership at runtime |
@@ -118,6 +119,11 @@ API 68: additive server state callbacks.
 - Imports (what the game offers): `server-state`
 - Exports (what the mod provides): `server-state-events`
 
+## World `server-world-events-host`
+
+- Imports (what the game offers): `server-world-events`
+- Exports (what the mod provides): `server-world-hooks`
+
 ## World `server-use-host`
 
 API 68 additive raw server-use callbacks; legacy components remain unchanged.
@@ -166,6 +172,11 @@ API 68 optional state callbacks; legacy server components keep using `horizon-se
 
 - Imports (what the game offers): `server-state`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-state-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `server-world-events-mod`
+
+- Imports (what the game offers): `server-world-events`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-world-hooks`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-use-mod`
 
@@ -3155,6 +3166,52 @@ Access: capability `server-state`.
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `subscribe` | `func(advancements: bool, changes: bool, score-values: bool)` | Selects advancement, team and score-value callbacks for this mod. |
+
+## `server-world-events`
+
+Access: capability `server-world-events`.
+
+API 89 server world events. Disabled until the mod subscribes.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(enabled: bool)` | Enable or disable delivery for this mod. |
+
+## `server-world-hooks`
+
+Access: exported by the mod: the game calls it.
+
+Synchronous server decisions. Positions are xyz, entity ids are runtime ids. Explosion payloads carry center and radius, then the count of affected blocks. Growth carries position and block id, notes carry position, instrument and pitch. Mount carries rider, vehicle and boarding flag. Lightning carries entity and bolt position.
+
+### variant `world-event`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `explosion-detonate` | `tuple<tuple<f64, f64, f64>, f32>` |  |
+| `explosion-affect-blocks` | `tuple<tuple<f64, f64, f64>, f32, u32>` |  |
+| `piston-extend` | `tuple<s32, s32, s32>` |  |
+| `piston-retract` | `tuple<s32, s32, s32>` |  |
+| `crop-growth` | `tuple<tuple<s32, s32, s32>, string>` |  |
+| `bonemeal` | `tuple<tuple<s32, s32, s32>, string>` |  |
+| `note-tune` | `tuple<tuple<s32, s32, s32>, string, s32>` |  |
+| `note-play` | `tuple<tuple<s32, s32, s32>, string, s32>` |  |
+| `sleep-finished` | `tuple<s64, s64>` |  |
+| `game-rule-changed` | `tuple<string, string>` |  |
+| `entity-teleport` | `tuple<u32, tuple<f64, f64, f64>, tuple<f64, f64, f64>>` |  |
+| `entity-mount` | `tuple<u32, u32, bool>` |  |
+| `entity-lightning` | `tuple<u32, tuple<f64, f64, f64>>` |  |
+
+### variant `decision`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `cancel` |  |  |
+| `replace` | `s64` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `on-event` | `func(dimension: string, event: world-event) -> decision` | First valid veto or replacement wins. Rule changes are observations. Replace only the proposed pitch (0..24) or wake time (at least now). A trap discards outputs and lets the next subscriber decide. |
 
 ## `server-use`
 

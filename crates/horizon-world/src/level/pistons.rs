@@ -709,6 +709,9 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             if !extend && a == 0 {
                 return false;
             }
+            if matches!(a, 0..=2) && !self.level.allow_piston_event(pos, a == 0) {
+                return false;
+            }
         }
         if a == 0 {
             if self.piston_move_blocks(pos, direction, true, sticky) != Some(true) {

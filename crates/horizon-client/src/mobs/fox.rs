@@ -436,6 +436,9 @@ fn random_teleport(w: &MobWorld, m: &mut Mob, to: Vec3) -> bool {
     {
         return false;
     }
+    if !w.allow_teleport(m, at) {
+        return false;
+    }
     m.position = at;
     m.previous = at;
     m.velocity = Vec3::ZERO;

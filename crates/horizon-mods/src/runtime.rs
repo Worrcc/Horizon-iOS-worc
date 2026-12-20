@@ -73,6 +73,12 @@ mod server_use_bindings {
 mod living_bindings {
     wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "living-host" });
 }
+mod server_world_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-world-events-host" });
+}
+pub use server_world_bindings::exports::horizon::mods::server_world_hooks::{
+    Decision as WorldDecision, WorldEvent,
+};
 /// Capability `ui`'s world beyond `horizon-mod` (docs/mods.md): a second
 /// world, so mods built before it (no `ui-events` export) still instantiate
 /// as `horizon-mod` and simply hear nothing of their widgets.
@@ -1594,6 +1600,8 @@ struct State {
     server_state_scores: Vec<server_state::ScoreChange>,
     /// API 68: raw server-use subscription, capability gate and call budget.
     server_use_allowed: bool,
+    world_events_enabled: Option<bool>,
+    world_events_budget: (Option<u64>, usize),
     server_use_subscriptions: (bool, bool, bool),
     server_use_budget: (Option<u64>, usize),
     /// API 88: living-entity combat subscriptions, capability gate and budget.
@@ -2338,6 +2346,11 @@ impl Mods {
             server_state_score_budget: (None, 0),
             server_state_scores: Vec::new(),
             server_use_allowed: server && m.capabilities.contains(&crate::Capability::ServerUse),
+            world_events_enabled: (server
+                && m.capabilities
+                    .contains(&crate::Capability::ServerWorldEvents))
+            .then_some(false),
+            world_events_budget: (None, 0),
             server_use_subscriptions: (false, false, false),
             server_use_budget: (None, 0),
             living_allowed: server && m.capabilities.contains(&crate::Capability::Living),
@@ -3613,6 +3626,9 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     state_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     server_use::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     living_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    server_world_bindings::horizon::mods::server_world_events::add_to_linker::<State, HasSelf<State>>(
+        &mut linker, |s| s,
+    ).map_err(|e| e.to_string())?;
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     lifecycle_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
@@ -6790,6 +6806,8 @@ mod entity_tests {
             server_state_score_budget: (None, 0),
             server_state_scores: Vec::new(),
             server_use_allowed: false,
+            world_events_enabled: None,
+            world_events_budget: (None, 0),
             server_use_subscriptions: (false, false, false),
             server_use_budget: (None, 0),
             living_allowed: false,

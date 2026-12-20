@@ -1,0 +1,7 @@
+id = "world_events_fixture"
+name = "World events fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-world-events"]
+experimental = ["players", "server-world-events"]

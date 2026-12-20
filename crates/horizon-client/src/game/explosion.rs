@@ -879,6 +879,16 @@ impl Game<'_> {
         damage_type: &str,
         resists: Option<([i32; 3], f32)>,
     ) -> Result<()> {
+        #[cfg(feature = "mods")]
+        if matches!(
+            self.wasm_world_event(horizon_mods::WorldEvent::ExplosionDetonate((
+                center.into(),
+                radius
+            ))),
+            horizon_mods::WorldDecision::Cancel
+        ) {
+            return Ok(());
+        }
         if self.serving.is_some() || self.options.dedicated.is_some() {
             self.native_explosion_prime(center, radius);
         }
@@ -899,6 +909,19 @@ impl Game<'_> {
         self.native_explosion_detonate(dimension, center, &mut targets);
         let pushed =
             self.explosion_hurt_entities(center, radius, damage_type, interaction, &targets);
+        #[cfg(feature = "mods")]
+        if (interaction != BlockInteraction::Keep || fire)
+            && matches!(
+                self.wasm_world_event(horizon_mods::WorldEvent::ExplosionAffectBlocks((
+                    center.into(),
+                    radius,
+                    targets.len() as u32,
+                ))),
+                horizon_mods::WorldDecision::Cancel
+            )
+        {
+            targets.clear();
+        }
         if interaction != BlockInteraction::Keep {
             // Util.shuffle(list, level.random)
             for i in (2..=targets.len()).rev() {

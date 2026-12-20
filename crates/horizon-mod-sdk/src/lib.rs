@@ -360,6 +360,17 @@ mod wearables_world_metadata {
     });
 }
 
+/// API 89 server world events. Call `subscribe(true)` in server init.
+pub mod server_world_events {
+    wit_bindgen::generate!({
+        path: "wit", world: "server-world-events-host", pub_export_macro: true,
+        export_macro_name: "__export_world_events",
+        default_bindings_module: "horizon_mod_sdk::server_world_events",
+    });
+    pub use exports::horizon::mods::server_world_hooks::{Decision, Guest, WorldEvent};
+    pub use horizon::mods::server_world_events::subscribe;
+}
+
 /// API 68 server block-tick imports and callbacks, isolated from legacy server worlds.
 pub mod server_block_ticks_api {
     wit_bindgen::generate!({
@@ -1477,6 +1488,15 @@ pub mod server {
     /// The server's calls into a mod. Only the hooks [`Registration`] asks
     /// for are called; the others may stay as their defaults.
     pub trait ServerMod: Sized + 'static {
+        /// API 89. Requires the experimental server-world-events capability and subscription.
+        fn world_event(
+            &mut self,
+            _dimension: &str,
+            _event: crate::server_world_events::WorldEvent,
+        ) -> crate::server_world_events::Decision {
+            crate::server_world_events::Decision::Allow
+        }
+
         /// Once, after loading: the mod's state and the hooks it wants. An
         /// error keeps the mod off and is logged.
         fn init() -> Result<(Self, Registration), String>;
@@ -2791,7 +2811,11 @@ macro_rules! __impl_server_mod_guest {
 /// `server-events` interface, as [`export_mod!`] does for a client mod.
 #[macro_export]
 macro_rules! export_server_mod {
-    ($t:ty) => {
+    (@events world_events, $export:ident) => {
+        #[cfg(target_arch = "wasm32")]
+        $crate::server_world_events::__export_world_events!($export);
+    };
+    ($t:ty $(, $events:ident)?) => {
         const _: () = {
             use ::std::cell::RefCell;
             use $crate::server::{Args, ArgumentValue, BlockPos, Player, Registration, ServerMod};
@@ -2833,6 +2857,17 @@ macro_rules! export_server_mod {
                     with(|m| m.block_tick_ticked(&dimension, x, y, z, &state, late))
                 }
             }
+            impl $crate::server_world_events::Guest for Export {
+                fn on_event(
+                    dimension: String,
+                    event: $crate::server_world_events::WorldEvent,
+                ) -> $crate::server_world_events::Decision {
+                    let mut result = $crate::server_world_events::Decision::Allow;
+                    with(|m| result = m.world_event(&dimension, event));
+                    result
+                }
+            }
+            $($crate::export_server_mod!(@events $events, Export);)?
             #[cfg(target_arch = "wasm32")]
             $crate::server::__export_horizon_server_mod!(Export);
             #[cfg(target_arch = "wasm32")]

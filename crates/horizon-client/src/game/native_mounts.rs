@@ -86,6 +86,15 @@ impl Game<'_> {
             mounting,
             &mut canceled,
         );
+        #[cfg(feature = "mods")]
+        if !canceled {
+            canceled = matches!(
+                self.wasm_world_event(horizon_mods::WorldEvent::EntityMount((
+                    entity, vehicle, mounting
+                ))),
+                horizon_mods::WorldDecision::Cancel
+            );
+        }
         !canceled
     }
 

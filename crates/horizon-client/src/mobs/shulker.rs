@@ -304,6 +304,14 @@ fn teleport(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) -> bool {
         ) {
             continue;
         }
+        let to = Vec3::new(
+            f64::from(t[0]) + 0.5,
+            f64::from(t[1]),
+            f64::from(t[2]) + 0.5,
+        );
+        if !w.allow_teleport(m, to) {
+            return false;
+        }
         m.extra.variant3 = face;
         events.push(MobEvent::Sound(
             "entity.shulker.teleport",
@@ -311,11 +319,7 @@ fn teleport(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) -> bool {
             1.0,
             1.0,
         ));
-        m.position = Vec3::new(
-            f64::from(t[0]) + 0.5,
-            f64::from(t[1]),
-            f64::from(t[2]) + 0.5,
-        );
+        m.position = to;
         m.previous = m.position;
         // Level.levelEvent(2016, oldPos, packedDiff): the teleport's
         // particles at both ends, seen by the players around.

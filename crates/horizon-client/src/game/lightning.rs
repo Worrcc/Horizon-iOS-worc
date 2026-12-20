@@ -563,6 +563,9 @@ impl Game<'_> {
                 continue;
             }
             left -= 1;
+            if !self.wasm_lightning_allowed(self.mobs[i].id, at) {
+                continue;
+            }
             struck.push(self.mob_entity(&self.mobs[i]));
             // LivingConversionEvent.Pre: a canceled conversion leaves the
             // mob to the lightning's fire and damage, as `super.thunderHit`.
@@ -664,7 +667,8 @@ impl Game<'_> {
             if strike.intersects(Aabb::new(
                 Vec3::new(lo[0], lo[1], lo[2]),
                 Vec3::new(hi[0], hi[1], hi[2]),
-            )) {
+            )) && self.wasm_lightning_allowed(self.cushions[i].id, at)
+            {
                 let before = self.dropped.len();
                 self.break_cushion(i, false);
                 b.spared.extend(self.dropped[before..].iter().map(|e| e.id));
@@ -686,6 +690,10 @@ impl Game<'_> {
                 continue;
             }
             left -= 1;
+            let id = with_entity!(self, h, e => e.id());
+            if !self.wasm_lightning_allowed(id, at) {
+                continue;
+            }
             match h {
                 EntityHandle::Boat(i) => {
                     self.hurt_boat(i, 5.0, false);
@@ -702,6 +710,7 @@ impl Game<'_> {
         let strike_players = move |g: &mut Self| {
             if let Some(p) = g.player.as_ref().map(|p| p.position)
                 && meets([p.x, p.y, p.z], 0.3, 1.8)
+                && g.wasm_lightning_allowed(g.native_acting_entity(), at)
             {
                 if let Some(p) = g.player.as_mut() {
                     p.fire_ticks += 1;
@@ -727,6 +736,9 @@ impl Game<'_> {
                 continue;
             }
             left -= 1;
+            if !self.wasm_lightning_allowed(self.dropped[i].id, at) {
+                continue;
+            }
             let e = &self.dropped[i];
             b.hit_items.push(e.id);
             if !(e.stack.item.contains("netherite") || (e.age < 20 && b.spared.contains(&e.id))) {

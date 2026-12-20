@@ -2859,7 +2859,9 @@ impl Game<'_> {
             }
             S::SetGameRule(p) if host.hub.guests[gi].permission >= 2 => {
                 for entry in p.entries {
+                    let before = self.ui.rules.get(&entry.name);
                     if self.ui.rules.set_string(&entry.name, &entry.value) {
+                        self.wasm_rule_changed(&entry.name, before);
                         let guest = &host.hub.guests[gi];
                         self.native_world_game_rule_change(
                             guest.uuid,

@@ -288,6 +288,9 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         // answers for keeps its own, and vanilla's is what the port runs.
         match self.level.is_valid_bonemeal_target(pos, state) {
             Some(true) => {
+                if !self.level.allow_bonemeal(pos, state) {
+                    return false;
+                }
                 if self.level.is_bonemeal_success(pos, state) {
                     self.level.perform_bonemeal(self.ticks, pos, state);
                 }
@@ -300,7 +303,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         let Some(kind) = self.b.bonemeal_kind(state) else {
             return false;
         };
-        if !self.bonemeal_valid(kind, pos, state) {
+        if !self.bonemeal_valid(kind, pos, state) || !self.level.allow_bonemeal(pos, state) {
             return false;
         }
         if self.bonemeal_success(kind, pos, state) {
@@ -541,7 +544,9 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                 let increase = self.crop_bonemeal_increase(state);
                 let age = max.min(b.table.int(state, p.age) + increase);
                 let next = self.crop_state_for_age(state, age);
-                self.set_block(pos, next, 2);
+                if next == state || self.level.allow_crop_growth(pos, state) {
+                    self.set_block(pos, next, 2);
+                }
             }
             Kind::Stem => {
                 let increase = next_int_between(self.random(), 2, 5);
@@ -1118,6 +1123,9 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         let b = self.b;
         let start = self.state(pos);
         if !(b.is_block(start, b.named.water) && b.fluid(start).amount() == 8) {
+            return false;
+        }
+        if !self.level.allow_bonemeal(pos, start) {
             return false;
         }
         let seagrass = b.default_of(b.named.seagrass);

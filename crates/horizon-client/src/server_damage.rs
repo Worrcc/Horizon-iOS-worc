@@ -18,6 +18,17 @@ impl Drop for TickScope {
 pub fn available() -> bool {
     TICK.get() && CURRENT.with(|slot| slot.try_borrow().is_ok_and(|current| current.is_none()))
 }
+/// Mob AI borrows the game immutably while the tick owns the mod runtime here.
+pub fn world_event(tick: u64, event: horizon_mods::WorldEvent) -> horizon_mods::WorldDecision {
+    CURRENT.with(|slot| {
+        if let Ok(mut current) = slot.try_borrow_mut()
+            && let Some((mods, dimension, _)) = current.as_mut()
+        {
+            return mods.world_event(tick, dimension, event);
+        }
+        horizon_mods::WorldDecision::Allow
+    })
+}
 pub struct Scope(bool);
 pub fn enter(mods: Mods, dimension: String, player: Option<(i32, ServerPlayer)>) -> Scope {
     CURRENT.with(|slot| *slot.borrow_mut() = Some((mods, dimension, player)));

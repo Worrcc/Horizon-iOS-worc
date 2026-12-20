@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 88,
+ "reviewed_api_level": 89,
  "rows": [
   {
    "id": "client-lifecycle",
@@ -1759,6 +1759,54 @@
      "crates/horizon-mods/tests/fixture_client.rs::client_fx_requires_the_capability_in_the_manifest",
      "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
      "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx"
+    ]
+   }
+  },
+  {
+   "id": "server-world-events",
+   "group": "server",
+   "family": "World events: explosions, pistons, growth, bonemeal, note blocks, sleep, game rules, teleport/mount/lightning",
+   "java": [
+    "NeoForge ExplosionEvent",
+    "NeoForge PistonEvent",
+    "NeoForge CropGrowEvent",
+    "NeoForge BonemealEvent",
+    "NeoForge NoteBlockEvent",
+    "NeoForge SleepFinishedTimeEvent",
+    "NeoForge GameRuleChangedEvent",
+    "NeoForge EntityTeleportEvent",
+    "NeoForge EntityMountEvent",
+    "NeoForge EntityStruckByLightningEvent"
+   ],
+   "symbols": [
+    "server-world-events.subscribe",
+    "server-world-hooks.on-event"
+   ],
+   "side": "server",
+   "phase": "before action and after rule changes",
+   "powers": [
+    "observe",
+    "cancel",
+    "modify"
+   ],
+   "gates": [
+    "server-world-events"
+   ],
+   "api_floor": 89,
+   "status": "supported",
+   "limitations": "Experimental server subscription. A mod receives at most 256 events per tick. Explosion block vetoes spare the whole target set. Crop growth covers crop age updates. Only note tuning and sleep time accept replacements. Game rule changes are observations. Teleports cover commands, player pearls, chorus fruit, End gateways and mob AI. Dimension travel remains separate.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-89-server-world-events",
+   "fixture": "fixtures/ports/server-world-events",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_world_events.rs::world_events_deliver_payloads_and_apply_only_valid_decisions",
+     "crates/horizon-mods/tests/server_world_events.rs::world_event_budget_recovers_next_tick",
+     "crates/horizon-mods/tests/server_world_events.rs::world_event_trap_discards_broadcast_and_stops_guest",
+     "crates/horizon-mods/tests/server_world_events.rs::world_event_import_requires_capability",
+     "crates/horizon-mods/tests/server_world_events.rs::old_server_without_world_hooks_still_runs",
+     "crates/horizon-world/src/level/tests.rs::world_event_vetoes_preserve_crops_notes_and_piston_bases"
     ]
    }
   }

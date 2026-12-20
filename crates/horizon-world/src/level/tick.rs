@@ -857,7 +857,9 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         let max = self.crop_max_age(state);
         if age < max {
             let speed = self.crop_growth_speed(b.block(state), pos);
-            if self.rand_int((25.0 / speed) as i32 + 1) == 0 {
+            if self.rand_int((25.0 / speed) as i32 + 1) == 0
+                && self.level.allow_crop_growth(pos, state)
+            {
                 let next = self.crop_state_for_age(state, age + 1);
                 self.set_block(pos, next, 2);
             }

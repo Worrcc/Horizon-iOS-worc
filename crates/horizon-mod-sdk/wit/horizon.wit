@@ -3000,6 +3000,39 @@ interface server-state {
     subscribe: func(advancements: bool, changes: bool, score-values: bool);
 }
 
+/// API 89 server world events. Disabled until the mod subscribes.
+interface server-world-events {
+    /// Enable or disable delivery for this mod.
+    subscribe: func(enabled: bool);
+}
+
+/// Synchronous server decisions. Positions are xyz, entity ids are runtime ids.
+/// Explosion payloads carry center and radius, then the count of affected blocks.
+/// Growth carries position and block id, notes carry position, instrument and pitch.
+/// Mount carries rider, vehicle and boarding flag. Lightning carries entity and bolt position.
+interface server-world-hooks {
+    variant world-event {
+        explosion-detonate(tuple<tuple<f64, f64, f64>, f32>),
+        explosion-affect-blocks(tuple<tuple<f64, f64, f64>, f32, u32>),
+        piston-extend(tuple<s32, s32, s32>),
+        piston-retract(tuple<s32, s32, s32>),
+        crop-growth(tuple<tuple<s32, s32, s32>, string>),
+        bonemeal(tuple<tuple<s32, s32, s32>, string>),
+        note-tune(tuple<tuple<s32, s32, s32>, string, s32>),
+        note-play(tuple<tuple<s32, s32, s32>, string, s32>),
+        sleep-finished(tuple<s64, s64>),
+        game-rule-changed(tuple<string, string>),
+        entity-teleport(tuple<u32, tuple<f64, f64, f64>, tuple<f64, f64, f64>>),
+        entity-mount(tuple<u32, u32, bool>),
+        entity-lightning(tuple<u32, tuple<f64, f64, f64>>),
+    }
+    variant decision { allow, cancel, replace(s64) }
+    /// First valid veto or replacement wins. Rule changes are observations.
+    /// Replace only the proposed pitch (0..24) or wake time (at least now).
+    /// A trap discards outputs and lets the next subscriber decide.
+    on-event: func(dimension: string, event: world-event) -> decision;
+}
+
 /// API 68 raw server actions; cancellation stops only the current action.
 interface server-use {
     record use-context { hand: u8, sneaking: bool, hit: option<tuple<f64, f64, f64>>, face: s32 }
@@ -4124,6 +4157,11 @@ world server-state-host {
     export server-state-events;
 }
 
+world server-world-events-host {
+    import server-world-events;
+    export server-world-hooks;
+}
+
 /// API 68 additive raw server-use callbacks; legacy components remain unchanged.
 world server-use-host {
     import server-use;
@@ -4617,6 +4655,12 @@ world server-state-mod {
     include horizon-server-mod;
     import server-state;
     export server-state-events;
+}
+
+world server-world-events-mod {
+    include horizon-server-mod;
+    import server-world-events;
+    export server-world-hooks;
 }
 
 /// API 68 opt-in server action hooks, separate from the legacy server world.
