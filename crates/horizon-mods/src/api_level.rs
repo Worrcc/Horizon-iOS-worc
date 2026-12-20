@@ -7,7 +7,7 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 91;
+pub const LEVEL: u32 = 94;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
@@ -379,7 +379,17 @@ pub const FUNCTIONS: [(&str, u32); 362] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 96] = [
+pub const EVENT_EXPORTS: [(&str, u32); 106] = [
+    ("client-render-pipeline.frame-graph-setup", 94),
+    ("client-render-pipeline.viewport", 94),
+    ("client-render-pipeline.debug-renderer", 94),
+    ("client-render-pipeline.picture-in-picture", 94),
+    ("client-render-pipeline.custom-geometry-submit", 94),
+    ("client-render-pipeline.main-render-target", 94),
+    ("client-render-pipeline.section-geometry", 94),
+    ("client-render-pipeline.client-reload-listener", 94),
+    ("client-render-pipeline.client-command", 94),
+    ("client-render-pipeline.hand-render", 94),
     ("client-render-events.living-pre", 91),
     ("client-render-events.living-post", 91),
     ("client-render-events.player-pre", 91),
@@ -574,7 +584,11 @@ pub fn imports(wasm: &[u8]) -> Result<Vec<String>, String> {
     let types = types.as_ref();
     let mut out = Vec::new();
     // These optional exports have no host imports to signal their API level.
-    for interface in ["server-player-items", "client-render-events"] {
+    for interface in [
+        "server-player-items",
+        "client-render-events",
+        "client-render-pipeline",
+    ] {
         let name = format!("horizon:mods/{interface}@0.1.0");
         let Some(item) = types.component_item_for_export(&name) else {
             continue;
@@ -695,7 +709,7 @@ mod tests {
             needed(["game.world-id", "input.focused"]),
             (77, Some("input.focused"))
         );
-        assert_eq!(LEVEL, 91);
+        assert_eq!(LEVEL, 94);
         assert_eq!(too_new(76, None), None);
         assert_eq!(too_new(77, None), None);
         assert_eq!(too_new(78, None), None);
@@ -730,7 +744,7 @@ mod tests {
         ] {
             assert_eq!(needed(["game.world-id", name]), (79, Some(name)));
         }
-        assert_eq!(LEVEL, 91);
+        assert_eq!(LEVEL, 94);
         assert_eq!(too_new(79, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
         assert_eq!(level_of("registries-read.tag-contains"), Some(47));
@@ -747,7 +761,7 @@ mod tests {
         ] {
             assert_eq!(needed(["game.world-id", name]), (80, Some(name)));
         }
-        assert_eq!(LEVEL, 91);
+        assert_eq!(LEVEL, 94);
         assert_eq!(too_new(80, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -771,7 +785,7 @@ mod tests {
             (67, Some("messaging.define-packet"))
         );
         assert_eq!(needed(["channel.send"]), (28, Some("channel.send")));
-        assert_eq!(LEVEL, 91);
+        assert_eq!(LEVEL, 94);
         assert_eq!(too_new(81, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -785,7 +799,7 @@ mod tests {
         assert_eq!(needed(["http.fetch"]), (67, Some("http.fetch")));
         assert_eq!(needed(["http.get"]), (57, Some("http.get")));
         assert_eq!(level_of("http.send"), Some(82));
-        assert_eq!(LEVEL, 91);
+        assert_eq!(LEVEL, 94);
     }
 
     #[test]
@@ -802,7 +816,7 @@ mod tests {
             (76, Some("client-fx.spawn-particle"))
         );
         assert_eq!(level_of("client-fx.spawn-particle"), Some(76));
-        assert_eq!(LEVEL, 91);
+        assert_eq!(LEVEL, 94);
         assert_eq!(too_new(84, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -818,7 +832,7 @@ mod tests {
             (43, Some("worldgen.register-feature"))
         );
         assert_eq!(level_of("worldgen.site-for-chunk"), Some(43));
-        assert_eq!(LEVEL, 91);
+        assert_eq!(LEVEL, 94);
         assert_eq!(too_new(86, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -966,7 +980,31 @@ mod tests {
         }
         assert_eq!(level_of("screens.current"), Some(83));
         assert_eq!(level_of("http.send"), Some(82));
-        assert_eq!(LEVEL, 91);
+        assert_eq!(LEVEL, 94);
+    }
+
+    #[test]
+    fn api94_client_render_pipeline_has_an_additive_level() {
+        for name in [
+            "client-render-pipeline.frame-graph-setup",
+            "client-render-pipeline.viewport",
+            "client-render-pipeline.debug-renderer",
+            "client-render-pipeline.picture-in-picture",
+            "client-render-pipeline.custom-geometry-submit",
+            "client-render-pipeline.main-render-target",
+            "client-render-pipeline.section-geometry",
+            "client-render-pipeline.client-reload-listener",
+            "client-render-pipeline.client-command",
+            "client-render-pipeline.hand-render",
+        ] {
+            assert_eq!(level_of(name), Some(94), "{name}");
+            assert_eq!(needed(["game.world-id", name]), (94, Some(name)), "{name}");
+        }
+        assert_eq!(needed(["client-render-events.living-pre"]), (91, Some("client-render-events.living-pre")));
+        assert_eq!(level_of("client-render-stages.subscribe"), Some(85));
+        assert_eq!(LEVEL, 94);
+        assert_eq!(too_new(94, None), None);
+        assert!(too_new(LEVEL + 1, None).is_some());
     }
 
     #[test]

@@ -1,6 +1,10 @@
-# Hook gap audit (loader events vs the 39 catalog rows)
+# Hook gap audit (loader events vs the 40 catalog rows)
 
-The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes in `event/`, `client/event/`, `network/`, `common/`) and Fabric API 0.161.0+26.2 (44 modules, 81 event/callback types). It listed class names without running the jars. The classifications follow `horizon.wit` and `hook-catalog.json` at API level 91. **Covered** means a catalog row backs the event, **approx** indicates a coarser hook and **gap** means no Horizon hook.
+The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes in `event/`, `client/event/`, `network/`, `common/`) and Fabric API 0.161.0+26.2 (44 modules, 81 event/callback types). It listed class names without running the jars. The classifications follow `horizon.wit` and `hook-catalog.json` at API level 91 (updated through 94). **Covered** means a catalog row backs the event, **approx** indicates a coarser hook and **gap** means no Horizon hook.
+
+## API level 94 update
+
+[`client-render-pipeline`](../mods.md#api-level-94-client-render-pipeline-callbacks) adds host callbacks for FrameGraphSetup, ViewportEvent, RenderArm, RegisterClientCommands, RegisterDebugRenderers and AddClientReloadListeners, plus picture-in-picture previews, geometry submission, main render targets and section geometry. Debug renderers, client commands, reload listeners and hand/arm rendering are wired to the game; the remaining callbacks have no engine call site yet and the catalog row stays partial with that residual.
 
 ## API level 89 update
 
@@ -22,7 +26,7 @@ EntityTickEvent (machine/block-entity ticks only), BlockDropsEvent (entity-loot/
 - World/blocks: BlockGrowFeature, CreateFluidSource, AlterGround, ChunkWatch, ChunkTicketLevelUpdated, VanillaGameEvent, ModifyCustomSpawners, VillageSiege, MobDespawn.
 - Player/items: EnchantmentLevel events, PotionBrew, PlayerSpawnPhantoms, ItemAttributeModifier, StatAward, PlayerDestroyItem, PermissionsChanged.
 - Registration: RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders, creative-tab contents, data-generation APIs (Fabric/Neo datagen is build-time, out of scope).
-- Client rendering: RenderArm, RegisterColorHandlers, RegisterItemModels/BlockModels/SpecialModelRenderer/Fluid models, RegisterRenderPipelines, RegisterTextureAtlases/SpriteSources, FrameGraphSetup, ViewportEvent, SoundEngineLoad, RegisterClientCommands, RegisterDebugRenderers, AddClientReloadListeners.
+- Client rendering: RegisterColorHandlers, RegisterItemModels/BlockModels/SpecialModelRenderer/Fluid models, RegisterRenderPipelines, RegisterTextureAtlases/SpriteSources, SoundEngineLoad. RenderArm, FrameGraphSetup, ViewportEvent, RegisterClientCommands, RegisterDebugRenderers and AddClientReloadListeners are partly covered by `client-render-pipeline` (API 94, partial: missing engine call sites for frame graph setup, viewport and geometry/target hooks).
 
 ## Original estimates at API level 87
 Neo 240 listed classes: roughly 60 covered, 10 approx, 125 gap, rest base/abstract classes or build-time. These are estimates from a hand classification, not a generated diff.

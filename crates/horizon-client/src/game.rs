@@ -14996,6 +14996,14 @@ impl Game<'_> {
                 continue;
             }
             #[cfg(feature = "mods")]
+            if self.mods.mods.pipeline_hand_render(
+                hand == Hand::Off,
+                item.as_ref().map_or("", |s| &s.item),
+                item.is_none(),
+            ) {
+                continue;
+            }
+            #[cfg(feature = "mods")]
             if self
                 .mods
                 .mods

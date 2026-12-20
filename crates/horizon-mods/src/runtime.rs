@@ -24,6 +24,7 @@ mod http_host;
 mod hud_host;
 mod lifecycle_host;
 mod registry_edit_host;
+mod client_render_pipeline_host;
 mod render_events_host;
 mod render_stages_host;
 mod tooltip_host;
@@ -1264,6 +1265,8 @@ struct Running {
     /// API 85: the mod's `client-render-stages-events.frame` export.
     render_stages: render_stages_host::RenderStageCallbacks,
     render_events: Option<render_events_host::RenderEventsHost>,
+    /// API 94: the mod's optional `client-render-pipeline` callbacks.
+    render_pipeline: Option<client_render_pipeline_host::RenderPipelineHost>,
     /// API 57: the mod's `http-events.response` export.
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
@@ -2467,6 +2470,14 @@ impl Mods {
         } else {
             render_stages_host::RenderStageCallbacks::default()
         };
+        let render_pipeline = if !server
+            && m.capabilities
+                .contains(&crate::Capability::ClientRenderPipeline)
+        {
+            client_render_pipeline_host::RenderPipelineHost::new(&mut store, &instance).ok()
+        } else {
+            None
+        };
         let http = if !server && m.capabilities.contains(&crate::Capability::Http) {
             http_host::HttpCallbacks::new(&mut store, &instance)
         } else {
@@ -2563,6 +2574,7 @@ impl Mods {
             hud,
             render_stages,
             render_events,
+            render_pipeline,
             http,
             tooltip,
             lifecycle,

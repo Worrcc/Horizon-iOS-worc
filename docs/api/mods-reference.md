@@ -57,6 +57,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `screens` | [`screens`](#screens) | see the buttons and widgets of your open game screen, press them or close it |
 | `client-render-stages` | [`client-render-stages`](#client-render-stages) | draw in your game's world and camera render passes at engine stages |
 | `client-render-events` | [`client-render-events`](#client-render-events) | change movement, camera and music, hide models and name tags, and block screenshots, toasts and sounds |
+| `client-render-pipeline` | [`client-render-pipeline`](#client-render-pipeline) | hear render-pipeline setup, viewport, debug, preview, geometry, reload, command and hand render events |
 
 ## World `hud-host`
 
@@ -78,6 +79,13 @@ Optional client presentation exports, separate from the original client world.
 
 - Imports (what the game offers): none
 - Exports (what the mod provides): `client-render-events`
+
+## World `render-pipeline-host`
+
+Optional client render-pipeline callbacks, separate from the original client world.
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `client-render-pipeline`
 
 ## World `http-host`
 
@@ -1008,6 +1016,25 @@ API level 91, experimental. Optional client callbacks for mods declaring `client
 | `toast` | `func(kind: string, id: string) -> bool` | Before a new toast enters the queue. |
 | `sound-play` | `func(event: string, volume: f32, pitch: f32) -> bool` | Veto a resolved sound before mixer start, with its volume and pitch. While subscribed, starts wait for the next sound tick or frame. |
 | `music-select` | `func(event: string) -> option<string>` | Select situational music. None keeps the current choice, an empty string silences it and a loaded namespaced sound event ID replaces it. |
+
+## `client-render-pipeline`
+
+Access: exported by the mod: the game calls it.
+
+API level 94, experimental. Optional client callbacks for mods declaring `client-render-pipeline` in both `capabilities` and `experimental`. Implement `client_render_pipeline::Guest` and use `client_render_pipeline::export!(MyHooks)` alongside `export_mod!`. Callbacks receive copied values: no raw engine pointers, filesystem paths or GPU handles cross. A callback returning true vetoes that item; a trap or overrun discards the failing call's outputs and stops only that mod. Modifiers compose in load order. Several callbacks are wired to the game's renderer only where an engine call site exists; the rest stay host-reserved until wired (see the hook catalog residual).
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `frame-graph-setup` | `func(width: u32, height: u32) -> bool` | Before the frame graph is built for a frame, with the main target's width and height in pixels. True skips the default frame graph pass. |
+| `viewport` | `func(x: f32, y: f32, w: f32, h: f32) -> tuple<f32, f32, f32, f32>` | Replace the frame's viewport in pixels. Each value must be finite, x/y in [-1000000, 1000000] and w/h in [1, 1000000]; invalid replacements leave the viewport unchanged. |
+| `debug-renderer` | `func(name: string) -> bool` | Before a named debug renderer draws (for example `water-levels` or `collision-boxes`). True hides that renderer for the frame. |
+| `picture-in-picture` | `func(kind: string, width: f32, height: f32) -> bool` | Before a picture-in-picture preview of `kind` draws at width by height GUI pixels. True hides that preview. |
+| `custom-geometry-submit` | `func(stage: string, vertices: u32) -> u32` | Before `vertices` vertices of custom geometry are submitted to `stage`. Returns how many to keep: 0 cancels, past the input clamps. |
+| `main-render-target` | `func(target: string, width: u32, height: u32) -> bool` | Before the named main render target draws at width by height pixels. True cancels that target's draw for the frame. |
+| `section-geometry` | `func(x: s32, y: s32, z: s32, vertices: u32) -> u32` | Before a chunk section at x, y, z submits `vertices` vertices. Returns how many to keep: 0 culls the section, past the input clamps. |
+| `client-reload-listener` | `func(version: u64, kind: string)` | After a client resource reload completes, with its monotonic version and the kind of resource (`client-resources`, `data`, `language`). |
+| `client-command` | `func(name: string, args: string) -> bool` | Before a client command `name` with `args` runs. True cancels it. |
+| `hand-render` | `func(offhand: bool, item: string, arm: bool) -> bool` | Before a first-person hand, arm or held item draws. `offhand` names the off hand, `item` is empty for a bare arm and `arm` is true when only the arm draws. True hides it. |
 
 ## `hud`
 

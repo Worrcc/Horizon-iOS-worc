@@ -1,0 +1,6 @@
+id = "client_render_pipeline94"
+name = "Client render pipeline 94"
+version = "0.1.0"
+api = "0.1"
+capabilities = ["chat", "client-render-pipeline"]
+experimental = ["client-render-pipeline"]

@@ -98,13 +98,32 @@ impl Game<'_> {
         }
     }
 
+    /// Whether a debug renderer is on and no mod hid it through
+    /// `client-render-pipeline.debug-renderer` for this frame.
+    fn debug_renderer_enabled(&mut self, entry: &str, kind: &str) -> bool {
+        if !self.debug_entry(entry) {
+            return false;
+        }
+        #[cfg(feature = "mods")]
+        {
+            !self.mods.mods.pipeline_debug_renderer(kind)
+        }
+        #[cfg(not(feature = "mods"))]
+        {
+            let _ = kind;
+            true
+        }
+    }
+
     /// The fill and text renderers' geometry for this frame.
     pub(super) fn debug_renderer_geometry(&mut self, camera: glam::DVec3, out: &mut Vec<Vertex>) {
-        let water = self.debug_entry("visualize_water_levels");
-        let heightmap = self.debug_entry("visualize_heightmap");
-        let block_light = self.debug_entry("visualize_block_light_levels");
-        let sky_light = self.debug_entry("visualize_sky_light_levels");
-        let solid = self.debug_entry("visualize_solid_faces");
+        let water = self.debug_renderer_enabled("visualize_water_levels", "water-levels");
+        let heightmap = self.debug_renderer_enabled("visualize_heightmap", "heightmap");
+        let block_light =
+            self.debug_renderer_enabled("visualize_block_light_levels", "block-light-levels");
+        let sky_light =
+            self.debug_renderer_enabled("visualize_sky_light_levels", "sky-light-levels");
+        let solid = self.debug_renderer_enabled("visualize_solid_faces", "solid-faces");
         let Some(p) = &self.player else {
             return;
         };

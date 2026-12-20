@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 91,
+ "reviewed_api_level": 94,
  "rows": [
   {
    "id": "server-player-items",
@@ -1910,6 +1910,54 @@
      "crates/horizon-mods/tests/server_world_events.rs::world_event_import_requires_capability",
      "crates/horizon-mods/tests/server_world_events.rs::old_server_without_world_hooks_still_runs",
      "crates/horizon-world/src/level/tests.rs::world_event_vetoes_preserve_crops_notes_and_piston_bases"
+    ]
+   }
+  },
+  {
+   "id": "client-render-pipeline",
+   "group": "client",
+   "family": "Client render pipeline setup, viewport, debug and picture-in-picture renderers, geometry, reload listeners, client commands and hand/arm item render hooks",
+   "java": [
+    "NeoForge FrameGraphSetup, ViewportEvent, RenderArm, RegisterClientCommands, RegisterDebugRenderers and AddClientReloadListeners",
+    "Fabric client reload listeners, debug renderers, client commands and hand/arm render callbacks"
+   ],
+   "symbols": [
+    "client-render-pipeline.frame-graph-setup",
+    "client-render-pipeline.viewport",
+    "client-render-pipeline.debug-renderer",
+    "client-render-pipeline.picture-in-picture",
+    "client-render-pipeline.custom-geometry-submit",
+    "client-render-pipeline.main-render-target",
+    "client-render-pipeline.section-geometry",
+    "client-render-pipeline.client-reload-listener",
+    "client-render-pipeline.client-command",
+    "client-render-pipeline.hand-render"
+   ],
+   "side": "client",
+   "phase": "setup / pre / modify / observe",
+   "powers": [
+    "observe",
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "client-render-pipeline"
+   ],
+   "api_floor": 94,
+   "status": "partial",
+   "limitations": "Optional client callbacks with copied values only: no raw engine pointers, filesystem paths or GPU handles cross. Viewport replacements must be finite with sizes 1..1000000; geometry counts only clamp down (0 cancels and ends dispatch). Vetoes end dispatch at the first mod that returns true. A trap discards the failing call's outputs and stops only that mod. Wired callbacks: debug-renderer (debug geometry), client-command (before client mod commands), client-reload-listener (after a completed client resource reload) and hand-render (first-person hand/arm/item pass).",
+   "residual": "Missing engine call sites keep this row partial: frame-graph-setup, viewport, picture-in-picture, custom-geometry-submit, main-render-target and section-geometry. horizon-client-render has no callback bridge to the wgpu renderer/mesher for those hooks yet; their host callbacks are implemented and behaviourally tested but stay host-reserved until wired.",
+   "contract": "docs/api/mods-reference.md#client-render-pipeline",
+   "fixture": "fixtures/ports/client-render-pipeline",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/client_render_pipeline94.rs::pipeline_callbacks_observe_and_modify_in_load_order",
+     "crates/horizon-mods/tests/client_render_pipeline94.rs::pipeline_vetoes_target_reload_command_and_hand_hooks",
+     "crates/horizon-mods/tests/client_render_pipeline94.rs::trap_discards_outputs_and_keeps_the_original_decision",
+     "crates/horizon-mods/tests/client_render_pipeline94.rs::denied_and_legacy_guests_load_without_callbacks",
+     "crates/horizon-mods/src/api_level.rs::api94_client_render_pipeline_has_an_additive_level",
+     "crates/horizon-mods/src/manifest.rs::client_render_pipeline_is_an_experimental_client_capability"
     ]
    }
   }

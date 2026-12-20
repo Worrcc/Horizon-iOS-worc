@@ -135,6 +135,11 @@
 //! Level 83 adds [`screens`] (experimental capability `screens`, client mods): a shared,
 //! bounded model of the open vanilla screen and calls to press its clickable widgets or
 //! close it, without exposing engine pointers or arbitrary input.
+//! Level 94 adds [`client_render_pipeline`] (experimental capability
+//! `client-render-pipeline`): optional client callbacks for frame graph setup, viewport,
+//! debug renderers, picture-in-picture previews, custom geometry submission, main render
+//! targets, section geometry, client reload listeners, client commands and hand/arm item
+//! rendering. Mods that omit the export keep their API floor.
 
 //!
 //! Level 36 adds [`server::world::top_block`]: the highest non-air block at or below a Y in a loaded
@@ -1285,6 +1290,22 @@ pub mod client_render_events {
     });
     pub use export_render_events as export;
     pub use exports::horizon::mods::client_render_events::Guest;
+}
+
+/// API 94. Implement [`Guest`] and call
+/// `client_render_pipeline::export!(MyHooks)` alongside [`export_mod!`].
+/// Requires capability and experimental opt-in `client-render-pipeline`. Mods
+/// that omit this export keep their API floor.
+pub mod client_render_pipeline {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "render-pipeline-host",
+        pub_export_macro: true,
+        export_macro_name: "export_render_pipeline",
+        default_bindings_module: "horizon_mod_sdk::client_render_pipeline",
+    });
+    pub use export_render_pipeline as export;
+    pub use exports::horizon::mods::client_render_pipeline::Guest;
 }
 
 /// Capability `client-render-stages` (API level 85, experimental): callbacks at
