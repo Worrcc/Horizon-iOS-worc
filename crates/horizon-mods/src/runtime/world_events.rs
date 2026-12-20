@@ -287,36 +287,6 @@ impl Mods {
     }
 }
 
-#[cfg(test)]
-mod entity_family_tests {
-    use super::*;
-
-    #[test]
-    fn entity_families_require_their_own_opt_in_and_report_leave() {
-        let mut config = WorldEventConfig::default();
-        assert!(!Mods::entity_family_enabled(&config, "minecraft:tnt", true));
-        config.tnt = true;
-        assert!(Mods::entity_family_enabled(&config, "minecraft:tnt", true));
-        assert!(Mods::entity_family_enabled(&config, "minecraft:tnt", false));
-        assert!(!Mods::entity_family_enabled(
-            &config,
-            "minecraft:zombie",
-            true
-        ));
-        config.projectiles = true;
-        assert!(Mods::entity_family_enabled(
-            &config,
-            "minecraft:arrow",
-            true
-        ));
-        assert!(!Mods::entity_family_enabled(
-            &config,
-            "minecraft:zombie",
-            true
-        ));
-    }
-}
-
 fn apply_loot_edit(
     drops: &mut Vec<DeathStack>,
     edit: EntityLootEdit,
@@ -355,4 +325,34 @@ fn apply_loot_edit(
     });
     drops.extend(edit.appended);
     true
+}
+
+#[cfg(test)]
+mod entity_family_tests {
+    use super::*;
+
+    #[test]
+    fn entity_families_require_their_own_opt_in_and_report_leave() {
+        let mut config = WorldEventConfig::default();
+        assert!(!Mods::entity_family_enabled(&config, "minecraft:tnt", true));
+        config.tnt = true;
+        assert!(Mods::entity_family_enabled(&config, "minecraft:tnt", true));
+        assert!(Mods::entity_family_enabled(&config, "minecraft:tnt", false));
+        assert!(!Mods::entity_family_enabled(
+            &config,
+            "minecraft:zombie",
+            true
+        ));
+        config.projectiles = true;
+        assert!(Mods::entity_family_enabled(
+            &config,
+            "minecraft:arrow",
+            true
+        ));
+        assert!(!Mods::entity_family_enabled(
+            &config,
+            "minecraft:zombie",
+            true
+        ));
+    }
 }

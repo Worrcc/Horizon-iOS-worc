@@ -143,7 +143,6 @@ impl Mods {
                 continue;
             }
             let block = block.clone();
-            let wit_ctx = wit_ctx.clone();
             let result = self.call(i, FUEL_EVENT, |run| {
                 let Hooks::Server(m, _) = &run.hooks else {
                     return Ok(UseDecision::Allow);

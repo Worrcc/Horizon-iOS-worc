@@ -451,7 +451,7 @@ fn variant(name: &str, core: &[u8]) -> PathBuf {
     let path = target().join(format!("horizon-mod/{name}.hmod"));
     std::fs::write(
         &path,
-        Package::write(&manifest, &componentize(&core).unwrap()).unwrap(),
+        Package::write(&manifest, &componentize(core).unwrap()).unwrap(),
     )
     .unwrap();
     path
@@ -574,10 +574,11 @@ fn http_response_export_receives_async_fixture_result() {
         std::thread::sleep(std::time::Duration::from_millis(5));
         mods.tick(tick);
         let output = mods.drain();
-        output.into_iter().find_map(|item| match item {
-            Output::Chat { text, .. } => Some(text),
+        output.into_iter().map(|item| match item {
+            Output::Chat { text, .. } => text,
             other => panic!("unexpected HTTP output: {other:?}"),
         })
+        .next()
     });
     set_http_fetcher(None);
     assert_eq!(response.as_deref(), Some("http 1 fixture body"));
@@ -710,10 +711,11 @@ fn http_send_applies_method_headers_redirects_and_tls_options() {
         .find_map(|tick| {
             std::thread::sleep(std::time::Duration::from_millis(5));
             mods.tick(tick);
-            mods.drain().into_iter().find_map(|item| match item {
-                Output::Chat { text, .. } => Some(text),
+            mods.drain().into_iter().map(|item| match item {
+                Output::Chat { text, .. } => text,
                 other => panic!("unexpected HTTP output: {other:?}"),
             })
+            .next()
         })
         .expect("send callback ran");
     set_http_request_fetcher(None);

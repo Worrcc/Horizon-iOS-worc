@@ -479,6 +479,9 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
                 format!("removed entity class {mod_id}:{name}")
             }
             Output::RegistryEditsChanged => "registry edits changed".to_string(),
+            Output::WearablesCleared { mod_id, stacks } => {
+                format!("cleared wearables for {mod_id}: {} stacks returned", stacks.len())
+            }
             Output::Spawn { kind, .. } => format!("spawned {kind}"),
             Output::OpenScreen { .. } => "opened a screen".to_string(),
             Output::CloseScreen { .. } => "closed its screen".to_string(),

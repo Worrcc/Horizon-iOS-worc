@@ -1405,9 +1405,7 @@ side = "client"
             .check_code_imports(["horizon:mods/wearables@0.1.0"], &[])
             .unwrap_err()
             .contains("capability wearables"));
-        let client = format!(
-            "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = [\"wearables\"]\nexperimental = [\"wearables\"]\n"
-        );
+        let client = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = [\"wearables\"]\nexperimental = [\"wearables\"]\n".to_string();
         assert!(Manifest::parse(&client)
             .unwrap_err()
             .contains("capability wearables is for server mods"));

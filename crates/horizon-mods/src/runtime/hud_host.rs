@@ -380,10 +380,7 @@ mod tests {
         .unwrap();
         let drawn: Vec<_> = state.hud.layers[stage_index(HudStage::Overlay)]
             .get(&0)
-            .unwrap()
-            .iter()
-            .cloned()
-            .collect();
+            .unwrap().to_vec();
         assert_eq!(drawn.len(), 3);
         assert!(matches!(&drawn[0], Shape::Sprite(s) if s.sprite.len() <= 256));
         assert!(matches!(&drawn[1], Shape::Text(t) if t.color == 0x00FF_FF00));

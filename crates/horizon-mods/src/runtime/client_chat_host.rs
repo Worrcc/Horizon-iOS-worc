@@ -116,7 +116,7 @@ impl State {
         if line.starts_with('/') {
             return Err("send-command takes the line without its slash".into());
         }
-        if !text_ok(&line) {
+        if !text_ok(line) {
             return Err(
                 "a command line must be 1..=256 characters without control characters".into(),
             );

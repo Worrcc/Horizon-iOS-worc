@@ -184,9 +184,8 @@ fn api79_registry_edit_adds_removes_and_tags_round_trip() {
     assert_eq!(changes(&loaded), 2, "{loaded:?}");
     let snapshot = mods.registry_overlay_snapshot();
     assert!(snapshot.items.ids.contains("registry79:ruby_item"));
-    assert_eq!(
-        snapshot.items.tag_members["registry79:gems"]["registry79:ruby_item"],
-        true
+    assert!(
+        snapshot.items.tag_members["registry79:gems"]["registry79:ruby_item"]
     );
 
     // Init edits are visible to the API 47 read symbols in the same runtime.
@@ -199,11 +198,10 @@ fn api79_registry_edit_adds_removes_and_tags_round_trip() {
     assert_eq!(changes(&out), 3, "register, two tag changes: {out:?}");
     let snap = mods.registry_overlay_snapshot();
     assert!(snap.items.ids.contains("registry79:extra_item"));
-    assert_eq!(
-        snap.items.tag_members["example:tag"]["registry79:extra_item"],
-        true
+    assert!(
+        snap.items.tag_members["example:tag"]["registry79:extra_item"]
     );
-    assert_eq!(snap.items.tag_members["example:tag"]["example:a"], false);
+    assert!(!snap.items.tag_members["example:tag"]["example:a"]);
 
     mods.set_snapshot(state_at(2));
     let out = command(&mut mods, "reg79 remove");
@@ -218,7 +216,7 @@ fn api79_registry_edit_adds_removes_and_tags_round_trip() {
             .get("example:tag")
             .is_some_and(|members| members.contains_key("registry79:extra_item"))
     );
-    assert_eq!(snap.items.tag_members["example:tag"]["example:a"], false);
+    assert!(!snap.items.tag_members["example:tag"]["example:a"]);
 
     mods.set_snapshot(state_at(3));
     let out = command(&mut mods, "reg79 clear");

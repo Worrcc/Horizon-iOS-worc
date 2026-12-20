@@ -149,12 +149,11 @@ impl messaging::Host for State {
         if !self.server {
             return Err("server only".into());
         }
-        if let Some((active, cancelled)) = &mut self.active_action {
-            if *active == packet {
+        if let Some((active, cancelled)) = &mut self.active_action
+            && *active == packet {
                 *cancelled = true;
                 return Ok(());
             }
-        }
         Err("no cancellable packet is active".into())
     }
 }

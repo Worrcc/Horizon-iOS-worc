@@ -643,7 +643,7 @@ mod tests {
             .unwrap()
         );
         assert!(
-            state
+            !state
                 .registry_edit_set_tag_member(
                     EditKind::Item,
                     "example:new_tag".into(),
@@ -651,7 +651,6 @@ mod tests {
                     true,
                 )
                 .unwrap()
-                == false
         );
         assert!(
             state

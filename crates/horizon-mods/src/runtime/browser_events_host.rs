@@ -26,7 +26,7 @@ impl Mods {
             .entries
             .get(owner)
             .and_then(|entry| entry.run.as_ref())
-            .and_then(|run| run.browser_events.0.clone())
+            .and_then(|run| run.browser_events.0)
         else {
             return;
         };

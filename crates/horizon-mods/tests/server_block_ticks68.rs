@@ -56,7 +56,7 @@ fn components() -> &'static [Vec<u8>; 2] {
 struct View;
 impl horizon_mods::WorldView for View {
     fn block(&self, dimension: &str, x: i32, y: i32, z: i32) -> Option<String> {
-        (dimension == "minecraft:overworld" && y >= -64 && y < 320 && x != 9999 && z == 0)
+        (dimension == "minecraft:overworld" && (-64..320).contains(&y) && x != 9999 && z == 0)
             .then(|| "minecraft:stone".to_string())
     }
     fn biome(&self, _: &str, _: i32, _: i32, _: i32) -> Option<String> {

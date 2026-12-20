@@ -44,18 +44,15 @@ mod tests {
     fn audio_mix_current_mirrors_the_snapshot_on_the_client_only() {
         let mut s = state();
         assert!(audio_mix::Host::current(&mut s).is_none());
-        let mix = |m| {
-            Arc::new(Snapshot {
-                audio_mix: Some(m),
-                ..Snapshot::default()
-            })
-        };
-        s.snapshot = mix(AudioMix {
-            master: 0.9,
-            music: 0.8,
-            sound: 0.7,
-            ambient: 0.6,
-            weather: 0.5,
+        s.snapshot = Arc::new(Snapshot {
+            audio_mix: Some(AudioMix {
+                master: 0.9,
+                music: 0.8,
+                sound: 0.7,
+                ambient: 0.6,
+                weather: 0.5,
+            }),
+            ..Snapshot::default()
         });
         let got = audio_mix::Host::current(&mut s).expect("mix on the client");
         assert_eq!(

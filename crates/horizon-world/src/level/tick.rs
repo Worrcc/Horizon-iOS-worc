@@ -1747,7 +1747,6 @@ impl Behaviours {
             if ran {
                 sim.tick_due_block(state, tick.pos);
             }
-            drop(sim);
             if ran {
                 let late = time
                     .saturating_sub(tick.trigger_tick)
@@ -1836,7 +1835,6 @@ impl Behaviours {
             if ran {
                 sim.tick_due_block(state, tick.pos);
             }
-            drop(sim);
             if ran {
                 let late = time
                     .saturating_sub(tick.trigger_tick)

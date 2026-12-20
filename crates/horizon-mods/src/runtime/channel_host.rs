@@ -291,16 +291,14 @@ impl Mods {
             } else if let Some(f) = r.store.data().channel_callback {
                 f.call(&mut r.store, (name.into(), data.to_vec()))?;
             }
-            if raw {
-                if let Some(f) = r.store.data().messaging_ext_callback {
+            if raw
+                && let Some(f) = r.store.data().messaging_ext_callback {
                     f.call(&mut r.store, (packet, name.into(), data.to_vec()))?;
                 }
-            }
-            if messaging {
-                if let Some(f) = r.store.data().messaging_callback {
+            if messaging
+                && let Some(f) = r.store.data().messaging_callback {
                     f.call(&mut r.store, (packet, name.into(), data.to_vec()))?;
                 }
-            }
             Ok(())
         });
     }

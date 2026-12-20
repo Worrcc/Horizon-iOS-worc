@@ -919,13 +919,13 @@ mod tests {
         for i in 2..KINDS_PER_MOD {
             s.client_fx.calls = (Some(7), 0);
             assert!(s
-                .register_particle(format!("p{i}").into(), kind("mymod:spark"))
+                .register_particle(format!("p{i}"), kind("mymod:spark"))
                 .is_ok());
         }
         s.client_fx.calls = (Some(7), 0);
         assert!(s
             .register_particle_renderer(
-                format!("r{}", KINDS_PER_MOD).into(),
+                format!("r{}", KINDS_PER_MOD),
                 renderer("mymod:spark")
             )
             .is_err());

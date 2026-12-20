@@ -7,14 +7,12 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-
 pub const LEVEL: u32 = 87;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-
 pub const FUNCTIONS: [(&str, u32); 360] = [
     ("wearables.synced-slots", 87),
     ("worldgen.register", 86),
@@ -379,7 +377,6 @@ pub const FUNCTIONS: [(&str, u32); 360] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-
 pub const EVENT_EXPORTS: [(&str, u32); 55] = [
     ("client-render-stages-events.frame", 85),
     ("entity-ai-events.goal-tick", 78),
@@ -763,7 +760,8 @@ mod tests {
 
     #[test]
     fn api87_wearables_synced_slots_has_an_additive_level() {
-        for name in ["wearables.synced-slots"] {
+        {
+            let name = "wearables.synced-slots";
             assert_eq!(level_of(name), Some(87));
             assert_eq!(needed(["game.world-id", name]), (87, Some(name)));
         }
