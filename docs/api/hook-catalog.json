@@ -1912,6 +1912,36 @@
      "crates/horizon-world/src/level/tests.rs::world_event_vetoes_preserve_crops_notes_and_piston_bases"
     ]
    }
+  },
+  {
+   "id": "server-mob-lifecycle",
+   "group": "server",
+   "family": "Mob lifecycle decisions",
+   "java": [
+    "NeoForge LivingConversion, MobSplit, BabyEntitySpawn, AnimalTame, EndermanAnger, ArmorHurt, equipment drop chance, VillageSiege, ModifyCustomSpawners, EntityMobGriefing, EntityInvulnerabilityCheck, ItemExpire, MobDespawn",
+    "Fabric mob spawn, despawn, breeding, taming and entity interaction callbacks"
+   ],
+   "symbols": [],
+   "side": "server",
+   "phase": "intercept / modify",
+   "powers": [
+    "observe",
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "server-mob-lifecycle"
+   ],
+   "api_floor": 0,
+   "status": "missing",
+   "limitations": "No mod-facing WIT interface, SDK binding, manifest capability, host runtime, registry entry or behavioral tests are wired for this family. Existing native hooks cover conversion, split, baby spawn and item expiry; remaining requested decisions have no mod bridge.",
+   "residual": "Missing call sites: server mob despawn and spawn-cluster selection in horizon-client; animal tame and enderman anger decisions in horizon-client; armor hurt and equipment drop chance in horizon-client; village siege and custom spawner hooks in horizon-client; mob-griefing and invulnerability checks in horizon-client. Existing native hooks in crates/horizon-client/src/game/native_hooks.rs are not connected to the mod runtime.",
+   "contract": "docs/mods.md",
+   "fixture": null,
+   "test": {
+    "state": "none",
+    "refs": []
+   }
   }
  ]
 }
