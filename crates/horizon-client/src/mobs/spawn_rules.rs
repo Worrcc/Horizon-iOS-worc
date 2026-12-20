@@ -64,8 +64,14 @@ impl Dimension {
     }
 }
 
+pub type SpawnPlacements =
+    std::collections::HashMap<String, (String, super::spawn_selection::Heightmap)>;
+
 /// What spawn checks read from a level.
 pub trait SpawnLevel {
+    fn registered_placements(&self) -> Option<&SpawnPlacements> {
+        None
+    }
     fn state(&self, x: i32, y: i32, z: i32) -> BlockStateId;
     fn facts(&self) -> &BlockFacts;
     fn mob_data(&self) -> &data::MobData;
@@ -244,6 +250,13 @@ pub fn is_valid_empty_spawn<L: SpawnLevel>(s: Species, l: &L, x: i32, y: i32, z:
 }
 /// `SpawnPlacements.isSpawnPositionOk`.
 pub fn is_spawn_position_ok<L: SpawnLevel>(s: Species, l: &L, x: i32, y: i32, z: i32) -> bool {
+    if let Some(placements) = l.registered_placements()
+        && let Some((block, _)) = placements.get(super::species::vanilla_id(s))
+    {
+        return name(l, x, y - 1, z) == block
+            && is_valid_empty_spawn(s, l, x, y, z)
+            && is_valid_empty_spawn(s, l, x, y + 1, z);
+    }
     match l.mob_data().species_placement(s) {
         data::Placement::OnGround => {
             is_valid_spawn(s, l, x, y - 1, z)

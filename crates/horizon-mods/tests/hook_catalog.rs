@@ -515,6 +515,9 @@ fn server_registration_events_is_partial_with_host_registry_tests_and_engine_res
             "{reference}"
         );
     }
+    assert!(row.test.refs.iter().any(|reference| {
+        reference.starts_with("crates/horizon-client/src/game/server_registration_events.rs::")
+    }));
     assert!(row.test.refs.iter().any(|r| r.contains(
         "server_registration_events.rs::registration_events_trap_discards_output_and_removes_entries"
     )));

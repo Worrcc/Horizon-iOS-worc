@@ -228,10 +228,11 @@ fn registration_events_register_all_kinds_and_replace_own_entry() {
 
     let mut loaded = loaded;
     let mods = &mut loaded.mods;
+    assert_eq!(mods.take_server_registration_changes().unwrap().len(), 11);
     let (reply, broadcasts) = command(mods, "modify");
     assert_eq!(reply, "modified ok");
     assert_eq!(broadcasts, ["reg92 modified"]);
-    let snapshot = mods.server_registration_snapshot();
+    let snapshot = mods.take_server_registration_changes().unwrap();
     assert_eq!(snapshot.len(), 11);
     let replaced = data(mods, RegistrationKind::GameTest, GAME_TEST);
     assert_eq!(replaced["max_ticks"], 500);
@@ -247,9 +248,12 @@ fn registration_events_register_all_kinds_and_replace_own_entry() {
 fn registration_events_unregister_and_clear() {
     let mut loaded = load("remove", false, false);
     let mods = &mut loaded.mods;
+    assert_eq!(mods.take_server_registration_changes().unwrap().len(), 11);
+    assert!(mods.take_server_registration_changes().is_none());
     let (reply, broadcasts) = command(mods, "remove");
     assert_eq!(reply, "removed 10");
     assert_eq!(broadcasts, ["reg92 cleared"]);
+    assert!(mods.take_server_registration_changes().unwrap().is_empty());
     assert!(mods.server_registration_snapshot().is_empty());
 }
 
@@ -284,7 +288,7 @@ fn registration_events_tick_budget_recovers_next_tick() {
 fn registration_events_trap_discards_output_and_removes_entries() {
     let mut loaded = load("trap", false, true);
     let mods = &mut loaded.mods;
-    assert_eq!(mods.server_registration_snapshot().len(), 11);
+    assert_eq!(mods.take_server_registration_changes().unwrap().len(), 11);
     assert!(mods.server_command(&player(), "reg92 trap"));
     let out = outputs(mods);
     assert!(
@@ -300,6 +304,7 @@ fn registration_events_trap_discards_output_and_removes_entries() {
         mods.entries()[0].status
     );
     assert!(mods.server_registration_snapshot().is_empty());
+    assert!(mods.take_server_registration_changes().unwrap().is_empty());
     assert_eq!(mods.entries()[1].status, Status::Running);
     assert!(mods.server_command(&player(), "legacy ping"));
     let out = outputs(mods);

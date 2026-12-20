@@ -99,6 +99,10 @@ impl Game<'_> {
     /// `registryAccess().get(testKey)`: the test instance from the game's
     /// data (`data/<namespace>/test_instance/<path>.json`).
     pub(super) fn test_def(&self, id: &str) -> Option<TestDef> {
+        #[cfg(feature = "mods")]
+        if let Some(test) = self.mods.registrations.tests.get(id) {
+            return Some(test.clone());
+        }
         if let Some(known) = self.test_defs.borrow().get(id) {
             return known.clone();
         }
@@ -119,6 +123,10 @@ impl Game<'_> {
             .join("test_instance")
             .join(format!("{path}.json"));
         let json: serde_json::Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+        Self::parse_test_def(&json)
+    }
+
+    pub(super) fn parse_test_def(json: &serde_json::Value) -> Option<TestDef> {
         let string = |key: &str| json.get(key).and_then(|v| v.as_str());
         let structure = string("structure")?.to_owned();
         let environment = string("environment")?.to_owned();

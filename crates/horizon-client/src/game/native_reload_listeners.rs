@@ -5,7 +5,7 @@
 //! resource root (vanilla's and content mods') and of the world's enabled data
 //! packs are read as vanilla's `SimpleJsonResourceReloadListener.prepare` reads
 //! its folder, and handed to the mod (`native_server_reload_listener_apply`).
-use super::{Game, functions};
+use super::Game;
 use horizon_client::datapack::DataPack;
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
@@ -91,12 +91,7 @@ impl Game<'_> {
         if listeners.is_empty() {
             return;
         }
-        let stack = functions::pack_stack(
-            &self.world_root,
-            &self.options.resources,
-            self.cmds.vanilla_disabled,
-            &self.level.enabled_features,
-        );
+        let stack = self.server_pack_stack(&self.level.enabled_features);
         let packs: Vec<&DataPack> = stack.builtin.iter().chain(stack.enabled_packs()).collect();
         for listener in &listeners {
             if !folder_ok(&listener.folder) {

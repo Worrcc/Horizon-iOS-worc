@@ -392,6 +392,11 @@ impl GameLevel<'_, '_> {
     }
 }
 impl SpawnLevel for GameLevel<'_, '_> {
+    #[cfg(feature = "mods")]
+    fn registered_placements(&self) -> Option<&horizon_client::mobs::spawn_rules::SpawnPlacements> {
+        let placements = &self.game.mods.registrations.placements;
+        (!placements.is_empty()).then_some(placements)
+    }
     fn state(&self, x: i32, y: i32, z: i32) -> BlockStateId {
         self.w.state(x, y, z)
     }

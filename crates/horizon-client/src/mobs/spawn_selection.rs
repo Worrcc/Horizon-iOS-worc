@@ -1430,7 +1430,13 @@ pub fn spawn_mobs_for_chunk_generation<L: NaturalLevel, R: RandomSource, Q: Rand
 /// `getTopNonCollidingPos`: the type's heightmap, under the ceiling in
 /// dimensions that have one, then the placement type's adjustment.
 fn top_non_colliding<L: NaturalLevel>(l: &L, entity: &str, x: i32, z: i32) -> [i32; 3] {
-    let heightmap = Heightmap::from_name(l.mob_data().heightmap(entity));
+    let heightmap = l
+        .registered_placements()
+        .and_then(|placements| placements.get(entity))
+        .map_or_else(
+            || Heightmap::from_name(l.mob_data().heightmap(entity)),
+            |p| p.1,
+        );
     let mut y = l.heightmap(heightmap, x, z);
     if l.has_ceiling() {
         loop {

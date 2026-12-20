@@ -369,6 +369,8 @@ mod server_mod_storage;
 mod server_mod_world;
 mod server_mods;
 mod server_packs;
+#[cfg(feature = "mods")]
+mod server_registration_events;
 mod server_travel;
 mod server_world_events;
 mod shader_packs;
@@ -13877,6 +13879,15 @@ impl Game<'_> {
         if self.keys.contains(&KeyCode::ShiftLeft) {
             return Ok(false);
         }
+        #[cfg(feature = "mods")]
+        if let Some(output) = self.mods.registrations.cauldron(&state.name, &held.item)
+            && output != "minecraft:air"
+            && self.items().get(output).is_some()
+        {
+            let stack = ItemStack::new(output, 1);
+            cauldron::filled(&mut Hand(self), stack, true);
+            return Ok(true);
+        }
         let removes_dye = cauldron::removes_dye(self.items(), &held.item);
         let result = cauldron::interact(&state, under_water, removes_dye, &mut Hand(self));
         if result.outcome == Outcome::Pass {
@@ -20907,13 +20918,8 @@ impl Game<'_> {
         // recomputes the pack files it contributes every time.
         let mut contributed = Vec::new();
         self.native_data_pack_files(&mut contributed);
-        let files = functions::overlay_files(
-            &self.world_root,
-            &self.options.resources,
-            self.cmds.vanilla_disabled,
-            enabled_features,
-            contributed,
-        );
+        let files =
+            functions::overlay_files(&self.server_pack_stack(enabled_features), contributed);
         let overlay = horizon_world::loot::PackOverlay { files: &files };
         let root = &self.options.resources;
         let base = if reload {

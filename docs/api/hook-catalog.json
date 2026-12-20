@@ -1947,8 +1947,8 @@
    ],
    "api_floor": 92,
    "status": "partial",
-   "limitations": "Experimental host-owned registry only; engine consumption is not wired, so entries do not yet change gameplay, datapack loading, world generation or creative tabs. Server mods only. Entries live in runtime memory and are not saved. Every id must be in the calling mod's own namespace; at most 128 entries per mod across all kinds and 64 calls per mod per tick (invalid calls included). A mod can replace or remove its own entries, not another mod's. Default data component values are opaque strings of at most 4096 bytes. No engine handles, filesystem or network access.",
-   "residual": "Engine call sites in horizon-world/horizon-client are missing for all eleven registration kinds, so this row stays partial: no engine code consumes the registry yet. Candidate sites found by search (not wired): game tests in horizon-client/src/game/game_tests.rs and test_instances.rs; loot context parameters in horizon-world/src/loot.rs; recipe properties in horizon-client/src/stations.rs and game/campfire.rs; cauldron interactions in horizon-world/src/level/ (no interaction table located yet); spawn placements in horizon-client/src/mobs/spawn_rules.rs; POI types in horizon-client/src/mobs/villager.rs and mobs/data.rs; creative-tab contents in horizon-client/src/creative.rs; pack finders in horizon-client/src/game/packs.rs; default data components in horizon-world/src/item_defaults.rs; block-entity blocks in horizon-client/src/block_entity_item.rs. Structure conversion has no engine source at all. Mods::server_registration_snapshot() exposes validated entries ready to wire.",
+   "limitations": "Experimental server mods only. Runtime entries are owned by manifest namespace, with 128 entries per mod and 64 calls per tick including invalid calls. Replacement and removal affect only the caller's entries. Server lookups cover block-based game tests, cauldron exchanges, spawn placements, POI location, declared mod packs, component defaults and block-entity command parsing. No engine handles, filesystem or network access.",
+   "residual": "Engine coverage in horizon-world/horizon-client remains partial. loot.rs has no extensible context parameter table, stations.rs and game/campfire.rs lack typed recipe property consumers, and structure conversion has no registration site. creative.rs builds client tabs without server sync. mobs/villager.rs lacks custom POI tickets and radius. game/functions.rs pack discovery does not update worldgen. item_defaults.rs does not rebuild shared prototypes. lan/chunks.rs and game/block_entity_ticks.rs lack registered type binding and ticking.",
    "contract": "docs/mods.md#api-level-92-server-registration-events",
    "fixture": "fixtures/ports/server-registration-events",
    "test": {
@@ -1959,7 +1959,9 @@
      "crates/horizon-mods/tests/server_registration_events.rs::registration_events_tick_budget_recovers_next_tick",
      "crates/horizon-mods/tests/server_registration_events.rs::registration_events_trap_discards_output_and_removes_entries",
      "crates/horizon-mods/tests/server_registration_events.rs::registration_events_require_capability_and_old_mod_still_instantiates",
-     "crates/horizon-mods/src/manifest.rs::registration_events_is_an_experimental_server_capability"
+     "crates/horizon-mods/src/manifest.rs::registration_events_is_an_experimental_server_capability",
+     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_update_server_lookups_and_restore_builtins",
+     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_pack_finders_respect_owner_priority_and_required"
     ]
    }
   }

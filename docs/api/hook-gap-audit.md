@@ -4,7 +4,7 @@ The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes i
 
 ## API level 92 update
 
-[`server-registration-events`](../mods.md#api-level-92-server-registration-events) adds a validated host registry for game tests, loot context parameters, recipe properties, cauldron interactions, spawn placements, POI types, structure conversions, creative-tab contents, pack finders, default data components and block-entity-type blocks. Ownership, bounds, tick budgets, capability denial and trap cleanup have behavioural coverage, but the corresponding `horizon-world`/`horizon-client` registration call sites do not consume the registry yet, so the row stays **partial** and the gameplay gaps below remain.
+[`server-registration-events`](../mods.md#api-level-92-server-registration-events) remains **partial**. Server consumers now cover block-based tests, cauldron exchanges, spawn placements, POI location, declared data packs, component lookups and block-entity command parsing. Loot context parameters, recipe properties, structure conversions and creative-tab contents still have host storage only. The catalog lists the remaining engine gaps for each consumer.
 
 ## API level 89 update
 
@@ -25,7 +25,7 @@ EntityTickEvent (machine/block-entity ticks only), BlockDropsEvent (entity-loot/
 - Entity: EntityMobGriefing, EntityInvulnerabilityCheck, EntityTravelToDimension, ItemExpire.
 - World/blocks: BlockGrowFeature, CreateFluidSource, AlterGround, ChunkWatch, ChunkTicketLevelUpdated, VanillaGameEvent, ModifyCustomSpawners, VillageSiege, MobDespawn.
 - Player/items: EnchantmentLevel events, PotionBrew, PlayerSpawnPhantoms, ItemAttributeModifier, StatAward, PlayerDestroyItem, PermissionsChanged.
-- Registration: RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders and creative-tab contents now have a partial level-92 host registry (`server-registration-events`) but no engine consumption call sites yet; data-generation APIs (Fabric/Neo datagen is build-time, out of scope).
+- Registration includes RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders, creative-tab contents, default data components and block-entity-type blocks in the partial level-92 `server-registration-events` API. Fabric/Neo datagen runs at build time and stays out of scope.
 - Client rendering: RenderArm, RegisterColorHandlers, RegisterItemModels/BlockModels/SpecialModelRenderer/Fluid models, RegisterRenderPipelines, RegisterTextureAtlases/SpriteSources, FrameGraphSetup, ViewportEvent, SoundEngineLoad, RegisterClientCommands, RegisterDebugRenderers, AddClientReloadListeners.
 
 ## Original estimates at API level 87

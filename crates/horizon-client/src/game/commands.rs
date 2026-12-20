@@ -3595,6 +3595,13 @@ impl Game<'_> {
                 format!("minecraft:{id}")
             };
             let present = components.get(&id.as_str().into());
+            #[cfg(feature = "mods")]
+            let present = present.or_else(|| {
+                if components.contains_key(&format!("!{id}").as_str().into()) {
+                    return None;
+                }
+                self.mods.registrations.default_component(&stack.item, &id)
+            });
             let result = match term[split..].chars().next() {
                 Some('=') => {
                     let value = horizon_world::nbt::parse_snbt(term[split + 1..].trim())
@@ -3748,9 +3755,19 @@ impl Game<'_> {
         removed
     }
     /// `PoiTypes`: the point of interest type of a block state.
-    fn poi_type(&self, state: horizon_world::registry::BlockStateId) -> Option<&'static str> {
+    fn poi_type(
+        &self,
+        state: horizon_world::registry::BlockStateId,
+        wanted: &[String],
+    ) -> Option<&str> {
         let s = self.pack.assets.registry.state(state)?;
-        horizon_client::save::poi_type(s).map(|(kind, _)| kind)
+        #[cfg(feature = "mods")]
+        if let Some(kind) = self.mods.registrations.poi(&s.name, wanted) {
+            return Some(kind);
+        }
+        horizon_client::save::poi_type(s)
+            .map(|(kind, _)| kind)
+            .filter(|t| wanted.iter().any(|w| w == t))
     }
     /// `LocateCommand.locatePoi`: `PoiManager.findClosestWithType` within
     /// 256 blocks of the source, over the loaded chunks.
@@ -3764,9 +3781,9 @@ impl Game<'_> {
         };
         let from = self.source_position().map(|v| v.floor() as i32);
         const RANGE: i32 = 256;
-        let mut cache: std::collections::HashMap<u32, Option<&'static str>> =
+        let mut cache: std::collections::HashMap<u32, Option<&str>> =
             std::collections::HashMap::new();
-        let mut best: Option<(i64, [i32; 3], &'static str)> = None;
+        let mut best: Option<(i64, [i32; 3], &str)> = None;
         let (cx0, cz0) = ((from[0] - RANGE) >> 4, (from[2] - RANGE) >> 4);
         let (cx1, cz1) = ((from[0] + RANGE) >> 4, (from[2] + RANGE) >> 4);
         for cx in cx0..=cx1 {
@@ -3779,8 +3796,7 @@ impl Game<'_> {
                         cache
                             .entry(state)
                             .or_insert_with(|| {
-                                self.poi_type(horizon_world::registry::BlockStateId(state))
-                                    .filter(|t| wanted.iter().any(|w| w == t))
+                                self.poi_type(horizon_world::registry::BlockStateId(state), &wanted)
                             })
                             .is_some()
                     };

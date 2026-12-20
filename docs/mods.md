@@ -2631,18 +2631,33 @@ start removes all of that mod's entries and discards its queued outputs;
 other mods' entries stay.
 
 The runtime exposes the combined entries through
-`Mods::server_registration_snapshot()`, sorted by kind then id. These are data
-only: no raw engine pointers, filesystem or network access are granted, and
-entries are not persisted. **Engine consumption is not wired yet**: the
-registration call sites in `horizon-world` and `horizon-client` still use
-their built-in data for game tests, loot context params, recipe properties,
-cauldron interactions, spawn placements, POI types, structure conversions,
-creative-tab contents, pack finders, default data components and
-block-entity-type blocks. The catalog row stays `partial` with that residual
-until those call sites consume the snapshot.
+`Mods::server_registration_snapshot()`, sorted by kind then id. The server
+drains changes after callbacks, including traps. Rebuilding its lookups from
+the surviving entries restores built-in behavior when the last override goes
+away. For conflicting cauldron, spawn or component targets the last id in
+sorted order wins. Entries stay in memory. No raw engine pointers, filesystem
+or network access are granted.
+
+| Server consumer | Effect |
+|---|---|
+| Test instances and `/test` | A block-based test runs in the default environment. Its attempt count matches the required successes. |
+| Cauldron use | Exchange one held item for a known non-air output using the normal inventory and creative rules. Leave the fluid level unchanged. |
+| Spawn placement | Server spawn checks require the specified support block and two empty spawn positions. Terrain placement uses the selected heightmap. Species rules still apply. |
+| `/locate poi` | Match the requested POI id against the registered block in loaded chunks. |
+| Data-pack discovery | On the next pack load, expose only the caller's already validated manifest packs, named `mod/<owner>/<name>`. Required packs are enabled in ascending priority unless already selected. World feature requirements still apply. Reload to refresh previously loaded content. |
+| Component reads | Item command predicates and registered native custom components use JSON values that pass network NBT validation. Explicit stack patches and removals take precedence. Other opaque values remain registry data. |
+| Block command parsing | Accept block-entity data for a known block mapped to a known block-entity type. |
+
+Coverage remains **partial**. Loot contexts and recipe properties lack typed
+extension points, structure conversion lacks a dispatcher, and creative tabs
+have no server-to-client registration sync. Villager POI tickets and search
+radii, world generation from discovered packs, shared item prototypes, and
+block-entity construction and ticking still use built-in behavior.
 
 `fixtures/ports/server-registration-events` and
 `crates/horizon-mods/tests/server_registration_events.rs` cover all eleven
 kinds, own replacement, foreign/invalid vetoes, unregister and clear, the
 64-call tick budget and next-tick recovery, trap output discard and entry
 cleanup, capability denial and a legacy server mod loading unchanged.
+`crates/horizon-client/src/game/server_registration_events.rs` tests server
+lookup replacement and cleanup, pack discovery, ownership and ordering.

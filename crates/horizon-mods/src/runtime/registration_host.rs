@@ -104,6 +104,7 @@ impl ServerRegistrationSnapshot {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct RegistrationOverlay {
+    changed: bool,
     /// Manifest id -> (kind, id) -> canonical JSON data.
     mods: BTreeMap<String, BTreeMap<(RegistrationKind, String), String>>,
 }
@@ -214,7 +215,9 @@ impl State {
             ));
         }
         entries.insert(key, data);
-        Ok(entries.len() as u32)
+        let count = entries.len() as u32;
+        overlay.changed = true;
+        Ok(count)
     }
 }
 
@@ -430,10 +433,12 @@ impl wit::Host for State {
                 return Err(format!("{} {id} is owned by another mod", kind.as_str()));
             }
         }
-        Ok(overlay
+        let removed = overlay
             .mods
             .get_mut(&mod_id)
-            .is_some_and(|entries| entries.remove(&(kind, id)).is_some()))
+            .is_some_and(|entries| entries.remove(&(kind, id)).is_some());
+        overlay.changed |= removed;
+        Ok(removed)
     }
 
     fn clear(&mut self) -> Result<u32, String> {
@@ -443,10 +448,18 @@ impl wit::Host for State {
             .registrations
             .lock()
             .map_err(|_| "registrations unavailable".to_string())?;
-        Ok(overlay
+        Ok(overlay.remove_mod(&mod_id))
+    }
+}
+
+impl RegistrationOverlay {
+    fn remove_mod(&mut self, id: &str) -> u32 {
+        let count = self
             .mods
-            .remove(&mod_id)
-            .map_or(0, |entries| entries.len() as u32))
+            .remove(id)
+            .map_or(0, |entries| entries.len() as u32);
+        self.changed |= count != 0;
+        count
     }
 }
 
@@ -456,8 +469,17 @@ impl Mods {
     pub fn clear_server_registrations(&mut self, mod_id: &str) -> bool {
         self.registrations
             .lock()
-            .map(|mut overlay| overlay.mods.remove(mod_id).is_some())
+            .map(|mut overlay| overlay.remove_mod(mod_id) != 0)
             .unwrap_or(false)
+    }
+    /// Drain once after dispatch, including when a trap discarded all outputs.
+    pub fn take_server_registration_changes(&mut self) -> Option<ServerRegistrationSnapshot> {
+        let mut overlay = self.registrations.lock().unwrap_or_else(|e| e.into_inner());
+        if !std::mem::take(&mut overlay.changed) {
+            return None;
+        }
+        drop(overlay);
+        Some(self.server_registration_snapshot())
     }
     /// API 92: the combined registration-time entries of every running mod,
     /// sorted by kind then id.

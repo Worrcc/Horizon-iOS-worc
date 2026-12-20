@@ -90,6 +90,8 @@ pub(super) struct ModsState {
     pub(super) import: super::modpack_import::Job,
     #[cfg(feature = "mods")]
     pub(super) mods: Mods,
+    #[cfg(feature = "mods")]
+    pub(super) registrations: super::server_registration_events::Registrations,
     /// Capability `input`: a claimed item's use while the button is down.
     #[cfg(feature = "mods")]
     pub(super) using: Option<super::mod_input::ModUse>,
@@ -1000,6 +1002,10 @@ impl Game<'_> {
         self.clear_mod_displays();
         self.mods.custom_mob_types.clear();
         self.mods.mods = Mods::default();
+        if !self.mods.registrations.packs.is_empty() {
+            self.fns.loaded = false;
+        }
+        self.mods.registrations.reset(&mut self.ui.registries);
         // `init` may define particle effects, checked against the loaded sprite sets,
         // and register its own particle kinds and sounds (`client-fx`).
         self.clear_mod_ambient(None);
@@ -1747,6 +1753,15 @@ impl Game<'_> {
     }
     /// [`Game::show_mod_output`], with the hub when it is out of `self.lan`.
     pub(super) fn route_mod_output(&mut self, mut host: Option<&mut LanHost>) {
+        if let Some(snapshot) = self.mods.mods.take_server_registration_changes() {
+            let packs = std::mem::take(&mut self.mods.registrations.packs);
+            self.mods
+                .registrations
+                .apply(snapshot, &mut self.ui.registries);
+            if packs != self.mods.registrations.packs {
+                self.fns.loaded = false;
+            }
+        }
         for output in self.mods.mods.drain() {
             let line = match output {
                 Output::Channel {
