@@ -8,7 +8,38 @@ use crate::{block_entity_render::ModelPart, hud::Rect};
 use glam::{Mat4, Quat, Vec3};
 use horizon_assets::item_model::{SpecialKind, SpecialModel};
 use serde_json::Value;
-use std::{collections::HashMap, f32::consts::PI, path::Path};
+use std::{collections::HashMap, f32::consts::PI, path::Path, sync::LazyLock};
+
+// These two item families have no exported entity layer. Each face uses one sprite.
+fn boxes(bounds: &[[[f64; 3]; 2]]) -> ModelPart {
+    let mut part = ModelPart {
+        pose: [0., 0., 0., 0., 0., 0., 1., 1., 1.],
+        ..Default::default()
+    };
+    for &[min, max] in bounds {
+        for face in crate::gizmos::cuboid_fill_quads(min, max) {
+            part.polygons.push(std::array::from_fn(|i| {
+                let [x, y, z] = face[i];
+                let [u, v] = [[0., 1.], [1., 1.], [1., 0.], [0., 0.]][i];
+                [x as f32, y as f32, z as f32, u, v]
+            }));
+        }
+    }
+    part
+}
+
+static BED: LazyLock<ModelPart> = LazyLock::new(|| {
+    boxes(&[
+        [[4., 7., 0.], [12., 10., 16.]],
+        [[4., 10., 0.], [12., 11., 4.]],
+        [[4., 5., 0.], [6., 7., 2.]],
+        [[10., 5., 0.], [12., 7., 2.]],
+        [[4., 5., 14.], [6., 7., 16.]],
+        [[10., 5., 14.], [12., 7., 16.]],
+    ])
+});
+static SIGN: LazyLock<ModelPart> =
+    LazyLock::new(|| boxes(&[[[0., 8., 7.], [16., 16., 9.]], [[7., 0., 7.], [9., 8., 9.]]]));
 
 /// Entity model layers the special renderers bake (`ModelLayers`).
 const LAYERS: [(&str, &str); 22] = [
@@ -177,9 +208,14 @@ fn child<'a>(part: &'a ModelPart, name: &str) -> Option<&'a ModelPart> {
 /// A texture identifier relative to `textures/` (`minecraft:entity/x` or a
 /// full `minecraft:textures/entity/x.png`) as its atlas sprite name.
 fn texture_sprite(id: &str) -> String {
-    let path = id.strip_prefix("minecraft:").unwrap_or(id);
+    let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
     let path = path.strip_prefix("textures/").unwrap_or(path);
-    path.strip_suffix(".png").unwrap_or(path).to_owned()
+    let path = path.strip_suffix(".png").unwrap_or(path);
+    if namespace == "minecraft" {
+        path.to_owned()
+    } else {
+        format!("{namespace}:{path}")
+    }
 }
 fn mapped(directory: &str, id: &str) -> String {
     if let Some((ns, path)) = id.split_once(':')
@@ -323,6 +359,8 @@ pub(super) fn extents(renderer: &ItemRenderer, model: &SpecialModel) -> Vec<Vec3
         }
     };
     match &model.kind {
+        SpecialKind::Bed { .. } => extents_of(&BED, "root", id, &none, &mut out),
+        SpecialKind::Sign { .. } => extents_of(&SIGN, "root", id, &none, &mut out),
         SpecialKind::Bell => add("bell", &none),
         SpecialKind::Banner { .. } => {
             // `BannerRenderer.getExtents`: the standing models only.
@@ -490,6 +528,28 @@ pub(super) fn submit(
         }
     };
     match &model.kind {
+        SpecialKind::Bed { texture } | SpecialKind::Sign { texture } => {
+            let model_part = if matches!(model.kind, SpecialKind::Bed { .. }) {
+                &BED
+            } else {
+                &SIGN
+            };
+            if let Some(&sprite) = sprites
+                .get(&texture_sprite(texture))
+                .or_else(|| sprites.get("misc/missingno"))
+            {
+                draw(
+                    model_part,
+                    "root",
+                    pose,
+                    &none,
+                    sprite,
+                    white,
+                    Foil::None,
+                    sink,
+                );
+            }
+        }
         SpecialKind::Bell => part("bell", &none, "entity/bell/bell_body", white, Foil::None),
         SpecialKind::Book {
             open_angle,

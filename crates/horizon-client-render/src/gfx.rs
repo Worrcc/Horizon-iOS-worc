@@ -3430,7 +3430,6 @@ impl Renderer {
             &glint_view,
             &glint_sampler,
             &prepared.pipelines,
-            &mut registered_pipelines,
         )?;
         hud.atlas_texture = Some(atlas.clone());
         let entity_step = crate::spans::startup::step("renderer.entity_pipelines");

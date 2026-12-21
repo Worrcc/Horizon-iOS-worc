@@ -7,6 +7,12 @@ use serde_json::{Map, Value, json};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SpecialKind {
+    Bed {
+        texture: String,
+    },
+    Sign {
+        texture: String,
+    },
     Bell,
     Banner {
         color: String,
@@ -82,12 +88,21 @@ impl SpecialModel {
         v.get("type")
             .and_then(Value::as_str)
             .and_then(|t| super::identifier(t).ok())
-            .is_some_and(|t| super::foreign::is_foreign(&t))
+            .is_some_and(|t| {
+                !matches!(t.as_str(), "horizon:bed" | "horizon:sign")
+                    && super::foreign::is_foreign(&t)
+            })
     }
     pub fn decode(v: &Value) -> Result<Self> {
         let m = object(v)?;
         let float_or = |key: &str, default: f32| get(m, key).map_or(Ok(default), float);
         let kind = match ident(required(m, "type")?)?.as_str() {
+            "horizon:bed" => SpecialKind::Bed {
+                texture: ident(required(m, "texture")?)?,
+            },
+            "horizon:sign" => SpecialKind::Sign {
+                texture: ident(required(m, "texture")?)?,
+            },
             "minecraft:bell" => SpecialKind::Bell,
             "minecraft:banner" => SpecialKind::Banner {
                 color: one_of(required(m, "color")?, &DYES)?,
@@ -155,6 +170,10 @@ impl SpecialModel {
             m.insert(k.to_owned(), v);
         };
         let ty = match &self.kind {
+            SpecialKind::Bed { texture } => return json!({"type":"horizon:bed","texture":texture}),
+            SpecialKind::Sign { texture } => {
+                return json!({"type":"horizon:sign","texture":texture});
+            }
             SpecialKind::Bell => "bell",
             SpecialKind::Banner { color, wall } => {
                 put("color", json!(color));

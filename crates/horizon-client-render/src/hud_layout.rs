@@ -800,10 +800,19 @@ impl HealthHud {
 /// the caller (they need the item renderer) and so are the vignette and
 /// nausea blits (their blending needs the screen-effect pipeline).
 pub fn paint(batch: &mut crate::hud::HudBatch, atlas: &crate::hud::HudAtlas, draws: &[GuiDraw]) {
+    paint_with_pipelines(batch, atlas, draws, &Default::default());
+}
+
+pub fn paint_with_pipelines(
+    batch: &mut crate::hud::HudBatch,
+    atlas: &crate::hud::HudAtlas,
+    draws: &[GuiDraw],
+    pipelines: &std::collections::BTreeMap<usize, horizon_mods::RenderPipeline>,
+) {
     let mut stack = vec![IDENTITY];
     // One buffer for the sprite keys, instead of a string per drawn sprite.
     let mut name = String::new();
-    for d in draws {
+    for (index, d) in draws.iter().enumerate() {
         let start = batch.vertices.len();
         let pose = *stack.last().unwrap_or(&IDENTITY);
         match d {
@@ -908,6 +917,9 @@ pub fn paint(batch: &mut crate::hud::HudBatch, atlas: &crate::hud::HudAtlas, dra
                     (y1 - y0) as f32,
                     abgr(*color),
                 );
+                if let Some(&pipeline) = pipelines.get(&index) {
+                    batch.blend_since(start, crate::hud::Blend::Registered(pipeline));
+                }
             }
             GuiDraw::Text {
                 text,

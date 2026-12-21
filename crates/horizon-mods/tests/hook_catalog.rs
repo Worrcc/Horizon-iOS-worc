@@ -524,17 +524,21 @@ fn client_render_registry_is_partial_for_the_remaining_engine_call_sites() {
         row.contract,
         "docs/api/mods-reference.md#client-render-registry"
     );
-    for residual in [
-        "mesher/fluid.rs",
-        "bed/sign special renderer",
-        "no draw call selects them",
-    ] {
-        assert!(row.residual.contains(residual), "{residual}");
+    for site in ["gfx.rs", "hud.rs"] {
+        assert!(row.residual.contains(site), "{site}");
     }
     for symbol in [
         "client-render-registry.register-block-color-handler",
         "client-render-registry.register-item-color-handler",
         "client-render-registry.register-item-model",
+        "client-render-registry.register-block-model",
+        "client-render-registry.register-fluid-model",
+        "client-render-registry.register-special-model-renderer",
+        "client-render-registry.register-texture-atlas",
+        "client-render-registry.register-sprite-source",
+        "client-render-registry.register-render-pipeline",
+        "client-render-registry.register-particle-group",
+        "client-render-registry.register-item-model-property",
         "client-render-registry.register-item-decoration",
         "client-render-registry.clear",
     ] {

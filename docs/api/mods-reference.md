@@ -1254,11 +1254,11 @@ A bounded item icon decoration: shape, RGB colour, offset in GUI pixels (-16..16
 | `register-item-color-handler` | `func(name: string, handler: color-handler) -> result<u32, string>` | Register an item colour handler. Returns its id, 1 and up; same name replaces it and keeps its id. |
 | `register-item-model` | `func(name: string, model: model) -> result<u32, string>` | Bind an item model to an owned item id. Returns its id, 1 and up. |
 | `register-block-model` | `func(name: string, model: model) -> result<u32, string>` | Bind a block model to an owned block id. Returns its id, 1 and up. |
-| `register-fluid-model` | `func(name: string, model: model) -> result<u32, string>` | Bind a fluid model to an owned fluid id. Returns its id, 1 and up. |
-| `register-special-model-renderer` | `func(name: string, renderer: special-renderer) -> result<u32, string>` | Bind a built-in special model renderer family. Returns its id, 1 and up. |
+| `register-fluid-model` | `func(name: string, model: model) -> result<u32, string>` | Bind a fluid model to an owned fluid id. Returns its id, 1 and up. Use the id of a liquid block or waterlogged host. Each surface uses the matching model face's sprite, falling back to the particle sprite or the first face. Surface height and flow still follow the fluid. |
+| `register-special-model-renderer` | `func(name: string, renderer: special-renderer) -> result<u32, string>` | Bind a built-in special model renderer family. Returns its id, 1 and up. Bed and sign items use a single sprite, defaulting to `minecraft:block/red_wool` and `minecraft:block/oak_planks` respectively. |
 | `register-texture-atlas` | `func(name: string, atlas: texture-atlas) -> result<u32, string>` | Register a texture atlas. Returns its id, 1 and up. |
 | `register-sprite-source` | `func(name: string, source: sprite-source) -> result<u32, string>` | Register an atlas sprite source. Returns its id, 1 and up. |
-| `register-render-pipeline` | `func(name: string, pipeline: render-pipeline) -> result<u32, string>` | Register a bounded render-pipeline description. Returns its id, 1 and up. |
+| `register-render-pipeline` | `func(name: string, pipeline: render-pipeline) -> result<u32, string>` | Register a bounded render-pipeline description. Returns its id, 1 and up. A GUI pipeline draws this mod's item decoration of the same local name. Other program families currently compile without a draw binding. |
 | `register-particle-group` | `func(name: string, group: particle-group) -> result<u32, string>` | Register a particle group. Returns its id, 1 and up. |
 | `register-item-model-property` | `func(name: string, property: item-model-property) -> result<u32, string>` | Register a conditional/select item model property. Returns its id, 1 and up. |
 | `register-item-decoration` | `func(name: string, decoration: item-decoration) -> result<u32, string>` | Register an item icon decoration. Returns its id, 1 and up. |

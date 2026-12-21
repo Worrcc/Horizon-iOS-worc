@@ -3,7 +3,7 @@
 //! `ModelBlockRenderer`/`BlockModelLighter` (smooth light, ambient occlusion,
 //! cardinal shading, tint sources, block offsets; see `lighting`). Fluids
 //! follow `FluidRenderer` (see `fluid`).
-mod fluid;
+pub(crate) mod fluid;
 mod leaf_culling;
 mod lighting;
 pub mod packed;
@@ -608,6 +608,7 @@ pub struct MeshTables {
     water_overlay: u16,
     lava_still: u16,
     lava_flow: u16,
+    fluid_layers: std::collections::HashMap<u32, [u16; 6]>,
     animated_layers: Vec<bool>,
 }
 fn stem_color(age: u8) -> u32 {
@@ -694,6 +695,7 @@ impl MeshTables {
             animated_layers[animation.layer as usize] = true;
         }
         let mut covers = std::collections::HashMap::new();
+        let mut fluid_layers = std::collections::HashMap::new();
         let mut info = Vec::with_capacity(facts.states.len());
         for (id, s) in facts.states.iter().enumerate() {
             let state = assets
@@ -760,6 +762,15 @@ impl MeshTables {
                     .entry((face_id, d as u8))
                     .or_insert_with(|| fluid::coverage(shape, d));
             }
+            let (fluid, layers) = fluid::select(
+                &render.model_catalog,
+                state,
+                s.has_class("LiquidBlock"),
+                s.emission,
+            )?;
+            if let Some(layers) = layers {
+                fluid_layers.insert(id as u32, layers);
+            }
             info.push(Info {
                 solid: s.solid_render,
                 full: s.full_collision,
@@ -768,7 +779,7 @@ impl MeshTables {
                 emission: s.emission,
                 tier: hdr_tier(name, s.emission),
                 emissive,
-                fluid: FluidState::from_block(state)?,
+                fluid,
                 model: s.render_shape == RenderShape::Model,
                 block_entity: s.block_entity,
                 tints,
@@ -804,6 +815,7 @@ impl MeshTables {
             water_overlay: layer("minecraft:block/water_overlay")?,
             lava_still: layer("minecraft:block/lava_still")?,
             lava_flow: layer("minecraft:block/lava_flow")?,
+            fluid_layers,
             animated_layers,
         })
     }

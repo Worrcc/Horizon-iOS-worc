@@ -1602,6 +1602,7 @@ pub struct HudBatch {
 /// How a run of HUD vertices blends and tests depth.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Blend {
+    Registered(horizon_mods::RenderPipeline),
     /// `BlendFunction.TRANSLUCENT`.
     Alpha,
     /// `BlendFunction.INVERT` (`RenderPipelines.CROSSHAIR`, `GUI_INVERT`).
@@ -2400,6 +2401,7 @@ impl HudUniform {
     }
 }
 pub struct HudRenderer {
+    registered: HashMap<horizon_mods::RenderPipeline, wgpu::RenderPipeline>,
     pub sprite_animations: Vec<(Rect, crate::sprites::SpriteAnimation, (usize, usize, u32))>,
     /// The shared atlas texture, for run-time glyph uploads.
     pub atlas_texture: Option<wgpu::Texture>,
@@ -2434,15 +2436,7 @@ impl HudRenderer {
         glint_view: &wgpu::TextureView,
         glint_sampler: &wgpu::Sampler,
     ) -> Result<Self> {
-        Self::new_registered(
-            device,
-            format,
-            view,
-            glint_view,
-            glint_sampler,
-            &[],
-            &mut HashMap::new(),
-        )
+        Self::new_registered(device, format, view, glint_view, glint_sampler, &[])
     }
     pub(crate) fn new_registered(
         device: &wgpu::Device,
@@ -2451,7 +2445,6 @@ impl HudRenderer {
         glint_view: &wgpu::TextureView,
         glint_sampler: &wgpu::Sampler,
         registrations: &[horizon_mods::Registered<horizon_mods::RenderPipeline>],
-        pipelines: &mut HashMap<(String, u32), wgpu::RenderPipeline>,
     ) -> Result<Self> {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Horizon HUD"),
@@ -2608,6 +2601,7 @@ impl HudRenderer {
                     cache: None,
                 })
             };
+        let mut registered = HashMap::new();
         for entry in registrations {
             use horizon_mods::PipelineProgram::{Gui, Text};
             let p = &entry.value;
@@ -2620,7 +2614,7 @@ impl HudRenderer {
                     p.depth_write,
                     p.cull,
                 );
-                pipelines.insert((entry.owner.clone(), entry.id), compiled);
+                registered.insert(*p, compiled);
             }
         }
         let create =
@@ -2705,6 +2699,7 @@ impl HudRenderer {
             invert_pipeline,
             additive_pipeline,
             depth_pipeline,
+            registered,
             vignette_pipeline,
             end_portal_pipeline,
             layout,
@@ -2925,26 +2920,33 @@ impl HudRenderer {
                 Blend::Depth(clip) => Some(clip),
                 _ => None,
             };
-            let end = if clip.is_some() {
+            let needs_depth = |blend: &Blend| {
+                matches!(blend, Blend::Depth(_))
+                    || matches!(blend, Blend::Registered(p) if p.depth_test || p.depth_write)
+            };
+            let depth_run = needs_depth(&runs[at].1);
+            let end = if depth_run {
                 at + 1
             } else {
                 runs[at..]
                     .iter()
-                    .position(|(_, b)| matches!(b, Blend::Depth(_)))
+                    .position(|(_, b)| needs_depth(b))
                     .map_or(runs.len(), |n| at + n)
             };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("HUD"),
                 timestamp_writes: timing.as_deref_mut().and_then(|t| t.writes("HUD")),
                 color_attachments: &attachments,
-                depth_stencil_attachment: clip.map(|_| wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
-                }),
+                depth_stencil_attachment: depth_run.then_some(
+                    wgpu::RenderPassDepthStencilAttachment {
+                        view: depth,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Discard,
+                        }),
+                        stencil_ops: None,
+                    },
+                ),
                 ..Default::default()
             });
             pass.set_bind_group(0, &self.group, &[]);
@@ -2961,6 +2963,11 @@ impl HudRenderer {
             }
             for (range, blend) in &runs[at..end] {
                 let pipeline = match blend {
+                    Blend::Registered(p) => self.registered.get(p).unwrap_or(if depth_run {
+                        &self.depth_pipeline
+                    } else {
+                        &self.pipeline
+                    }),
                     Blend::Alpha => &self.pipeline,
                     Blend::Invert => &self.invert_pipeline,
                     Blend::Additive => &self.additive_pipeline,

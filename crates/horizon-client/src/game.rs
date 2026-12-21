@@ -8988,14 +8988,14 @@ impl Game<'_> {
             &decorations,
             &self.gui.atlas.font,
         ));
-        horizon_client::item_render::registered_decorations(
+        let pipelines = horizon_client::item_render::registered_decorations(
             &mut draws,
             &self.pack.render.registrations,
             &stack.item,
             stack.count,
         );
         draws.push(hud_layout::GuiDraw::Pop);
-        hud_layout::paint(batch, &self.gui.atlas, &draws);
+        hud_layout::paint_with_pipelines(batch, &self.gui.atlas, &draws, &pipelines);
         self.native_item_decorations(stack, x, y, batch);
     }
     fn hud(&mut self, size: [u32; 2]) -> HudBatch {

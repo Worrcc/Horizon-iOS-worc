@@ -2625,13 +2625,23 @@ The host validates and stores each mod's entries in its runtime state and
 exposes them through `Mods::client_render_registry_snapshot()`. Stopping,
 reloading or trapping a mod drops its entries, and a trap discards the call's
 outputs and stops only that mod. A snapshot change reloads the client's
-resources without resetting the player's pack selection. Engine consumers
-read the snapshot for block/item tints, item/block model selection, item model
-properties, supported special renderers, atlases and sprite sources, particle
-groups, item decorations and pipeline creation. The catalog row is `partial`
-because registered fluid models are baked but not yet selected by the fluid
-mesher, bed/sign special renderer kinds fall back to the base item model, and
-compiled registered pipelines are not selected by a draw call.
+resources without resetting the player's pack selection.
+
+Bind a fluid model to the owned liquid block or waterlogged host id. The
+mesher uses the first matching face's sprite, then the particle sprite or
+first available face. Empty models keep vanilla sprites. The fluid still
+determines the surface shape, flow, tint and lighting. Liquid templates
+with emission 15 use lava rendering and other liquid templates use water.
+This registration adds no new simulated fluid type.
+
+Bed and sign items use one sprite across their geometry. The defaults are
+`minecraft:block/red_wool` and `minecraft:block/oak_planks`. A custom sprite
+can use a name such as `demo:entity/sign`.
+
+Give a GUI pipeline and an item decoration the same local registration
+name to draw that decoration with the pipeline. Each mod's names are private
+to that mod. The catalog remains `partial` because the terrain, entity, item,
+line, sky and text programs compile without a draw binding.
 
 `fixtures/ports/client-render-registry`,
 `fixtures/ports/client-render-registry-legacy` and

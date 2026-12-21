@@ -130,7 +130,7 @@ pub struct SpriteSource {
 }
 
 /// Built-in render program families a pipeline may describe.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PipelineProgram {
     Solid,
     Cutout,
@@ -144,7 +144,7 @@ pub enum PipelineProgram {
 }
 
 /// Blend modes a pipeline description may use.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PipelineBlend {
     Opaque,
     Cutout,
@@ -156,7 +156,7 @@ pub enum PipelineBlend {
 }
 
 /// A bounded render-pipeline description.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RenderPipeline {
     pub program: PipelineProgram,
     pub blend: PipelineBlend,
@@ -250,6 +250,8 @@ pub struct ClientRenderRegistrySnapshot {
     pub particle_groups: Vec<Registered<ParticleGroup>>,
     pub item_model_properties: Vec<Registered<ItemModelProperty>>,
     pub item_decorations: Vec<Registered<ItemDecoration>>,
+    /// GUI pipelines matched by local name within one owner, keyed by decoration index.
+    pub decoration_pipelines: BTreeMap<usize, RenderPipeline>,
 }
 
 impl ClientRenderRegistrySnapshot {
@@ -1009,7 +1011,18 @@ impl ModRenderRegistry {
             owner,
             &self.item_model_properties,
         );
+        let start = out.item_decorations.len();
         push(&mut out.item_decorations, owner, &self.item_decorations);
+        for (name, (id, _)) in &self.item_decorations {
+            if let Some((_, pipeline)) = self.render_pipelines.get(name)
+                && pipeline.program == PipelineProgram::Gui
+                && let Some(index) = out.item_decorations[start..]
+                    .iter()
+                    .position(|e| e.id == *id)
+            {
+                out.decoration_pipelines.insert(start + index, *pipeline);
+            }
+        }
     }
 }
 

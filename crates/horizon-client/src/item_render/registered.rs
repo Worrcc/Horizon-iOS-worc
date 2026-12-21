@@ -10,8 +10,8 @@ use horizon_mods::{
 };
 use serde_json::Value;
 
-fn special(binding: &SpecialModelRenderer) -> Option<SpecialKind> {
-    Some(match binding.kind {
+fn special(binding: &SpecialModelRenderer) -> SpecialKind {
+    match binding.kind {
         Kind::Chest => SpecialKind::Chest {
             texture: binding
                 .texture
@@ -34,8 +34,19 @@ fn special(binding: &SpecialModelRenderer) -> Option<SpecialKind> {
         Kind::DecoratedPot => SpecialKind::DecoratedPot,
         Kind::Shield => SpecialKind::Shield,
         Kind::Trident => SpecialKind::Trident,
-        Kind::Bed | Kind::Sign => return None,
-    })
+        Kind::Bed => SpecialKind::Bed {
+            texture: binding
+                .texture
+                .clone()
+                .unwrap_or_else(|| "minecraft:block/red_wool".into()),
+        },
+        Kind::Sign => SpecialKind::Sign {
+            texture: binding
+                .texture
+                .clone()
+                .unwrap_or_else(|| "minecraft:block/oak_planks".into()),
+        },
+    }
 }
 
 pub(super) fn resolve(
@@ -98,7 +109,7 @@ pub(super) fn resolve(
         .iter()
         .rev()
         .find(|e| e.value.target == stack.item)
-        .and_then(|e| special(&e.value));
+        .map(|e| special(&e.value));
     let node = if let Some(kind) = kind {
         Some(ItemModelNode::Special {
             base: base
@@ -145,8 +156,9 @@ pub fn registered_decorations(
     registry: &ClientRenderRegistrySnapshot,
     item: &str,
     count: u32,
-) {
-    for entry in &registry.item_decorations {
+) -> std::collections::BTreeMap<usize, horizon_mods::RenderPipeline> {
+    let mut pipelines = std::collections::BTreeMap::new();
+    for (index, entry) in registry.item_decorations.iter().enumerate() {
         let d = &entry.value;
         if d.item != item || count < d.threshold.unwrap_or_default() {
             continue;
@@ -154,6 +166,7 @@ pub fn registered_decorations(
         let (x, y) = (d.x, d.y);
         let (right, bottom) = (x + d.width as i32, y + d.height as i32);
         let color = 0xff00_0000 | d.color;
+        let start = draws.len();
         if d.kind == DecorationKind::Border && d.width > 2 && d.height > 2 {
             draws.extend([
                 fill(x, y, right, y + 1, color),
@@ -164,7 +177,11 @@ pub fn registered_decorations(
         } else {
             draws.push(fill(x, y, right, bottom, color));
         }
+        if let Some(&pipeline) = registry.decoration_pipelines.get(&index) {
+            pipelines.extend((start..draws.len()).map(|i| (i, pipeline)));
+        }
     }
+    pipelines
 }
 
 #[cfg(test)]
@@ -297,6 +314,67 @@ mod tests {
     }
 
     #[test]
+    fn registered_bed_and_sign_submit_textured_geometry_and_bounds() {
+        use super::super::{ItemRenderer, NoHost};
+        use crate::hud::Rect;
+        let root = std::env::temp_dir().join(format!("horizon-special93-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("items.json"), "{}").unwrap();
+        let library = crate::model_library::ParsedModels::default().into_item_library();
+        let mut renderer = ItemRenderer::load_with_library(&root, library).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        let mut registry = ModRenderRegistry::new(vec!["demo".into()]);
+        let stack = StackView::new("demo:display", 1);
+        for (kind, texture, sprite, faces) in [
+            (Kind::Bed, None, "block/red_wool", 36),
+            (
+                Kind::Sign,
+                Some("demo:textures/entity/sign.png".into()),
+                "demo:entity/sign",
+                12,
+            ),
+        ] {
+            registry
+                .register_special_model_renderer(
+                    "display".into(),
+                    SpecialModelRenderer {
+                        target: stack.item.clone(),
+                        kind,
+                        texture,
+                    },
+                )
+                .unwrap();
+            let mut snapshot = ClientRenderRegistrySnapshot::default();
+            registry.snapshot_into("demo", &mut snapshot);
+            renderer.registrations = snapshot.into();
+            let item = renderer.resolve(&stack, DisplayContext::Gui, None, None, 0, &NoEnv);
+            let mut quads = Vec::new();
+            let rect = Rect {
+                u0: 0.25,
+                v0: 0.,
+                u1: 0.75,
+                v1: 0.5,
+                w: 16,
+                h: 16,
+            };
+            item.submit(
+                &renderer,
+                &[(sprite.to_owned(), rect)].into(),
+                &NoHost,
+                glam::Mat4::IDENTITY,
+                &mut quads,
+            );
+            assert_eq!(quads.len(), faces);
+            assert_eq!(quads[0].uv[0], [0.25, 0.5]);
+            let (lo, hi) = item.bounding_box();
+            assert!(lo.cmplt(hi).all());
+            for point in quads.iter().flat_map(|q| q.pos) {
+                assert!(point.cmpge(lo).all() && point.cmple(hi).all());
+            }
+        }
+    }
+
+    #[test]
     fn registered_border_uses_stack_threshold_and_icon_coordinates() {
         let mut r = ModRenderRegistry::new(vec!["demo".into()]);
         r.register_item_decoration(
@@ -323,5 +401,63 @@ mod tests {
         assert_eq!(draws.len(), 4);
         assert_eq!(draws[0], fill(1, 2, 7, 3, 0xff123456));
         assert_eq!(draws[3], fill(6, 3, 7, 6, 0xff123456));
+    }
+
+    #[test]
+    fn registered_gui_pipeline_only_blends_its_owners_matching_decoration() {
+        use crate::hud::{Blend, HudAtlas, HudBatch};
+        use horizon_mods::{PipelineBlend, PipelineProgram, RenderPipeline};
+        let gui = RenderPipeline {
+            program: PipelineProgram::Gui,
+            blend: PipelineBlend::Additive,
+            depth_test: false,
+            depth_write: false,
+            cull: false,
+        };
+        let mut snapshot = ClientRenderRegistrySnapshot::default();
+        let mut other = ModRenderRegistry::new(vec!["other".into()]);
+        other.register_render_pipeline("plain".into(), gui).unwrap();
+        other.snapshot_into("other", &mut snapshot);
+        let mut r = ModRenderRegistry::new(vec!["demo".into()]);
+        for name in ["plain", "shine", "text"] {
+            r.register_item_decoration(
+                name.into(),
+                ItemDecoration {
+                    item: "demo:wand".into(),
+                    kind: DecorationKind::Border,
+                    color: 0x223344,
+                    x: 0,
+                    y: 0,
+                    width: 2,
+                    height: 2,
+                    threshold: None,
+                },
+            )
+            .unwrap();
+        }
+        r.register_render_pipeline("shine".into(), gui).unwrap();
+        r.register_render_pipeline(
+            "text".into(),
+            RenderPipeline {
+                program: PipelineProgram::Text,
+                ..gui
+            },
+        )
+        .unwrap();
+        r.snapshot_into("demo", &mut snapshot);
+        let mut draws = vec![fill(0, 0, 1, 1, 0xffffffff)];
+        let pipelines = registered_decorations(&mut draws, &snapshot, "demo:wand", 1);
+        let atlas =
+            HudAtlas::fonts(std::path::Path::new("/nonexistent-horizon-registry-test")).unwrap();
+        let mut batch = HudBatch::new([320, 240]);
+        crate::hud_layout::paint_with_pipelines(&mut batch, &atlas, &draws, &pipelines);
+        assert_eq!(
+            batch.runs(),
+            [
+                (0..12, Blend::Alpha),
+                (12..18, Blend::Registered(gui)),
+                (18..24, Blend::Alpha),
+            ]
+        );
     }
 }

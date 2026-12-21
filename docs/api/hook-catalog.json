@@ -426,6 +426,7 @@
     "NeoForge RegisterColorHandlersEvent",
     "NeoForge RegisterItemModelsEvent, RegisterBlockModelsEvent, RegisterSpecialModelRendererEvent, RegisterFluidModelsEvent",
     "NeoForge RegisterTextureAtlasesEvent, RegisterSpriteSourceTypesEvent, RegisterRenderPipelinesEvent, RegisterParticleProvidersEvent",
+    "NeoForge client particle groups, conditional and select item model properties, item decorations",
     "Fabric item model, block color, item color, particle, atlas and render pipeline registration"
    ],
    "symbols": [
@@ -453,8 +454,8 @@
    ],
    "api_floor": 93,
    "status": "partial",
-   "limitations": "Experimental client capability with a host runtime registration store: each mod's bounded, validated registrations (colour handlers, item/block/fluid models, special model renderers, atlases, sprite sources, pipelines, particle groups, item model properties and decorations) are replaced by name, cleared, and dropped when the mod stops, reloads or traps, and exposed as a snapshot. A snapshot change reloads the client's resources without resetting the player's pack selection. Engine consumers read the snapshot for block/item tints, item/block models, item model properties, supported special renderers, atlas/sprite loading, particle groups, item decorations and pipeline creation.",
-   "residual": "Fluid model selection is still missing: registered fluid models are baked into StateModels::fluid_model, but crates/horizon-client-render/src/mesher/fluid.rs still renders vanilla water/lava sprites because it has no fluid-model selection call site. bed/sign special renderer kinds have no horizon-assets SpecialKind family and fall back to the base item model. Registered render pipelines are compiled at renderer construction, but no draw call selects them.",
+   "limitations": "Experimental client capability. The host validates bounded registrations, replaces by local name and drops entries on clear, stop, reload or trap. A changed snapshot reloads resources while preserving pack selection. Fluid models supply face sprites for matching liquid blocks and waterlogged states. Bed and sign items use single-sprite geometry. A GUI pipeline binds only to its owner's same-name item decoration.",
+   "residual": "crates/horizon-client-render/src/gfx.rs has no draw selector for registered terrain, entity, item, lines or sky programs. Text draws in crates/horizon-client-render/src/hud.rs also lack a registered pipeline selector. These programs compile but have no owner-scoped draw binding.",
    "contract": "docs/api/mods-reference.md#client-render-registry",
    "fixture": "fixtures/ports/client-render-registry",
    "test": {
@@ -474,12 +475,15 @@
      "crates/horizon-mods/src/manifest.rs::client_render_registry_is_an_experimental_client_capability",
      "crates/horizon-client-render/src/mesher.rs::registered_block_color_overrides_only_matching_states_and_properties",
      "crates/horizon-client-render/src/models/catalog.rs::registered_block_and_fluid_models_bake_independently",
+     "crates/horizon-client-render/src/mesher/fluid.rs::registered_fluid_faces_replace_sprites_and_track_animation_only_for_the_bound_state",
      "crates/horizon-client-render/src/atlas_sources.rs::registered_sources_filter_only_their_atlas_and_keep_aliases",
      "crates/horizon-client-render/src/sprites.rs::registered_aliases_and_generated_regions_load_from_the_snapshot",
      "crates/horizon-client-render/src/hud.rs::registered_sprite_aliases_enter_the_hud_atlas",
      "crates/horizon-client-render/src/gfx.rs::registered_pipeline_blends_map_to_the_expected_fixed_function_state",
      "crates/horizon-client-render/src/particles.rs::registered_particle_group_limits_static_frames_and_selects_layer",
      "crates/horizon-client/src/item_render/registered.rs::registered_item_layers_follow_components_and_clear",
+     "crates/horizon-client/src/item_render/registered.rs::registered_bed_and_sign_submit_textured_geometry_and_bounds",
+     "crates/horizon-client/src/item_render/registered.rs::registered_gui_pipeline_only_blends_its_owners_matching_decoration",
      "crates/horizon-client/src/item_render/registered.rs::registered_border_uses_stack_threshold_and_icon_coordinates"
     ]
    }

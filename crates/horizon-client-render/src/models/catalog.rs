@@ -646,6 +646,32 @@ mod tests {
             Some(sprites.layers["demo:block/liquid"])
         );
         assert!(catalog.fluid_model("minecraft:water").is_none());
+        use crate::mesher::fluid::select;
+        use horizon_world::fluid::{FluidKind, FluidState};
+        let layers = Some([sprites.layers["demo:block/liquid"] as u16; 6]);
+        let mut state = registry.state(BlockStateId(0)).unwrap().clone();
+        assert_eq!(
+            select(&catalog, &state, false, 0)?,
+            (FluidState::EMPTY, None)
+        );
+        state.properties.insert("waterlogged".into(), "true".into());
+        assert_eq!(
+            select(&catalog, &state, false, 0)?,
+            (FluidState::WATER, layers)
+        );
+        state.properties.remove("waterlogged");
+        state.properties.insert("level".into(), "3".into());
+        for (emission, kind) in [(0, FluidKind::FlowingWater), (15, FluidKind::FlowingLava)] {
+            assert_eq!(
+                select(&catalog, &state, true, emission)?,
+                (FluidState::new(kind, 5, false), layers)
+            );
+        }
+        state.name = "minecraft:water".into();
+        assert_eq!(
+            select(&catalog, &state, true, 0)?,
+            (FluidState::new(FluidKind::FlowingWater, 5, false), None)
+        );
         Ok(())
     }
 
