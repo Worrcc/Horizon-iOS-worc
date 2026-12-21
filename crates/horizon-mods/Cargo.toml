@@ -110,3 +110,7 @@ required-features = ["runtime", "pack"]
 [[test]]
 name = "shared_messaging81"
 required-features = ["runtime", "pack"]
+
+[[test]]
+name = "server_registration_events"
+required-features = ["runtime", "pack"]
