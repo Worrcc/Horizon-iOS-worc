@@ -5913,11 +5913,10 @@ impl Game<'_> {
             count,
             cancel,
         );
-        #[cfg(feature = "mods")]
-        if !*cancel
-            && let Some(new_count) = self.mods.mods.split(parent, kind, size, child_size, *count)
-        {
-            *count = new_count;
+        if !*cancel {
+            *count = self
+                .mods
+                .split_count(self.ticks, parent, kind, size, child_size, *count);
         }
     }
 
@@ -5949,14 +5948,10 @@ impl Game<'_> {
             kind,
             cancel,
         );
-        #[cfg(feature = "mods")]
         if !*cancel {
-            let player = if player == 0 {
-                String::new()
-            } else {
-                super::server_mods::run::uuid_string(player)
-            };
-            *cancel = self.mods.mods.baby_spawn(parent, partner, &player, kind);
+            *cancel = self
+                .mods
+                .cancel_baby(self.ticks, parent, partner, player, kind);
         }
     }
 
@@ -6049,17 +6044,10 @@ impl Game<'_> {
             attempted_pos,
             canceled,
         );
-        #[cfg(feature = "mods")]
         if !*canceled {
-            let player = if player == 0 {
-                String::new()
-            } else {
-                super::server_mods::run::uuid_string(player)
-            };
             *canceled = self
                 .mods
-                .mods
-                .village_siege(dimension, &player, attempted_pos);
+                .cancel_siege(self.ticks, dimension, player, attempted_pos);
         }
     }
 
@@ -6269,9 +6257,10 @@ impl Game<'_> {
             outcome,
             cancel,
         );
-        #[cfg(feature = "mods")]
         if !*cancel {
-            *cancel = self.mods.mods.conversion(entity, kind, outcome);
+            *cancel = self
+                .mods
+                .cancel_conversion(self.ticks, entity, kind, outcome);
         }
     }
 
@@ -7722,14 +7711,7 @@ impl Game<'_> {
         extra_life: &mut i32,
     ) {
         mod_api::dispatch_item_expire(self, mod_api::mods(), entity, stack, extra_life);
-        #[cfg(feature = "mods")]
-        if let Some(extra) =
-            self.mods
-                .mods
-                .item_expire(entity, &stack.item, stack.count.max(1) as u32, *extra_life)
-        {
-            *extra_life = extra;
-        }
+        *extra_life = self.mods.item_life(self.ticks, entity, stack, *extra_life);
     }
     /// A player took a crafting grid's result (`ResultSlot.onTake`, NeoForge's
     /// `PlayerEvent.ItemCraftedEvent`): `player` is the player's uuid, `recipe`

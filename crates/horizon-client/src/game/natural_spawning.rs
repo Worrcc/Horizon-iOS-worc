@@ -763,6 +763,8 @@ impl<'a> Game<'a> {
         let mut random = std::mem::replace(&mut self.world.random, LegacyRandom::new(0));
         let mut pending = Vec::new();
         let last_state;
+        #[cfg(feature = "mods")]
+        let scope = self.begin_mob_lifecycle();
         {
             let level = self.natural_level();
             let counted: Vec<Counted> = self
@@ -823,6 +825,8 @@ impl<'a> Game<'a> {
                 }
             }
         }
+        #[cfg(feature = "mods")]
+        self.end_player_damage(scope);
         self.world.random = random;
         // ServerChunkCache.lastSpawnState, for the debug overlay.
         self.spawn_counts.insert(self.dim, last_state);

@@ -3566,10 +3566,10 @@ fn harvest_tick(
     let ripe = super::villager::ripe_crop(w, p);
     let air = w.facts.is_air(w.world.block(p[0], p[1], p[2]));
     let growing = !ripe && super::villager::crop(w, p);
-    if ripe {
+    if ripe && m.griefing_allowed(p, "break") {
         cx.events.push(MobEvent::BreakBlock { pos: p, drop: true });
     }
-    if air && farmland(w, [p[0], p[1] - 1, p[2]]) {
+    if air && farmland(w, [p[0], p[1] - 1, p[2]]) && m.griefing_allowed(p, "place") {
         let e = super::villager::ext_mut(m);
         if let Some((slot, crop)) = e
             .inventory

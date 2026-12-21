@@ -362,6 +362,13 @@ impl Goal for LookForPlayer {
             self.aggro -= 1;
             if self.aggro <= 0 {
                 self.pending = false;
+                #[cfg(feature = "mods")]
+                if crate::server_damage::living(|mods, _| {
+                    mods.enderman_anger(m.id, &crate::save::uuid_text(p.uuid))
+                }) == Some(true)
+                {
+                    return;
+                }
                 m.set_target(Some(Who::Player));
                 cx.events.push(MobEvent::Sound(
                     "entity.enderman.stare",
@@ -436,6 +443,9 @@ impl Goal for TakeBlock {
         {
             return;
         }
+        if !m.griefing_allowed([x, y, z], "break") {
+            return;
+        }
         cx.events.push(MobEvent::SetBlock {
             pos: [x, y, z],
             state: cx.w.world.air,
@@ -477,6 +487,7 @@ impl Goal for LeaveBlock {
             && &*bf.name != "minecraft:bedrock"
             && bf.full_collision
             && free
+            && m.griefing_allowed([x, y, z], "place")
         {
             cx.events.push(MobEvent::SetBlock {
                 pos: [x, y, z],

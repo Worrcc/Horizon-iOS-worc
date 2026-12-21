@@ -538,7 +538,11 @@ pub fn snow_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
             below.name.as_ref(),
             "minecraft:ice" | "minecraft:packed_ice" | "minecraft:barrier"
         );
-        if here.name.as_ref() == "minecraft:air" && below.full_collision && !ice {
+        if here.name.as_ref() == "minecraft:air"
+            && below.full_collision
+            && !ice
+            && m.griefing_allowed([xx, y, zz], "place")
+        {
             events.push(MobEvent::SetBlockName {
                 mob: Some(m.id),
                 pos: [xx, y, zz],

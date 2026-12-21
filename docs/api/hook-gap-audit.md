@@ -2,6 +2,15 @@
 
 The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes in `event/`, `client/event/`, `network/`, `common/`) and Fabric API 0.161.0+26.2 (44 modules, 81 event/callback types). It listed class names without running the jars. The classifications follow `horizon.wit` and `hook-catalog.json` at API level 91. **Covered** means a catalog row backs the event, **approx** indicates a coarser hook and **gap** means no Horizon hook.
 
+## API level 95 update
+
+[`server-mob-lifecycle`](../mods.md#api-level-95-mob-lifecycle) covers LivingConversion,
+MobSplit, MobDespawn, spawn cluster size, BabyEntitySpawn, AnimalTame, EndermanAnger,
+ArmorHurt, equipment drop chance, VillageSiege, ModifyCustomSpawners,
+EntityMobGriefing, EntityInvulnerabilityCheck and ItemExpire. Custom spawners
+expose counts for existing groups. See the [decision points](../mods.md#server-decision-points)
+for the scope of each callback.
+
 ## API level 89 update
 
 [`server-world-events`](../mods.md#api-level-89-server-world-events) covers ExplosionEvent, PistonEvent, NoteBlockEvent, CropGrow, Bonemeal, GameRuleChanged, SleepFinishedTime, EntityTeleport, EntityMount and EntityStruckByLightning. The counts below describe the original level 87 audit.
@@ -17,9 +26,9 @@ The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes i
 EntityTickEvent (machine/block-entity ticks only), BlockDropsEvent (entity-loot/loot edits), FinalizeSpawn and MobSpawn (entity-spawned, no veto), EntityAttributeModification (entity-attributes.add-modifier), BuildCreativeModeTabContents (no tab API), CustomizeGuiOverlay (hud layers), RenderTooltip (tooltip lines), PlayerXp (no xp event).
 
 ## Gaps (no Horizon hook)
-- Living/combat gaps include LivingConversion, ArmorHurt, AttackEntity (Neo, Fabric before-attack exists), EndermanAnger, AnimalTame, BabyEntitySpawn, MobSplit.
-- Entity: EntityMobGriefing, EntityInvulnerabilityCheck, EntityTravelToDimension, ItemExpire.
-- World/blocks: BlockGrowFeature, CreateFluidSource, AlterGround, ChunkWatch, ChunkTicketLevelUpdated, VanillaGameEvent, ModifyCustomSpawners, VillageSiege, MobDespawn.
+- Living/combat still lacks NeoForge AttackEntity. Fabric before-attack exists.
+- Entity travel still lacks EntityTravelToDimension.
+- World and block gaps include BlockGrowFeature, CreateFluidSource, AlterGround, ChunkWatch, ChunkTicketLevelUpdated and VanillaGameEvent.
 - Player/items: EnchantmentLevel events, PotionBrew, PlayerSpawnPhantoms, ItemAttributeModifier, StatAward, PlayerDestroyItem, PermissionsChanged.
 - Registration: RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders, creative-tab contents, data-generation APIs (Fabric/Neo datagen is build-time, out of scope).
 - Client rendering: RenderArm, RegisterColorHandlers, RegisterItemModels/BlockModels/SpecialModelRenderer/Fluid models, RegisterRenderPipelines, RegisterTextureAtlases/SpriteSources, FrameGraphSetup, ViewportEvent, SoundEngineLoad, RegisterClientCommands, RegisterDebugRenderers, AddClientReloadListeners.

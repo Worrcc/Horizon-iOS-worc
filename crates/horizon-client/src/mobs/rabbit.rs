@@ -143,7 +143,10 @@ impl Goal for RaidGarden {
             return;
         }
         let crop = [b[0], b[1] + 1, b[2]];
-        if self.can_raid && cx.w.block_name(crop[0], crop[1], crop[2]) == "minecraft:carrots" {
+        if self.can_raid
+            && cx.w.block_name(crop[0], crop[1], crop[2]) == "minecraft:carrots"
+            && m.griefing_allowed(crop, "break")
+        {
             let age =
                 cx.w.prop(crop[0], crop[1], crop[2], "age")
                     .and_then(|a| a.parse::<i32>().ok())

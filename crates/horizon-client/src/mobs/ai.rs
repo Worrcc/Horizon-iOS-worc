@@ -620,12 +620,8 @@ pub fn tick(
     level_random: &mut LegacyRandom,
     events: &mut Vec<MobEvent>,
 ) -> bool {
-    if m.removed {
-        return false;
-    }
     // ServerLevel.tick checks despawning before ticking the entity.
-    if !check_despawn(m, w) {
-        m.removed = true;
+    if !despawn_check(m, w) {
         return false;
     }
     // `Entity.computeSpeed`: what it moved in the last tick.
@@ -2046,10 +2042,18 @@ fn species_ai_step(
 /// `Entity.checkDespawn` alone, for a mob outside the entity-ticking
 /// chunks. Returns false when the mob is gone.
 pub fn despawn_check(m: &mut Mob, w: &MobWorld) -> bool {
+    check_despawn(m, w.difficulty.effective == 0.0, w.nearest_player)
+}
+
+fn check_despawn(m: &mut Mob, peaceful: bool, nearest: Option<Vec3>) -> bool {
     if m.removed {
         return false;
     }
-    if !check_despawn(m, w) {
+    if !should_keep(m, peaceful, nearest) {
+        #[cfg(feature = "mods")]
+        if crate::server_damage::living(|mods, _| mods.despawn(m.id, &m.kind.id)) == Some(true) {
+            return true;
+        }
         m.removed = true;
         return false;
     }
@@ -2072,16 +2076,16 @@ pub fn requires_custom_persistence(m: &Mob) -> bool {
 }
 /// Mob.checkDespawn, before the tick (players are the only despawn
 /// reference). Returns false when the mob is discarded.
-fn check_despawn(m: &mut Mob, w: &MobWorld) -> bool {
+fn should_keep(m: &mut Mob, peaceful: bool, nearest: Option<Vec3>) -> bool {
     // A mannequin is a LivingEntity, which never despawns.
     if m.species() == Species::Mannequin {
         return true;
     }
     // Mob.checkDespawn discards disallowed types even when persistent or NoAI.
-    if w.difficulty.effective == 0.0 && !super::spawn_rules::allowed_in_peaceful(m.species()) {
+    if peaceful && !super::spawn_rules::allowed_in_peaceful(m.species()) {
         return false;
     }
-    let Some(p) = w.nearest_player else {
+    let Some(p) = nearest else {
         return true;
     };
     let d = m.distance_sqr(p);
@@ -3147,6 +3151,51 @@ mod bucket_axolotl_tests {
 #[cfg(test)]
 mod despawn_tests {
     use super::*;
+
+    #[cfg(feature = "mods")]
+    #[test]
+    fn lifecycle_vetoes_despawn_griefing_and_hits_only_in_server_scope() {
+        use crate::{mobs::sensor_scan_tests::kind, server_damage};
+        use horizon_mods::{Mods, Package, Runs, Status, manifest::componentize};
+        use std::{fs, sync::Arc};
+
+        let fixture = "fixtures/ports/server-mob-lifecycle";
+        let wasm = componentize(&server_damage::test_support::build_wasm(fixture, None)).unwrap();
+        let manifest = fs::read_to_string(
+            server_damage::test_support::root()
+                .join(fixture)
+                .join("horizon-mod.toml"),
+        )
+        .unwrap();
+        let path = std::env::temp_dir().join(format!("mob-engine-{}.hmod", std::process::id()));
+        fs::write(&path, Package::write(&manifest, &wasm).unwrap()).unwrap();
+        let mods = Mods::load_for(
+            Runs::Server,
+            std::slice::from_ref(&path),
+            |_| true,
+            |_| false,
+        );
+        fs::remove_file(path).unwrap();
+        assert_eq!(mods.entries()[0].status, Status::Running);
+        let _tick = server_damage::tick_scope(true);
+        let scope = server_damage::enter(mods, "minecraft:overworld".into(), None);
+        let far = Some(Vec3::new(150., 0., 0.));
+        let mut cow = Mob::new(7, kind(), Vec3::ZERO, 0.);
+        cow.extra.jockey = true;
+        assert!(check_despawn(&mut cow, false, far));
+        assert!(!cow.removed);
+        let mut zombie = Mob::new(16, kind(), Vec3::ZERO, 0.);
+        Arc::make_mut(&mut zombie.kind).id = "minecraft:zombie".into();
+        assert!(!zombie.griefing_allowed([3, 64, -2], "break"));
+        assert!(zombie.griefing_allowed([3, 64, -2], "place"));
+        let hit = || server_damage::hurt(17, "minecraft:zombie", 0, "minecraft:fall", &mut 4.);
+        assert!(hit());
+        let _mods = scope.finish();
+        assert!(!hit());
+        assert!(zombie.griefing_allowed([3, 64, -2], "break"));
+        assert!(!check_despawn(&mut cow, false, far));
+        assert!(cow.removed);
+    }
     /// Village villagers are placed without PersistenceRequired (unlike the
     /// village's iron golem), so they must never despawn for distance.
     #[test]

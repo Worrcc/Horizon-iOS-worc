@@ -117,7 +117,7 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
             for y in lo.y.floor() as i32..=hi.y.floor() as i32 {
                 for z in lo.z.floor() as i32..=hi.z.floor() as i32 {
                     let name = w.block_name(x, y, z);
-                    if name.ends_with("_leaves") {
+                    if name.ends_with("_leaves") && m.griefing_allowed([x, y, z], "break") {
                         events.push(MobEvent::BreakBlock {
                             pos: [x, y, z],
                             drop: true,
@@ -150,7 +150,8 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
                             | "minecraft:beetroots"
                             | "minecraft:torchflower_crop"
                             | "minecraft:pitcher_crop"
-                    ) {
+                    ) && m.griefing_allowed([x, y, z], "break")
+                    {
                         events.push(MobEvent::BreakBlock {
                             pos: [x, y, z],
                             drop: true,

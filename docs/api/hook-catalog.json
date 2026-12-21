@@ -1918,7 +1918,7 @@
    "group": "server",
    "family": "Mob lifecycle decisions",
    "java": [
-    "NeoForge LivingConversion, MobSplit, BabyEntitySpawn, AnimalTame, EndermanAnger, ArmorHurt, equipment drop chance, VillageSiege, ModifyCustomSpawners, EntityMobGriefing, EntityInvulnerabilityCheck, ItemExpire, MobDespawn",
+    "NeoForge LivingConversion, MobSplit, MobDespawn, spawn cluster size, BabyEntitySpawn, AnimalTame, EndermanAnger, ArmorHurt, equipment drop chance, VillageSiege, ModifyCustomSpawners, EntityMobGriefing, EntityInvulnerabilityCheck, ItemExpire",
     "Fabric mob spawn, despawn, breeding, taming and entity interaction callbacks"
    ],
    "symbols": [
@@ -1948,9 +1948,9 @@
     "server-mob-lifecycle"
    ],
    "api_floor": 95,
-   "status": "partial",
-   "limitations": "Additive experimental server capability `server-mob-lifecycle` with 14 synchronous callbacks for mob lifecycle decisions. Copied values only; no world handle, filesystem or network access. First valid veto or replacement wins in load order; a trap discards that mod's outputs and stops only it. Wired into existing engine hooks for conversion, slime/magma split, baby spawn, village siege and item expiry. Remaining lifecycle decisions are exposed to mods with behavioural runtime tests but have no engine call site yet.",
-   "residual": "Missing engine call sites in horizon-client: server mob despawn and spawn-cluster selection; animal tame and enderman anger decisions; armor hurt and equipment drop chance; custom spawner hooks; mob-griefing and invulnerability checks. Existing native hooks for conversion, split, baby spawn, village siege and item expiry now call the mod runtime; despawn, spawn-cluster, tame, anger, armor, equipment drop, custom spawner, griefing and invulnerability remain runtime-only.",
+   "status": "supported",
+   "limitations": "Experimental server capability. Up to 256 decisions per mod per tick. Copied values only. First veto or valid replacement wins. Traps discard pending outputs. Cluster limits apply to natural spawning. Custom spawners expose existing group counts. Anger covers player stares. Armor wear covers player slots and mob body armor. Griefing covers block actions and identified mob blasts. Invulnerability applies to hits in server damage scopes.",
+   "residual": "",
    "contract": "docs/mods.md#api-level-95-mob-lifecycle",
    "fixture": "fixtures/ports/server-mob-lifecycle",
    "test": {
@@ -1960,7 +1960,8 @@
      "crates/horizon-mods/tests/server_mob_lifecycle.rs::animal_tame_enderman_anger_armor_and_equipment",
      "crates/horizon-mods/tests/server_mob_lifecycle.rs::village_siege_custom_spawners_griefing_invulnerability_and_item_expire",
      "crates/horizon-mods/tests/server_mob_lifecycle.rs::trap_discards_broadcast_and_stops_only_that_mod",
-     "crates/horizon-mods/tests/server_mob_lifecycle.rs::denied_and_legacy_mods_load_without_callbacks"
+     "crates/horizon-mods/tests/server_mob_lifecycle.rs::denied_and_legacy_mods_load_without_callbacks",
+     "crates/horizon-client/src/mobs/ai.rs::lifecycle_vetoes_despawn_griefing_and_hits_only_in_server_scope"
     ]
    }
   }

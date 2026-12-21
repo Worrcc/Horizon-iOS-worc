@@ -97,6 +97,12 @@ impl PatrolSpawner {
             return;
         }
         let group = level.effective_difficulty(pos).ceil() as i32 + 1;
+        #[cfg(feature = "mods")]
+        let group = crate::server_damage::living(|mods, _| {
+            mods.custom_spawners("minecraft:pillager", pos, group)
+        })
+        .flatten()
+        .unwrap_or(group);
         for i in 0..group {
             pos[1] = level.motion_blocking_no_leaves(pos[0], pos[2]);
             let leader = i == 0;

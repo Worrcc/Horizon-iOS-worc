@@ -2624,7 +2624,26 @@ A boolean result of `true` vetoes the action (or marks the mob invulnerable).
 The first veto or valid replacement wins in load order; invalid replacements
 pass through. Each mod gets 256 callbacks per server tick across this
 interface and the usual per-call work limit. A trap or limit violation stops
-that listener, discards its pending outputs and lets later mods run. Conversion,
-split, baby spawn, village siege and item expiry are wired into the engine's
-existing hook points; the remaining callbacks wait for engine call sites in
-`horizon-client`.
+that listener, discards its pending outputs and lets later mods run.
+
+### Server decision points
+
+- Despawn runs only when the peaceful or distance checks would remove a loaded
+  mob, including outside entity-ticking chunks. Natural spawning asks once per
+  group at its first viable position. The replacement caps the running cluster
+  total. Zero skips the group. Biome selection and population caps still apply.
+- Taming runs on successful rolls for wolves, cats, parrots, nautiluses and
+  ridden mounts. A veto leaves food consumed. Mounts pass an empty item id.
+  Endermen ask before targeting a staring player. Players are identified by
+  hyphenated UUID, or an empty string for breeding without a player.
+- Armor wear runs before durability loss for player armor and mob body armor.
+  Death loot offers each equipped stack's chance after attacker modifiers.
+  Values above 1 preserve the item. Zero suppresses that slot.
+- Custom spawners offer group counts for patrols, village sieges, cats,
+  wandering traders and phantoms. A siege veto ends the attempt for the night.
+  The hook cannot install new spawner code.
+- Griefing actions use `break`, `place` or `explode`. A veto prevents the block
+  change. For explosions with a known mob source, it protects blocks and
+  prevents fire while leaving entity damage intact. Item pickups use separate
+  rules. Invulnerability runs before server damage callbacks, after vanilla
+  guards. A veto skips the hit.

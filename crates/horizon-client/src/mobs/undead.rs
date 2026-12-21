@@ -1247,7 +1247,7 @@ impl Goal for AttackTurtleEgg {
                 ));
             }
         }
-        if self.since_reached > 60 {
+        if self.since_reached > 60 && m.griefing_allowed(eat, "break") {
             cx.events.push(MobEvent::BreakBlock {
                 pos: eat,
                 drop: false,

@@ -75,6 +75,9 @@ pub fn hurt(entity: i32, kind: &str, causing: i32, source: &str, amount: &mut f3
         let Some((mods, dimension, player)) = current.as_mut() else {
             return false;
         };
+        if mods.invulnerability_check(entity as u32, kind, source, *amount) {
+            return true;
+        }
         let attacker = (causing != 0).then_some(causing);
         if let Some((target, player)) = player
             && *target == entity
@@ -143,7 +146,7 @@ pub fn fall(entity: u32, kind: &str, distance: &mut f64) -> bool {
 
 #[cfg(test)]
 #[path = "../../../fixtures/ports/living88/test_support.rs"]
-mod test_support;
+pub(crate) mod test_support;
 
 #[cfg(test)]
 mod tests {

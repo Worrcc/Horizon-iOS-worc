@@ -154,23 +154,30 @@ impl Game<'_> {
             f64::from(pos[1]),
             f64::from(pos[2]) + 0.5,
         ];
-        let Some(id) = self.spawn_mob("minecraft:wandering_trader", at, true) else {
-            return false;
-        };
-        for _ in 0..2 {
-            self.spawn_trader_llama(id, 4);
+        let mut spawned = false;
+        for _ in 0..self
+            .mods
+            .spawner_count(self.ticks, "minecraft:wandering_trader", pos, 1)
+        {
+            let Some(id) = self.spawn_mob("minecraft:wandering_trader", at, true) else {
+                break;
+            };
+            spawned = true;
+            for _ in 0..2 {
+                self.spawn_trader_llama(id, 4);
+            }
+            if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
+                m.extra.ints[5] = trader::DESPAWN_DELAY;
+                m.extra.point = Some([
+                    f64::from(reference[0]),
+                    f64::from(reference[1]),
+                    f64::from(reference[2]),
+                ]);
+                m.extra.home = Some(reference);
+                m.extra.ints[4] = 16;
+            }
         }
-        if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
-            m.extra.ints[5] = trader::DESPAWN_DELAY;
-            m.extra.point = Some([
-                f64::from(reference[0]),
-                f64::from(reference[1]),
-                f64::from(reference[2]),
-            ]);
-            m.extra.home = Some(reference);
-            m.extra.ints[4] = 16;
-        }
-        true
+        spawned
     }
     /// `tryToSpawnLlamaFor`: a trader llama near the trader, on its lead.
     fn spawn_trader_llama(&mut self, trader: u32, radius: i32) {

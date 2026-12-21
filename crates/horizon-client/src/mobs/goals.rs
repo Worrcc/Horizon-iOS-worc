@@ -2644,7 +2644,7 @@ impl Goal for EatBlock {
             // MOB_GRIEFING (`ifeq 89`, `ifeq 182` in the bytecode); `Mob.ate`
             // runs either way, so a sheep still sheds its wool and ages up.
             if cx.w.has_tag("minecraft:edible_for_sheep", &here) {
-                if cx.w.mob_griefing {
+                if cx.w.mob_griefing && m.griefing_allowed([x, y, z], "break") {
                     cx.events.push(MobEvent::BreakBlock {
                         pos: [x, y, z],
                         drop: false,
@@ -2653,7 +2653,7 @@ impl Goal for EatBlock {
                 super::ai::ate(m);
             } else if cx.w.block_name(x, y - 1, z) == "minecraft:grass_block" {
                 // The particles and the dirt `setBlock` are the same gate.
-                if cx.w.mob_griefing {
+                if cx.w.mob_griefing && m.griefing_allowed([x, y - 1, z], "break") {
                     cx.events.push(MobEvent::SetBlockName {
                         mob: Some(m.id),
                         pos: [x, y - 1, z],

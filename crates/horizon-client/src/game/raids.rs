@@ -1246,6 +1246,8 @@ impl Game<'_> {
         if self.dim != Dim::Overworld {
             return;
         }
+        #[cfg(feature = "mods")]
+        let scope = self.begin_mob_lifecycle();
         let attributes = self.gameplay_attributes();
         let biome_ok = |game: &Game, at: [i32; 3]| {
             let biome = game
@@ -1291,6 +1293,8 @@ impl Game<'_> {
                 };
             spawner.tick(&level, enemies, &mut random, &mut spawn);
         }
+        #[cfg(feature = "mods")]
+        self.end_player_damage(scope);
         self.raiding.patrol = spawner;
         self.world.random = random;
         for m in members {
@@ -1379,11 +1383,14 @@ impl Game<'_> {
                         &mut canceled,
                     );
                     if canceled {
+                        self.raiding.siege.tonight = false;
                         return false;
                     }
                     self.raiding.siege.spot = spot;
                     self.raiding.siege.next_spawn_time = 0;
-                    self.raiding.siege.zombies_to_spawn = 20;
+                    self.raiding.siege.zombies_to_spawn =
+                        self.mods
+                            .spawner_count(self.ticks, "minecraft:zombie", spot, 20);
                     break;
                 }
             }

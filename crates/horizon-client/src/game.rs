@@ -12785,12 +12785,31 @@ impl Game<'_> {
     }
     /// `ServerLevel.explode` with `ExplosionInteraction.MOB` and the caller's fire flag.
     fn explode_mob(&mut self, center: [f64; 3], radius: f32, fire: bool) -> Result<()> {
-        let interaction = if !self.ui.rules.bool("mob_griefing") {
+        let source = self.combat.explosion_owner.or(self.combat.explosion_source);
+        let kind = source
+            .and_then(|id| self.mobs.iter().find(|m| m.id == id))
+            .map(|m| m.kind.id.as_str())
+            .or_else(|| {
+                self.combat
+                    .explosion_cause
+                    .as_ref()
+                    .map(|e| e.kind.as_str())
+            });
+        let veto = source.zip(kind).is_some_and(|(id, kind)| {
+            !self.mods.griefing_allowed(
+                self.ticks,
+                id,
+                kind,
+                center.map(|x| x.floor() as i32),
+                "explode",
+            )
+        });
+        let interaction = if veto || !self.ui.rules.bool("mob_griefing") {
             explosion::BlockInteraction::Keep
         } else {
             self.destroy_type("mob_explosion_drop_decay")
         };
-        self.server_explode(center, radius, interaction, fire)
+        self.server_explode(center, radius, interaction, fire && !veto)
     }
     /// Copies of a save batch carrying its live block entities and save data.
     fn with_entities<'a>(
@@ -13668,6 +13687,14 @@ impl Game<'_> {
                 if max == 0 {
                     return None;
                 }
+                let amount = self.mods.armor_damage(
+                    self.ticks,
+                    self.player.as_ref().map_or(0, |p| p.entity_id as u32),
+                    "minecraft:player",
+                    ["head", "chest", "legs", "feet"][i],
+                    &stack.item,
+                    amount,
+                );
                 let loss = self.wear(&stack, amount);
                 (loss > 0).then_some((loss, max))
             })

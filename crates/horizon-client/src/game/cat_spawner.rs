@@ -126,13 +126,15 @@ impl Game<'_> {
             f64::from(pos[1]),
             f64::from(pos[2]) + 0.5,
         ];
-        let Some(id) = self.spawn_mob("minecraft:cat", at, persistent) else {
-            return;
-        };
-        let black = self.structure_tag("minecraft:cats_spawn_as_black");
-        let in_black = self.structures_at(pos).iter().any(|s| black.contains(s));
-        if in_black && let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
-            m.extra.variant = 10;
+        for _ in 0..self.mods.spawner_count(self.ticks, "minecraft:cat", pos, 1) {
+            let Some(id) = self.spawn_mob("minecraft:cat", at, persistent) else {
+                return;
+            };
+            let black = self.structure_tag("minecraft:cats_spawn_as_black");
+            let in_black = self.structures_at(pos).iter().any(|s| black.contains(s));
+            if in_black && let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
+                m.extra.variant = 10;
+            }
         }
     }
 }

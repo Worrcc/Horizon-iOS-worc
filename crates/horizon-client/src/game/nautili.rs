@@ -79,7 +79,8 @@ impl Game<'_> {
                 self.use_nautilus_food(item);
                 let acting = self.acting_player_uuid();
                 let m = &mut self.mobs[index];
-                let tamed = m.random.next_int_bound(3).unwrap_or(1) == 0;
+                let tamed = m.random.next_int_bound(3).unwrap_or(1) == 0
+                    && self.mods.tame_allowed(self.ticks, acting, m, item);
                 if tamed {
                     m.extra.tame = true;
                     m.extra.owner = Some(acting);

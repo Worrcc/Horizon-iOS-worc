@@ -142,6 +142,9 @@ impl Goal for SilverfishWakeUpFriends {
                         continue;
                     }
                     if cx.w.mob_griefing {
+                        if !m.griefing_allowed(pos, "break") {
+                            continue;
+                        }
                         cx.events.push(MobEvent::BreakBlock { pos, drop: true });
                     } else {
                         cx.events.push(MobEvent::Infest {
@@ -221,7 +224,9 @@ impl Goal for SilverfishMergeWithStone {
         let Some(pos) = self.merge else {
             return self.stroll.start(m, cx);
         };
-        if super::spawn_selection::infested_host(cx.w.block_name(pos[0], pos[1], pos[2])) {
+        if super::spawn_selection::infested_host(cx.w.block_name(pos[0], pos[1], pos[2]))
+            && m.griefing_allowed(pos, "place")
+        {
             cx.events.push(MobEvent::Infest {
                 pos,
                 infested: true,

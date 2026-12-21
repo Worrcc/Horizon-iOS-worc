@@ -1044,7 +1044,7 @@ impl Goal for EatBerries {
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
         if self.block.reached {
             if self.waited >= 40 {
-                if cx.w.mob_griefing {
+                if cx.w.mob_griefing && m.griefing_allowed(self.block.block, "break") {
                     self.pick(m, cx);
                 }
             } else {
