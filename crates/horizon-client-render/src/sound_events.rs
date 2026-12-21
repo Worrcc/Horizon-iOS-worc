@@ -150,6 +150,8 @@ pub fn is_valid_file(text: &[u8]) -> bool {
 #[derive(Clone, Debug, Default)]
 pub struct SoundRegistry {
     events: HashMap<String, WeighedSoundEvents>,
+    // Only direct lookups use these. Pack references keep their original targets.
+    bindings: HashMap<String, String>,
 }
 /// `Identifier.parse` with the default namespace.
 fn split(id: &str) -> (&str, &str) {
@@ -320,15 +322,26 @@ impl SoundRegistry {
             }
         }
     }
+    pub fn set_mod_bindings(&mut self, bindings: HashMap<String, String>) {
+        self.bindings = bindings;
+    }
+    pub fn pack_names(&self) -> impl Iterator<Item = &String> {
+        self.events.keys()
+    }
     pub fn get(&self, event: &str) -> Option<&WeighedSoundEvents> {
-        self.events.get(event)
+        self.events
+            .get(self.bindings.get(event).map_or(event, String::as_str))
     }
     pub fn contains(&self, event: &str) -> bool {
-        self.events.contains_key(event)
+        self.get(event).is_some()
     }
     /// Every registered event id.
     pub fn names(&self) -> impl Iterator<Item = &String> {
-        self.events.keys()
+        self.pack_names().chain(
+            self.bindings
+                .keys()
+                .filter(|id| !self.events.contains_key(*id)),
+        )
     }
     /// `Weighted.getWeight` of one entry, with the sounds `refused` names left
     /// out of every pool (the Music page's off tracks).
@@ -354,9 +367,7 @@ impl SoundRegistry {
     }
     /// `WeighedSoundEvents.getWeight`.
     pub fn weight(&self, event: &str) -> i32 {
-        self.events
-            .get(event)
-            .map_or(0, |e| self.total(e, 0, &|_| false))
+        self.get(event).map_or(0, |e| self.total(e, 0, &|_| false))
     }
     /// `WeighedSoundEvents.getSound`: None when the event is not registered.
     pub fn sound(&self, event: &str, random: &mut impl RandomSource) -> Option<Sound> {
@@ -371,14 +382,14 @@ impl SoundRegistry {
         random: &mut impl RandomSource,
         refused: &dyn Fn(&str) -> bool,
     ) -> Option<Sound> {
-        let e = self.events.get(event)?;
+        let e = self.get(event)?;
         Some(self.pick(e, random, 0, refused))
     }
     /// The sound files an event names itself, in `sounds.json` order: the
     /// rows of the Music page. A `"type": "event"` reference is not followed
     /// here: the event it names lists its own tracks.
     pub fn tracks(&self, event: &str) -> Vec<String> {
-        let Some(e) = self.events.get(event) else {
+        let Some(e) = self.get(event) else {
             return Vec::new();
         };
         let mut tracks: Vec<String> = Vec::new();
@@ -439,6 +450,39 @@ impl SoundRegistry {
 mod tests {
     use super::*;
     use horizon_core::random::LegacyRandom;
+
+    #[test]
+    fn bindings_register_swap_and_reset_without_chaining() {
+        let mut r = SoundRegistry::default();
+        r.add_file(
+            "minecraft",
+            br#"{"a":{"sounds":["x"]},"b":{"sounds":["y"]}}"#,
+            &|_, _| true,
+        );
+        r.set_mod_bindings(HashMap::from([
+            ("demo:new".into(), "minecraft:a".into()),
+            ("minecraft:a".into(), "minecraft:b".into()),
+            ("minecraft:b".into(), "minecraft:a".into()),
+        ]));
+        let mut random = LegacyRandom::new(1);
+        assert_eq!(r.names().count(), 3);
+        assert_eq!(r.pack_names().count(), 2);
+        assert_eq!(
+            r.sound("demo:new", &mut random).unwrap().location,
+            "minecraft:x"
+        );
+        assert_eq!(
+            r.sound("minecraft:a", &mut random).unwrap().location,
+            "minecraft:y"
+        );
+        assert_eq!(
+            r.sound("minecraft:b", &mut random).unwrap().location,
+            "minecraft:x"
+        );
+        r.set_mod_bindings(HashMap::new());
+        assert!(!r.contains("demo:new"));
+        assert_eq!(r.tracks("minecraft:a"), ["minecraft:x"]);
+    }
 
     #[test]
     fn load_keeps_the_sound_files_a_root_holds() {

@@ -638,6 +638,33 @@ world render-events-host {
     export client-render-events;
 }
 
+/// API level 100, experimental. Declare `client-sound-engine` in both
+/// `capabilities` and `experimental`. Use event IDs from loaded resources,
+/// including your pack's sounds.json. No paths, device handles or file access.
+interface client-sound-engine {
+    /// Register or replace an event for direct playback during
+    /// `client-sound-engine-events.load`. The source always refers to the
+    /// original pack event, so two bindings can swap sounds. Returns false
+    /// outside the callback, for invalid namespaced IDs (256 bytes maximum),
+    /// unknown sources or after 64 accepted bindings per mod per load.
+    /// The last successful binding in mod order wins.
+    bind: func(event: string, source: string) -> bool;
+}
+
+/// Optional client callback for the `client-sound-engine` capability.
+interface client-sound-engine-events {
+    /// False when client mods start, true on resource reload, successful
+    /// audio device restart or dev mod reload. Rebuild bindings each time.
+    /// A trap discards the failing call's bindings and other outputs.
+    load: func(reload: bool);
+}
+
+/// Optional sound engine hooks, separate from the original client world.
+world sound-engine-host {
+    import client-sound-engine;
+    export client-sound-engine-events;
+}
+
 /// Capability `hud`: one panel of text lines per mod, drawn by the game
 /// every frame until the mod changes or clears it (no call per frame).
 interface hud {

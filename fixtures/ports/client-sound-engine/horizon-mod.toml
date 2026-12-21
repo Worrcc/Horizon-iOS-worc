@@ -1,0 +1,6 @@
+id = "client_sound_engine100"
+name = "Client sound engine 100"
+version = "0.1.0"
+api = "0.1"
+capabilities = ["chat", "client-sound-engine"]
+experimental = ["client-sound-engine"]

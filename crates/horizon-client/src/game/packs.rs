@@ -457,6 +457,8 @@ impl Game<'_> {
         });
         self.refresh_remote_language();
         self.audio.reload_with(&root, sounds);
+        #[cfg(feature = "mods")]
+        self.mod_sound_engine_load(true);
         self.clear_lod();
         // A pack that may replace leaf models falls back to `Off` before the
         // reload marks every section dirty.

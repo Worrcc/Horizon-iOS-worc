@@ -57,6 +57,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `screens` | [`screens`](#screens) | see the buttons and widgets of your open game screen, press them or close it |
 | `client-render-stages` | [`client-render-stages`](#client-render-stages) | draw in your game's world and camera render passes at engine stages |
 | `client-render-events` | [`client-render-events`](#client-render-events) | change movement, camera and music, hide models and name tags, and block screenshots, toasts and sounds |
+| `client-sound-engine` | [`client-sound-engine`](#client-sound-engine) | register or replace sounds when your game's sound engine loads or restarts |
 
 ## World `hud-host`
 
@@ -78,6 +79,13 @@ Optional client presentation exports, separate from the original client world.
 
 - Imports (what the game offers): none
 - Exports (what the mod provides): `client-render-events`
+
+## World `sound-engine-host`
+
+Optional sound engine hooks, separate from the original client world.
+
+- Imports (what the game offers): `client-sound-engine`
+- Exports (what the mod provides): `client-sound-engine-events`
 
 ## World `http-host`
 
@@ -1008,6 +1016,26 @@ API level 91, experimental. Optional client callbacks for mods declaring `client
 | `toast` | `func(kind: string, id: string) -> bool` | Before a new toast enters the queue. |
 | `sound-play` | `func(event: string, volume: f32, pitch: f32) -> bool` | Veto a resolved sound before mixer start, with its volume and pitch. While subscribed, starts wait for the next sound tick or frame. |
 | `music-select` | `func(event: string) -> option<string>` | Select situational music. None keeps the current choice, an empty string silences it and a loaded namespaced sound event ID replaces it. |
+
+## `client-sound-engine`
+
+Access: capability `client-sound-engine`.
+
+API level 100, experimental. Declare `client-sound-engine` in both `capabilities` and `experimental`. Use event IDs from loaded resources, including your pack's sounds.json. No paths, device handles or file access.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `bind` | `func(event: string, source: string) -> bool` | Register or replace an event for direct playback during `client-sound-engine-events.load`. The source always refers to the original pack event, so two bindings can swap sounds. Returns false outside the callback, for invalid namespaced IDs (256 bytes maximum), unknown sources or after 64 accepted bindings per mod per load. The last successful binding in mod order wins. |
+
+## `client-sound-engine-events`
+
+Access: exported by the mod: the game calls it.
+
+Optional client callback for the `client-sound-engine` capability.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `load` | `func(reload: bool)` | False when client mods start, true on resource reload, successful audio device restart or dev mod reload. Rebuild bindings each time. A trap discards the failing call's bindings and other outputs. |
 
 ## `hud`
 

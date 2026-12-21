@@ -1287,6 +1287,22 @@ pub mod client_render_events {
     pub use exports::horizon::mods::client_render_events::Guest;
 }
 
+/// API 100. Implement [`Guest`] and call `client_sound_engine::export!(MyHooks)`
+/// alongside [`export_mod!`]. Requires `client-sound-engine` in both
+/// `capabilities` and `experimental`. Call [`bind`] from [`Guest::load`].
+pub mod client_sound_engine {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "sound-engine-host",
+        pub_export_macro: true,
+        export_macro_name: "export_sound_engine",
+        default_bindings_module: "horizon_mod_sdk::client_sound_engine",
+    });
+    pub use export_sound_engine as export;
+    pub use exports::horizon::mods::client_sound_engine_events::Guest;
+    pub use horizon::mods::client_sound_engine::bind;
+}
+
 /// Capability `client-render-stages` (API level 85, experimental): callbacks at
 /// named engine render stages and layers of world-space and camera-space
 /// shapes drawn in the engine's world and camera passes. A client mod imports
