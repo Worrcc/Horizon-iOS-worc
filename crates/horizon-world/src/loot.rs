@@ -87,6 +87,28 @@ pub fn native_loot_condition(
     ctx: &NativeLootContext<'_>,
     holds: &mut bool,
 ) {
+    if kind == "horizon:context_param" {
+        *holds = NATIVE_LOOT_PLACE.with_borrow(|roll| {
+            let Some(roll) = roll else { return false };
+            let Some(param) = data["param"]
+                .as_str()
+                .and_then(|id| roll.params.as_ref()?.get(id))
+            else {
+                return false;
+            };
+            let value = &data["value"];
+            let level = roll.place.level.as_ref();
+            match param {
+                ContextKind::Number => value.as_f64().is_some_and(|v| v as f32 == ctx.luck),
+                ContextKind::Flag => level.is_some_and(|l| value.as_bool() == Some(l.raining)),
+                ContextKind::Text => level.is_some_and(|l| value == &l.dimension),
+                ContextKind::Entity => ctx.entity.is_some_and(|e| value == &e.kind),
+                ContextKind::Item => ctx.tool.as_ref().is_some_and(|t| value == &t.item),
+                ContextKind::Block => ctx.block.is_some_and(|b| value == b),
+            }
+        });
+        return;
+    }
     crate::native_load_hooks::loot_condition(kind, data, ctx, holds);
 }
 
@@ -164,8 +186,25 @@ pub struct NativeLootLevel {
     pub thundering: bool,
 }
 
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContextKind {
+    Number,
+    Flag,
+    Text,
+    Entity,
+    Item,
+    Block,
+}
+
+/// The place and server parameter bindings of one roll, shared by both loot engines.
+pub struct LootRoll {
+    pub place: Rc<NativeLootPlace>,
+    pub params: Option<Arc<HashMap<String, ContextKind>>>,
+}
+
 thread_local! {
-    static NATIVE_LOOT_PLACE: RefCell<Option<Rc<NativeLootPlace>>> = const { RefCell::new(None) };
+    static NATIVE_LOOT_PLACE: RefCell<Option<LootRoll>> = const { RefCell::new(None) };
 }
 
 /// Runs `roll` with `place` as where its loot rolls happen: every
@@ -173,20 +212,30 @@ thread_local! {
 /// place before is back when `roll` returns, so these nest.
 /// API 156.
 pub fn with_native_loot_place<T>(place: NativeLootPlace, roll: impl FnOnce() -> T) -> T {
-    struct Restore(Option<Rc<NativeLootPlace>>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            let before = self.0.take();
-            NATIVE_LOOT_PLACE.with(|p| *p.borrow_mut() = before);
-        }
+    LootRoll {
+        place: Rc::new(place),
+        params: None,
     }
-    let _restore = Restore(NATIVE_LOOT_PLACE.with(|p| p.replace(Some(Rc::new(place)))));
-    roll()
+    .run(roll)
+}
+
+impl LootRoll {
+    pub fn run<T>(self, roll: impl FnOnce() -> T) -> T {
+        struct Restore(Option<LootRoll>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                let before = self.0.take();
+                NATIVE_LOOT_PLACE.with(|p| *p.borrow_mut() = before);
+            }
+        }
+        let _restore = Restore(NATIVE_LOOT_PLACE.with(|p| p.replace(Some(self))));
+        roll()
+    }
 }
 
 /// The place [`with_native_loot_place`] set for the rolls now running, if any.
 pub fn current_native_loot_place() -> Option<Rc<NativeLootPlace>> {
-    NATIVE_LOOT_PLACE.with(|p| p.borrow().clone())
+    NATIVE_LOOT_PLACE.with_borrow(|roll| roll.as_ref().map(|r| r.place.clone()))
 }
 
 /// API 50: one server mod's change to every roll of a loot table: stacks of

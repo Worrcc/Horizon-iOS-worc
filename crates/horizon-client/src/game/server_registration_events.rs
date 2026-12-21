@@ -10,14 +10,28 @@ use horizon_client::{
     world::World,
 };
 use horizon_mods::{RegistrationKind as Kind, ServerRegistrationSnapshot};
-use horizon_world::nbt::Tag;
+use horizon_world::{
+    loot::{ContextKind, PackOverlay},
+    nbt::Tag,
+};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ValueKind {
+    Number,
+    Flag,
+    Text,
+}
+
 #[derive(Default)]
 pub(super) struct Registrations {
+    pub(super) loot_params: Arc<HashMap<String, ContextKind>>,
+    recipe_properties: HashMap<String, ValueKind>,
+    pub(super) conversions: Arc<HashMap<String, String>>,
     pub(super) tests: HashMap<String, TestDef>,
     pub(super) placements: SpawnPlacements,
     creative_tabs: Option<Arc<[u8]>>,
@@ -152,7 +166,22 @@ impl Registrations {
                     }
                     continue;
                 }
-                _ => continue,
+                Kind::LootContextParam => {
+                    if let Ok(kind) = serde_json::from_value(data["kind"].take()) {
+                        Arc::make_mut(&mut self.loot_params).insert(entry.id, kind);
+                    }
+                    continue;
+                }
+                Kind::RecipeProperty => {
+                    if let Ok(kind) = serde_json::from_value(data["value_kind"].take()) {
+                        self.recipe_properties.insert(entry.id, kind);
+                    }
+                    continue;
+                }
+                Kind::StructureConversion => {
+                    Arc::make_mut(&mut self.conversions).insert(field("source"), field("target"));
+                    continue;
+                }
             };
             let ids = &mut reg.by_registry.entry(registry.into()).or_default().ids;
             if let Err(i) = ids.binary_search(&entry.id) {
@@ -165,6 +194,40 @@ impl Registrations {
         if !tabs.is_empty() {
             self.creative_tabs = serde_json::to_vec(&tabs).ok().map(Arc::from);
         }
+    }
+
+    pub(super) fn changes_pack_tables(&self) -> bool {
+        !self.recipe_properties.is_empty() || !self.packs.is_empty()
+    }
+
+    /// Filter once before cooking, stations, the recipe book and LAN sync read the same files.
+    pub(super) fn filter_recipes(&self, files: &mut Vec<(String, Vec<Vec<u8>>)>) {
+        if self.recipe_properties.is_empty() {
+            return;
+        }
+        files.retain(|(path, versions)| {
+            if !path.starts_with("recipe/") {
+                return true;
+            }
+            let Ok(recipe) =
+                serde_json::from_slice::<serde_json::Value>(PackOverlay::top(versions))
+            else {
+                return true; // Leave the recipe loader's parse errors intact.
+            };
+            let Some(properties) = recipe.get("horizon:properties") else {
+                return true;
+            };
+            properties.as_object().is_some_and(|fields| {
+                fields
+                    .iter()
+                    .all(|(id, value)| match self.recipe_properties.get(id) {
+                        Some(ValueKind::Number) => value.is_number(),
+                        Some(ValueKind::Flag) => value.is_boolean(),
+                        Some(ValueKind::Text) => value.is_string(),
+                        None => true,
+                    })
+            })
+        });
     }
 
     pub(super) fn new_entity(&self, block: &str) -> Option<BlockEntity> {
@@ -268,6 +331,201 @@ mod tests {
             owner: "example".into(),
             data: data.to_string(),
         }
+    }
+
+    #[test]
+    fn registration_events_loot_param_checks_roll_kind_and_removal() {
+        use horizon_world::loot::{LootData, LootRoll};
+        let root = std::env::temp_dir().join(format!("horizon-reg-loot-{}", std::process::id()));
+        let dir = root.join("data/minecraft/loot_table");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(root.join("items.json"), "{}").unwrap();
+        std::fs::write(
+            dir.join("test.json"),
+            r#"{"pools":[{"rolls":1,
+            "condition":{"type":"horizon:context_param","param":"example:luck","value":2},
+            "entries":[{"type":"minecraft:item","name":"minecraft:stone"}]}]}"#,
+        )
+        .unwrap();
+        let data = LootData::load(&root, &PackOverlay::NONE).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        let mut live = Registrations::default();
+        let mut reg = Registries::default();
+        let drops = |live: &Registrations, luck| {
+            let mut random = horizon_core::random::LegacyRandom::new(42);
+            LootRoll {
+                place: Default::default(),
+                params: Some(live.loot_params.clone()),
+            }
+            .run(|| data.roll("minecraft:test", &mut random, luck, None, None))
+        };
+        for (kind, count) in [("number", 1), ("flag", 0), ("number", 1)] {
+            let entries = vec![entry(Kind::LootContextParam, "luck", json!({"kind":kind}))];
+            live.apply(ServerRegistrationSnapshot { entries }, &mut reg);
+            assert_eq!(drops(&live, 2.0).len(), count);
+            assert!(drops(&live, 1.0).is_empty());
+        }
+        live.reset(&mut reg);
+        assert!(drops(&live, 2.0).is_empty());
+
+        use horizon_world::loot::{
+            LootEntity, NativeLootContext, NativeLootLevel, NativeLootPlace, NativeLootTool,
+            native_loot_condition,
+        };
+        let cases = [
+            ("flag", json!(true)),
+            ("text", json!("minecraft:overworld")),
+            ("block", json!("minecraft:stone")),
+            ("item", json!("minecraft:diamond_pickaxe")),
+            ("entity", json!("minecraft:cow")),
+        ];
+        let entries = cases
+            .iter()
+            .map(|(kind, _)| entry(Kind::LootContextParam, kind, json!({"kind":kind})))
+            .collect();
+        live.apply(ServerRegistrationSnapshot { entries }, &mut reg);
+        let place = NativeLootPlace {
+            level: Some(NativeLootLevel {
+                dimension: "minecraft:overworld".into(),
+                raining: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        LootRoll {
+            place: place.into(),
+            params: Some(live.loot_params),
+        }
+        .run(|| {
+            let cow = LootEntity::new("minecraft:cow");
+            let ctx = NativeLootContext {
+                entity: Some(&cow),
+                tool: Some(NativeLootTool {
+                    item: "minecraft:diamond_pickaxe".into(),
+                    enchantments: vec![],
+                }),
+                block: Some("minecraft:stone"),
+                place: horizon_world::loot::current_native_loot_place(),
+                damage: None,
+                player: None,
+                luck: 0.0,
+                biome: None,
+                seed: 0,
+            };
+            for (kind, value) in cases {
+                let mut condition = json!({"param":format!("example:{kind}"), "value":value});
+                let mut holds = false;
+                native_loot_condition("horizon:context_param", &condition, &ctx, &mut holds);
+                assert!(holds, "{kind}");
+                condition["value"] = json!(42);
+                native_loot_condition("horizon:context_param", &condition, &ctx, &mut holds);
+                assert!(!holds, "{kind}");
+            }
+        });
+    }
+
+    #[test]
+    fn registration_events_recipe_properties_gate_station_and_campfire_recipes() {
+        use horizon_client::{crafting::Recipes, items::ItemStack, stations::StationRecipes};
+        let root = std::env::temp_dir().join(format!("horizon-reg-recipe-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("data/minecraft/recipe")).unwrap();
+        let items = horizon_items::enchant::tests::sample_items();
+        let input = ItemStack::new("minecraft:stone", 1);
+        let mut live = Registrations::default();
+        let mut reg = Registries::default();
+        let entries = ["number", "text", "flag"]
+            .into_iter()
+            .map(|kind| entry(Kind::RecipeProperty, kind, json!({"value_kind":kind})))
+            .collect();
+        live.apply(ServerRegistrationSnapshot { entries }, &mut reg);
+        assert!(live.changes_pack_tables());
+        let available = |live: &Registrations, properties| {
+            let mut files = ["stonecutting", "campfire_cooking"].map(|kind| {
+                let recipe = json!({"type":format!("minecraft:{kind}"),"ingredient":"minecraft:stone",
+                    "result":{"id":"minecraft:stone_slab"},"horizon:properties":properties});
+                (format!("recipe/example:{kind}"), vec![recipe.to_string().into_bytes()])
+            }).to_vec();
+            live.filter_recipes(&mut files);
+            let overlay = PackOverlay { files: &files };
+            let stations = StationRecipes::load(&root, &items, &overlay);
+            let recipes = Recipes::load(&root, &items, &overlay).unwrap();
+            (
+                stations.stonecutter(&input).len(),
+                recipes.cook("minecraft:campfire_cooking", &input).is_some(),
+            )
+        };
+        assert_eq!(
+            available(
+                &live,
+                json!({"example:number":2,"example:text":"hot","example:flag":true})
+            ),
+            (1, true)
+        );
+        for bad in [
+            json!({"example:number":"2"}),
+            json!({"example:text":3}),
+            json!({"example:flag":1}),
+        ] {
+            assert_eq!(available(&live, bad), (0, false));
+        }
+        live.reset(&mut reg);
+        assert!(!live.changes_pack_tables());
+        assert_eq!(available(&live, json!({"example:flag":1})), (1, true));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn registration_events_convert_structure_starts_and_references_only_on_upgrade() {
+        use horizon_world::{datafix::update_chunk_with_conversions, nbt::parse_snbt};
+        let mut live = Registrations::default();
+        let mut reg = Registries::default();
+        let entries = vec![entry(
+            Kind::StructureConversion,
+            "village",
+            json!({"source":"minecraft:village","target":"example:town"}),
+        )];
+        live.apply(ServerRegistrationSnapshot { entries }, &mut reg);
+        let upgrade = |live: &Registrations, version| {
+            let (mut chunk, _) = parse_snbt(r#"{DataVersion:2969,structures:{starts:{Village:{id:"Village"}},References:{Village:[L;5L]}}}"#).unwrap();
+            *chunk.get_mut("DataVersion").unwrap() = Tag::Int(version);
+            update_chunk_with_conversions(
+                &mut chunk,
+                "minecraft:overworld",
+                None,
+                2970,
+                &live.conversions,
+            );
+            chunk.get("structures").unwrap().clone()
+        };
+        let result = upgrade(&live, 2969);
+        assert_eq!(
+            result
+                .get("starts")
+                .unwrap()
+                .get("example:town")
+                .unwrap()
+                .get("id"),
+            Some(&Tag::String("example:town".into()))
+        );
+        assert_eq!(
+            result.get("References").unwrap().get("example:town"),
+            Some(&Tag::LongArray(vec![5]))
+        );
+        assert!(
+            upgrade(&live, 2970)
+                .get("starts")
+                .unwrap()
+                .get("Village")
+                .is_some()
+        );
+        live.reset(&mut reg);
+        assert!(
+            upgrade(&live, 2969)
+                .get("starts")
+                .unwrap()
+                .get("minecraft:village_plains")
+                .is_some()
+        );
     }
 
     #[test]

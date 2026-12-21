@@ -4326,12 +4326,12 @@ impl Game<'_> {
         &self,
         origin: [f64; 3],
         block_entity: Option<horizon_world::nbt::Tag>,
-    ) -> horizon_world::loot::NativeLootPlace {
+    ) -> horizon_world::loot::LootRoll {
         let (rain, thunder) = self.world.weather.levels(1.0);
         // Level.canHaveWeather: sky light, no ceiling and not the End.
         let weather =
             self.world.shape.sky_light && !self.world.shape.has_ceiling && self.dim != Dim::End;
-        horizon_world::loot::NativeLootPlace {
+        let place = horizon_world::loot::NativeLootPlace {
             origin: Some(origin),
             block_entity,
             level: Some(horizon_world::loot::NativeLootLevel {
@@ -4341,6 +4341,13 @@ impl Game<'_> {
                 raining: weather && rain > 0.2,
                 thundering: weather && thunder > 0.9,
             }),
+        };
+        horizon_world::loot::LootRoll {
+            place: place.into(),
+            #[cfg(feature = "mods")]
+            params: Some(self.mods.registrations.loot_params.clone()),
+            #[cfg(not(feature = "mods"))]
+            params: None,
         }
     }
     /// `Block.getDrops` for a block a player breaks: the block's loot table
@@ -4358,8 +4365,8 @@ impl Game<'_> {
         let dynamic = self.pending.dynamic(pos);
         let place = self.loot_place_at(pos.map(|v| f64::from(v) + 0.5), block_entity);
         let mut drops =
-            horizon_world::loot::with_native_loot_place(place, || {
-                match world_items!(self).block_loot_sequence(registry, state) {
+            place.run(
+                || match world_items!(self).block_loot_sequence(registry, state) {
                     Some(sequence) => {
                         let random = self.rand_sequences.get(&sequence, self.level.seed);
                         world_items!(self)
@@ -4372,8 +4379,8 @@ impl Game<'_> {
                         &dynamic,
                         &mut self.world.random,
                     ),
-                }
-            });
+                },
+            );
         let player = self.native_acting_id();
         self.native_block_drops(pos, state, Some(player), held, None, &mut drops);
         drops
@@ -13175,6 +13182,9 @@ impl Game<'_> {
         self.world = world;
         self.inventory = inventory;
         self.save = save;
+        #[cfg(feature = "mods")]
+        self.save
+            .set_structure_conversions(self.mods.registrations.conversions.clone());
         // The ride the player's file names, once the vehicle is in the world.
         self.pending_vehicle = level.root_vehicle;
         self.level = level;
@@ -20924,6 +20934,12 @@ impl Game<'_> {
         self.native_data_pack_files(&mut contributed);
         let files =
             functions::overlay_files(&self.server_pack_stack(enabled_features), contributed);
+        #[cfg(feature = "mods")]
+        let files = {
+            let mut files = files;
+            self.mods.registrations.filter_recipes(&mut files);
+            files
+        };
         let overlay = horizon_world::loot::PackOverlay { files: &files };
         let root = &self.options.resources;
         let base = if reload {

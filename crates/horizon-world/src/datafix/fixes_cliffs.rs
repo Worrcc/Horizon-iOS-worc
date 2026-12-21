@@ -274,8 +274,23 @@ fn conversion(key: &str) -> Option<Conversion> {
 }
 
 /// `StructuresBecomeConfiguredFix.findUpdatedStructureType`.
-fn updated_structure(key: &JavaString, chunk: &Tag) -> Option<String> {
-    let conv = conversion(&key.to_string_lossy().to_lowercase())?;
+fn updated_structure(
+    key: &JavaString,
+    chunk: &Tag,
+    conversions: &std::collections::HashMap<String, String>,
+) -> Option<String> {
+    let key = key.to_string_lossy().to_lowercase();
+    if !conversions.is_empty() {
+        let id = if key.contains(':') {
+            key.clone()
+        } else {
+            format!("minecraft:{key}")
+        };
+        if let Some(target) = conversions.get(&id) {
+            return Some(target.clone());
+        }
+    }
+    let conv = conversion(&key)?;
     if conv.biomes.is_empty() {
         return Some(conv.fallback.to_owned());
     }
@@ -310,6 +325,7 @@ fn updated_structure(key: &JavaString, chunk: &Tag) -> Option<String> {
 
 /// `StructuresBecomeConfiguredFix`.
 fn structures_become_configured(cx: &mut Cx) {
+    let conversions = cx.structure_conversions;
     cx.each(Ty::Chunk, |chunk| {
         let Some(structures) = chunk.get("structures").cloned() else {
             return;
@@ -321,7 +337,7 @@ fn structures_become_configured(cx: &mut Cx) {
                 if as_str(start.get("id")).as_deref().unwrap_or("INVALID") == "INVALID" {
                     continue;
                 }
-                if let Some(new) = updated_structure(k, chunk)
+                if let Some(new) = updated_structure(k, chunk, conversions)
                     && !out.iter().any(|(n, _)| *n == new)
                 {
                     let mut start = start.clone();
@@ -344,7 +360,7 @@ fn structures_become_configured(cx: &mut Cx) {
                     if list.is_empty() {
                         continue;
                     }
-                    if let Some(new) = updated_structure(k, chunk) {
+                    if let Some(new) = updated_structure(k, chunk, conversions) {
                         match out.iter_mut().find(|(n, _)| *n == new) {
                             Some((_, old)) => old.extend(list),
                             None => out.push((new, list)),

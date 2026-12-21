@@ -2634,13 +2634,16 @@ The runtime exposes the combined entries through
 `Mods::server_registration_snapshot()`, sorted by kind then id. The server
 drains changes after callbacks, including traps. Rebuilding its lookups from
 the surviving entries restores built-in behavior when the last override goes
-away. For conflicting cauldron, spawn, villager limit or component targets the last id in
+away. For conflicting cauldron, spawn, villager limit, structure source or component targets the last id in
 sorted order wins. Entries stay in memory. No raw engine pointers, filesystem
 or network access are granted.
 
 | Server consumer | Effect |
 |---|---|
 | Test instances and `/test` | A block-based test runs in the default environment. Its attempt count matches the required successes. |
+| Loot conditions | On block breaks, explosions and mob deaths, `{"type":"horizon:context_param","param":"example:tool","value":"minecraft:shears"}` tests a registered `item` parameter against the tool id. The other kinds read luck (`number`), rain (`flag`), dimension id (`text`), victim type (`entity`) and broken block id (`block`). Missing parameters, unavailable values and type mismatches fail the condition. |
+| Pack recipes | On table load, `"horizon:properties":{"example:hot":true}` supplies a registered `flag`. Registered `number`, `flag` and `text` fields require JSON numbers, booleans and strings respectively. A mismatch drops that pack recipe before stations, campfires, the recipe book and LAN sync read it. Unknown fields are ignored. Use `/reload` after changing registrations. |
+| Structure conversions | When reading an older chunk across DataVersion 2970, map legacy structure keys to target ids in starts and references. Bare keys use the `minecraft` namespace. An explicit mapping takes precedence over biome selection. Removing it restores vanilla conversion for subsequent reads and cannot undo a saved upgrade. |
 | Cauldron use | Exchange one held item for a known non-air output using the normal inventory and creative rules. Leave the fluid level unchanged. |
 | Spawn placement | Server spawn checks require the specified support block and two empty spawn positions. Terrain placement uses the selected heightmap. Species rules still apply. |
 | `/locate poi` | Match the requested POI id against the registered block in loaded chunks. |
@@ -2652,9 +2655,9 @@ or network access are granted.
 
 Coverage remains **partial**. `creative.rs` applies server-synced tab entries,
 and the LAN chunk encoder binds supported registered block-entity types.
-Loot contexts (`loot.rs`) and recipe properties (`stations.rs`,
-`game/campfire.rs`) lack typed extension points, structure conversion has no
-registration site, and a POI registration cannot assign a new villager
+Other loot rolls lack parameter bindings. Recipes loaded directly from the
+resource root bypass pack validation. World upgrades and chunk reads before
+server mods start use vanilla conversions. A POI registration cannot assign a new villager
 role (`mobs/villager_brain.rs`). Pack discovery in `game/functions.rs` does
 not update worldgen in `game/world_loading.rs`. Item defaults do not rebuild
 shared prototypes (`item_defaults.rs`). The ticker in `game/block_entity_ticks.rs`

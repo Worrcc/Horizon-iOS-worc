@@ -1006,6 +1006,7 @@ impl Game<'_> {
             self.fns.loaded = false;
         }
         self.mods.registrations.reset(&mut self.ui.registries);
+        self.bind_structure_conversions();
         // `init` may define particle effects, checked against the loaded sprite sets,
         // and register its own particle kinds and sounds (`client-fx`).
         self.clear_mod_ambient(None);
@@ -1758,8 +1759,13 @@ impl Game<'_> {
             self.mods
                 .registrations
                 .apply(snapshot, &mut self.ui.registries);
+            self.bind_structure_conversions();
             self.mods.registrations.bind_states(
-                self.res.facts().states.iter().map(|state| state.name.as_ref()),
+                self.res
+                    .facts()
+                    .states
+                    .iter()
+                    .map(|state| state.name.as_ref()),
             );
             if packs != self.mods.registrations.packs {
                 self.fns.loaded = false;

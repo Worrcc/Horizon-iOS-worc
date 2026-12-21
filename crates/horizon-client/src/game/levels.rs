@@ -208,6 +208,15 @@ impl Levels {
 }
 
 impl Game<'_> {
+    #[cfg(feature = "mods")]
+    pub(super) fn bind_structure_conversions(&self) {
+        let mappings = &self.mods.registrations.conversions;
+        self.save.set_structure_conversions(mappings.clone());
+        for level in self.levels.parked.values() {
+            level.save.set_structure_conversions(mappings.clone());
+        }
+    }
+
     /// A new level for `dim`, opened from the save (`MinecraftServer.createLevels`).
     fn open_level(&self, dim: Dim) -> Result<Parked> {
         let (streaming, save, locator) = super::world_loading::make_streaming(
@@ -221,6 +230,8 @@ impl Game<'_> {
             self.level.seed,
             &self.level.enabled_features,
         )?;
+        #[cfg(feature = "mods")]
+        save.set_structure_conversions(self.mods.registrations.conversions.clone());
         let mut world = World::new(self.res.facts().air, self.level.seed);
         world.attachments = save.load_attachments();
         world.shape = self.level_shapes.get(dim.id());

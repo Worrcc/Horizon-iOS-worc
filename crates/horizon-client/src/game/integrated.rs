@@ -781,6 +781,11 @@ impl Game<'_> {
         // IntegratedServer runs the server mods; the window the client mods.
         self.mods.dev = self.options.dev_mods.clone();
         startup::time("server.start_mods", || self.start_mods());
+        // The integrated server built its tables before the server mods registered.
+        #[cfg(feature = "mods")]
+        if self.mods.registrations.changes_pack_tables() {
+            self.reload_world_tables();
+        }
         // Math.max(2, options.renderDistance): past vanilla's 32 when the
         // window's render distance is (Horizon's options go to 64).
         let view_distance = self.settings.render_distance.max(2);

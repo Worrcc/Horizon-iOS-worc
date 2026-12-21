@@ -1027,7 +1027,7 @@ impl Game<'_> {
                 pos.map(|v| f64::from(v) + 0.5),
                 self.loot_block_entity(pos, &name),
             );
-            let mut drops = horizon_world::loot::with_native_loot_place(place, || {
+            let mut drops = place.run(|| {
                 world_items!(self).block_drops_exploded(
                     self.pack.assets.registry,
                     state,
