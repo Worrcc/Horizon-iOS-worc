@@ -1,7 +1,51 @@
 {
  "schema": 1,
- "reviewed_api_level": 91,
+ "reviewed_api_level": 99,
  "rows": [
+  {
+   "id": "server-entity-travel-attack",
+   "group": "server",
+   "family": "Entity travel, attack and roles",
+   "java": [
+    "NeoForge AttackEntityEvent (Fabric before-attack already exists)",
+    "NeoForge EntityTravelToDimensionEvent",
+    "NeoForge EntityTickEvent, FinalizeSpawn and MobSpawn",
+    "NeoForge villager role and item prototype registries",
+    "Fabric/Forge/NeoForge block-entity tickers"
+   ],
+   "symbols": [
+    "server-entity-travel-attack.subscribe",
+    "server-entity-travel-attack.attack-entity",
+    "server-entity-travel-attack.travel-to-dimension",
+    "server-entity-travel-attack.entity-tick-pre",
+    "server-entity-travel-attack.entity-tick-post",
+    "server-entity-travel-attack.finalize-spawn",
+    "server-entity-travel-attack.mob-spawn",
+    "server-entity-travel-attack.register-villager-role",
+    "server-entity-travel-attack.register-item-prototype",
+    "server-entity-travel-attack.block-entity-tick"
+   ],
+   "side": "server",
+   "phase": "intercept / modify",
+   "powers": [
+    "observe",
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "server-entity-travel-attack"
+   ],
+   "api_floor": 99,
+   "status": "partial",
+   "limitations": "No API symbols, host callbacks, or behavioral tests are implemented yet.",
+   "residual": "Missing capability-gated WIT and SDK bindings, API level 99 registration, host runtime and registry, behavioral tests, and engine dispatch call sites for attack, dimension travel, entity tick pre/post and spawn veto. Custom villager roles, shared item prototypes and custom block-entity tick callbacks are also not wired.",
+   "contract": "docs/api/mods-reference.md",
+   "fixture": null,
+   "test": {
+    "state": "unverified",
+    "refs": []
+   }
+  },
   {
    "id": "server-player-items",
    "group": "server",
