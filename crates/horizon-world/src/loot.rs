@@ -217,18 +217,37 @@ thread_local! {
     static SERVER_LOOT: RefCell<Option<ServerLoot>> = const { RefCell::new(None) };
 }
 
-struct ServerLoot {
+#[derive(Clone)]
+pub struct ServerLoot {
     params: Weak<HashMap<String, ContextKind>>,
     level: NativeLootLevel,
+}
+
+impl ServerLoot {
+    pub fn new(params: &Arc<HashMap<String, ContextKind>>, level: NativeLootLevel) -> Self {
+        Self {
+            params: Arc::downgrade(params),
+            level,
+        }
+    }
+
+    /// A chunk worker can serve several dimensions. Restore its previous binding even on unwind.
+    pub fn run<T>(self, roll: impl FnOnce() -> T) -> T {
+        struct Restore(Option<ServerLoot>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                SERVER_LOOT.set(self.0.take());
+            }
+        }
+        let _restore = Restore(SERVER_LOOT.replace(Some(self)));
+        roll()
+    }
 }
 
 /// Rolls without an explicit place (fishing, containers, commands) share the
 /// server thread's active level. Never keep a stopped server's registry alive.
 pub fn bind_server_loot(params: &Arc<HashMap<String, ContextKind>>, level: NativeLootLevel) {
-    SERVER_LOOT.set(Some(ServerLoot {
-        params: Arc::downgrade(params),
-        level,
-    }));
+    SERVER_LOOT.set(Some(ServerLoot::new(params, level)));
 }
 
 /// Runs `roll` with `place` as where its loot rolls happen: every

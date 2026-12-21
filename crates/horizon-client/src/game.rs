@@ -4330,7 +4330,7 @@ impl Game<'_> {
         let place = horizon_world::loot::NativeLootPlace {
             origin: Some(origin),
             block_entity,
-            level: Some(self.loot_level()),
+            level: Some(Self::loot_level(&self.world, self.dim)),
         };
         horizon_world::loot::LootRoll {
             place: place.into(),
@@ -4340,14 +4340,13 @@ impl Game<'_> {
             params: None,
         }
     }
-    fn loot_level(&self) -> horizon_world::loot::NativeLootLevel {
-        let (rain, thunder) = self.world.weather.levels(1.0);
-        let weather =
-            self.world.shape.sky_light && !self.world.shape.has_ceiling && self.dim != Dim::End;
+    fn loot_level(world: &World, dim: Dim) -> horizon_world::loot::NativeLootLevel {
+        let (rain, thunder) = world.weather.levels(1.0);
+        let weather = world.shape.sky_light && !world.shape.has_ceiling && dim != Dim::End;
         horizon_world::loot::NativeLootLevel {
-            dimension: self.dim.id().to_owned(),
-            game_time: self.world.game_time,
-            day_time: self.world.day_time,
+            dimension: dim.id().to_owned(),
+            game_time: world.game_time,
+            day_time: world.day_time,
             raining: weather && rain > 0.2,
             thundering: weather && thunder > 0.9,
         }
@@ -4356,7 +4355,13 @@ impl Game<'_> {
     fn bind_server_loot(&self) {
         let params = &self.mods.registrations.loot_params;
         if !params.is_empty() {
-            horizon_world::loot::bind_server_loot(params, self.loot_level());
+            let level = Self::loot_level(&self.world, self.dim);
+            self.save
+                .set_server_loot(Some(horizon_world::loot::ServerLoot::new(
+                    params,
+                    level.clone(),
+                )));
+            horizon_world::loot::bind_server_loot(params, level);
         }
     }
     /// `Block.getDrops` for a block a player breaks: the block's loot table
@@ -13110,7 +13115,10 @@ impl Game<'_> {
         (self.world_tables, self.health_resources) =
             self.build_world_tables(false, &level.enabled_features)?;
         #[cfg(feature = "mods")]
-        self.refresh_mod_registries();
+        {
+            self.mods.registrations.tables_dirty = false;
+            self.refresh_mod_registries();
+        }
         self.damage_tag_generation = self.damage_tag_generation.wrapping_add(1);
         // Native tag reads use the lock to tell that the tag tables are ready.
         self.session_lock = Some(session_lock);
@@ -21031,6 +21039,10 @@ impl Game<'_> {
         if self.remote.is_some() {
             return;
         }
+        #[cfg(feature = "mods")]
+        {
+            self.mods.registrations.tables_dirty = false;
+        }
         match self.build_world_tables(true, &self.level.enabled_features) {
             Ok((tables, health)) => {
                 self.world_tables = tables;
@@ -21044,8 +21056,11 @@ impl Game<'_> {
             }
         }
         self.damage_tag_generation = self.damage_tag_generation.wrapping_add(1);
-        self.recipe_tables.categories = None;
-        horizon_client::structure_blocks::forget_loot_data();
+        self.forget_synced_recipes();
+        horizon_client::structure_blocks::reload_loot_data(
+            &self.options.resources,
+            &self.pack_files(),
+        );
         // Before the players are sent the reloaded data below.
         self.sync_recipe_content();
         // PlayerList.reloadResources: the tags and recipes go to the players

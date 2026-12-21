@@ -189,6 +189,12 @@ pub fn loaded_loot_data() -> Option<Arc<LootData>> {
         .and_then(|(_, data)| data.clone())
 }
 
+/// Workers can still decode containers while the server reloads the tables.
+pub fn reload_loot_data(root: &Path, overlay: &horizon_world::loot::PackOverlay) {
+    let loaded = load_loot(root, overlay);
+    *LOOT.lock().unwrap_or_else(|e| e.into_inner()) = Some(loaded);
+}
+
 /// Let go of the loot data: for a preload no world used
 /// (game/world_loading.rs). The next `loot_data` loads it again.
 pub fn forget_loot_data() {

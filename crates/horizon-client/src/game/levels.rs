@@ -209,11 +209,20 @@ impl Levels {
 
 impl Game<'_> {
     #[cfg(feature = "mods")]
-    pub(super) fn bind_structure_conversions(&self) {
+    pub(super) fn bind_save_registrations(&self) {
         let mappings = &self.mods.registrations.conversions;
+        let params = &self.mods.registrations.loot_params;
         self.save.set_structure_conversions(mappings.clone());
-        for level in self.levels.parked.values() {
+        if params.is_empty() {
+            self.save.set_server_loot(None);
+        } else {
+            self.bind_server_loot();
+        }
+        for (&dim, level) in &self.levels.parked {
             level.save.set_structure_conversions(mappings.clone());
+            level.save.set_server_loot((!params.is_empty()).then(|| {
+                horizon_world::loot::ServerLoot::new(params, Self::loot_level(&level.world, dim))
+            }));
         }
     }
 
@@ -487,6 +496,10 @@ impl Game<'_> {
             super::server_mod_events::damage::tick_scope(server && running.is_some());
         #[cfg(feature = "mods")]
         if server {
+            // Coalesce guest changes outside dispatch, with the LAN hub back in place.
+            if self.mods.registrations.tables_dirty {
+                self.reload_world_tables();
+            }
             self.sync_mod_loot_and_attributes();
         }
         // A config edited while the server is paused (empty) still reloads.
