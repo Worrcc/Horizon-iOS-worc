@@ -1309,4 +1309,237 @@ mod tests {
         assert_eq!(stack.enabled, ["mod/example/first", "mod/example/last"]);
         std::fs::remove_dir_all(archive).unwrap();
     }
+
+    /// API 92: a registered spawn placement changes what
+    /// `SpawnPlacements.isSpawnPositionOk` accepts for its entity type,
+    /// without affecting other types, and removal restores built-in checks.
+    #[test]
+    fn registration_events_spawn_placement_changes_spawn_check_and_removal_restores() {
+        use crate::blocks::{BlockFacts, Fluid, RenderShape, Sounds, StateFacts};
+        use crate::mobs::{
+            MobData, Species,
+            spawn_rules::{Dimension, SpawnLevel, SpawnPlacements, is_spawn_position_ok},
+        };
+        use horizon_world::registry::BlockStateId;
+        use std::sync::Arc;
+
+        fn facts(name: &str, full_collision: bool) -> StateFacts {
+            StateFacts {
+                name: name.into(),
+                emission: 0,
+                dampening: 0,
+                skylight_down: !full_collision,
+                shape_occlusion: full_collision,
+                can_occlude: full_collision,
+                solid_render: full_collision,
+                hardness: 1.0,
+                requires_tool: false,
+                replaceable: false,
+                random_ticks: false,
+                block_entity: false,
+                render_shape: RenderShape::Model,
+                full_collision,
+                friction: 0.6,
+                explosion_resistance: 1.0,
+                item: name.into(),
+                sounds: Sounds {
+                    volume: 1.0,
+                    pitch: 1.0,
+                    break_sound: "".into(),
+                    step: "".into(),
+                    place: "".into(),
+                    hit: "".into(),
+                    fall: "".into(),
+                },
+                fluid: Fluid::None,
+                fluid_level: 0,
+                fluid_falling: false,
+                waterlogged: false,
+                random_offset: false,
+                outline_offset: false,
+                legacy_solid: full_collision,
+                sturdy_full: if full_collision { 63 } else { 0 },
+                classes: Arc::new([]),
+                outline: Arc::new([]),
+                outline_edges: Arc::new([]),
+                map_color: 0,
+            }
+        }
+        let facts = BlockFacts {
+            states: vec![
+                facts("minecraft:air", false),
+                facts("example:pad", true),
+                facts("minecraft:stone", true),
+            ],
+            air: BlockStateId(0),
+            woods: Default::default(),
+        };
+        let data = MobData::fallback(&facts);
+        struct Level<'a> {
+            facts: &'a BlockFacts,
+            data: &'a MobData,
+            floor: BlockStateId,
+            placements: Option<&'a SpawnPlacements>,
+        }
+        impl SpawnLevel for Level<'_> {
+            fn registered_placements(&self) -> Option<&SpawnPlacements> {
+                self.placements
+            }
+            fn state(&self, _: i32, y: i32, _: i32) -> BlockStateId {
+                if y == 0 { self.floor } else { BlockStateId(0) }
+            }
+            fn facts(&self) -> &BlockFacts {
+                self.facts
+            }
+            fn mob_data(&self) -> &MobData {
+                self.data
+            }
+            fn block_tag(&self, _: &str, _: &str) -> bool {
+                false
+            }
+            fn biome_tag(&self, _: &str, _: i32, _: i32, _: i32) -> bool {
+                false
+            }
+            fn sky_light(&self, _: i32, _: i32, _: i32) -> i32 {
+                15
+            }
+            fn block_light(&self, _: i32, _: i32, _: i32) -> i32 {
+                0
+            }
+            fn sky_darken(&self) -> i32 {
+                0
+            }
+            fn thundering(&self) -> bool {
+                false
+            }
+            fn sea_level(&self) -> i32 {
+                63
+            }
+            fn world_surface(&self, _: i32, _: i32) -> i32 {
+                1
+            }
+            fn peaceful(&self) -> bool {
+                false
+            }
+            fn dimension(&self) -> Dimension {
+                Dimension::Overworld
+            }
+            fn surface_slime_chance(&self, _: i32, _: i32, _: i32) -> f32 {
+                0.0
+            }
+            fn world_seed(&self) -> i64 {
+                0
+            }
+            fn player_near(&self, _: f64, _: f64, _: f64, _: f64) -> bool {
+                false
+            }
+        }
+        let mut live = Registrations::default();
+        let mut reg = Registries::default();
+        // Built-in placement accepts a full-collision pad for both cows and sheep.
+        let check = |placements: &SpawnPlacements| {
+            let l = Level {
+                facts: &facts,
+                data: &data,
+                floor: BlockStateId(1),
+                placements: (!placements.is_empty()).then_some(placements),
+            };
+            (
+                is_spawn_position_ok(Species::Cow, &l, 0, 1, 0),
+                is_spawn_position_ok(Species::Sheep, &l, 0, 1, 0),
+            )
+        };
+        assert_eq!(check(&live.placements), (true, true));
+        let entries = vec![entry(
+            Kind::SpawnPlacement,
+            "cow_pad",
+            json!({"entity":"minecraft:cow","block":"minecraft:stone","heightmap":"ocean-floor"}),
+        )];
+        live.apply(ServerRegistrationSnapshot { entries }, &mut reg);
+        // Cow now requires stone below; the pad floor fails, a stone floor passes.
+        let l = Level {
+            facts: &facts,
+            data: &data,
+            floor: BlockStateId(1),
+            placements: Some(&live.placements),
+        };
+        assert!(!is_spawn_position_ok(Species::Cow, &l, 0, 1, 0));
+        assert!(is_spawn_position_ok(Species::Sheep, &l, 0, 1, 0));
+        let stone = Level {
+            facts: &facts,
+            data: &data,
+            floor: BlockStateId(2),
+            placements: Some(&live.placements),
+        };
+        assert!(is_spawn_position_ok(Species::Cow, &stone, 0, 1, 0));
+        // A second empty block above the floor is still required.
+        struct Blocked<'a>(&'a Level<'a>);
+        impl SpawnLevel for Blocked<'_> {
+            fn registered_placements(&self) -> Option<&SpawnPlacements> {
+                self.0.registered_placements()
+            }
+            fn state(&self, x: i32, y: i32, z: i32) -> BlockStateId {
+                if y == 1 {
+                    BlockStateId(1)
+                } else {
+                    self.0.state(x, y, z)
+                }
+            }
+            fn facts(&self) -> &BlockFacts {
+                self.0.facts()
+            }
+            fn mob_data(&self) -> &MobData {
+                self.0.mob_data()
+            }
+            fn block_tag(&self, t: &str, b: &str) -> bool {
+                self.0.block_tag(t, b)
+            }
+            fn biome_tag(&self, t: &str, x: i32, y: i32, z: i32) -> bool {
+                self.0.biome_tag(t, x, y, z)
+            }
+            fn sky_light(&self, x: i32, y: i32, z: i32) -> i32 {
+                self.0.sky_light(x, y, z)
+            }
+            fn block_light(&self, x: i32, y: i32, z: i32) -> i32 {
+                self.0.block_light(x, y, z)
+            }
+            fn sky_darken(&self) -> i32 {
+                self.0.sky_darken()
+            }
+            fn thundering(&self) -> bool {
+                self.0.thundering()
+            }
+            fn sea_level(&self) -> i32 {
+                self.0.sea_level()
+            }
+            fn world_surface(&self, x: i32, z: i32) -> i32 {
+                self.0.world_surface(x, z)
+            }
+            fn peaceful(&self) -> bool {
+                self.0.peaceful()
+            }
+            fn dimension(&self) -> Dimension {
+                self.0.dimension()
+            }
+            fn surface_slime_chance(&self, x: i32, y: i32, z: i32) -> f32 {
+                self.0.surface_slime_chance(x, y, z)
+            }
+            fn world_seed(&self) -> i64 {
+                self.0.world_seed()
+            }
+            fn player_near(&self, x: f64, y: f64, z: f64, d: f64) -> bool {
+                self.0.player_near(x, y, z, d)
+            }
+        }
+        assert!(!is_spawn_position_ok(
+            Species::Cow,
+            &Blocked(&stone),
+            0,
+            1,
+            0
+        ));
+        // Removal restores the built-in check for the pad floor.
+        live.apply(ServerRegistrationSnapshot::default(), &mut reg);
+        assert_eq!(check(&live.placements), (true, true));
+    }
 }

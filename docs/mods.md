@@ -2677,7 +2677,7 @@ lookup replacement and cleanup, loot in both engines, worker isolation,
 recipe replacement, removal and overrides,
 saved structure upgrades, POI capacity, distance and villager job-site
 classification across cached sections, item name overrides and removals,
-loaded furnace ticker changes, pack ownership, priority,
+loaded furnace ticker changes, spawn placement checks, pack ownership, priority,
 feature gating and dimension heights after finder removal.
 `crates/horizon-client/src/creative.rs` tests client application, malformed
 payload retention and clearing of synced creative-tab contents.
