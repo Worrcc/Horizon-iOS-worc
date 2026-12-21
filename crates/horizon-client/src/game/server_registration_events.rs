@@ -1542,4 +1542,211 @@ mod tests {
         live.apply(ServerRegistrationSnapshot::default(), &mut reg);
         assert_eq!(check(&live.placements), (true, true));
     }
+
+    #[test]
+    fn registration_events_spawn_placement_heightmap_affects_top_non_colliding() {
+        use crate::blocks::{BlockFacts, Fluid, RenderShape, Sounds, StateFacts};
+        use crate::mobs::{
+            MobData,
+            spawn_rules::{Dimension, SpawnLevel, SpawnPlacements},
+            spawn_selection::{self, Heightmap, NaturalLevel},
+        };
+        use horizon_world::registry::BlockStateId;
+        use std::collections::HashMap;
+        use std::sync::Arc;
+
+        fn facts(name: &str, full_collision: bool) -> StateFacts {
+            StateFacts {
+                name: name.into(),
+                emission: 0,
+                dampening: 0,
+                skylight_down: !full_collision,
+                shape_occlusion: full_collision,
+                can_occlude: full_collision,
+                solid_render: full_collision,
+                hardness: 1.0,
+                requires_tool: false,
+                replaceable: false,
+                random_ticks: false,
+                block_entity: false,
+                render_shape: RenderShape::Model,
+                full_collision,
+                friction: 0.6,
+                explosion_resistance: 1.0,
+                item: name.into(),
+                sounds: Sounds {
+                    volume: 1.0,
+                    pitch: 1.0,
+                    break_sound: "".into(),
+                    step: "".into(),
+                    place: "".into(),
+                    hit: "".into(),
+                    fall: "".into(),
+                },
+                fluid: Fluid::None,
+                fluid_level: 0,
+                fluid_falling: false,
+                waterlogged: false,
+                random_offset: false,
+                outline_offset: false,
+                legacy_solid: full_collision,
+                sturdy_full: if full_collision { 63 } else { 0 },
+                classes: Arc::new([]),
+                outline: Arc::new([]),
+                outline_edges: Arc::new([]),
+                map_color: 0,
+            }
+        }
+        let bf = BlockFacts {
+            states: vec![facts("minecraft:air", false)],
+            air: BlockStateId(0),
+            woods: Default::default(),
+        };
+        let data = MobData::fallback(&bf);
+
+        struct Level<'a> {
+            data: &'a MobData,
+            facts: &'a BlockFacts,
+            placements: Option<&'a SpawnPlacements>,
+        }
+        impl SpawnLevel for Level<'_> {
+            fn registered_placements(&self) -> Option<&SpawnPlacements> {
+                self.placements
+            }
+            fn state(&self, _: i32, _: i32, _: i32) -> BlockStateId {
+                BlockStateId(0)
+            }
+            fn facts(&self) -> &BlockFacts {
+                self.facts
+            }
+            fn mob_data(&self) -> &MobData {
+                self.data
+            }
+            fn block_tag(&self, _: &str, _: &str) -> bool {
+                false
+            }
+            fn biome_tag(&self, _: &str, _: i32, _: i32, _: i32) -> bool {
+                false
+            }
+            fn sky_light(&self, _: i32, _: i32, _: i32) -> i32 {
+                15
+            }
+            fn block_light(&self, _: i32, _: i32, _: i32) -> i32 {
+                0
+            }
+            fn sky_darken(&self) -> i32 {
+                0
+            }
+            fn thundering(&self) -> bool {
+                false
+            }
+            fn sea_level(&self) -> i32 {
+                63
+            }
+            fn world_surface(&self, _: i32, _: i32) -> i32 {
+                1
+            }
+            fn peaceful(&self) -> bool {
+                false
+            }
+            fn dimension(&self) -> Dimension {
+                Dimension::Overworld
+            }
+            fn surface_slime_chance(&self, _: i32, _: i32, _: i32) -> f32 {
+                0.0
+            }
+            fn world_seed(&self) -> i64 {
+                0
+            }
+            fn player_near(&self, _: f64, _: f64, _: f64, _: f64) -> bool {
+                false
+            }
+        }
+        impl NaturalLevel for Level<'_> {
+            fn min_y(&self) -> i32 {
+                0
+            }
+            fn max_y(&self) -> i32 {
+                256
+            }
+            fn ambient_light(&self) -> f32 {
+                0.0
+            }
+            fn has_ceiling(&self) -> bool {
+                false
+            }
+            fn mob_type(&self, _: &str) -> Option<spawn_selection::MobType> {
+                None
+            }
+            fn biome_spawns(&self, _: i32, _: i32, _: i32) -> Option<&HashMap<String, Vec<crate::biome::SpawnEntry>>> {
+                None
+            }
+            fn spawn_cost(&self, _: &str, _: i32, _: i32, _: i32) -> Option<spawn_selection::SpawnCost> {
+                None
+            }
+            fn creature_probability(&self, _: i32, _: i32, _: i32) -> f32 {
+                0.0
+            }
+            fn structures_at(
+                &self,
+                _: i32,
+                _: i32,
+                _: i32,
+                _: &dyn Fn(&str) -> bool,
+            ) -> Vec<spawn_selection::StructureAt> {
+                vec![]
+            }
+            fn structure_spawns(&self) -> &spawn_selection::StructureSpawns {
+                Box::leak(Box::new(spawn_selection::StructureSpawns::default()))
+            }
+            fn nearest_player_positions(&self) -> &[[f64; 3]] {
+                &[]
+            }
+            fn respawn(&self) -> Option<[i32; 3]> {
+                None
+            }
+            fn can_spawn_in_chunk(&self, _: i32, _: i32) -> bool {
+                true
+            }
+            fn no_collision(&self, _: horizon_core::geometry::Aabb) -> bool {
+                true
+            }
+            fn unobstructed(&self, _: horizon_core::geometry::Aabb) -> bool {
+                true
+            }
+            fn spawn_mobs(&self) -> bool {
+                true
+            }
+            fn heightmap(&self, kind: Heightmap, _: i32, _: i32) -> i32 {
+                match kind {
+                    Heightmap::OceanFloor => 7,
+                    _ => 12,
+                }
+            }
+            fn pathfindable_land(&self, _: i32, _: i32, _: i32) -> bool {
+                false
+            }
+        }
+
+        let none_level = Level {
+            data: &data,
+            facts: &bf,
+            placements: None,
+        };
+        let without = spawn_selection::top_non_colliding(&none_level, "minecraft:cow", 0, 0);
+
+        let mut map: SpawnPlacements = HashMap::new();
+        map.insert(
+            "minecraft:cow".into(),
+            ("minecraft:stone".into(), Heightmap::OceanFloor),
+        );
+        let with_level = Level {
+            data: &data,
+            facts: &bf,
+            placements: Some(&map),
+        };
+        let with = spawn_selection::top_non_colliding(&with_level, "minecraft:cow", 0, 0);
+
+        assert_ne!(without, with);
+    }
 }

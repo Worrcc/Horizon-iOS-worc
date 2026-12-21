@@ -1,1985 +1,1986 @@
 {
- "schema": 1,
- "reviewed_api_level": 92,
- "rows": [
-  {
-   "id": "server-player-items",
-   "group": "server",
-   "family": "Player item and sleep workflows",
-   "java": [
-    "NeoForge AnvilUpdate, AnvilCraft.Pre, Grindstone, PlayerEnchantItem, TradeWithVillager, ItemFished",
-    "NeoForge PlayerSetSpawn, PlayerWakeUp, CanPlayerSleep, PlayerSwitchHotbarSlot, ItemStackedOnOther",
-    "Fabric player sleep and wake callbacks"
-   ],
-   "symbols": [
-    "server-player-items.anvil-update",
-    "server-player-items.anvil-craft",
-    "server-player-items.grindstone",
-    "server-player-items.enchant-item",
-    "server-player-items.villager-trade",
-    "server-player-items.item-fished",
-    "server-player-items.set-spawn",
-    "server-player-items.wake-up",
-    "server-player-items.can-sleep",
-    "server-player-items.hotbar-slot-switch",
-    "server-player-items.item-stacked-on-other"
-   ],
-   "side": "server",
-   "phase": "intercept / modify",
-   "powers": [
-    "observe",
-    "modify",
-    "cancel"
-   ],
-   "gates": [
-    "server-player-items"
-   ],
-   "api_floor": 90,
-   "status": "supported",
-   "limitations": "Prepared results only. Anvil cost edits and vetoes, grindstone veto, completed trades, enchants and wake-up observations. Fishing veto per rolled stack. Sleep can be refused after normal checks. Stacking covers primary and secondary pickup on occupied slots in standard server menus.",
-   "residual": "",
-   "contract": "docs/mods.md#api-level-90-player-items-and-sleep",
-   "fixture": "fixtures/ports/server-player-items",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/server_player_items.rs::anvil_update_craft_and_grindstone",
-     "crates/horizon-mods/tests/server_player_items.rs::enchant_item_villager_trade_and_item_fished",
-     "crates/horizon-mods/tests/server_player_items.rs::set_spawn_can_sleep_and_wake_up",
-     "crates/horizon-mods/tests/server_player_items.rs::hotbar_slot_switch_and_item_stacked_on_other",
-     "crates/horizon-mods/tests/server_player_items.rs::trap_discards_broadcast_and_cost_edit",
-     "crates/horizon-mods/tests/server_player_items.rs::denied_and_legacy_mods_load_without_callbacks"
-    ]
-   }
-  },
-  {
-   "id": "client-lifecycle",
-   "group": "client",
-   "family": "Client init / end tick",
-   "java": [
-    "Fabric ClientLifecycleEvents",
-    "Fabric ClientTickEvents"
-   ],
-   "symbols": [
-    "events.init",
-    "events.tick",
-    "events.frame",
-    "client-events.start-tick",
-    "client-events.end-tick",
-    "client-events.shutdown"
-   ],
-   "side": "client",
-   "phase": "observe",
-   "powers": [
-    "observe"
-   ],
-   "gates": [
-    "game-read"
-   ],
-   "api_floor": 59,
-   "status": "supported",
-   "limitations": "Client clock steps include title/paused steps; end only after successful steps; orderly shutdown only. Optional exports, load order, per-listener budgets and trap isolation.",
-   "residual": "",
-   "contract": "docs/mods.md#api-level-59-lifecycle-and-reload-observations",
-   "fixture": "fixtures/ports/gap-lifecycle",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::coords_hud_draws_and_answers",
-     "crates/horizon-mods/tests/sandbox.rs::predator_missile_runs_commands",
-     "crates/horizon-mods/tests/sandbox.rs::canvas_screen_events_and_scenarios",
-     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_client_callbacks_fire_once_in_load_order_and_legacy_exports_are_silent",
-     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_every_client_callback_isolates_traps_and_fuel_overruns"
-    ]
-   }
-  },
-  {
-   "id": "client-connect",
-   "group": "client",
-   "family": "Connect, disconnect, world transitions",
-   "java": [
-    "Fabric ClientPlayConnectionEvents",
-    "Fabric ClientWorldEvents"
-   ],
-   "symbols": [
-    "game.world-id",
-    "client-world.dimension",
-    "client-events.connect",
-    "client-events.disconnect",
-    "client-events.world-unload"
-   ],
-   "side": "client",
-   "phase": "observe",
-   "powers": [
-    "observe"
-   ],
-   "gates": [
-    "game-read",
-    "world-read (dimension read)"
-   ],
-   "api_floor": 59,
-   "status": "supported",
-   "limitations": "Connect after the first player world is ready; old game.world-id on unload/disconnect; dimension travel unloads without reconnecting. No pre-login checks or raw packets.",
-   "residual": "",
-   "contract": "docs/mods.md#api-level-59-lifecycle-and-reload-observations",
-   "fixture": "fixtures/ports/gap-lifecycle",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::client_world_reads_are_checked",
-     "crates/horizon-mods/tests/gap_lifecycle.rs::client_dimension_reports_the_lent_view_and_none_without_one",
-     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_client_callbacks_fire_once_in_load_order_and_legacy_exports_are_silent",
-     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_every_client_callback_isolates_traps_and_fuel_overruns"
-    ]
-   }
-  },
-  {
-   "id": "client-input",
-   "group": "client",
-   "family": "Actions and touch controls",
-   "java": [
-    "Fabric key mapping",
-    "Forge client input events"
-   ],
-   "symbols": [
-    "input.register-key",
-    "input.poll",
-    "input.set-touch-button",
-    "input.set-touch-button-context",
-    "input.focused"
-   ],
-   "side": "client",
-   "phase": "register / poll",
-   "powers": [
-    "observe"
-   ],
-   "gates": [
-    "input"
-   ],
-   "api_floor": 77,
-   "status": "supported",
-   "limitations": "Use actions, not raw keycodes. `input.focused` reports gameplay focus.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/client",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::input_claims_keys_and_events",
-     "crates/horizon-mods/src/runtime.rs::api20_touch_buttons_validate_replace_remove_and_deliver_keys",
-     "crates/horizon-mods/src/runtime.rs::api25_context_validation_is_atomic_and_matches_both_conditions",
-     "crates/horizon-mods/tests/fixture_client.rs::touch_controller_focus_context_and_removal",
-     "crates/horizon-mods/tests/fixture_client.rs::input_focus_query_tracks_gameplay_and_discards_trapped_output",
-     "crates/horizon-mods/tests/fixture_client.rs::focus_query_requires_input_capability_and_old_mod_still_loads",
-     "crates/horizon-client/src/game/mod_input.rs::game_window_adapters_suppress_presses_while_a_screen_owns_focus"
-    ]
-   }
-  },
-  {
-   "id": "client-screens",
-   "group": "client",
-   "family": "Mod screens and settings",
-   "java": [
-    "Fabric ScreenEvents",
-    "Cloth Config",
-    "YACL",
-    "Mod Menu"
-   ],
-   "symbols": [
-    "ui.open-screen",
-    "ui.set-settings",
-    "canvas.open-canvas-screen",
-    "screens.current",
-    "screens.press",
-    "screens.close"
-   ],
-   "side": "client",
-   "phase": "own UI",
-   "powers": [
-    "modify"
-   ],
-   "gates": [
-    "ui",
-    "render",
-    "screens"
-   ],
-   "api_floor": 83,
-   "status": "supported",
-   "limitations": "Mod-owned screens and settings, canvas screens, and a shared bounded model of open vanilla screens (at most 64 labelled widgets, 256-character labels, 16 queued presses/closes per hook call).",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": null,
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::ui_screens_settings_and_events",
-     "crates/horizon-mods/tests/sandbox.rs::canvas_screen_events_and_scenarios",
-     "crates/horizon-mods/tests/sandbox.rs::ui_screen_outputs_are_discarded_on_trap",
-     "crates/horizon-mods/tests/sandbox.rs::canvas_screens_require_ui_and_render",
-     "crates/horizon-mods/tests/sandbox.rs::legacy_ui_events_still_work",
-     "crates/horizon-mods/tests/sandbox.rs::missing_ui_events_are_optional",
-     "crates/horizon-mods/tests/sandbox.rs::screens_observe_clickable_model_and_queue_bounded_mutations",
-     "crates/horizon-mods/tests/sandbox.rs::screens_trap_discards_queued_press_and_stops_only_that_mod",
-     "crates/horizon-mods/tests/sandbox.rs::screens_capability_is_required_and_old_ui_mods_keep_working",
-     "crates/horizon-mods/src/runtime.rs::api83_screens_snapshot_is_bounded_and_mutations_are_budgeted",
-     "crates/horizon-mods/src/runtime.rs::api83_pre_screens_components_still_link",
-     "crates/horizon-mods/src/api_level.rs::api83_screens_has_an_additive_level",
-     "crates/horizon-mods/src/manifest.rs::screens_is_an_experimental_client_capability"
-    ]
-   }
-  },
-  {
-   "id": "client-containers",
-   "group": "client",
-   "family": "Container opening, focus, clicks and veto",
-   "java": [
-    "Forge container-screen events",
-    "NeoForge container-screen events"
-   ],
-   "symbols": [
-    "container.state",
-    "container.slot-details",
-    "container.title",
-    "container-events.opened",
-    "container-events.closed",
-    "container-clicks.veto",
-    "container-server-clicks.veto"
-   ],
-   "side": "client + server",
-   "phase": "read / before client and server veto",
-   "powers": [
-    "observe",
-    "cancel"
-   ],
-   "gates": [
-    "container"
-   ],
-   "api_floor": 73,
-   "status": "supported",
-   "limitations": "Container state, slot details, title, opened/closed events and client veto are exercised through the live container bridge; the server click veto runs before the LAN menu engine so a veto preserves inventory, cursor and container contents and resends the whole authoritative menu. Missing exports, capability denial, traps and fuel overruns fail open and discard the offending mod output. The engine-path LAN ContainerClick tests need prepared 26.3 resources (HORIZON_TEST_RESOURCES).",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/container73",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::container_calls_read_live_updates_and_events_are_optional",
-     "crates/horizon-mods/tests/sandbox.rs::api56_title_clock_and_container_veto_are_optional",
-     "crates/horizon-mods/tests/sandbox.rs::server_container_veto_refuses_and_old_mods_click",
-     "crates/horizon-client/src/game/lan_actions.rs::a_lan_container_click_veto_keeps_items_and_resends_the_authoritative_menu",
-     "crates/horizon-client/src/game/lan_actions.rs::a_trapped_lan_veto_fails_open_and_discards_its_output",
-     "crates/horizon-client/src/game/lan_actions.rs::a_lan_veto_without_the_container_capability_allows_the_click"
-    ]
-   }
-  },
-  {
-   "id": "client-tooltip",
-   "group": "client",
-   "family": "Tooltip text",
-   "java": [
-    "Fabric ItemTooltipCallback",
-    "Forge/NeoForge tooltip events"
-   ],
-   "symbols": [
-    "game.set-tooltip-hook",
-    "tooltip-events.lines"
-   ],
-   "side": "client",
-   "phase": "append",
-   "powers": [
-    "modify"
-   ],
-   "gates": [
-    "game",
-    "game-read"
-   ],
-   "api_floor": 58,
-   "status": "supported",
-   "limitations": "Append lines only; no replacement, layout control or render pass.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/client",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::api58_tooltip_lines_round_trip_through_the_guest_and_cache",
-     "crates/horizon-mods/tests/fixture_client.rs::tooltip_known_unknown_and_unicode_bounds",
-     "crates/horizon-mods/tests/fixture_client.rs::no_tooltip_export_is_optional",
-     "crates/horizon-mods/tests/fixture_client.rs::malformed_tooltip_return_pointer_is_bounded"
-    ]
-   }
-  },
-  {
-   "id": "client-render-events",
-   "group": "client",
-   "family": "Client rendering, camera, input and presentation events",
-   "java": [
-    "NeoForge RenderLiving/RenderPlayer/RenderHand/RenderNameTag pre and post, ComputeFovModifier, CalculatePlayerTurn, MovementInputUpdate, ScreenshotEvent, ToastAdd, PlaySound and SelectMusic",
-    "Fabric client rendering, camera, input, screenshot, toast and audio callbacks"
-   ],
-   "symbols": [
-    "client-render-events.living-pre",
-    "client-render-events.living-post",
-    "client-render-events.player-pre",
-    "client-render-events.player-post",
-    "client-render-events.hand-pre",
-    "client-render-events.hand-post",
-    "client-render-events.name-tag-pre",
-    "client-render-events.name-tag-post",
-    "client-render-events.fov-modifier",
-    "client-render-events.camera-turn",
-    "client-render-events.movement-input",
-    "client-render-events.screenshot",
-    "client-render-events.toast",
-    "client-render-events.sound-play",
-    "client-render-events.music-select"
-   ],
-   "side": "client",
-   "phase": "pre / post / select / intercept",
-   "powers": [
-    "observe",
-    "modify",
-    "cancel"
-   ],
-   "gates": [
-    "client-render-events"
-   ],
-   "api_floor": 91,
-   "status": "supported",
-   "limitations": "World model submissions, first-person hands and visible tags only. Player models use their own pair. Veto skips the matching post. Screenshot covers the player shortcut. Sound veto precedes mixer start and music selection uses loaded event IDs. No pixels, paths, engine handles or custom drawing.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md#client-render-events",
-   "fixture": "fixtures/ports/client-render-events",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/client_render_events91.rs::render_pairs_report_subjects_and_pre_can_veto",
-     "crates/horizon-mods/tests/client_render_events91.rs::camera_and_input_accept_only_valid_replacements",
-     "crates/horizon-mods/tests/client_render_events91.rs::screenshot_toast_sound_and_music_decisions",
-     "crates/horizon-mods/tests/client_render_events91.rs::trap_discards_chat_and_keeps_original_factor",
-     "crates/horizon-mods/tests/client_render_events91.rs::denied_and_legacy_guests_load_without_callbacks",
-     "crates/horizon-client-render/src/sound_engine.rs::intercepted_sounds_start_and_notify_only_when_allowed"
-    ]
-   }
-  },
-  {
-   "id": "client-hud",
-   "group": "client",
-   "family": "HUD and world overlays",
-   "java": [
-    "Fabric HUD and world rendering APIs"
-   ],
-   "symbols": [
-    "render.set-hud",
-    "render.hud-bars",
-    "render.set-world-lines",
-    "client-hud.subscribe",
-    "client-hud.set-layer",
-    "client-hud-events.frame",
-    "client-render-stages.subscribe",
-    "client-render-stages.set-world-layer",
-    "client-render-stages.set-camera-layer",
-    "client-render-stages-events.frame"
-   ],
-   "side": "client",
-   "phase": "draw / read",
-   "powers": [
-    "modify"
-   ],
-   "gates": [
-    "render",
-    "client-hud",
-    "client-render-stages"
-   ],
-   "api_floor": 85,
-   "status": "supported",
-   "limitations": "HUD shapes stay on the six fixed GUI points; API 85 adds six engine render stages (sky, terrain, entities, world, hand, camera) with world-space shape layers per stage and camera-pass layers, but no custom shaders or raw GPU access.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/client-hud",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::render_shapes_and_shakes",
-     "crates/horizon-mods/tests/api35/mod.rs::api35_food_stats_optional_exhaustion_and_unavailable_hud",
-     "crates/horizon-mods/src/runtime.rs::api20_lines_bound_replace_filter_and_clear",
-     "crates/horizon-mods/tests/client_hud66.rs::frames_fire_for_dirty_stages_and_layers_draw_in_order",
-     "crates/horizon-mods/tests/client_hud66.rs::a_quiet_stage_is_called_once_and_then_only_when_dirty_again",
-     "crates/horizon-mods/tests/client_hud66.rs::a_trap_stops_the_mod_drops_its_layers_and_keeps_the_rest",
-     "crates/horizon-mods/tests/client_hud66.rs::a_work_overrun_stops_only_that_mod",
-     "crates/horizon-mods/tests/client_hud66.rs::an_over_budget_stage_loses_only_its_layers",
-     "crates/horizon-mods/tests/client_hud66.rs::a_component_without_the_export_and_an_old_mod_are_silent",
-     "crates/horizon-mods/tests/client_render_stages85.rs::frames_fire_in_stage_order_and_layers_draw_in_mod_and_layer_order",
-     "crates/horizon-mods/tests/client_render_stages85.rs::a_quiet_stage_is_called_once_then_only_when_dirty_again_and_clear_drops_layers",
-     "crates/horizon-mods/tests/client_render_stages85.rs::a_trap_discards_the_mod_its_outputs_and_its_layers_and_keeps_the_rest",
-     "crates/horizon-mods/tests/client_render_stages85.rs::a_work_overrun_stops_only_that_mod_and_drops_its_layers",
-     "crates/horizon-mods/tests/client_render_stages85.rs::an_over_budget_world_stage_loses_only_its_layers_and_a_camera_flood_loses_all_camera_layers",
-     "crates/horizon-mods/tests/client_render_stages85.rs::a_stripped_export_an_old_mod_and_a_capability_denied_mod_behave_honestly"
-    ]
-   }
-  },
-  {
-   "id": "client-render-engines",
-   "group": "client",
-   "family": "Rendering and animation engines",
-   "java": [
-    "GeckoLib",
-    "Sodium",
-    "Iris"
-   ],
-   "symbols": [
-    "block-entities.set-model",
-    "block-entities.set-animation",
-    "atmosphere.define-post-profile"
-   ],
-   "side": "both",
-   "phase": "scoped host features",
-   "powers": [
-    "modify"
-   ],
-   "gates": [
-    "block-entities",
-    "atmosphere"
-   ],
-   "api_floor": 54,
-   "status": "supported",
-   "limitations": "Host hooks bind block entity models and animations and define post profiles; the client renderer draws the bound model posed by its animation and applies the post profile values to the frame. No renderer replacement or shader-pack compatibility. Device performance, including iPhone performance, is unmeasured.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": null,
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/models51/mod.rs::api51_set_model_binds_and_clears",
-     "crates/horizon-mods/tests/models51/mod.rs::api51_model_writes_require_capability_and_trap_discards_them",
-     "crates/horizon-mods/tests/models51/mod.rs::api51_old_mod_without_model_imports_still_loads_and_runs",
-     "crates/horizon-mods/tests/anim54/mod.rs::api54_set_animation_plays_and_stops",
-     "crates/horizon-mods/tests/anim54/mod.rs::api54_animation_writes_require_capability_and_trap_discards_them",
-     "crates/horizon-mods/tests/anim54/mod.rs::api54_old_mod_without_animation_imports_still_loads_and_runs",
-     "crates/horizon-mods/tests/sandbox.rs::api34_atmosphere_post_keys_are_checked_capped_and_attach_to_profiles",
-     "crates/horizon-mods/tests/sandbox.rs::api34_post_profile_trap_discards_it_capability_is_denied_and_old_mods_load",
-     "crates/horizon-client/src/game/server_mod_block_entities.rs::api51_and_api54_the_bound_model_and_animation_reach_the_renderer",
-     "crates/horizon-client/src/game/mod_atmosphere.rs::post_values_reach_the_renderer_blended_and_vanilla_frames_restore_the_game"
-    ]
-   }
-  },
-  {
-   "id": "client-audio-fx",
-   "group": "client",
-   "family": "Audio, particles, atmosphere, particle renderers and audio mixers",
-   "java": [
-    "Loader sound/particle registrations",
-    "Loader particle provider registration",
-    "Loader sound event registration",
-    "SoundInstance ambient loops",
-    "SoundSource category volumes"
-   ],
-   "symbols": [
-    "world.play-sound",
-    "world.spawn-particles",
-    "atmosphere.define-effect",
-    "audio-mix.current",
-    "client-fx.register-particle",
-    "client-fx.register-particle-renderer",
-    "client-fx.spawn-particle",
-    "client-fx.register-sound",
-    "client-fx.play-sound",
-    "client-fx.set-ambient",
-    "client-fx.set-mixer"
-   ],
-   "side": "both",
-   "phase": "actions",
-   "powers": [
-    "modify"
-   ],
-   "gates": [
-    "world",
-    "atmosphere",
-    "game-read",
-    "client-fx"
-   ],
-   "api_floor": 84,
-   "status": "supported",
-   "limitations": "World-side world.play-sound and world.spawn-particles schedule sounds and vanilla sprite particles in a loaded dimension with bounded finite inputs and per-mod tick budgets; atmosphere.define-effect defines a mod-scoped particle effect over a loaded sprite set of the mod's own content (rate, max, size curves, capped and registered per mod). audio-mix.current reads the client's current master/music/sound/ambient/weather options (none on a server). API 84 adds experimental client capability client-fx for mod-owned particle kinds and sounds, host-owned particle renderers (bounded velocity, gravity, friction, lifetime, size/alpha curves, animation and full-bright light applied by the game's engine with no guest code per particle), one looping ambient layer per mod, and per-category mixer gains 0..2 over the player's volume options (first running mod in load order wins; an empty list clears). No gameplay effects, no sound files the mod does not pack, no custom shaders or engine code.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md#client-fx",
-   "fixture": "fixtures/ports/client-fx66",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/src/runtime.rs::api15_sound_checks_registry_dimension_and_finite_values",
-     "crates/horizon-mods/tests/player_world/mod.rs::api15_world_play_sound_queues_at_the_point_and_refuses_invalid_input",
-     "crates/horizon-mods/tests/player_world/mod.rs::api31_queue_has_the_exact_outputs",
-     "crates/horizon-mods/tests/player_world/mod.rs::world_audio_fx_traps_discard_queued_sound_and_particles_and_stop_only_that_mod",
-     "crates/horizon-mods/tests/player_world/mod.rs::world_audio_fx_requires_world_capability_and_old_mods_load",
-     "crates/horizon-mods/tests/sandbox.rs::api33_atmosphere_effects_need_a_loaded_sprite_set_of_the_mods_own_and_are_capped",
-     "crates/horizon-mods/tests/sandbox.rs::api33_effect_trap_discards_it_capability_is_denied_and_old_mods_load",
-     "crates/horizon-mods/src/runtime/audio_host.rs::audio_mix_current_mirrors_the_snapshot_on_the_client_only",
-     "crates/horizon-mods/src/runtime/audio_host.rs::pre_audio_mix_components_still_link_and_current_is_additive",
-     "crates/horizon-mods/tests/fixture_client.rs::audio_mix_mirrors_options",
-     "crates/horizon-mods/tests/fixture_client.rs::audio_query_trap_stops_mod_and_discards_outputs",
-     "crates/horizon-mods/tests/fixture_client.rs::client_fx_actions_reach_the_host_particle_and_audio_engines",
-     "crates/horizon-mods/tests/fixture_client.rs::client_fx_mixer_can_be_cleared_to_neutral_gains",
-     "crates/horizon-mods/tests/fixture_client.rs::client_fx_requires_the_capability_in_the_manifest",
-     "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
-     "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx",
-     "crates/horizon-mods/src/manifest.rs::audio_mix_requires_game_read_capability",
-     "crates/horizon-mods/src/manifest.rs::client_audio_fx_symbols_each_require_their_manifest_capability",
-     "crates/horizon-mods/src/manifest.rs::client_fx_is_an_experimental_client_capability",
-     "crates/horizon-mods/src/runtime.rs::api74_pre_audio_browser_mod_still_links",
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_kind_spawns_the_mods_own_sprite_set",
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_renderer_spawns_with_its_validated_style",
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::spawn_checks_the_name_ranges_and_budget_without_queuing",
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::sounds_play_where_asked_and_among_the_loaded_events",
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::ambient_loops_a_registered_sound_and_none_stops_it",
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::mixer_gains_are_bounded_unique_and_replace_atomically",
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::a_title_screen_or_a_server_has_nothing_to_draw_or_mix",
-     "crates/horizon-mods/src/api_level.rs::api84_client_fx_renderer_and_mixer_have_an_additive_level",
-     "crates/horizon-client-render/src/particles.rs::mod_renderer_style_overrides_pack_behaviour_and_sets_light",
-     "crates/horizon-client-render/src/audio.rs::mod_mixer_multiplies_player_volumes_and_neutral_restores_them"
-    ]
-   }
-  },
-  {
-   "id": "client-chat",
-   "group": "client",
-   "family": "Chat, scoreboard, and tab list",
-   "java": [
-    "Fabric client message API",
-    "Forge/NeoForge client chat"
-   ],
-   "symbols": [
-    "chat.set-incoming-filter",
-    "chat-events.filter",
-    "client-chat.send",
-    "client-chat.send-command",
-    "client-chat-events.incoming",
-    "game.scoreboard",
-    "game.tab-list"
-   ],
-   "side": "client",
-   "phase": "filter / send / read",
-   "powers": [
-    "observe",
-    "modify",
-    "cancel"
-   ],
-   "gates": [
-    "chat",
-    "client-chat",
-    "game"
-   ],
-   "api_floor": 66,
-   "status": "supported",
-   "limitations": "Incoming text filters, replacements and cancellation are behaviourally tested. Signed chat sends, unsigned command validation and Chat Delay/Chat option refusals are behaviourally tested on the client path and through the WASM host.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/client-chat",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::api55_incoming_chat_chains_suppresses_and_always_drains",
-     "crates/horizon-mods/tests/sandbox.rs::api55_snapshot_reads_cross_the_component_boundary",
-     "crates/horizon-mods/tests/client_chat66.rs::incoming_chains_filters_in_load_order_and_a_cancel_is_final",
-     "crates/horizon-mods/tests/client_chat66.rs::a_replacement_is_the_line_unless_a_later_mod_cancels",
-     "crates/horizon-mods/tests/client_chat66.rs::a_trap_lets_the_line_show_stops_that_mod_and_keeps_the_rest",
-     "crates/horizon-mods/tests/client_chat66.rs::a_work_overrun_lets_the_line_show_and_stops_only_that_mod",
-     "crates/horizon-mods/tests/client_chat66.rs::sends_ride_the_hook_trimmed_and_past_the_budget_are_refused",
-     "crates/horizon-mods/tests/client_chat66.rs::a_component_without_the_export_and_an_old_mod_are_silent",
-     "crates/horizon-client/src/game/remote_chat.rs::mod_chat_send_is_signed_and_refused_by_delay_and_option",
-     "crates/horizon-client/src/game/remote_chat.rs::mod_commands_are_validated_unsigned_and_refused_by_delay_and_option",
-     "crates/horizon-mods/src/runtime/client_chat_host.rs::sends_are_refused_without_the_capability_or_by_their_bounds",
-     "crates/horizon-mods/tests/client_chat66.rs::a_trap_discards_a_queued_send_and_the_rest_still_answers"
-    ]
-   }
-  },
-  {
-   "id": "client-world-reads",
-   "group": "client",
-   "family": "Local world and target reads",
-   "java": [
-    "Fabric client world/entity access",
-    "Jade",
-    "WTHIT"
-   ],
-   "symbols": [
-    "game.raycast",
-    "game.raycast-entity",
-    "client-world.block-at",
-    "client-world.entities-near"
-   ],
-   "side": "client",
-   "phase": "read",
-   "powers": [
-    "observe"
-   ],
-   "gates": [
-    "game",
-    "client-world"
-   ],
-   "api_floor": 45,
-   "status": "supported",
-   "limitations": "Uses state the client has; server-private data unavailable.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": null,
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::game_raycast_sees_the_view_hit_within_its_distance",
-     "crates/horizon-mods/src/runtime.rs::entity_raycast_respects_distance_blocks_and_live_snapshot",
-     "crates/horizon-mods/tests/sandbox.rs::api20_client_block_at_reads_loaded_states_and_none_off_world",
-     "crates/horizon-mods/tests/api35/mod.rs::api35_entities_validate_numeric_inputs_caps_categories_and_frame_budget"
-    ]
-   }
-  },
-  {
-   "id": "server-lifecycle",
-   "group": "server",
-   "family": "Server tick phases and saves",
-   "java": [
-    "Fabric ServerTickEvents",
-    "Fabric ServerLifecycleEvents"
-   ],
-   "symbols": [
-    "server-hooks.set-lifecycle-hooks",
-    "server-events.server-tick-start",
-    "server-events.server-tick-end",
-    "server-events.before-save",
-    "server-events.after-save",
-    "server-lifecycle.set-save-begin",
-    "server-lifecycle-events.save-begin"
-   ],
-   "side": "server",
-   "phase": "before / after observe",
-   "powers": [
-    "observe"
-   ],
-   "gates": [
-    "world"
-   ],
-   "api_floor": 69,
-   "status": "supported",
-   "limitations": "Save outcome after save; these callbacks do not cancel saving. save-begin precedes every level save, including an idle level eviction. The engine-path proofs through Game::tick_server and Game::save_level need the player's prepared 26.3 resources (HORIZON_TEST_RESOURCES).",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/lifecycle69",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api40_lifecycle_hooks_are_opt_in_and_routed",
-     "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_hooks_fire_only_after_opt_in_in_tick_and_save_order",
-     "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_callbacks_follow_tick_and_save_order",
-     "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_traps_and_fuel_overruns_are_isolated_and_discard_output",
-     "crates/horizon-mods/tests/gap_lifecycle.rs::old_server_mod_without_save_begin_export_stays_running_and_silent",
-     "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_import_is_denied_without_world_capability",
-     "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_traps_and_fuel_overruns_stop_the_mod_and_discard_outputs",
-     "crates/horizon-mods/tests/lifecycle59/mod.rs::old_server_mod_without_lifecycle_exports_still_loads_and_runs",
-     "crates/horizon-client/src/game/levels_lifecycle_tests.rs::tick_server_and_save_level_follow_lifecycle_order_and_evict_idle_levels",
-     "crates/horizon-client/src/game/levels_lifecycle_tests.rs::trapped_save_begin_stops_mod_discards_output_and_save_level_succeeds",
-     "crates/horizon-client/src/game/levels_lifecycle_tests.rs::save_begin_without_world_capability_is_denied_and_game_loop_continues",
-     "crates/horizon-client/src/game/levels_lifecycle_tests.rs::old_server_mod_without_save_begin_runs_through_tick_server_and_save_level"
-    ]
-   }
-  },
-  {
-   "id": "server-players",
-   "group": "server",
-   "family": "Player join, leave, respawn",
-   "java": [
-    "Fabric connection/player events",
-    "Forge/NeoForge player events"
-   ],
-   "symbols": [
-    "server-events.player-joined",
-    "server-events.player-left",
-    "server-hooks.set-lifecycle-hooks",
-    "server-events.player-respawned",
-    "server-hooks.set-world-hooks",
-    "server-events.player-logging-in",
-    "server-events.player-changed-dimension"
-   ],
-   "side": "server",
-   "phase": "before login / after arrival",
-   "powers": [
-    "observe",
-    "cancel"
-   ],
-   "gates": [
-    "world"
-   ],
-   "api_floor": 60,
-   "status": "supported",
-   "limitations": "Pre-login name is unauthenticated and address is the connection peer, before proxy forwarding; denial does not bypass vanilla authentication. Dimension arrival excludes same-dimension respawns.",
-   "residual": "",
-   "contract": "docs/mods.md#api-level-60-server-world-events",
-   "fixture": "fixtures/ports/world-events60",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does",
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api40_lifecycle_hooks_are_opt_in_and_routed",
-     "crates/horizon-mods/tests/gap_lifecycle.rs::player_left_follows_player_joined_and_sees_membership",
-     "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
-     "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
-     "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion"
-    ]
-   }
-  },
-  {
-   "id": "server-chunks",
-   "group": "server",
-   "family": "Chunk/world load, unload and generation",
-   "java": [
-    "Fabric ServerChunkEvents",
-    "Fabric ServerWorldEvents"
-   ],
-   "symbols": [
-    "world.generated-chunks",
-    "world.get-biome",
-    "world.heightmap",
-    "server-hooks.set-world-hooks",
-    "server-events.chunk-loaded",
-    "server-events.chunk-unloaded"
-   ],
-   "side": "server",
-   "phase": "admission / eviction",
-   "powers": [
-    "observe"
-   ],
-   "gates": [
-    "world"
-   ],
-   "api_floor": 60,
-   "status": "supported",
-   "limitations": "Actual server chunk admission and eviction, including idle-level closure; final server shutdown uses lifecycle events. 32 calls per mod/family/tick; excess observations are dropped.",
-   "residual": "",
-   "contract": "docs/mods.md#api-level-60-server-world-events",
-   "fixture": "fixtures/ports/world-events60",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_sites_are_seeded_and_only_for_new_chunks",
-     "crates/horizon-mods/tests/gap_world.rs::get_biome_and_heightmap_read_the_lent_world_view",
-     "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
-     "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
-     "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion"
-    ]
-   }
-  },
-  {
-   "id": "server-blocks",
-   "group": "server",
-   "family": "Block break/place, before and after",
-   "java": [
-    "Fabric PlayerBlockBreakEvents",
-    "Forge/NeoForge block events"
-   ],
-   "symbols": [
-    "server-hooks.watch-blocks",
-    "block-watch-ext.watch-all-blocks",
-    "server-events.block-breaking",
-    "server-events.block-placing",
-    "server-events.block-broken",
-    "server-events.block-placed"
-   ],
-   "side": "server",
-   "phase": "before cancel / after observe",
-   "powers": [
-    "observe",
-    "cancel"
-   ],
-   "gates": [
-    "world"
-   ],
-   "api_floor": 70,
-   "status": "supported",
-   "limitations": "Break and placement cancellation are both wired on the shared server path: placing fires after the candidate is resolved and before the placement commits, with the candidate state and the item, so a cancel commits nothing and consumes nothing (the world and the hand are preserved). The engine-path proof through Game::use_hand needs the player's prepared 26.3 resources (HORIZON_TEST_RESOURCES); dispenser placements are not player actions and take no hook.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/shared-a",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets",
-     "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does",
-     "crates/horizon-mods/tests/sandbox.rs::api29_placing_never_reaches_a_level25_server_without_the_hook",
-     "crates/horizon-mods/tests/fixture_shared.rs::listener_order_follows_load_order_and_cancel_shortcircuits",
-     "crates/horizon-mods/tests/fixture_shared.rs::placement_denied_by_the_config_leaves_breaking_working",
-     "crates/horizon-mods/tests/gap_world.rs::cancelled_placing_sends_no_block_placed_but_allowed_does",
-     "crates/horizon-mods/tests/gap_world.rs::a_trapped_placing_veto_is_discarded_and_the_mod_stops",
-     "crates/horizon-mods/tests/gap_world.rs::watch_all_blocks_vetoes_an_unlisted_block"
-    ]
-   }
-  },
-  {
-   "id": "server-use",
-   "group": "server",
-   "family": "Use, attack and item-finish hooks",
-   "java": [
-    "Fabric interaction callbacks",
-    "Forge/NeoForge player/item events"
-   ],
-   "symbols": [
-    "server-hooks.watch-items",
-    "server-hooks.watch-blocks",
-    "server-events.item-used",
-    "server-events.item-used-on-block",
-    "server-events.item-hit-entity",
-    "server-events.item-use-finished",
-    "server-events.block-interacted",
-    "server-use.subscribe",
-    "server-use-events.before-use",
-    "server-use-events.after-use",
-    "server-use-events.before-attack",
-    "server-use-events.after-interact"
-   ],
-   "side": "server",
-   "phase": "before cancel / finish observe",
-   "powers": [
-    "observe",
-    "cancel"
-   ],
-   "gates": [
-    "world",
-    "server-use"
-   ],
-   "api_floor": 68,
-   "status": "supported",
-   "limitations": "Experimental additive API 68 server-use capability. subscribe selects independent use (before-use/after-use), interact (after-interact) and attack (before-attack) families with no item or block watch list. before-use and before-attack run in load order: cancel stops the action and later mods, finish allows it and stops consulting later mods, allow continues. after-use and after-interact observe completed vanilla effects. Traps and callbacks past 256 per mod per tick allow the action, stop only the offending mod and discard its outputs. Legacy watched items, blocks and server-events callbacks stay for pre-68 and current legacy mods.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/server-use",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/server_use.rs::all_callbacks_deliver_exact_arguments_and_decisions",
-     "crates/horizon-mods/tests/server_use.rs::subscriptions_filter_families_and_short_circuit_decisions",
-     "crates/horizon-mods/tests/server_use.rs::before_use_trap_allows_action_stops_only_that_mod_and_discards_outputs",
-     "crates/horizon-mods/tests/server_use.rs::after_use_trap_stops_only_that_mod_and_discards_outputs",
-     "crates/horizon-mods/tests/server_use.rs::before_attack_trap_allows_action_stops_only_that_mod_and_discards_outputs",
-     "crates/horizon-mods/tests/server_use.rs::after_interact_trap_stops_only_that_mod_and_discards_outputs",
-     "crates/horizon-mods/tests/server_use.rs::budget_overrun_stops_mod_and_allows_action",
-     "crates/horizon-mods/tests/server_use.rs::missing_server_use_capability_is_refused_at_load",
-     "crates/horizon-mods/tests/server_use.rs::legacy_component_still_instantiates_and_runs_alongside_server_use",
-     "crates/horizon-mods/src/runtime/server_use.rs::subscribe_requires_server_capability_and_server",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_item_hooks_match_items_and_cancel_independently_with_full_context",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_interaction_preserves_context_and_has_its_own_filter_and_budget",
-     "crates/horizon-mods/tests/gap_world.rs::item_use_finished_fires_for_watched_items_only",
-     "crates/horizon-mods/tests/hook_catalog.rs::server_use_is_an_additive_world_for_legacy_components"
-    ]
-   }
-  },
-  {
-   "id": "server-block-ticks",
-   "group": "server",
-   "family": "Neighbour, random and scheduled block ticks",
-   "java": [
-    "Block#neighborChanged",
-    "Level#scheduleTick",
-    "LevelChunkSection#randomTick"
-   ],
-   "symbols": [
-    "world.schedule-tick",
-    "server-hooks.watch-blocks",
-    "server-events.block-neighbour-changed",
-    "server-events.block-random-tick",
-    "server-events.block-scheduled-tick",
-    "server-block-ticks.watch",
-    "server-block-ticks.reschedule",
-    "server-block-ticks.subscribe",
-    "server-block-ticks-events.scheduled",
-    "server-block-ticks-events.random",
-    "server-block-ticks-events.neighbour",
-    "server-block-ticks-events.ticked"
-   ],
-   "side": "server",
-   "phase": "observe / reschedule",
-   "powers": [
-    "observe",
-    "modify"
-   ],
-   "gates": [
-    "world",
-    "server-block-ticks"
-   ],
-   "api_floor": 68,
-   "status": "supported",
-   "limitations": "Server-only experimental additive API. Watches are capped at 64 exact ids or namespace wildcards; event delivery at 32 callbacks per mod per tick; reschedule accepts 64 calls per tick, keeps at most 256 pending requests and can only shorten a real pending block tick in the same dimension, with deltas 1..=72000. Traps discard outputs and pending reschedules and stop that mod only; mods before API 68 keep their legacy behaviour hooks.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/server-block-ticks",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/server_block_ticks68.rs::all_four_events_deliver_exact_args_filters_and_subscriptions",
-     "crates/horizon-mods/tests/server_block_ticks68.rs::event_budget_caps_at_32_per_mod_per_tick_and_resets_next_tick",
-     "crates/horizon-mods/tests/server_block_ticks68.rs::reschedule_shortens_only_pending_ticks_and_respects_budgets",
-     "crates/horizon-mods/tests/server_block_ticks68.rs::trapped_callback_discards_output_and_reschedules_and_stops_only_that_mod",
-     "crates/horizon-mods/tests/server_block_ticks68.rs::capability_denied_and_old_server_mods_still_load_and_run",
-     "crates/horizon-mods/tests/gap_world.rs::scheduled_ticks_fire_once_when_due_and_invalidate_on_change",
-     "crates/horizon-mods/tests/gap_world.rs::schedule_tick_accepts_256_pending_and_refuses_the_rest",
-     "crates/horizon-mods/tests/gap_world.rs::watch_all_blocks_vetoes_an_unlisted_block",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_neighbour_and_random_observations_are_filtered_and_bounded",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_scheduling_validates_bounds_and_caps_and_fires_once_when_due",
-     "crates/horizon-mods/tests/hook_catalog.rs::server_block_ticks_are_an_additive_world_for_legacy_components",
-     "crates/horizon-mods/src/runtime.rs::block_tick_reschedule_requires_the_server_capability_before_validation"
-    ]
-   }
-  },
-  {
-   "id": "server-machines",
-   "group": "server",
-   "family": "Machine and block-entity ticks",
-   "java": [
-    "Fabric/Forge/NeoForge block-entity tickers"
-   ],
-   "symbols": [
-    "server-hooks.watch-machines",
-    "block-entities.attach",
-    "server-events.block-entity-ticked"
-   ],
-   "side": "server",
-   "phase": "scoped callback",
-   "powers": [
-    "observe"
-   ],
-   "gates": [
-    "world",
-    "block-entities"
-   ],
-   "api_floor": 49,
-   "status": "supported",
-   "limitations": "Bounded ticking for watched machines or attached block entities.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": null,
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api41_machine_ticks_and_attachments_cross_the_sandbox",
-     "crates/horizon-mods/tests/blockentities49/mod.rs::api49_attach",
-     "crates/horizon-mods/tests/blockentities49/mod.rs::api49_ticks_are_owned_capped_and_rotate"
-    ]
-   }
-  },
-  {
-   "id": "server-damage",
-   "group": "server",
-   "family": "Damage, attributes and death",
-   "java": [
-    "Fabric ServerLivingEntityEvents",
-    "Forge/NeoForge living events"
-   ],
-   "symbols": [
-    "server-hooks.set-event-hooks",
-    "server-events.player-damage",
-    "server-events.entity-died",
-    "entity-attributes.add-modifier",
-    "server-hooks.set-world-hooks",
-    "server-events.living-damage",
-    "server-events.living-damaged"
-   ],
-   "side": "server",
-   "phase": "before reduction / after applied loss",
-   "powers": [
-    "modify",
-    "cancel",
-    "observe"
-   ],
-   "gates": [
-    "world",
-    "entity-attributes"
-   ],
-   "api_floor": 60,
-   "status": "supported",
-   "limitations": "Shared player, mob and dragon hurt adapters; explicit destruction interactions (armor stands) are not numeric living damage. Native hooks and API 48 player-damage precede API 60; positive health/absorption loss is observed before death protection.",
-   "residual": "",
-   "contract": "docs/mods.md#api-level-60-server-world-events",
-   "fixture": "fixtures/ports/world-events60",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/events48/mod.rs::event_and_behaviour_opt_ins_are_independent",
-     "crates/horizon-mods/tests/events48/mod.rs::damage_allow_cancel_replace_and_invalid_replacements",
-     "crates/horizon-mods/tests/events48/mod.rs::entity_death_observes_vanilla_and_content_entities",
-     "crates/horizon-mods/tests/api50/mod.rs::api50_attribute_reads_and_prefixed_modifier_writes",
-     "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
-     "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
-     "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion",
-     "crates/horizon-mods/tests/world_events60.rs::cancel_modify_and_loot_composition_feed_the_api38_claimant"
-    ]
-   }
-  },
-  {
-   "id": "server-drops",
-   "group": "server",
-   "family": "Death drops and item pickup/drop",
-   "java": [
-    "Forge/NeoForge living drops",
-    "pickup/toss events"
-   ],
-   "symbols": [
-    "server-hooks.set-death-drops",
-    "players.claimed-deaths",
-    "server-events.item-dropped",
-    "server-events.item-picked-up",
-    "server-hooks.set-world-hooks",
-    "server-events.entity-loot"
-   ],
-   "side": "server",
-   "phase": "ordered edits / first claimant",
-   "powers": [
-    "modify",
-    "cancel",
-    "observe"
-   ],
-   "gates": [
-    "world",
-    "players"
-   ],
-   "api_floor": 60,
-   "status": "supported",
-   "limitations": "Player inventories and mob loot/equipment routed through native_loot_drops; late special drops outside that path are not rewritten. Each mod sees prior edits; API 38 claimant receives the final list. Inputs above 256 stacks bypass unchanged.",
-   "residual": "",
-   "contract": "docs/mods.md#api-level-60-server-world-events",
-   "fixture": "fixtures/ports/world-events60",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api38_claimant_keeps_death_drops_and_only_it_can_read_them",
-     "crates/horizon-mods/tests/events48/mod.rs::item_drop_allow_cancel_and_full_stack",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_chat_and_pickup_flags_need_no_ids_and_fail_open_on_budget_or_bad_output",
-     "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
-     "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
-     "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion",
-     "crates/horizon-mods/tests/world_events60.rs::cancel_modify_and_loot_composition_feed_the_api38_claimant",
-     "crates/horizon-mods/tests/world_events60.rs::invalid_edits_are_atomic_and_large_vanilla_lists_bypass_unchanged"
-    ]
-   }
-  },
-  {
-   "id": "server-entities",
-   "group": "server",
-   "family": "Entity spawn, attributes and AI",
-   "java": [
-    "Fabric/Forge entity registration",
-    "goal systems"
-   ],
-   "symbols": [
-    "entities.spawn",
-    "entities.give-orders",
-    "entities.near",
-    "entity-attributes.value",
-    "server-hooks.set-world-hooks",
-    "server-events.entity-spawned",
-    "server-events.entity-untracked",
-    "entity-ai.register-class",
-    "entity-ai.remove-class",
-    "entity-ai.set-goals",
-    "entity-ai.goals",
-    "entity-ai.classes",
-    "entity-ai-events.goal-tick"
-   ],
-   "side": "server",
-   "phase": "after admission / tracking removal",
-   "powers": [
-    "observe",
-    "modify"
-   ],
-   "gates": [
-    "entities",
-    "entity-attributes",
-    "world",
-    "entity-ai"
-   ],
-   "api_floor": 78,
-   "status": "supported",
-   "limitations": "Opt-in level-tracking join/leave bus now includes TNT, falling blocks, and fired projectiles; no per-player pairing. API 78 adds custom entity classes cloned from loaded templates (size, category, fire immunity, max health, speed, attack damage and follow range) and arbitrary per-tick AI goal callbacks ordered by priority with flag-bit exclusion. Goals run at most 32 guest callbacks per mod per tick; a trap discards that callback's output and stops only that mod.",
-   "residual": "",
-   "contract": "docs/mods.md#api-level-78-entity-ai",
-   "fixture": "fixtures/ports/entity-ai78",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::mob_orders_consumes_food_once_labels_sneak_clicks_and_targets_a_uuid",
-     "crates/horizon-mods/tests/api50/mod.rs::api50_attribute_reads_and_prefixed_modifier_writes",
-     "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
-     "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
-     "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion",
-     "crates/horizon-mods/tests/entity_ai78.rs::api78_entity_ai_registers_classes_runs_prioritized_goals_and_isolates_traps",
-     "crates/horizon-mods/tests/entity_ai78.rs::api78_entity_ai_spawns_own_class_queries_near_and_rejects_capability_denied"
-    ]
-   }
-  },
-  {
-   "id": "server-living",
-   "group": "server",
-   "family": "Living-entity combat events",
-   "java": [
-    "Forge/NeoForge LivingKnockBack, LivingFall, LivingHeal, LivingBreathe/Drown, LivingShieldBlock, LivingUseTotem, LivingEquipmentChange, MobEffectEvent, CriticalHitEvent, SweepAttack, ArrowNock/ArrowLoose, ProjectileImpact, LivingChangeTarget",
-    "Fabric ArrowNock/ArrowLoose callbacks"
-   ],
-   "symbols": [
-    "living-hooks.subscribe",
-    "living-events.knockback",
-    "living-events.falling",
-    "living-events.healing",
-    "living-events.breathe",
-    "living-events.shield-block",
-    "living-events.totem-used",
-    "living-events.equipment-changed",
-    "living-events.mob-effect-changed",
-    "living-events.critical-hit",
-    "living-events.sweep-attack",
-    "living-events.arrow-nocked",
-    "living-events.arrow-loosed",
-    "living-events.projectile-impact",
-    "living-events.target-changed"
-   ],
-   "side": "server",
-   "phase": "before combat and target decisions / after air, totem, effect, equipment and bow use changes",
-   "powers": [
-    "observe",
-    "modify",
-    "cancel"
-   ],
-   "gates": [
-    "living"
-   ],
-   "api_floor": 88,
-   "status": "supported",
-   "limitations": "Server mods need the living capability and opt into families with living-hooks.subscribe on the additive living-mod world. Legacy components keep their imports. Calls share a limit of 256 per mod per tick and run in load order with bounded fuel. The first cancel stops delivery. Fall and heal replacements must be finite and nonnegative. A trap or overrun discards that call's outputs, stops only that mod and lets combat continue. Air, totems, equipment, effects and bow use are observe-only. Target vetoes preserve the attack target, including intermediate goal changes, without undoing taming or anger timer changes. The dedicated server test needs prepared 26.3 resources in HORIZON_TEST_RESOURCES.",
-   "residual": "",
-   "contract": "docs/mods.md#api-level-88-living-entity-combat-events",
-   "fixture": "fixtures/ports/living88",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/living88.rs::living_callbacks_deliver_exact_arguments_and_decisions",
-     "crates/horizon-mods/tests/living88.rs::living_subscriptions_filter_families_and_cancel_short_circuits_load_order",
-     "crates/horizon-mods/tests/living88.rs::living_veto_trap_fails_open_stops_only_that_mod_and_discards_outputs",
-     "crates/horizon-mods/tests/living88.rs::living_observe_trap_stops_only_that_mod_and_discards_outputs",
-     "crates/horizon-mods/tests/living88.rs::living_budget_overrun_stops_mod_and_fails_open",
-     "crates/horizon-mods/tests/living88.rs::missing_living_capability_is_refused_at_load",
-     "crates/horizon-mods/tests/living88.rs::legacy_component_still_instantiates_and_runs_alongside_living_events",
-     "crates/horizon-client/src/server_damage.rs::living88_engine_applies_decisions_and_discards_trapped_outputs",
-     "crates/horizon-client/src/game/living88_tests.rs::living88_server_combat_and_target_transitions"
-    ]
-   }
-  },
-  {
-   "id": "server-registries",
-   "group": "server",
-   "family": "Registries, tags and data components",
-   "java": [
-    "Fabric registries",
-    "Forge DeferredRegister",
-    "NeoForge data components"
-   ],
-   "symbols": [
-    "registries-read.list-ids",
-    "registries-read.tag-contains",
-    "registries-read.tag-members",
-    "world.give-item-with-components",
-    "registries-edit.register-id",
-    "registries-edit.unregister-id",
-    "registries-edit.set-tag-member",
-    "registries-edit.clear"
-   ],
-   "side": "server",
-   "phase": "data / read",
-   "powers": [
-    "observe",
-    "modify"
-   ],
-   "gates": [
-    "registries-read",
-    "world",
-    "registries-edit"
-   ],
-   "api_floor": 79,
-   "status": "supported",
-   "limitations": "Runtime edits are an additive overlay ordered by manifest id: mods may register or unregister ids only in their own namespace, change tag membership through set-tag-member, and clear their own edits. No native block, item or entity definitions, no gameplay behaviour and no persistence across world reload; base game tables are unchanged. Edits are visible to registries-read and to the game's mod-visible item and block tag caches. Limits: 64 edit calls per mod per tick, 256 registered ids and 1024 tag membership edits per mod. Successful changes queue RegistryEditsChanged; stop, reload and trap remove that mod's edits.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/registries79",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/advancements47/mod.rs::api47_registry_list_ids",
-     "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_members",
-     "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains",
-     "crates/horizon-mods/tests/gap_services.rs::give_item_with_components_and_set_loot_table_queue_exact_outputs",
-     "crates/horizon-mods/src/runtime/registries_host.rs::api79_overlay_edits_apply_and_clear_with_limits",
-     "crates/horizon-mods/tests/registries79.rs::api79_registry_edit_adds_removes_and_tags_round_trip",
-     "crates/horizon-mods/tests/registries79.rs::api79_trap_rolls_back_edits_and_keeps_other_mods_running",
-     "crates/horizon-mods/tests/registries79.rs::api79_capability_denied_and_old_mod_instantiate",
-     "crates/horizon-client/src/game/server_mod_registries.rs::api79_tag_overlay_applies_adds_and_removals_without_mutating_base"
-    ]
-   }
-  },
-  {
-   "id": "server-reload",
-   "group": "server",
-   "family": "Reloadable resources and datapacks",
-   "java": [
-    "Fabric resource loaders",
-    "NeoForge reload listeners"
-   ],
-   "symbols": [
-    "reload-events.reloaded",
-    "server-reload-events.reloaded"
-   ],
-   "side": "both",
-   "phase": "reload",
-   "powers": [
-    "observe"
-   ],
-   "gates": [
-    "game-read (client)",
-    "world (server)"
-   ],
-   "api_floor": 59,
-   "status": "supported",
-   "limitations": "After successful client resource-pack or server datapack application; monotonic version per runtime, retained across guest hot reload. Initial/failed loads do not notify; side versions are independent.",
-   "residual": "",
-   "contract": "docs/mods.md#api-level-59-lifecycle-and-reload-observations",
-   "fixture": "fixtures/ports/gap-lifecycle",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_reload_versions_reach_both_sides_in_load_order_and_traps_are_isolated",
-     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_every_client_callback_isolates_traps_and_fuel_overruns",
-     "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_server_reload_fuel_overrun_does_not_break_other_listeners"
-    ]
-   }
-  },
-  {
-   "id": "server-recipes-loot",
-   "group": "server",
-   "family": "Crafting, custom recipes and loot",
-   "java": [
-    "Fabric recipe/loot API",
-    "Forge/NeoForge loot and recipe types"
-   ],
-   "symbols": [
-    "world.recipes-for-item",
-    "loot-tables.set-table-edit",
-    "world.set-loot-table",
-    "loot-tables.set-table-order",
-    "server-events.craft-executing"
-   ],
-   "side": "server",
-   "phase": "read / scoped edit",
-   "powers": [
-    "observe",
-    "modify"
-   ],
-   "gates": [
-    "world",
-    "loot-tables"
-   ],
-   "api_floor": 64,
-   "status": "supported",
-   "limitations": "Recipe reads, loot-table edits with cross-mod ordering, and the craft-executing cancel hook; no recipe serializers. The crafting-menu rollback after a cancelled craft is menu-tested (`put_back_take` through a real take), not driven end to end in a two-client game, and loot is not checked for two-client consistency.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/recipes-loot64",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api36_recipes_for_item_pages_and_resolves_ids",
-     "crates/horizon-mods/tests/api50/mod.rs::api50_loot_edits_are_handed_out_once_and_go_with_the_mod",
-     "crates/horizon-mods/tests/gap_services.rs::give_item_with_components_and_set_loot_table_queue_exact_outputs",
-     "crates/horizon-mods/tests/api64/mod.rs::api64_craft_hook_receives_context_and_can_cancel",
-     "crates/horizon-mods/tests/api64/mod.rs::api64_craft_trap_and_fuel_overrun_allow_and_stop_only_that_mod",
-     "crates/horizon-mods/tests/api64/mod.rs::api64_old_mod_without_export_keeps_crafting",
-     "crates/horizon-mods/tests/api64/mod.rs::api64_loot_order_guest_errors_bounds_and_cap",
-     "crates/horizon-mods/tests/api64/mod.rs::api64_loot_order_is_sorted_across_mods_and_goes_with_the_mod",
-     "crates/horizon-mods/src/runtime/loot_attributes_host.rs::api64_loot_order_needs_an_edit_and_is_bounded",
-     "crates/horizon-world/src/loot.rs::mod_edits_apply_on_a_roll_in_the_handed_out_order",
-     "crates/horizon-world/src/loot.rs::a_chancy_addition_draws_one_float_per_roll_in_edit_order",
-     "crates/horizon-world/src/loot.rs::a_roll_without_a_mod_edit_draws_nothing",
-     "crates/horizon-client/src/game/lan_crafting.rs::a_cancelled_take_leaves_no_result_on_the_cursor",
-     "crates/horizon-client/src/game/lan_crafting.rs::put_back_take_restores_the_cursor_it_was_given"
-    ]
-   }
-  },
-  {
-   "id": "server-worldgen",
-   "group": "server",
-   "family": "Structures, biomes and dimensions",
-   "java": [
-    "Vanilla worldgen registries",
-    "Fabric biome modifications",
-    "NeoForge biome modifiers"
-   ],
-   "symbols": [
-    "worldgen.register-feature",
-    "worldgen.site-for-chunk",
-    "worldgen.register",
-    "worldgen.unregister",
-    "worldgen.clear",
-    "worldgen-events.new-chunks",
-    "world.place-structure"
-   ],
-   "side": "server",
-   "phase": "deterministic structure placement",
-   "powers": [
-    "modify"
-   ],
-   "gates": [
-    "worldgen",
-    "world"
-   ],
-   "api_floor": 86,
-   "status": "supported",
-   "limitations": "Structure sites for newly generated chunks, and world-owned registration of biomes, configured features, placed features, dimensions and dimension types layered into the generator registries; mods place structures with world.place-structure.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/worldgen86",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_sites_are_seeded_and_only_for_new_chunks",
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_guest_can_queue_a_valid_structure_placement",
-     "crates/horizon-mods/tests/gap_world.rs::new_chunks_lists_the_tick_and_site_for_chunk_answers_only_for_it",
-     "crates/horizon-mods/tests/worldgen86.rs::api86_worldgen_registrations_are_saved_reloaded_and_enter_registry_snapshot",
-     "crates/horizon-mods/tests/worldgen86.rs::api86_trap_discards_output_and_removes_only_the_failing_mods_entries",
-     "crates/horizon-mods/tests/worldgen86.rs::api86_capability_denied_foreign_ownership_and_old_mod_instantiate",
-     "crates/horizon-world/src/worldgen/generator.rs::mod_worldgen_registrations_enter_the_generator_registries",
-     "crates/horizon-world/src/worldgen/overrides.rs::mod_entries_added_after_pack_finish_reach_the_engine_bundles",
-     "crates/horizon-client/src/game/world_loading.rs::saved_mod_worldgen_entries_merge_into_the_engine_bundles"
-    ]
-   }
-  },
-  {
-   "id": "server-commands",
-   "group": "server",
-   "family": "Commands and chat moderation",
-   "java": [
-    "Fabric command registration",
-    "Forge/NeoForge command/chat events"
-   ],
-   "symbols": [
-    "server-events.command",
-    "server-events.command-executing",
-    "server-events.chat-sent-filter",
-    "server-events.command-dispatching",
-    "server-hooks.set-event-hooks"
-   ],
-   "side": "server",
-   "phase": "register / intercept",
-   "powers": [
-    "modify",
-    "cancel"
-   ],
-   "gates": [
-    "world"
-   ],
-   "api_floor": 65,
-   "status": "supported",
-   "limitations": "Owning a command differs from intercepting dispatch; the API 65 command-dispatching hook sees every dispatch with its source (player, mod, console) before routing. Vanilla command names win the register; validate sender and authorization. The engine-path proofs through Game::guest_command, the dedicated console_command and the quiet routing need the player's prepared 26.3 resources (HORIZON_TEST_RESOURCES).",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/command65",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does",
-     "crates/horizon-mods/tests/events48/mod.rs::command_allow_veto_optional_message_and_console",
-     "crates/horizon-mods/tests/behaviour/mod.rs::api29_chat_and_pickup_flags_need_no_ids_and_fail_open_on_budget_or_bad_output",
-     "crates/horizon-mods/tests/events48/mod.rs::event_and_behaviour_opt_ins_are_independent",
-     "crates/horizon-mods/tests/command65.rs::the_hook_fires_for_every_dispatch_with_its_source",
-     "crates/horizon-mods/tests/command65.rs::mods_are_called_in_load_order_and_an_allow_defers",
-     "crates/horizon-mods/tests/command65.rs::a_cancel_stops_the_walk_and_later_mods_hear_nothing",
-     "crates/horizon-mods/tests/command65.rs::a_reply_answers_the_source_instead_of_running",
-     "crates/horizon-mods/tests/command65.rs::a_missing_export_is_silent_and_not_fatal",
-     "crates/horizon-mods/tests/command65.rs::a_trap_stops_only_its_mod",
-     "crates/horizon-client/src/game/server_mods.rs::a_guest_command_cancelled_or_replied_runs_nothing",
-     "crates/horizon-client/src/game/server_mods.rs::a_cancelled_dispatch_keeps_horizons_moderation_commands_off",
-     "crates/horizon-client/src/game/dedicated.rs::a_console_cancel_or_reply_runs_no_command",
-     "crates/horizon-client/src/game/lan_quiet.rs::quiet_routing_drops_cancelled_and_replied_lines"
-    ]
-   }
-  },
-  {
-   "id": "server-state",
-   "group": "server",
-   "family": "Advancements, teams and scores",
-   "java": [
-    "Vanilla systems plus loader events"
-   ],
-   "symbols": [
-    "server-state.subscribe",
-    "server-state-events.advancement-added",
-    "server-state-events.team-changed",
-    "server-state-events.score-changed",
-    "advancements.award-criterion",
-    "teams.create",
-    "scoreboard.set-score"
-   ],
-   "side": "server",
-   "phase": "state / actions",
-   "powers": [
-    "modify"
-   ],
-   "gates": [
-    "advancements",
-    "teams",
-    "scoreboard"
-   ],
-   "api_floor": 68,
-   "status": "supported",
-   "limitations": "Additive server-state callbacks require manifest capability `server-state`; SDK `export_server_state_mod!` needs Cargo feature `server-state-mod` for the world metadata. Advancement and team decisions stop at first refusal, score callbacks are observe-only and batched per tick, traps/fuel overruns allow the action and discard only the offending mod output. Boss-bar observation has no API 68 callback.",
-   "residual": "",
-   "contract": "docs/mods.md#api-level-68-server-state-callbacks",
-   "fixture": "fixtures/ports/server-state",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/server_state.rs::advancement_team_and_score_callbacks_observe_refuse_and_respect_subscription",
-     "crates/horizon-mods/tests/server_state.rs::advancement_trap_allows_and_isolates_only_that_mod",
-     "crates/horizon-mods/tests/server_state.rs::team_trap_allows_and_isolates_only_that_mod",
-     "crates/horizon-mods/tests/server_state.rs::score_trap_stops_only_that_mod",
-     "crates/horizon-mods/tests/server_state.rs::missing_server_state_capability_is_refused_at_load",
-     "crates/horizon-mods/tests/server_state.rs::legacy_component_still_instantiates_and_runs",
-     "crates/horizon-mods/tests/advancements47/mod.rs::api47_award_criterion",
-     "crates/horizon-mods/tests/displays/mod.rs::api46_team_create",
-     "crates/horizon-mods/tests/displays/mod.rs::api46_score_set_score",
-     "crates/horizon-mods/tests/hook_catalog.rs::server_state_world_keeps_legacy_shape_and_has_no_boss_bar_subscription"
-    ]
-   }
-  },
-  {
-   "id": "shared-browsers",
-   "group": "shared",
-   "family": "Recipe browsers and inspection",
-   "java": [
-    "JEI",
-    "EMI",
-    "REI",
-    "Jade",
-    "WTHIT"
-   ],
-   "symbols": [
-    "browser.set-recipes",
-    "browser-ext.set-recipes",
-    "browser-ext.set-layout",
-    "browser-events.panel-opened",
-    "recipes.place",
-    "game.raycast"
-   ],
-   "side": "client",
-   "phase": "display; server validates",
-   "powers": [
-    "modify"
-   ],
-   "gates": [
-    "ui",
-    "recipes",
-    "game"
-   ],
-   "api_floor": 72,
-   "status": "supported",
-   "limitations": "Recipe and item tables come from the server (vanilla tables off Horizon); custom boxes clip to 160 x 120 px and registered layouts are 1..6 grids.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": null,
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/sandbox.rs::browser_custom_recipes_clip_geometry_and_mix_with_standard_pages",
-     "crates/horizon-mods/tests/sandbox.rs::browser_registered_layout_is_validated_and_applied",
-     "crates/horizon-mods/tests/sandbox.rs::browser_opened_callback_is_optional_and_discards_trap_outputs",
-     "crates/horizon-mods/tests/sandbox.rs::recipes_reads_the_tables",
-     "crates/horizon-mods/tests/sandbox.rs::game_raycast_sees_the_view_hit_within_its_distance",
-     "crates/horizon-mods/tests/sandbox.rs::browser_layout_and_opened_traps_discard_outputs_and_stay_isolated",
-     "crates/horizon-mods/tests/sandbox.rs::shared_browsers_require_ui_capability_and_old_mods_keep_working"
-    ]
-   }
-  },
-  {
-   "id": "shared-attachments",
-   "group": "shared",
-   "family": "Persistent attachments and sync",
-   "java": [
-    "Cardinal Components",
-    "NeoForge data attachments"
-   ],
-   "symbols": [
-    "storage.set",
-    "attachments.set-attachment",
-    "channel.send",
-    "shared-attachments.set-shared",
-    "shared-attachments.shared",
-    "shared-attachments.shared-keys",
-    "server-events.shared-changed",
-    "server-hooks.watch-shared"
-   ],
-   "side": "both",
-   "phase": "saved data / transport",
-   "powers": [
-    "modify",
-    "observe"
-   ],
-   "gates": [
-    "storage",
-    "attachments",
-    "channel",
-    "shared-attachments"
-   ],
-   "api_floor": 63,
-   "status": "supported",
-   "limitations": "Typed values (flag/number/text/bytes) under `<api>:` ownership prefixes, 256 keys and 4 MiB per mod; synced entries are marked and bounded but client HUD transport is not exercised by the runtime fixtures.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/shared-a",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/fixture_shared.rs::api63_shared_entries_are_visible_across_mods_and_watch_fires_in_write_order",
-     "crates/horizon-mods/tests/fixture_shared.rs::api63_shared_remove_keeps_other_mods_entries_and_clears_own_keys",
-     "crates/horizon-mods/tests/fixture_shared.rs::api63_a_trapped_watcher_stops_alone_and_writes_keep_working",
-     "crates/horizon-mods/tests/fixture_shared.rs::api63_missing_shared_changed_export_is_silent_and_capability_is_required",
-     "crates/horizon-mods/tests/fixture_shared.rs::api63_shared_entries_round_trip_through_each_mods_saved_data"
-    ]
-   }
-  },
-  {
-   "id": "shared-transfer",
-   "group": "shared",
-   "family": "Machine inventories and energy",
-   "java": [
-    "Fabric Transfer API",
-    "NeoForge capabilities"
-   ],
-   "symbols": [
-    "world.transfer-items",
-    "world.machine-stacks",
-    "energy.energy-side",
-    "energy.transfer-energy",
-    "lookup.find",
-    "net.call-mod",
-    "net-events.request",
-    "world.transfer-items-batch"
-   ],
-   "side": "server",
-   "phase": "state / transaction",
-   "powers": [
-    "modify"
-   ],
-   "gates": [
-    "world",
-    "energy",
-    "lookup",
-    "net"
-   ],
-   "api_floor": 61,
-   "status": "supported",
-   "limitations": "Optional synchronous provider calls; no nested calls; inventory-only groups (no composters), same dimension. Budgets are charged on failed attempts. Runtime fixtures verify grouping and cancellation; live container rollback requires prepared resources and remains unrun. Two-client consistency is untested.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/shared-a",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api37_machine_stacks_read_components_and_queue_checked_writes",
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api39_energy_reads_and_queues_checked_changes",
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api44_transfer_is_one_atomic_operation",
-     "crates/horizon-mods/tests/fixture_shared.rs::items_queue_across_independent_mods_and_read_supplied_before_after_views",
-     "crates/horizon-mods/tests/fixture_shared.rs::energy_reservations_are_shared_across_both_mods",
-     "crates/horizon-mods/tests/fixture_shared.rs::invalid_second_transfer_does_not_roll_back_first_queued_transfer",
-     "crates/horizon-mods/tests/fixture_shared.rs::api61_provider_lookup_reply_decline_and_call_order_across_two_builds",
-     "crates/horizon-mods/tests/fixture_shared.rs::api61_groups_queue_in_leg_order_or_cancel_every_leg",
-     "crates/horizon-mods/tests/fixture_shared.rs::api61_provider_failure_isolated_and_reservations_rolled_back",
-     "crates/horizon-mods/tests/fixture_shared.rs::api61_missing_optional_request_export_is_silent_and_capabilities_are_required"
-    ]
-   }
-  },
-  {
-   "id": "shared-fluids",
-   "group": "shared",
-   "family": "General fluid transfer",
-   "java": [
-    "Fabric Transfer fluid storage",
-    "NeoForge fluid capabilities"
-   ],
-   "symbols": [
-    "fluids.fluid-side",
-    "fluids.set-fluid-capacity",
-    "fluids.insert-fluid",
-    "fluids.extract-fluid",
-    "fluids.transfer-fluid",
-    "fluids.stored-fluid"
-   ],
-   "side": "server",
-   "phase": "state / transaction",
-   "powers": [
-    "observe",
-    "modify"
-   ],
-   "gates": [
-    "fluids"
-   ],
-   "api_floor": 62,
-   "status": "supported",
-   "limitations": "Experimental saved content-block tanks, one kind, millibuckets, same-dimension transfers. Separate from native multi-tank storage; custom ids follow native tank identifier rules (no custom-fluid registry). Live save/reopen and two-client consistency are untested.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/shared-a",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/fixture_shared.rs::api62_all_fluid_symbols_share_reservations_and_apply_atomically",
-     "crates/horizon-mods/tests/fixture_shared.rs::api62_invalid_attempts_consume_budget_and_reset_next_tick",
-     "crates/horizon-mods/tests/fixture_shared.rs::api61_missing_optional_request_export_is_silent_and_capabilities_are_required"
-    ]
-   }
-  },
-  {
-   "id": "shared-wearables",
-   "group": "shared",
-   "family": "Wearables and extra equipment slots",
-   "java": [
-    "Curios",
-    "Trinkets",
-    "Accessories"
-   ],
-   "symbols": [
-    "players.equipment",
-    "wearables.register-slot",
-    "wearables.unregister-slot",
-    "wearables.slots",
-    "wearables.equip",
-    "wearables.unequip",
-    "wearables.synced-slots"
-   ],
-   "side": "server",
-   "phase": "extra equipment slots",
-   "powers": [
-    "observe",
-    "modify"
-   ],
-   "gates": [
-    "players",
-    "wearables"
-   ],
-   "api_floor": 87,
-   "status": "supported",
-   "limitations": "Server extra slot kinds with authoritative inventory transfers, component preservation, item-tag checks and per-mod persistence; host-window inventory extra-slot UI, merged per-player client sync protocol (`horizon:wearables`), synced attribute modifiers with cleanup on unequip/stop/trap, and per-player persisted state. Remote clients show synced slots; slot take/put clicks are handled by the host window's authoritative player.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/wearables",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/src/runtime.rs::api15_equipment_reads_the_lent_server_inventory",
-     "crates/horizon-mods/tests/wearables.rs::wearables_register_equip_unequip_preserve_components_and_tags",
-     "crates/horizon-mods/tests/wearables.rs::wearables_persist_across_reload_and_split_existing_stacks",
-     "crates/horizon-mods/tests/wearables.rs::wearables_trap_discards_outputs_and_stops_only_that_mod",
-     "crates/horizon-mods/tests/wearables.rs::wearables_budget_overrun_stops_mod_and_discards_its_reply",
-     "crates/horizon-mods/tests/wearables.rs::missing_wearables_capability_is_refused_at_load",
-     "crates/horizon-mods/tests/wearables.rs::legacy_server_component_coexists_with_wearables_mod",
-     "crates/horizon-mods/tests/wearables.rs::wearables_synced_slots_expose_attributes_for_client_sync",
-     "crates/horizon-mods/tests/wearables.rs::wearables_stop_clears_synced_attributes_and_returns_stored_items",
-     "crates/horizon-mods/tests/wearables.rs::wearables_sync_protocol_rejects_malformed_and_unsafe_snapshots",
-     "crates/horizon-mods/tests/wearables.rs::wearables_ui_extra_slots_put_and_take_keep_tags_and_sync",
-     "crates/horizon-mods/src/api_level.rs::api80_wearables_have_an_additive_level",
-     "crates/horizon-mods/src/api_level.rs::api87_wearables_synced_slots_has_an_additive_level",
-     "crates/horizon-mods/src/manifest.rs::wearables_is_an_experimental_server_capability",
-     "crates/horizon-client/src/mod_wearables.rs::client_sync_payload_lays_out_and_hits_extra_slots",
-     "crates/horizon-client/src/mod_wearables.rs::client_rejects_snapshot_with_attributes_on_empty_slot",
-     "crates/horizon-client/src/mod_wearables.rs::synced_stacks_decode_components_for_drawing"
-    ]
-   }
-  },
-  {
-   "id": "shared-messaging",
-   "group": "shared",
-   "family": "Client/server and cross-mod messaging",
-   "java": [
-    "Fabric networking",
-    "NeoForge payloads",
-    "Architectury network"
-   ],
-   "symbols": [
-    "messaging.define-packet",
-    "messaging.subscribe",
-    "messaging.send",
-    "messaging.send-to",
-    "messaging.cancel",
-    "messaging-events.message",
-    "messaging-events.outgoing",
-    "channel.send",
-    "net.register",
-    "net.send-to-mod",
-    "messaging-ext.set-schema-version",
-    "messaging-ext.server-schema-version",
-    "messaging-ext.player-schema-version",
-    "messaging-ext.send-raw",
-    "messaging-ext.send-raw-to",
-    "messaging-ext.subscribe-raw",
-    "messaging-ext-events.raw",
-    "messaging-ext-events.action"
-   ],
-   "side": "both",
-   "phase": "opt-in messages",
-   "powers": [
-    "modify"
-   ],
-   "gates": [
-    "shared-messaging",
-    "channel",
-    "net"
-   ],
-   "api_floor": 81,
-   "status": "supported",
-   "limitations": "Typed names reuse the mod-scoped channel transport and validate payload schemas; schema versions negotiate through explicit per-mod versions and snapshots; raw payloads are bounded and subscription-gated; client action packets and server-side player actions can be cancelled before handling. Local prediction may already have run on the client before a server cancel is applied.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/messaging-server",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/shared_messaging81.rs::typed_messages_negotiate_schema_and_raw_payloads_on_both_sides",
-     "crates/horizon-mods/tests/shared_messaging81.rs::server_actions_cancel_through_callback_return_cancel_and_trap_fails_open",
-     "crates/horizon-mods/tests/shared_messaging81.rs::missing_shared_messaging_capability_is_refused_and_old_components_coexist",
-     "crates/horizon-mods/tests/sandbox.rs::api28_client_channel_checks_peers_size_scope_and_tick_budget",
-     "crates/horizon-mods/tests/afterlight36/mod.rs::api42_net_registers_sends_and_delivers",
-     "crates/horizon-mods/tests/gap_services.rs::send_to_mod_delivers_registered_message_and_enforces_payload_bound",
-     "crates/horizon-mods/tests/hook_catalog.rs::messaging_is_an_additive_world_for_legacy_components",
-     "crates/horizon-mods/src/runtime/messaging_host.rs::payload_schema_rejects_truncation_bad_presence_and_trailing_bytes",
-     "crates/horizon-mods/src/runtime/messaging_host.rs::action_callback_only_names_the_documented_action_packets"
-    ]
-   }
-  },
-  {
-   "id": "shared-http",
-   "group": "shared",
-   "family": "HTTP and asynchronous services",
-   "java": [
-    "Java HTTP clients"
-   ],
-   "symbols": [
-    "http.get",
-    "http.fetch",
-    "http.read",
-    "http.send",
-    "http-events.response",
-    "http-chunk-events.chunk"
-   ],
-   "side": "client",
-   "phase": "asynchronous",
-   "powers": [
-    "observe"
-   ],
-   "gates": [
-    "http"
-   ],
-   "api_floor": 82,
-   "status": "supported",
-   "limitations": "Declared HTTPS hosts only (exact host match; redirects stay on the list). Requests are asynchronous, bounded to 8 MiB responses, 1 MiB request bodies, 8 pending, 10 per minute and 16 MiB per rolling hour; chunked responses are 64 KiB slices with at most 1 MiB per frame. API 82 `send` allows any HTTP token method except CONNECT, up to 64 validated headers, up to 10 redirect hops with credential stripping across hosts, and host-controlled rustls options (extra roots, client certificate and minimum TLS version).",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md",
-   "fixture": "fixtures/ports/client",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/src/runtime/http_host.rs::fetch_methods_and_chunk_reads_are_bounded",
-     "crates/horizon-mods/tests/hook_catalog.rs::http_chunks_use_a_new_optional_export_world",
-     "crates/horizon-mods/src/runtime/http_host.rs::successful_fetch_without_chunk_export_does_not_retain_response",
-     "crates/horizon-mods/tests/sandbox.rs::api57_http_to_an_unlisted_host_is_denied_by_the_guest_call",
-     "crates/horizon-mods/tests/fixture_client.rs::http_response_export_receives_async_fixture_result",
-     "crates/horizon-mods/tests/fixture_client.rs::http_response_export_is_optional",
-     "crates/horizon-mods/tests/fixture_client.rs::http_response_trap_stops_mod_and_discards_callback_output",
-     "crates/horizon-mods/src/runtime/http_host.rs::redirects_stay_on_listed_https_hosts_and_keep_or_strip_request_parts",
-     "crates/horizon-mods/src/runtime/http_host.rs::method_and_checked_header_rules_are_bounded",
-     "crates/horizon-mods/src/runtime/http_host.rs::extended_requests_send_checked_headers_and_reject_bad_config_before_work",
-     "crates/horizon-mods/src/runtime/http_host.rs::tls_options_add_roots_and_client_auth_without_disabling_verification",
-     "crates/horizon-mods/tests/fixture_client.rs::http_chunk_fetch_streams_and_read_returns_the_slice",
-     "crates/horizon-mods/tests/fixture_client.rs::http_chunk_trap_stops_mod_and_discards_chunk_output",
-     "crates/horizon-mods/tests/fixture_client.rs::http_send_applies_method_headers_redirects_and_tls_options",
-     "crates/horizon-mods/tests/fixture_client.rs::http_send_invalid_tls_options_fail_without_network",
-     "crates/horizon-mods/tests/fixture_client.rs::http_capability_is_required_for_guest_calls",
-     "crates/horizon-mods/src/runtime.rs::api82_pre_http_send_components_still_link",
-     "crates/horizon-mods/src/api_level.rs::api82_http_send_has_an_additive_level"
-    ]
-   }
-  },
-  {
-   "id": "client-fx",
-   "group": "client",
-   "family": "Mod particle kinds, renderers, sounds, ambient loops and mixer gains",
-   "java": [
-    "Loader particle provider registration",
-    "Loader sound event registration",
-    "SoundInstance ambient loops",
-    "SoundSource category volumes"
-   ],
-   "symbols": [
-    "client-fx.register-particle",
-    "client-fx.register-particle-renderer",
-    "client-fx.spawn-particle",
-    "client-fx.register-sound",
-    "client-fx.play-sound",
-    "client-fx.set-ambient",
-    "client-fx.set-mixer"
-   ],
-   "side": "client",
-   "phase": "actions",
-   "powers": [
-    "modify"
-   ],
-   "gates": [
-    "client-fx"
-   ],
-   "api_floor": 84,
-   "status": "supported",
-   "limitations": "Particles and sounds are the mod's own loaded pack resources (sprite sets and sounds.json events); particle renderers are bounded host-owned motion, animation, size/alpha curves and full-bright light applied by the game's engine, with no guest code per particle; one looping ambient layer per mod; mixer gains multiply the player's sound category options by 0..2 and the first mod in load order wins. No gameplay effects (those stay world-side), no sound files the mod does not pack, no custom shaders or engine code.",
-   "residual": "",
-   "contract": "docs/api/mods-reference.md#client-fx",
-   "fixture": "fixtures/ports/client-fx66",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_kind_spawns_the_mods_own_sprite_set",
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_renderer_spawns_with_its_validated_style",
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::spawn_checks_the_name_ranges_and_budget_without_queuing",
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::sounds_play_where_asked_and_among_the_loaded_events",
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::ambient_loops_a_registered_sound_and_none_stops_it",
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::mixer_gains_are_bounded_unique_and_replace_atomically",
-     "crates/horizon-mods/src/runtime/client_fx_host.rs::a_title_screen_or_a_server_has_nothing_to_draw_or_mix",
-     "crates/horizon-mods/src/api_level.rs::api76_client_fx_has_an_additive_level",
-     "crates/horizon-mods/src/api_level.rs::api84_client_fx_renderer_and_mixer_have_an_additive_level",
-     "crates/horizon-mods/src/manifest.rs::client_fx_is_an_experimental_client_capability",
-     "crates/horizon-client-render/src/particles.rs::mod_renderer_style_overrides_pack_behaviour_and_sets_light",
-     "crates/horizon-client-render/src/audio.rs::mod_mixer_multiplies_player_volumes_and_neutral_restores_them",
-     "crates/horizon-mods/tests/fixture_client.rs::client_fx_actions_reach_the_host_particle_and_audio_engines",
-     "crates/horizon-mods/tests/fixture_client.rs::client_fx_mixer_can_be_cleared_to_neutral_gains",
-     "crates/horizon-mods/tests/fixture_client.rs::client_fx_requires_the_capability_in_the_manifest",
-     "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
-     "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx"
-    ]
-   }
-  },
-  {
-   "id": "server-world-events",
-   "group": "server",
-   "family": "World events: explosions, pistons, growth, bonemeal, note blocks, sleep, game rules, teleport/mount/lightning",
-   "java": [
-    "NeoForge ExplosionEvent",
-    "NeoForge PistonEvent",
-    "NeoForge CropGrowEvent",
-    "NeoForge BonemealEvent",
-    "NeoForge NoteBlockEvent",
-    "NeoForge SleepFinishedTimeEvent",
-    "NeoForge GameRuleChangedEvent",
-    "NeoForge EntityTeleportEvent",
-    "NeoForge EntityMountEvent",
-    "NeoForge EntityStruckByLightningEvent"
-   ],
-   "symbols": [
-    "server-world-events.subscribe",
-    "server-world-hooks.on-event"
-   ],
-   "side": "server",
-   "phase": "before action and after rule changes",
-   "powers": [
-    "observe",
-    "cancel",
-    "modify"
-   ],
-   "gates": [
-    "server-world-events"
-   ],
-   "api_floor": 89,
-   "status": "supported",
-   "limitations": "Experimental server subscription. A mod receives at most 256 events per tick. Explosion block vetoes spare the whole target set. Crop growth covers crop age updates. Only note tuning and sleep time accept replacements. Game rule changes are observations. Teleports cover commands, player pearls, chorus fruit, End gateways and mob AI. Dimension travel remains separate.",
-   "residual": "",
-   "contract": "docs/mods.md#api-level-89-server-world-events",
-   "fixture": "fixtures/ports/server-world-events",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/server_world_events.rs::world_events_deliver_payloads_and_apply_only_valid_decisions",
-     "crates/horizon-mods/tests/server_world_events.rs::world_event_budget_recovers_next_tick",
-     "crates/horizon-mods/tests/server_world_events.rs::world_event_trap_discards_broadcast_and_stops_guest",
-     "crates/horizon-mods/tests/server_world_events.rs::world_event_import_requires_capability",
-     "crates/horizon-mods/tests/server_world_events.rs::old_server_without_world_hooks_still_runs",
-     "crates/horizon-world/src/level/tests.rs::world_event_vetoes_preserve_crops_notes_and_piston_bases"
-    ]
-   }
-  },
-  {
-   "id": "server-registration-events",
-   "group": "server",
-   "family": "Registration-time tests, loot, recipes, cauldrons, spawns, POIs, structures, tabs, packs, components and block entities",
-   "java": [
-    "NeoForge RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders",
-    "NeoForge/Fabric creative-tab contents, default data components and block-entity-type block registration"
-   ],
-   "symbols": [
-    "server-registration-events.register-game-test",
-    "server-registration-events.register-loot-context-param",
-    "server-registration-events.register-recipe-property",
-    "server-registration-events.register-cauldron-interaction",
-    "server-registration-events.register-spawn-placement",
-    "server-registration-events.register-poi-type",
-    "server-registration-events.register-structure-conversion",
-    "server-registration-events.add-creative-tab-contents",
-    "server-registration-events.register-pack-finder",
-    "server-registration-events.set-default-data-component",
-    "server-registration-events.register-block-entity-block",
-    "server-registration-events.unregister",
-    "server-registration-events.clear"
-   ],
-   "side": "server",
-   "phase": "registration / replace / remove",
-   "powers": [
-    "modify",
-    "cancel"
-   ],
-   "gates": [
-    "server-registration-events"
-   ],
-   "api_floor": 92,
-   "status": "partial",
-   "limitations": "Experimental server mods only. Each manifest namespace owns up to 128 entries and gets 64 calls per tick including invalid calls. Replacement and removal affect only the caller's entries. Server consumers cover block-based game tests, typed loot predicates on the server and saved-container workers, merged recipes refreshed on registration changes at the next server tick, integrated and dedicated bulk upgrades and lazy chunk structure conversions, cauldron exchanges, spawn placements, POI location and villager job-site acquisition including updates to cached sections, declared mod packs including worldgen at world open, component defaults including names in command feedback and block-entity command parsing. Owned blocks can use chest and furnace implementations with opt-in furnace ticking. Creative-tab entries sync to connected clients. No engine handles, filesystem or network access.",
-   "residual": "Engine coverage in horizon-world/horizon-client remains partial. mobs/villager_brain.rs uses an existing profession slot for a registered job site and cannot add professions or trade tables. game/world_loading.rs fixes worldgen at world open. Later pack finder changes require reopening the world. item_defaults.rs does not rebuild shared prototypes. game/block_entity_ticks.rs has no custom ticker callbacks beyond the existing furnace implementations. Spawn placements change the spawn-position block check, but no test shows a registered placement heightmap affecting mobs/spawn_selection.rs top_non_colliding.",
-   "contract": "docs/mods.md#api-level-92-server-registration-events",
-   "fixture": "fixtures/ports/server-registration-events",
-   "test": {
-    "state": "verified",
-    "refs": [
-     "crates/horizon-mods/tests/server_registration_events.rs::registration_events_register_all_kinds_and_replace_own_entry",
-     "crates/horizon-mods/tests/server_registration_events.rs::registration_events_unregister_and_clear",
-     "crates/horizon-mods/tests/server_registration_events.rs::registration_events_tick_budget_recovers_next_tick",
-     "crates/horizon-mods/tests/server_registration_events.rs::registration_events_trap_discards_output_and_removes_entries",
-     "crates/horizon-mods/tests/server_registration_events.rs::registration_events_require_capability_and_old_mod_still_instantiates",
-     "crates/horizon-mods/src/manifest.rs::registration_events_is_an_experimental_server_capability",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_spawn_placement_changes_spawn_check_and_removal_restores",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_update_server_lookups_and_restore_builtins",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_loot_param_checks_roll_kind_and_removal",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_loot_params_follow_server_level_and_registry",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_worker_container_rolls_restore_scope_and_expire",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_recipe_changes_refresh_only_changed_tables",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_recipe_properties_gate_station_and_campfire_recipes",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_recipe_properties_validate_root_and_winning_override",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_bulk_upgrade_persists_registered_structure",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_convert_structure_starts_and_references_only_on_upgrade",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_display_names_follow_stack_patches_and_removal",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_refresh_cached_pois_in_each_level",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_poi_capacity_radius_and_removal",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_poi_types_reach_villager_brain_and_removal_restores_builtin",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_rebind_loaded_furnace_tickers",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_pack_finders_respect_owner_priority_and_required",
-     "crates/horizon-client/src/game/server_registration_events.rs::registration_events_pack_finders_control_worldgen_at_open",
-     "crates/horizon-client/src/creative.rs::server_creative_tab_contents_apply_clear_and_ignore_malformed_payloads"
-    ]
-   }
-  }
- ]
+  "schema": 1,
+  "reviewed_api_level": 92,
+  "rows": [
+    {
+      "id": "server-player-items",
+      "group": "server",
+      "family": "Player item and sleep workflows",
+      "java": [
+        "NeoForge AnvilUpdate, AnvilCraft.Pre, Grindstone, PlayerEnchantItem, TradeWithVillager, ItemFished",
+        "NeoForge PlayerSetSpawn, PlayerWakeUp, CanPlayerSleep, PlayerSwitchHotbarSlot, ItemStackedOnOther",
+        "Fabric player sleep and wake callbacks"
+      ],
+      "symbols": [
+        "server-player-items.anvil-update",
+        "server-player-items.anvil-craft",
+        "server-player-items.grindstone",
+        "server-player-items.enchant-item",
+        "server-player-items.villager-trade",
+        "server-player-items.item-fished",
+        "server-player-items.set-spawn",
+        "server-player-items.wake-up",
+        "server-player-items.can-sleep",
+        "server-player-items.hotbar-slot-switch",
+        "server-player-items.item-stacked-on-other"
+      ],
+      "side": "server",
+      "phase": "intercept / modify",
+      "powers": [
+        "observe",
+        "modify",
+        "cancel"
+      ],
+      "gates": [
+        "server-player-items"
+      ],
+      "api_floor": 90,
+      "status": "supported",
+      "limitations": "Prepared results only. Anvil cost edits and vetoes, grindstone veto, completed trades, enchants and wake-up observations. Fishing veto per rolled stack. Sleep can be refused after normal checks. Stacking covers primary and secondary pickup on occupied slots in standard server menus.",
+      "residual": "",
+      "contract": "docs/mods.md#api-level-90-player-items-and-sleep",
+      "fixture": "fixtures/ports/server-player-items",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/server_player_items.rs::anvil_update_craft_and_grindstone",
+          "crates/horizon-mods/tests/server_player_items.rs::enchant_item_villager_trade_and_item_fished",
+          "crates/horizon-mods/tests/server_player_items.rs::set_spawn_can_sleep_and_wake_up",
+          "crates/horizon-mods/tests/server_player_items.rs::hotbar_slot_switch_and_item_stacked_on_other",
+          "crates/horizon-mods/tests/server_player_items.rs::trap_discards_broadcast_and_cost_edit",
+          "crates/horizon-mods/tests/server_player_items.rs::denied_and_legacy_mods_load_without_callbacks"
+        ]
+      }
+    },
+    {
+      "id": "client-lifecycle",
+      "group": "client",
+      "family": "Client init / end tick",
+      "java": [
+        "Fabric ClientLifecycleEvents",
+        "Fabric ClientTickEvents"
+      ],
+      "symbols": [
+        "events.init",
+        "events.tick",
+        "events.frame",
+        "client-events.start-tick",
+        "client-events.end-tick",
+        "client-events.shutdown"
+      ],
+      "side": "client",
+      "phase": "observe",
+      "powers": [
+        "observe"
+      ],
+      "gates": [
+        "game-read"
+      ],
+      "api_floor": 59,
+      "status": "supported",
+      "limitations": "Client clock steps include title/paused steps; end only after successful steps; orderly shutdown only. Optional exports, load order, per-listener budgets and trap isolation.",
+      "residual": "",
+      "contract": "docs/mods.md#api-level-59-lifecycle-and-reload-observations",
+      "fixture": "fixtures/ports/gap-lifecycle",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/sandbox.rs::coords_hud_draws_and_answers",
+          "crates/horizon-mods/tests/sandbox.rs::predator_missile_runs_commands",
+          "crates/horizon-mods/tests/sandbox.rs::canvas_screen_events_and_scenarios",
+          "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_client_callbacks_fire_once_in_load_order_and_legacy_exports_are_silent",
+          "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_every_client_callback_isolates_traps_and_fuel_overruns"
+        ]
+      }
+    },
+    {
+      "id": "client-connect",
+      "group": "client",
+      "family": "Connect, disconnect, world transitions",
+      "java": [
+        "Fabric ClientPlayConnectionEvents",
+        "Fabric ClientWorldEvents"
+      ],
+      "symbols": [
+        "game.world-id",
+        "client-world.dimension",
+        "client-events.connect",
+        "client-events.disconnect",
+        "client-events.world-unload"
+      ],
+      "side": "client",
+      "phase": "observe",
+      "powers": [
+        "observe"
+      ],
+      "gates": [
+        "game-read",
+        "world-read (dimension read)"
+      ],
+      "api_floor": 59,
+      "status": "supported",
+      "limitations": "Connect after the first player world is ready; old game.world-id on unload/disconnect; dimension travel unloads without reconnecting. No pre-login checks or raw packets.",
+      "residual": "",
+      "contract": "docs/mods.md#api-level-59-lifecycle-and-reload-observations",
+      "fixture": "fixtures/ports/gap-lifecycle",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/sandbox.rs::client_world_reads_are_checked",
+          "crates/horizon-mods/tests/gap_lifecycle.rs::client_dimension_reports_the_lent_view_and_none_without_one",
+          "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_client_callbacks_fire_once_in_load_order_and_legacy_exports_are_silent",
+          "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_every_client_callback_isolates_traps_and_fuel_overruns"
+        ]
+      }
+    },
+    {
+      "id": "client-input",
+      "group": "client",
+      "family": "Actions and touch controls",
+      "java": [
+        "Fabric key mapping",
+        "Forge client input events"
+      ],
+      "symbols": [
+        "input.register-key",
+        "input.poll",
+        "input.set-touch-button",
+        "input.set-touch-button-context",
+        "input.focused"
+      ],
+      "side": "client",
+      "phase": "register / poll",
+      "powers": [
+        "observe"
+      ],
+      "gates": [
+        "input"
+      ],
+      "api_floor": 77,
+      "status": "supported",
+      "limitations": "Use actions, not raw keycodes. `input.focused` reports gameplay focus.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/client",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/sandbox.rs::input_claims_keys_and_events",
+          "crates/horizon-mods/src/runtime.rs::api20_touch_buttons_validate_replace_remove_and_deliver_keys",
+          "crates/horizon-mods/src/runtime.rs::api25_context_validation_is_atomic_and_matches_both_conditions",
+          "crates/horizon-mods/tests/fixture_client.rs::touch_controller_focus_context_and_removal",
+          "crates/horizon-mods/tests/fixture_client.rs::input_focus_query_tracks_gameplay_and_discards_trapped_output",
+          "crates/horizon-mods/tests/fixture_client.rs::focus_query_requires_input_capability_and_old_mod_still_loads",
+          "crates/horizon-client/src/game/mod_input.rs::game_window_adapters_suppress_presses_while_a_screen_owns_focus"
+        ]
+      }
+    },
+    {
+      "id": "client-screens",
+      "group": "client",
+      "family": "Mod screens and settings",
+      "java": [
+        "Fabric ScreenEvents",
+        "Cloth Config",
+        "YACL",
+        "Mod Menu"
+      ],
+      "symbols": [
+        "ui.open-screen",
+        "ui.set-settings",
+        "canvas.open-canvas-screen",
+        "screens.current",
+        "screens.press",
+        "screens.close"
+      ],
+      "side": "client",
+      "phase": "own UI",
+      "powers": [
+        "modify"
+      ],
+      "gates": [
+        "ui",
+        "render",
+        "screens"
+      ],
+      "api_floor": 83,
+      "status": "supported",
+      "limitations": "Mod-owned screens and settings, canvas screens, and a shared bounded model of open vanilla screens (at most 64 labelled widgets, 256-character labels, 16 queued presses/closes per hook call).",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": null,
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/sandbox.rs::ui_screens_settings_and_events",
+          "crates/horizon-mods/tests/sandbox.rs::canvas_screen_events_and_scenarios",
+          "crates/horizon-mods/tests/sandbox.rs::ui_screen_outputs_are_discarded_on_trap",
+          "crates/horizon-mods/tests/sandbox.rs::canvas_screens_require_ui_and_render",
+          "crates/horizon-mods/tests/sandbox.rs::legacy_ui_events_still_work",
+          "crates/horizon-mods/tests/sandbox.rs::missing_ui_events_are_optional",
+          "crates/horizon-mods/tests/sandbox.rs::screens_observe_clickable_model_and_queue_bounded_mutations",
+          "crates/horizon-mods/tests/sandbox.rs::screens_trap_discards_queued_press_and_stops_only_that_mod",
+          "crates/horizon-mods/tests/sandbox.rs::screens_capability_is_required_and_old_ui_mods_keep_working",
+          "crates/horizon-mods/src/runtime.rs::api83_screens_snapshot_is_bounded_and_mutations_are_budgeted",
+          "crates/horizon-mods/src/runtime.rs::api83_pre_screens_components_still_link",
+          "crates/horizon-mods/src/api_level.rs::api83_screens_has_an_additive_level",
+          "crates/horizon-mods/src/manifest.rs::screens_is_an_experimental_client_capability"
+        ]
+      }
+    },
+    {
+      "id": "client-containers",
+      "group": "client",
+      "family": "Container opening, focus, clicks and veto",
+      "java": [
+        "Forge container-screen events",
+        "NeoForge container-screen events"
+      ],
+      "symbols": [
+        "container.state",
+        "container.slot-details",
+        "container.title",
+        "container-events.opened",
+        "container-events.closed",
+        "container-clicks.veto",
+        "container-server-clicks.veto"
+      ],
+      "side": "client + server",
+      "phase": "read / before client and server veto",
+      "powers": [
+        "observe",
+        "cancel"
+      ],
+      "gates": [
+        "container"
+      ],
+      "api_floor": 73,
+      "status": "supported",
+      "limitations": "Container state, slot details, title, opened/closed events and client veto are exercised through the live container bridge; the server click veto runs before the LAN menu engine so a veto preserves inventory, cursor and container contents and resends the whole authoritative menu. Missing exports, capability denial, traps and fuel overruns fail open and discard the offending mod output. The engine-path LAN ContainerClick tests need prepared 26.3 resources (HORIZON_TEST_RESOURCES).",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/container73",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/sandbox.rs::container_calls_read_live_updates_and_events_are_optional",
+          "crates/horizon-mods/tests/sandbox.rs::api56_title_clock_and_container_veto_are_optional",
+          "crates/horizon-mods/tests/sandbox.rs::server_container_veto_refuses_and_old_mods_click",
+          "crates/horizon-client/src/game/lan_actions.rs::a_lan_container_click_veto_keeps_items_and_resends_the_authoritative_menu",
+          "crates/horizon-client/src/game/lan_actions.rs::a_trapped_lan_veto_fails_open_and_discards_its_output",
+          "crates/horizon-client/src/game/lan_actions.rs::a_lan_veto_without_the_container_capability_allows_the_click"
+        ]
+      }
+    },
+    {
+      "id": "client-tooltip",
+      "group": "client",
+      "family": "Tooltip text",
+      "java": [
+        "Fabric ItemTooltipCallback",
+        "Forge/NeoForge tooltip events"
+      ],
+      "symbols": [
+        "game.set-tooltip-hook",
+        "tooltip-events.lines"
+      ],
+      "side": "client",
+      "phase": "append",
+      "powers": [
+        "modify"
+      ],
+      "gates": [
+        "game",
+        "game-read"
+      ],
+      "api_floor": 58,
+      "status": "supported",
+      "limitations": "Append lines only; no replacement, layout control or render pass.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/client",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/sandbox.rs::api58_tooltip_lines_round_trip_through_the_guest_and_cache",
+          "crates/horizon-mods/tests/fixture_client.rs::tooltip_known_unknown_and_unicode_bounds",
+          "crates/horizon-mods/tests/fixture_client.rs::no_tooltip_export_is_optional",
+          "crates/horizon-mods/tests/fixture_client.rs::malformed_tooltip_return_pointer_is_bounded"
+        ]
+      }
+    },
+    {
+      "id": "client-render-events",
+      "group": "client",
+      "family": "Client rendering, camera, input and presentation events",
+      "java": [
+        "NeoForge RenderLiving/RenderPlayer/RenderHand/RenderNameTag pre and post, ComputeFovModifier, CalculatePlayerTurn, MovementInputUpdate, ScreenshotEvent, ToastAdd, PlaySound and SelectMusic",
+        "Fabric client rendering, camera, input, screenshot, toast and audio callbacks"
+      ],
+      "symbols": [
+        "client-render-events.living-pre",
+        "client-render-events.living-post",
+        "client-render-events.player-pre",
+        "client-render-events.player-post",
+        "client-render-events.hand-pre",
+        "client-render-events.hand-post",
+        "client-render-events.name-tag-pre",
+        "client-render-events.name-tag-post",
+        "client-render-events.fov-modifier",
+        "client-render-events.camera-turn",
+        "client-render-events.movement-input",
+        "client-render-events.screenshot",
+        "client-render-events.toast",
+        "client-render-events.sound-play",
+        "client-render-events.music-select"
+      ],
+      "side": "client",
+      "phase": "pre / post / select / intercept",
+      "powers": [
+        "observe",
+        "modify",
+        "cancel"
+      ],
+      "gates": [
+        "client-render-events"
+      ],
+      "api_floor": 91,
+      "status": "supported",
+      "limitations": "World model submissions, first-person hands and visible tags only. Player models use their own pair. Veto skips the matching post. Screenshot covers the player shortcut. Sound veto precedes mixer start and music selection uses loaded event IDs. No pixels, paths, engine handles or custom drawing.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md#client-render-events",
+      "fixture": "fixtures/ports/client-render-events",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/client_render_events91.rs::render_pairs_report_subjects_and_pre_can_veto",
+          "crates/horizon-mods/tests/client_render_events91.rs::camera_and_input_accept_only_valid_replacements",
+          "crates/horizon-mods/tests/client_render_events91.rs::screenshot_toast_sound_and_music_decisions",
+          "crates/horizon-mods/tests/client_render_events91.rs::trap_discards_chat_and_keeps_original_factor",
+          "crates/horizon-mods/tests/client_render_events91.rs::denied_and_legacy_guests_load_without_callbacks",
+          "crates/horizon-client-render/src/sound_engine.rs::intercepted_sounds_start_and_notify_only_when_allowed"
+        ]
+      }
+    },
+    {
+      "id": "client-hud",
+      "group": "client",
+      "family": "HUD and world overlays",
+      "java": [
+        "Fabric HUD and world rendering APIs"
+      ],
+      "symbols": [
+        "render.set-hud",
+        "render.hud-bars",
+        "render.set-world-lines",
+        "client-hud.subscribe",
+        "client-hud.set-layer",
+        "client-hud-events.frame",
+        "client-render-stages.subscribe",
+        "client-render-stages.set-world-layer",
+        "client-render-stages.set-camera-layer",
+        "client-render-stages-events.frame"
+      ],
+      "side": "client",
+      "phase": "draw / read",
+      "powers": [
+        "modify"
+      ],
+      "gates": [
+        "render",
+        "client-hud",
+        "client-render-stages"
+      ],
+      "api_floor": 85,
+      "status": "supported",
+      "limitations": "HUD shapes stay on the six fixed GUI points; API 85 adds six engine render stages (sky, terrain, entities, world, hand, camera) with world-space shape layers per stage and camera-pass layers, but no custom shaders or raw GPU access.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/client-hud",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/sandbox.rs::render_shapes_and_shakes",
+          "crates/horizon-mods/tests/api35/mod.rs::api35_food_stats_optional_exhaustion_and_unavailable_hud",
+          "crates/horizon-mods/src/runtime.rs::api20_lines_bound_replace_filter_and_clear",
+          "crates/horizon-mods/tests/client_hud66.rs::frames_fire_for_dirty_stages_and_layers_draw_in_order",
+          "crates/horizon-mods/tests/client_hud66.rs::a_quiet_stage_is_called_once_and_then_only_when_dirty_again",
+          "crates/horizon-mods/tests/client_hud66.rs::a_trap_stops_the_mod_drops_its_layers_and_keeps_the_rest",
+          "crates/horizon-mods/tests/client_hud66.rs::a_work_overrun_stops_only_that_mod",
+          "crates/horizon-mods/tests/client_hud66.rs::an_over_budget_stage_loses_only_its_layers",
+          "crates/horizon-mods/tests/client_hud66.rs::a_component_without_the_export_and_an_old_mod_are_silent",
+          "crates/horizon-mods/tests/client_render_stages85.rs::frames_fire_in_stage_order_and_layers_draw_in_mod_and_layer_order",
+          "crates/horizon-mods/tests/client_render_stages85.rs::a_quiet_stage_is_called_once_then_only_when_dirty_again_and_clear_drops_layers",
+          "crates/horizon-mods/tests/client_render_stages85.rs::a_trap_discards_the_mod_its_outputs_and_its_layers_and_keeps_the_rest",
+          "crates/horizon-mods/tests/client_render_stages85.rs::a_work_overrun_stops_only_that_mod_and_drops_its_layers",
+          "crates/horizon-mods/tests/client_render_stages85.rs::an_over_budget_world_stage_loses_only_its_layers_and_a_camera_flood_loses_all_camera_layers",
+          "crates/horizon-mods/tests/client_render_stages85.rs::a_stripped_export_an_old_mod_and_a_capability_denied_mod_behave_honestly"
+        ]
+      }
+    },
+    {
+      "id": "client-render-engines",
+      "group": "client",
+      "family": "Rendering and animation engines",
+      "java": [
+        "GeckoLib",
+        "Sodium",
+        "Iris"
+      ],
+      "symbols": [
+        "block-entities.set-model",
+        "block-entities.set-animation",
+        "atmosphere.define-post-profile"
+      ],
+      "side": "both",
+      "phase": "scoped host features",
+      "powers": [
+        "modify"
+      ],
+      "gates": [
+        "block-entities",
+        "atmosphere"
+      ],
+      "api_floor": 54,
+      "status": "supported",
+      "limitations": "Host hooks bind block entity models and animations and define post profiles; the client renderer draws the bound model posed by its animation and applies the post profile values to the frame. No renderer replacement or shader-pack compatibility. Device performance, including iPhone performance, is unmeasured.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": null,
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/models51/mod.rs::api51_set_model_binds_and_clears",
+          "crates/horizon-mods/tests/models51/mod.rs::api51_model_writes_require_capability_and_trap_discards_them",
+          "crates/horizon-mods/tests/models51/mod.rs::api51_old_mod_without_model_imports_still_loads_and_runs",
+          "crates/horizon-mods/tests/anim54/mod.rs::api54_set_animation_plays_and_stops",
+          "crates/horizon-mods/tests/anim54/mod.rs::api54_animation_writes_require_capability_and_trap_discards_them",
+          "crates/horizon-mods/tests/anim54/mod.rs::api54_old_mod_without_animation_imports_still_loads_and_runs",
+          "crates/horizon-mods/tests/sandbox.rs::api34_atmosphere_post_keys_are_checked_capped_and_attach_to_profiles",
+          "crates/horizon-mods/tests/sandbox.rs::api34_post_profile_trap_discards_it_capability_is_denied_and_old_mods_load",
+          "crates/horizon-client/src/game/server_mod_block_entities.rs::api51_and_api54_the_bound_model_and_animation_reach_the_renderer",
+          "crates/horizon-client/src/game/mod_atmosphere.rs::post_values_reach_the_renderer_blended_and_vanilla_frames_restore_the_game"
+        ]
+      }
+    },
+    {
+      "id": "client-audio-fx",
+      "group": "client",
+      "family": "Audio, particles, atmosphere, particle renderers and audio mixers",
+      "java": [
+        "Loader sound/particle registrations",
+        "Loader particle provider registration",
+        "Loader sound event registration",
+        "SoundInstance ambient loops",
+        "SoundSource category volumes"
+      ],
+      "symbols": [
+        "world.play-sound",
+        "world.spawn-particles",
+        "atmosphere.define-effect",
+        "audio-mix.current",
+        "client-fx.register-particle",
+        "client-fx.register-particle-renderer",
+        "client-fx.spawn-particle",
+        "client-fx.register-sound",
+        "client-fx.play-sound",
+        "client-fx.set-ambient",
+        "client-fx.set-mixer"
+      ],
+      "side": "both",
+      "phase": "actions",
+      "powers": [
+        "modify"
+      ],
+      "gates": [
+        "world",
+        "atmosphere",
+        "game-read",
+        "client-fx"
+      ],
+      "api_floor": 84,
+      "status": "supported",
+      "limitations": "World-side world.play-sound and world.spawn-particles schedule sounds and vanilla sprite particles in a loaded dimension with bounded finite inputs and per-mod tick budgets; atmosphere.define-effect defines a mod-scoped particle effect over a loaded sprite set of the mod's own content (rate, max, size curves, capped and registered per mod). audio-mix.current reads the client's current master/music/sound/ambient/weather options (none on a server). API 84 adds experimental client capability client-fx for mod-owned particle kinds and sounds, host-owned particle renderers (bounded velocity, gravity, friction, lifetime, size/alpha curves, animation and full-bright light applied by the game's engine with no guest code per particle), one looping ambient layer per mod, and per-category mixer gains 0..2 over the player's volume options (first running mod in load order wins; an empty list clears). No gameplay effects, no sound files the mod does not pack, no custom shaders or engine code.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md#client-fx",
+      "fixture": "fixtures/ports/client-fx66",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/src/runtime.rs::api15_sound_checks_registry_dimension_and_finite_values",
+          "crates/horizon-mods/tests/player_world/mod.rs::api15_world_play_sound_queues_at_the_point_and_refuses_invalid_input",
+          "crates/horizon-mods/tests/player_world/mod.rs::api31_queue_has_the_exact_outputs",
+          "crates/horizon-mods/tests/player_world/mod.rs::world_audio_fx_traps_discard_queued_sound_and_particles_and_stop_only_that_mod",
+          "crates/horizon-mods/tests/player_world/mod.rs::world_audio_fx_requires_world_capability_and_old_mods_load",
+          "crates/horizon-mods/tests/sandbox.rs::api33_atmosphere_effects_need_a_loaded_sprite_set_of_the_mods_own_and_are_capped",
+          "crates/horizon-mods/tests/sandbox.rs::api33_effect_trap_discards_it_capability_is_denied_and_old_mods_load",
+          "crates/horizon-mods/src/runtime/audio_host.rs::audio_mix_current_mirrors_the_snapshot_on_the_client_only",
+          "crates/horizon-mods/src/runtime/audio_host.rs::pre_audio_mix_components_still_link_and_current_is_additive",
+          "crates/horizon-mods/tests/fixture_client.rs::audio_mix_mirrors_options",
+          "crates/horizon-mods/tests/fixture_client.rs::audio_query_trap_stops_mod_and_discards_outputs",
+          "crates/horizon-mods/tests/fixture_client.rs::client_fx_actions_reach_the_host_particle_and_audio_engines",
+          "crates/horizon-mods/tests/fixture_client.rs::client_fx_mixer_can_be_cleared_to_neutral_gains",
+          "crates/horizon-mods/tests/fixture_client.rs::client_fx_requires_the_capability_in_the_manifest",
+          "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
+          "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx",
+          "crates/horizon-mods/src/manifest.rs::audio_mix_requires_game_read_capability",
+          "crates/horizon-mods/src/manifest.rs::client_audio_fx_symbols_each_require_their_manifest_capability",
+          "crates/horizon-mods/src/manifest.rs::client_fx_is_an_experimental_client_capability",
+          "crates/horizon-mods/src/runtime.rs::api74_pre_audio_browser_mod_still_links",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_kind_spawns_the_mods_own_sprite_set",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_renderer_spawns_with_its_validated_style",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::spawn_checks_the_name_ranges_and_budget_without_queuing",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::sounds_play_where_asked_and_among_the_loaded_events",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::ambient_loops_a_registered_sound_and_none_stops_it",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::mixer_gains_are_bounded_unique_and_replace_atomically",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::a_title_screen_or_a_server_has_nothing_to_draw_or_mix",
+          "crates/horizon-mods/src/api_level.rs::api84_client_fx_renderer_and_mixer_have_an_additive_level",
+          "crates/horizon-client-render/src/particles.rs::mod_renderer_style_overrides_pack_behaviour_and_sets_light",
+          "crates/horizon-client-render/src/audio.rs::mod_mixer_multiplies_player_volumes_and_neutral_restores_them"
+        ]
+      }
+    },
+    {
+      "id": "client-chat",
+      "group": "client",
+      "family": "Chat, scoreboard, and tab list",
+      "java": [
+        "Fabric client message API",
+        "Forge/NeoForge client chat"
+      ],
+      "symbols": [
+        "chat.set-incoming-filter",
+        "chat-events.filter",
+        "client-chat.send",
+        "client-chat.send-command",
+        "client-chat-events.incoming",
+        "game.scoreboard",
+        "game.tab-list"
+      ],
+      "side": "client",
+      "phase": "filter / send / read",
+      "powers": [
+        "observe",
+        "modify",
+        "cancel"
+      ],
+      "gates": [
+        "chat",
+        "client-chat",
+        "game"
+      ],
+      "api_floor": 66,
+      "status": "supported",
+      "limitations": "Incoming text filters, replacements and cancellation are behaviourally tested. Signed chat sends, unsigned command validation and Chat Delay/Chat option refusals are behaviourally tested on the client path and through the WASM host.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/client-chat",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/sandbox.rs::api55_incoming_chat_chains_suppresses_and_always_drains",
+          "crates/horizon-mods/tests/sandbox.rs::api55_snapshot_reads_cross_the_component_boundary",
+          "crates/horizon-mods/tests/client_chat66.rs::incoming_chains_filters_in_load_order_and_a_cancel_is_final",
+          "crates/horizon-mods/tests/client_chat66.rs::a_replacement_is_the_line_unless_a_later_mod_cancels",
+          "crates/horizon-mods/tests/client_chat66.rs::a_trap_lets_the_line_show_stops_that_mod_and_keeps_the_rest",
+          "crates/horizon-mods/tests/client_chat66.rs::a_work_overrun_lets_the_line_show_and_stops_only_that_mod",
+          "crates/horizon-mods/tests/client_chat66.rs::sends_ride_the_hook_trimmed_and_past_the_budget_are_refused",
+          "crates/horizon-mods/tests/client_chat66.rs::a_component_without_the_export_and_an_old_mod_are_silent",
+          "crates/horizon-client/src/game/remote_chat.rs::mod_chat_send_is_signed_and_refused_by_delay_and_option",
+          "crates/horizon-client/src/game/remote_chat.rs::mod_commands_are_validated_unsigned_and_refused_by_delay_and_option",
+          "crates/horizon-mods/src/runtime/client_chat_host.rs::sends_are_refused_without_the_capability_or_by_their_bounds",
+          "crates/horizon-mods/tests/client_chat66.rs::a_trap_discards_a_queued_send_and_the_rest_still_answers"
+        ]
+      }
+    },
+    {
+      "id": "client-world-reads",
+      "group": "client",
+      "family": "Local world and target reads",
+      "java": [
+        "Fabric client world/entity access",
+        "Jade",
+        "WTHIT"
+      ],
+      "symbols": [
+        "game.raycast",
+        "game.raycast-entity",
+        "client-world.block-at",
+        "client-world.entities-near"
+      ],
+      "side": "client",
+      "phase": "read",
+      "powers": [
+        "observe"
+      ],
+      "gates": [
+        "game",
+        "client-world"
+      ],
+      "api_floor": 45,
+      "status": "supported",
+      "limitations": "Uses state the client has; server-private data unavailable.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": null,
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/sandbox.rs::game_raycast_sees_the_view_hit_within_its_distance",
+          "crates/horizon-mods/src/runtime.rs::entity_raycast_respects_distance_blocks_and_live_snapshot",
+          "crates/horizon-mods/tests/sandbox.rs::api20_client_block_at_reads_loaded_states_and_none_off_world",
+          "crates/horizon-mods/tests/api35/mod.rs::api35_entities_validate_numeric_inputs_caps_categories_and_frame_budget"
+        ]
+      }
+    },
+    {
+      "id": "server-lifecycle",
+      "group": "server",
+      "family": "Server tick phases and saves",
+      "java": [
+        "Fabric ServerTickEvents",
+        "Fabric ServerLifecycleEvents"
+      ],
+      "symbols": [
+        "server-hooks.set-lifecycle-hooks",
+        "server-events.server-tick-start",
+        "server-events.server-tick-end",
+        "server-events.before-save",
+        "server-events.after-save",
+        "server-lifecycle.set-save-begin",
+        "server-lifecycle-events.save-begin"
+      ],
+      "side": "server",
+      "phase": "before / after observe",
+      "powers": [
+        "observe"
+      ],
+      "gates": [
+        "world"
+      ],
+      "api_floor": 69,
+      "status": "supported",
+      "limitations": "Save outcome after save; these callbacks do not cancel saving. save-begin precedes every level save, including an idle level eviction. The engine-path proofs through Game::tick_server and Game::save_level need the player's prepared 26.3 resources (HORIZON_TEST_RESOURCES).",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/lifecycle69",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/afterlight36/mod.rs::api40_lifecycle_hooks_are_opt_in_and_routed",
+          "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_hooks_fire_only_after_opt_in_in_tick_and_save_order",
+          "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_callbacks_follow_tick_and_save_order",
+          "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_traps_and_fuel_overruns_are_isolated_and_discard_output",
+          "crates/horizon-mods/tests/gap_lifecycle.rs::old_server_mod_without_save_begin_export_stays_running_and_silent",
+          "crates/horizon-mods/tests/gap_lifecycle.rs::save_begin_import_is_denied_without_world_capability",
+          "crates/horizon-mods/tests/gap_lifecycle.rs::lifecycle_traps_and_fuel_overruns_stop_the_mod_and_discard_outputs",
+          "crates/horizon-mods/tests/lifecycle59/mod.rs::old_server_mod_without_lifecycle_exports_still_loads_and_runs",
+          "crates/horizon-client/src/game/levels_lifecycle_tests.rs::tick_server_and_save_level_follow_lifecycle_order_and_evict_idle_levels",
+          "crates/horizon-client/src/game/levels_lifecycle_tests.rs::trapped_save_begin_stops_mod_discards_output_and_save_level_succeeds",
+          "crates/horizon-client/src/game/levels_lifecycle_tests.rs::save_begin_without_world_capability_is_denied_and_game_loop_continues",
+          "crates/horizon-client/src/game/levels_lifecycle_tests.rs::old_server_mod_without_save_begin_runs_through_tick_server_and_save_level"
+        ]
+      }
+    },
+    {
+      "id": "server-players",
+      "group": "server",
+      "family": "Player join, leave, respawn",
+      "java": [
+        "Fabric connection/player events",
+        "Forge/NeoForge player events"
+      ],
+      "symbols": [
+        "server-events.player-joined",
+        "server-events.player-left",
+        "server-hooks.set-lifecycle-hooks",
+        "server-events.player-respawned",
+        "server-hooks.set-world-hooks",
+        "server-events.player-logging-in",
+        "server-events.player-changed-dimension"
+      ],
+      "side": "server",
+      "phase": "before login / after arrival",
+      "powers": [
+        "observe",
+        "cancel"
+      ],
+      "gates": [
+        "world"
+      ],
+      "api_floor": 60,
+      "status": "supported",
+      "limitations": "Pre-login name is unauthenticated and address is the connection peer, before proxy forwarding; denial does not bypass vanilla authentication. Dimension arrival excludes same-dimension respawns.",
+      "residual": "",
+      "contract": "docs/mods.md#api-level-60-server-world-events",
+      "fixture": "fixtures/ports/world-events60",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does",
+          "crates/horizon-mods/tests/afterlight36/mod.rs::api40_lifecycle_hooks_are_opt_in_and_routed",
+          "crates/horizon-mods/tests/gap_lifecycle.rs::player_left_follows_player_joined_and_sees_membership",
+          "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
+          "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
+          "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion"
+        ]
+      }
+    },
+    {
+      "id": "server-chunks",
+      "group": "server",
+      "family": "Chunk/world load, unload and generation",
+      "java": [
+        "Fabric ServerChunkEvents",
+        "Fabric ServerWorldEvents"
+      ],
+      "symbols": [
+        "world.generated-chunks",
+        "world.get-biome",
+        "world.heightmap",
+        "server-hooks.set-world-hooks",
+        "server-events.chunk-loaded",
+        "server-events.chunk-unloaded"
+      ],
+      "side": "server",
+      "phase": "admission / eviction",
+      "powers": [
+        "observe"
+      ],
+      "gates": [
+        "world"
+      ],
+      "api_floor": 60,
+      "status": "supported",
+      "limitations": "Actual server chunk admission and eviction, including idle-level closure; final server shutdown uses lifecycle events. 32 calls per mod/family/tick; excess observations are dropped.",
+      "residual": "",
+      "contract": "docs/mods.md#api-level-60-server-world-events",
+      "fixture": "fixtures/ports/world-events60",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_sites_are_seeded_and_only_for_new_chunks",
+          "crates/horizon-mods/tests/gap_world.rs::get_biome_and_heightmap_read_the_lent_world_view",
+          "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
+          "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
+          "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion"
+        ]
+      }
+    },
+    {
+      "id": "server-blocks",
+      "group": "server",
+      "family": "Block break/place, before and after",
+      "java": [
+        "Fabric PlayerBlockBreakEvents",
+        "Forge/NeoForge block events"
+      ],
+      "symbols": [
+        "server-hooks.watch-blocks",
+        "block-watch-ext.watch-all-blocks",
+        "server-events.block-breaking",
+        "server-events.block-placing",
+        "server-events.block-broken",
+        "server-events.block-placed"
+      ],
+      "side": "server",
+      "phase": "before cancel / after observe",
+      "powers": [
+        "observe",
+        "cancel"
+      ],
+      "gates": [
+        "world"
+      ],
+      "api_floor": 70,
+      "status": "supported",
+      "limitations": "Break and placement cancellation are both wired on the shared server path: placing fires after the candidate is resolved and before the placement commits, with the candidate state and the item, so a cancel commits nothing and consumes nothing (the world and the hand are preserved). The engine-path proof through Game::use_hand needs the player's prepared 26.3 resources (HORIZON_TEST_RESOURCES); dispenser placements are not player actions and take no hook.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/shared-a",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets",
+          "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does",
+          "crates/horizon-mods/tests/sandbox.rs::api29_placing_never_reaches_a_level25_server_without_the_hook",
+          "crates/horizon-mods/tests/fixture_shared.rs::listener_order_follows_load_order_and_cancel_shortcircuits",
+          "crates/horizon-mods/tests/fixture_shared.rs::placement_denied_by_the_config_leaves_breaking_working",
+          "crates/horizon-mods/tests/gap_world.rs::cancelled_placing_sends_no_block_placed_but_allowed_does",
+          "crates/horizon-mods/tests/gap_world.rs::a_trapped_placing_veto_is_discarded_and_the_mod_stops",
+          "crates/horizon-mods/tests/gap_world.rs::watch_all_blocks_vetoes_an_unlisted_block"
+        ]
+      }
+    },
+    {
+      "id": "server-use",
+      "group": "server",
+      "family": "Use, attack and item-finish hooks",
+      "java": [
+        "Fabric interaction callbacks",
+        "Forge/NeoForge player/item events"
+      ],
+      "symbols": [
+        "server-hooks.watch-items",
+        "server-hooks.watch-blocks",
+        "server-events.item-used",
+        "server-events.item-used-on-block",
+        "server-events.item-hit-entity",
+        "server-events.item-use-finished",
+        "server-events.block-interacted",
+        "server-use.subscribe",
+        "server-use-events.before-use",
+        "server-use-events.after-use",
+        "server-use-events.before-attack",
+        "server-use-events.after-interact"
+      ],
+      "side": "server",
+      "phase": "before cancel / finish observe",
+      "powers": [
+        "observe",
+        "cancel"
+      ],
+      "gates": [
+        "world",
+        "server-use"
+      ],
+      "api_floor": 68,
+      "status": "supported",
+      "limitations": "Experimental additive API 68 server-use capability. subscribe selects independent use (before-use/after-use), interact (after-interact) and attack (before-attack) families with no item or block watch list. before-use and before-attack run in load order: cancel stops the action and later mods, finish allows it and stops consulting later mods, allow continues. after-use and after-interact observe completed vanilla effects. Traps and callbacks past 256 per mod per tick allow the action, stop only the offending mod and discard its outputs. Legacy watched items, blocks and server-events callbacks stay for pre-68 and current legacy mods.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/server-use",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/server_use.rs::all_callbacks_deliver_exact_arguments_and_decisions",
+          "crates/horizon-mods/tests/server_use.rs::subscriptions_filter_families_and_short_circuit_decisions",
+          "crates/horizon-mods/tests/server_use.rs::before_use_trap_allows_action_stops_only_that_mod_and_discards_outputs",
+          "crates/horizon-mods/tests/server_use.rs::after_use_trap_stops_only_that_mod_and_discards_outputs",
+          "crates/horizon-mods/tests/server_use.rs::before_attack_trap_allows_action_stops_only_that_mod_and_discards_outputs",
+          "crates/horizon-mods/tests/server_use.rs::after_interact_trap_stops_only_that_mod_and_discards_outputs",
+          "crates/horizon-mods/tests/server_use.rs::budget_overrun_stops_mod_and_allows_action",
+          "crates/horizon-mods/tests/server_use.rs::missing_server_use_capability_is_refused_at_load",
+          "crates/horizon-mods/tests/server_use.rs::legacy_component_still_instantiates_and_runs_alongside_server_use",
+          "crates/horizon-mods/src/runtime/server_use.rs::subscribe_requires_server_capability_and_server",
+          "crates/horizon-mods/tests/behaviour/mod.rs::api29_item_hooks_match_items_and_cancel_independently_with_full_context",
+          "crates/horizon-mods/tests/behaviour/mod.rs::api29_break_place_filters_cancellation_and_independent_budgets",
+          "crates/horizon-mods/tests/behaviour/mod.rs::api29_interaction_preserves_context_and_has_its_own_filter_and_budget",
+          "crates/horizon-mods/tests/gap_world.rs::item_use_finished_fires_for_watched_items_only",
+          "crates/horizon-mods/tests/hook_catalog.rs::server_use_is_an_additive_world_for_legacy_components"
+        ]
+      }
+    },
+    {
+      "id": "server-block-ticks",
+      "group": "server",
+      "family": "Neighbour, random and scheduled block ticks",
+      "java": [
+        "Block#neighborChanged",
+        "Level#scheduleTick",
+        "LevelChunkSection#randomTick"
+      ],
+      "symbols": [
+        "world.schedule-tick",
+        "server-hooks.watch-blocks",
+        "server-events.block-neighbour-changed",
+        "server-events.block-random-tick",
+        "server-events.block-scheduled-tick",
+        "server-block-ticks.watch",
+        "server-block-ticks.reschedule",
+        "server-block-ticks.subscribe",
+        "server-block-ticks-events.scheduled",
+        "server-block-ticks-events.random",
+        "server-block-ticks-events.neighbour",
+        "server-block-ticks-events.ticked"
+      ],
+      "side": "server",
+      "phase": "observe / reschedule",
+      "powers": [
+        "observe",
+        "modify"
+      ],
+      "gates": [
+        "world",
+        "server-block-ticks"
+      ],
+      "api_floor": 68,
+      "status": "supported",
+      "limitations": "Server-only experimental additive API. Watches are capped at 64 exact ids or namespace wildcards; event delivery at 32 callbacks per mod per tick; reschedule accepts 64 calls per tick, keeps at most 256 pending requests and can only shorten a real pending block tick in the same dimension, with deltas 1..=72000. Traps discard outputs and pending reschedules and stop that mod only; mods before API 68 keep their legacy behaviour hooks.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/server-block-ticks",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/server_block_ticks68.rs::all_four_events_deliver_exact_args_filters_and_subscriptions",
+          "crates/horizon-mods/tests/server_block_ticks68.rs::event_budget_caps_at_32_per_mod_per_tick_and_resets_next_tick",
+          "crates/horizon-mods/tests/server_block_ticks68.rs::reschedule_shortens_only_pending_ticks_and_respects_budgets",
+          "crates/horizon-mods/tests/server_block_ticks68.rs::trapped_callback_discards_output_and_reschedules_and_stops_only_that_mod",
+          "crates/horizon-mods/tests/server_block_ticks68.rs::capability_denied_and_old_server_mods_still_load_and_run",
+          "crates/horizon-mods/tests/gap_world.rs::scheduled_ticks_fire_once_when_due_and_invalidate_on_change",
+          "crates/horizon-mods/tests/gap_world.rs::schedule_tick_accepts_256_pending_and_refuses_the_rest",
+          "crates/horizon-mods/tests/gap_world.rs::watch_all_blocks_vetoes_an_unlisted_block",
+          "crates/horizon-mods/tests/behaviour/mod.rs::api29_neighbour_and_random_observations_are_filtered_and_bounded",
+          "crates/horizon-mods/tests/behaviour/mod.rs::api29_scheduling_validates_bounds_and_caps_and_fires_once_when_due",
+          "crates/horizon-mods/tests/hook_catalog.rs::server_block_ticks_are_an_additive_world_for_legacy_components",
+          "crates/horizon-mods/src/runtime.rs::block_tick_reschedule_requires_the_server_capability_before_validation"
+        ]
+      }
+    },
+    {
+      "id": "server-machines",
+      "group": "server",
+      "family": "Machine and block-entity ticks",
+      "java": [
+        "Fabric/Forge/NeoForge block-entity tickers"
+      ],
+      "symbols": [
+        "server-hooks.watch-machines",
+        "block-entities.attach",
+        "server-events.block-entity-ticked"
+      ],
+      "side": "server",
+      "phase": "scoped callback",
+      "powers": [
+        "observe"
+      ],
+      "gates": [
+        "world",
+        "block-entities"
+      ],
+      "api_floor": 49,
+      "status": "supported",
+      "limitations": "Bounded ticking for watched machines or attached block entities.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": null,
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/afterlight36/mod.rs::api41_machine_ticks_and_attachments_cross_the_sandbox",
+          "crates/horizon-mods/tests/blockentities49/mod.rs::api49_attach",
+          "crates/horizon-mods/tests/blockentities49/mod.rs::api49_ticks_are_owned_capped_and_rotate"
+        ]
+      }
+    },
+    {
+      "id": "server-damage",
+      "group": "server",
+      "family": "Damage, attributes and death",
+      "java": [
+        "Fabric ServerLivingEntityEvents",
+        "Forge/NeoForge living events"
+      ],
+      "symbols": [
+        "server-hooks.set-event-hooks",
+        "server-events.player-damage",
+        "server-events.entity-died",
+        "entity-attributes.add-modifier",
+        "server-hooks.set-world-hooks",
+        "server-events.living-damage",
+        "server-events.living-damaged"
+      ],
+      "side": "server",
+      "phase": "before reduction / after applied loss",
+      "powers": [
+        "modify",
+        "cancel",
+        "observe"
+      ],
+      "gates": [
+        "world",
+        "entity-attributes"
+      ],
+      "api_floor": 60,
+      "status": "supported",
+      "limitations": "Shared player, mob and dragon hurt adapters; explicit destruction interactions (armor stands) are not numeric living damage. Native hooks and API 48 player-damage precede API 60; positive health/absorption loss is observed before death protection.",
+      "residual": "",
+      "contract": "docs/mods.md#api-level-60-server-world-events",
+      "fixture": "fixtures/ports/world-events60",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/events48/mod.rs::event_and_behaviour_opt_ins_are_independent",
+          "crates/horizon-mods/tests/events48/mod.rs::damage_allow_cancel_replace_and_invalid_replacements",
+          "crates/horizon-mods/tests/events48/mod.rs::entity_death_observes_vanilla_and_content_entities",
+          "crates/horizon-mods/tests/api50/mod.rs::api50_attribute_reads_and_prefixed_modifier_writes",
+          "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
+          "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
+          "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion",
+          "crates/horizon-mods/tests/world_events60.rs::cancel_modify_and_loot_composition_feed_the_api38_claimant"
+        ]
+      }
+    },
+    {
+      "id": "server-drops",
+      "group": "server",
+      "family": "Death drops and item pickup/drop",
+      "java": [
+        "Forge/NeoForge living drops",
+        "pickup/toss events"
+      ],
+      "symbols": [
+        "server-hooks.set-death-drops",
+        "players.claimed-deaths",
+        "server-events.item-dropped",
+        "server-events.item-picked-up",
+        "server-hooks.set-world-hooks",
+        "server-events.entity-loot"
+      ],
+      "side": "server",
+      "phase": "ordered edits / first claimant",
+      "powers": [
+        "modify",
+        "cancel",
+        "observe"
+      ],
+      "gates": [
+        "world",
+        "players"
+      ],
+      "api_floor": 60,
+      "status": "supported",
+      "limitations": "Player inventories and mob loot/equipment routed through native_loot_drops; late special drops outside that path are not rewritten. Each mod sees prior edits; API 38 claimant receives the final list. Inputs above 256 stacks bypass unchanged.",
+      "residual": "",
+      "contract": "docs/mods.md#api-level-60-server-world-events",
+      "fixture": "fixtures/ports/world-events60",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/afterlight36/mod.rs::api38_claimant_keeps_death_drops_and_only_it_can_read_them",
+          "crates/horizon-mods/tests/events48/mod.rs::item_drop_allow_cancel_and_full_stack",
+          "crates/horizon-mods/tests/behaviour/mod.rs::api29_chat_and_pickup_flags_need_no_ids_and_fail_open_on_budget_or_bad_output",
+          "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
+          "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
+          "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion",
+          "crates/horizon-mods/tests/world_events60.rs::cancel_modify_and_loot_composition_feed_the_api38_claimant",
+          "crates/horizon-mods/tests/world_events60.rs::invalid_edits_are_atomic_and_large_vanilla_lists_bypass_unchanged"
+        ]
+      }
+    },
+    {
+      "id": "server-entities",
+      "group": "server",
+      "family": "Entity spawn, attributes and AI",
+      "java": [
+        "Fabric/Forge entity registration",
+        "goal systems"
+      ],
+      "symbols": [
+        "entities.spawn",
+        "entities.give-orders",
+        "entities.near",
+        "entity-attributes.value",
+        "server-hooks.set-world-hooks",
+        "server-events.entity-spawned",
+        "server-events.entity-untracked",
+        "entity-ai.register-class",
+        "entity-ai.remove-class",
+        "entity-ai.set-goals",
+        "entity-ai.goals",
+        "entity-ai.classes",
+        "entity-ai-events.goal-tick"
+      ],
+      "side": "server",
+      "phase": "after admission / tracking removal",
+      "powers": [
+        "observe",
+        "modify"
+      ],
+      "gates": [
+        "entities",
+        "entity-attributes",
+        "world",
+        "entity-ai"
+      ],
+      "api_floor": 78,
+      "status": "supported",
+      "limitations": "Opt-in level-tracking join/leave bus now includes TNT, falling blocks, and fired projectiles; no per-player pairing. API 78 adds custom entity classes cloned from loaded templates (size, category, fire immunity, max health, speed, attack damage and follow range) and arbitrary per-tick AI goal callbacks ordered by priority with flag-bit exclusion. Goals run at most 32 guest callbacks per mod per tick; a trap discards that callback's output and stops only that mod.",
+      "residual": "",
+      "contract": "docs/mods.md#api-level-78-entity-ai",
+      "fixture": "fixtures/ports/entity-ai78",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/sandbox.rs::mob_orders_consumes_food_once_labels_sneak_clicks_and_targets_a_uuid",
+          "crates/horizon-mods/tests/api50/mod.rs::api50_attribute_reads_and_prefixed_modifier_writes",
+          "crates/horizon-mods/tests/world_events60.rs::all_symbols_fire_in_load_order_and_old_exports_are_silent",
+          "crates/horizon-mods/tests/world_events60.rs::every_family_is_opt_in_bounded_and_resets_next_tick",
+          "crates/horizon-mods/tests/world_events60.rs::every_optional_callback_isolates_traps_and_fuel_exhaustion",
+          "crates/horizon-mods/tests/entity_ai78.rs::api78_entity_ai_registers_classes_runs_prioritized_goals_and_isolates_traps",
+          "crates/horizon-mods/tests/entity_ai78.rs::api78_entity_ai_spawns_own_class_queries_near_and_rejects_capability_denied"
+        ]
+      }
+    },
+    {
+      "id": "server-living",
+      "group": "server",
+      "family": "Living-entity combat events",
+      "java": [
+        "Forge/NeoForge LivingKnockBack, LivingFall, LivingHeal, LivingBreathe/Drown, LivingShieldBlock, LivingUseTotem, LivingEquipmentChange, MobEffectEvent, CriticalHitEvent, SweepAttack, ArrowNock/ArrowLoose, ProjectileImpact, LivingChangeTarget",
+        "Fabric ArrowNock/ArrowLoose callbacks"
+      ],
+      "symbols": [
+        "living-hooks.subscribe",
+        "living-events.knockback",
+        "living-events.falling",
+        "living-events.healing",
+        "living-events.breathe",
+        "living-events.shield-block",
+        "living-events.totem-used",
+        "living-events.equipment-changed",
+        "living-events.mob-effect-changed",
+        "living-events.critical-hit",
+        "living-events.sweep-attack",
+        "living-events.arrow-nocked",
+        "living-events.arrow-loosed",
+        "living-events.projectile-impact",
+        "living-events.target-changed"
+      ],
+      "side": "server",
+      "phase": "before combat and target decisions / after air, totem, effect, equipment and bow use changes",
+      "powers": [
+        "observe",
+        "modify",
+        "cancel"
+      ],
+      "gates": [
+        "living"
+      ],
+      "api_floor": 88,
+      "status": "supported",
+      "limitations": "Server mods need the living capability and opt into families with living-hooks.subscribe on the additive living-mod world. Legacy components keep their imports. Calls share a limit of 256 per mod per tick and run in load order with bounded fuel. The first cancel stops delivery. Fall and heal replacements must be finite and nonnegative. A trap or overrun discards that call's outputs, stops only that mod and lets combat continue. Air, totems, equipment, effects and bow use are observe-only. Target vetoes preserve the attack target, including intermediate goal changes, without undoing taming or anger timer changes. The dedicated server test needs prepared 26.3 resources in HORIZON_TEST_RESOURCES.",
+      "residual": "",
+      "contract": "docs/mods.md#api-level-88-living-entity-combat-events",
+      "fixture": "fixtures/ports/living88",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/living88.rs::living_callbacks_deliver_exact_arguments_and_decisions",
+          "crates/horizon-mods/tests/living88.rs::living_subscriptions_filter_families_and_cancel_short_circuits_load_order",
+          "crates/horizon-mods/tests/living88.rs::living_veto_trap_fails_open_stops_only_that_mod_and_discards_outputs",
+          "crates/horizon-mods/tests/living88.rs::living_observe_trap_stops_only_that_mod_and_discards_outputs",
+          "crates/horizon-mods/tests/living88.rs::living_budget_overrun_stops_mod_and_fails_open",
+          "crates/horizon-mods/tests/living88.rs::missing_living_capability_is_refused_at_load",
+          "crates/horizon-mods/tests/living88.rs::legacy_component_still_instantiates_and_runs_alongside_living_events",
+          "crates/horizon-client/src/server_damage.rs::living88_engine_applies_decisions_and_discards_trapped_outputs",
+          "crates/horizon-client/src/game/living88_tests.rs::living88_server_combat_and_target_transitions"
+        ]
+      }
+    },
+    {
+      "id": "server-registries",
+      "group": "server",
+      "family": "Registries, tags and data components",
+      "java": [
+        "Fabric registries",
+        "Forge DeferredRegister",
+        "NeoForge data components"
+      ],
+      "symbols": [
+        "registries-read.list-ids",
+        "registries-read.tag-contains",
+        "registries-read.tag-members",
+        "world.give-item-with-components",
+        "registries-edit.register-id",
+        "registries-edit.unregister-id",
+        "registries-edit.set-tag-member",
+        "registries-edit.clear"
+      ],
+      "side": "server",
+      "phase": "data / read",
+      "powers": [
+        "observe",
+        "modify"
+      ],
+      "gates": [
+        "registries-read",
+        "world",
+        "registries-edit"
+      ],
+      "api_floor": 79,
+      "status": "supported",
+      "limitations": "Runtime edits are an additive overlay ordered by manifest id: mods may register or unregister ids only in their own namespace, change tag membership through set-tag-member, and clear their own edits. No native block, item or entity definitions, no gameplay behaviour and no persistence across world reload; base game tables are unchanged. Edits are visible to registries-read and to the game's mod-visible item and block tag caches. Limits: 64 edit calls per mod per tick, 256 registered ids and 1024 tag membership edits per mod. Successful changes queue RegistryEditsChanged; stop, reload and trap remove that mod's edits.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/registries79",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/advancements47/mod.rs::api47_registry_list_ids",
+          "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_members",
+          "crates/horizon-mods/tests/advancements47/mod.rs::api47_tag_contains",
+          "crates/horizon-mods/tests/gap_services.rs::give_item_with_components_and_set_loot_table_queue_exact_outputs",
+          "crates/horizon-mods/src/runtime/registries_host.rs::api79_overlay_edits_apply_and_clear_with_limits",
+          "crates/horizon-mods/tests/registries79.rs::api79_registry_edit_adds_removes_and_tags_round_trip",
+          "crates/horizon-mods/tests/registries79.rs::api79_trap_rolls_back_edits_and_keeps_other_mods_running",
+          "crates/horizon-mods/tests/registries79.rs::api79_capability_denied_and_old_mod_instantiate",
+          "crates/horizon-client/src/game/server_mod_registries.rs::api79_tag_overlay_applies_adds_and_removals_without_mutating_base"
+        ]
+      }
+    },
+    {
+      "id": "server-reload",
+      "group": "server",
+      "family": "Reloadable resources and datapacks",
+      "java": [
+        "Fabric resource loaders",
+        "NeoForge reload listeners"
+      ],
+      "symbols": [
+        "reload-events.reloaded",
+        "server-reload-events.reloaded"
+      ],
+      "side": "both",
+      "phase": "reload",
+      "powers": [
+        "observe"
+      ],
+      "gates": [
+        "game-read (client)",
+        "world (server)"
+      ],
+      "api_floor": 59,
+      "status": "supported",
+      "limitations": "After successful client resource-pack or server datapack application; monotonic version per runtime, retained across guest hot reload. Initial/failed loads do not notify; side versions are independent.",
+      "residual": "",
+      "contract": "docs/mods.md#api-level-59-lifecycle-and-reload-observations",
+      "fixture": "fixtures/ports/gap-lifecycle",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_reload_versions_reach_both_sides_in_load_order_and_traps_are_isolated",
+          "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_every_client_callback_isolates_traps_and_fuel_overruns",
+          "crates/horizon-mods/tests/lifecycle59/mod.rs::api59_server_reload_fuel_overrun_does_not_break_other_listeners"
+        ]
+      }
+    },
+    {
+      "id": "server-recipes-loot",
+      "group": "server",
+      "family": "Crafting, custom recipes and loot",
+      "java": [
+        "Fabric recipe/loot API",
+        "Forge/NeoForge loot and recipe types"
+      ],
+      "symbols": [
+        "world.recipes-for-item",
+        "loot-tables.set-table-edit",
+        "world.set-loot-table",
+        "loot-tables.set-table-order",
+        "server-events.craft-executing"
+      ],
+      "side": "server",
+      "phase": "read / scoped edit",
+      "powers": [
+        "observe",
+        "modify"
+      ],
+      "gates": [
+        "world",
+        "loot-tables"
+      ],
+      "api_floor": 64,
+      "status": "supported",
+      "limitations": "Recipe reads, loot-table edits with cross-mod ordering, and the craft-executing cancel hook; no recipe serializers. The crafting-menu rollback after a cancelled craft is menu-tested (`put_back_take` through a real take), not driven end to end in a two-client game, and loot is not checked for two-client consistency.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/recipes-loot64",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/afterlight36/mod.rs::api36_recipes_for_item_pages_and_resolves_ids",
+          "crates/horizon-mods/tests/api50/mod.rs::api50_loot_edits_are_handed_out_once_and_go_with_the_mod",
+          "crates/horizon-mods/tests/gap_services.rs::give_item_with_components_and_set_loot_table_queue_exact_outputs",
+          "crates/horizon-mods/tests/api64/mod.rs::api64_craft_hook_receives_context_and_can_cancel",
+          "crates/horizon-mods/tests/api64/mod.rs::api64_craft_trap_and_fuel_overrun_allow_and_stop_only_that_mod",
+          "crates/horizon-mods/tests/api64/mod.rs::api64_old_mod_without_export_keeps_crafting",
+          "crates/horizon-mods/tests/api64/mod.rs::api64_loot_order_guest_errors_bounds_and_cap",
+          "crates/horizon-mods/tests/api64/mod.rs::api64_loot_order_is_sorted_across_mods_and_goes_with_the_mod",
+          "crates/horizon-mods/src/runtime/loot_attributes_host.rs::api64_loot_order_needs_an_edit_and_is_bounded",
+          "crates/horizon-world/src/loot.rs::mod_edits_apply_on_a_roll_in_the_handed_out_order",
+          "crates/horizon-world/src/loot.rs::a_chancy_addition_draws_one_float_per_roll_in_edit_order",
+          "crates/horizon-world/src/loot.rs::a_roll_without_a_mod_edit_draws_nothing",
+          "crates/horizon-client/src/game/lan_crafting.rs::a_cancelled_take_leaves_no_result_on_the_cursor",
+          "crates/horizon-client/src/game/lan_crafting.rs::put_back_take_restores_the_cursor_it_was_given"
+        ]
+      }
+    },
+    {
+      "id": "server-worldgen",
+      "group": "server",
+      "family": "Structures, biomes and dimensions",
+      "java": [
+        "Vanilla worldgen registries",
+        "Fabric biome modifications",
+        "NeoForge biome modifiers"
+      ],
+      "symbols": [
+        "worldgen.register-feature",
+        "worldgen.site-for-chunk",
+        "worldgen.register",
+        "worldgen.unregister",
+        "worldgen.clear",
+        "worldgen-events.new-chunks",
+        "world.place-structure"
+      ],
+      "side": "server",
+      "phase": "deterministic structure placement",
+      "powers": [
+        "modify"
+      ],
+      "gates": [
+        "worldgen",
+        "world"
+      ],
+      "api_floor": 86,
+      "status": "supported",
+      "limitations": "Structure sites for newly generated chunks, and world-owned registration of biomes, configured features, placed features, dimensions and dimension types layered into the generator registries; mods place structures with world.place-structure.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/worldgen86",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_sites_are_seeded_and_only_for_new_chunks",
+          "crates/horizon-mods/tests/afterlight36/mod.rs::api43_worldgen_guest_can_queue_a_valid_structure_placement",
+          "crates/horizon-mods/tests/gap_world.rs::new_chunks_lists_the_tick_and_site_for_chunk_answers_only_for_it",
+          "crates/horizon-mods/tests/worldgen86.rs::api86_worldgen_registrations_are_saved_reloaded_and_enter_registry_snapshot",
+          "crates/horizon-mods/tests/worldgen86.rs::api86_trap_discards_output_and_removes_only_the_failing_mods_entries",
+          "crates/horizon-mods/tests/worldgen86.rs::api86_capability_denied_foreign_ownership_and_old_mod_instantiate",
+          "crates/horizon-world/src/worldgen/generator.rs::mod_worldgen_registrations_enter_the_generator_registries",
+          "crates/horizon-world/src/worldgen/overrides.rs::mod_entries_added_after_pack_finish_reach_the_engine_bundles",
+          "crates/horizon-client/src/game/world_loading.rs::saved_mod_worldgen_entries_merge_into_the_engine_bundles"
+        ]
+      }
+    },
+    {
+      "id": "server-commands",
+      "group": "server",
+      "family": "Commands and chat moderation",
+      "java": [
+        "Fabric command registration",
+        "Forge/NeoForge command/chat events"
+      ],
+      "symbols": [
+        "server-events.command",
+        "server-events.command-executing",
+        "server-events.chat-sent-filter",
+        "server-events.command-dispatching",
+        "server-hooks.set-event-hooks"
+      ],
+      "side": "server",
+      "phase": "register / intercept",
+      "powers": [
+        "modify",
+        "cancel"
+      ],
+      "gates": [
+        "world"
+      ],
+      "api_floor": 65,
+      "status": "supported",
+      "limitations": "Owning a command differs from intercepting dispatch; the API 65 command-dispatching hook sees every dispatch with its source (player, mod, console) before routing. Vanilla command names win the register; validate sender and authorization. The engine-path proofs through Game::guest_command, the dedicated console_command and the quiet routing need the player's prepared 26.3 resources (HORIZON_TEST_RESOURCES).",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/command65",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/sandbox.rs::a_server_mod_runs_only_where_the_world_does",
+          "crates/horizon-mods/tests/events48/mod.rs::command_allow_veto_optional_message_and_console",
+          "crates/horizon-mods/tests/behaviour/mod.rs::api29_chat_and_pickup_flags_need_no_ids_and_fail_open_on_budget_or_bad_output",
+          "crates/horizon-mods/tests/events48/mod.rs::event_and_behaviour_opt_ins_are_independent",
+          "crates/horizon-mods/tests/command65.rs::the_hook_fires_for_every_dispatch_with_its_source",
+          "crates/horizon-mods/tests/command65.rs::mods_are_called_in_load_order_and_an_allow_defers",
+          "crates/horizon-mods/tests/command65.rs::a_cancel_stops_the_walk_and_later_mods_hear_nothing",
+          "crates/horizon-mods/tests/command65.rs::a_reply_answers_the_source_instead_of_running",
+          "crates/horizon-mods/tests/command65.rs::a_missing_export_is_silent_and_not_fatal",
+          "crates/horizon-mods/tests/command65.rs::a_trap_stops_only_its_mod",
+          "crates/horizon-client/src/game/server_mods.rs::a_guest_command_cancelled_or_replied_runs_nothing",
+          "crates/horizon-client/src/game/server_mods.rs::a_cancelled_dispatch_keeps_horizons_moderation_commands_off",
+          "crates/horizon-client/src/game/dedicated.rs::a_console_cancel_or_reply_runs_no_command",
+          "crates/horizon-client/src/game/lan_quiet.rs::quiet_routing_drops_cancelled_and_replied_lines"
+        ]
+      }
+    },
+    {
+      "id": "server-state",
+      "group": "server",
+      "family": "Advancements, teams and scores",
+      "java": [
+        "Vanilla systems plus loader events"
+      ],
+      "symbols": [
+        "server-state.subscribe",
+        "server-state-events.advancement-added",
+        "server-state-events.team-changed",
+        "server-state-events.score-changed",
+        "advancements.award-criterion",
+        "teams.create",
+        "scoreboard.set-score"
+      ],
+      "side": "server",
+      "phase": "state / actions",
+      "powers": [
+        "modify"
+      ],
+      "gates": [
+        "advancements",
+        "teams",
+        "scoreboard"
+      ],
+      "api_floor": 68,
+      "status": "supported",
+      "limitations": "Additive server-state callbacks require manifest capability `server-state`; SDK `export_server_state_mod!` needs Cargo feature `server-state-mod` for the world metadata. Advancement and team decisions stop at first refusal, score callbacks are observe-only and batched per tick, traps/fuel overruns allow the action and discard only the offending mod output. Boss-bar observation has no API 68 callback.",
+      "residual": "",
+      "contract": "docs/mods.md#api-level-68-server-state-callbacks",
+      "fixture": "fixtures/ports/server-state",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/server_state.rs::advancement_team_and_score_callbacks_observe_refuse_and_respect_subscription",
+          "crates/horizon-mods/tests/server_state.rs::advancement_trap_allows_and_isolates_only_that_mod",
+          "crates/horizon-mods/tests/server_state.rs::team_trap_allows_and_isolates_only_that_mod",
+          "crates/horizon-mods/tests/server_state.rs::score_trap_stops_only_that_mod",
+          "crates/horizon-mods/tests/server_state.rs::missing_server_state_capability_is_refused_at_load",
+          "crates/horizon-mods/tests/server_state.rs::legacy_component_still_instantiates_and_runs",
+          "crates/horizon-mods/tests/advancements47/mod.rs::api47_award_criterion",
+          "crates/horizon-mods/tests/displays/mod.rs::api46_team_create",
+          "crates/horizon-mods/tests/displays/mod.rs::api46_score_set_score",
+          "crates/horizon-mods/tests/hook_catalog.rs::server_state_world_keeps_legacy_shape_and_has_no_boss_bar_subscription"
+        ]
+      }
+    },
+    {
+      "id": "shared-browsers",
+      "group": "shared",
+      "family": "Recipe browsers and inspection",
+      "java": [
+        "JEI",
+        "EMI",
+        "REI",
+        "Jade",
+        "WTHIT"
+      ],
+      "symbols": [
+        "browser.set-recipes",
+        "browser-ext.set-recipes",
+        "browser-ext.set-layout",
+        "browser-events.panel-opened",
+        "recipes.place",
+        "game.raycast"
+      ],
+      "side": "client",
+      "phase": "display; server validates",
+      "powers": [
+        "modify"
+      ],
+      "gates": [
+        "ui",
+        "recipes",
+        "game"
+      ],
+      "api_floor": 72,
+      "status": "supported",
+      "limitations": "Recipe and item tables come from the server (vanilla tables off Horizon); custom boxes clip to 160 x 120 px and registered layouts are 1..6 grids.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": null,
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/sandbox.rs::browser_custom_recipes_clip_geometry_and_mix_with_standard_pages",
+          "crates/horizon-mods/tests/sandbox.rs::browser_registered_layout_is_validated_and_applied",
+          "crates/horizon-mods/tests/sandbox.rs::browser_opened_callback_is_optional_and_discards_trap_outputs",
+          "crates/horizon-mods/tests/sandbox.rs::recipes_reads_the_tables",
+          "crates/horizon-mods/tests/sandbox.rs::game_raycast_sees_the_view_hit_within_its_distance",
+          "crates/horizon-mods/tests/sandbox.rs::browser_layout_and_opened_traps_discard_outputs_and_stay_isolated",
+          "crates/horizon-mods/tests/sandbox.rs::shared_browsers_require_ui_capability_and_old_mods_keep_working"
+        ]
+      }
+    },
+    {
+      "id": "shared-attachments",
+      "group": "shared",
+      "family": "Persistent attachments and sync",
+      "java": [
+        "Cardinal Components",
+        "NeoForge data attachments"
+      ],
+      "symbols": [
+        "storage.set",
+        "attachments.set-attachment",
+        "channel.send",
+        "shared-attachments.set-shared",
+        "shared-attachments.shared",
+        "shared-attachments.shared-keys",
+        "server-events.shared-changed",
+        "server-hooks.watch-shared"
+      ],
+      "side": "both",
+      "phase": "saved data / transport",
+      "powers": [
+        "modify",
+        "observe"
+      ],
+      "gates": [
+        "storage",
+        "attachments",
+        "channel",
+        "shared-attachments"
+      ],
+      "api_floor": 63,
+      "status": "supported",
+      "limitations": "Typed values (flag/number/text/bytes) under `<api>:` ownership prefixes, 256 keys and 4 MiB per mod; synced entries are marked and bounded but client HUD transport is not exercised by the runtime fixtures.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/shared-a",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/fixture_shared.rs::api63_shared_entries_are_visible_across_mods_and_watch_fires_in_write_order",
+          "crates/horizon-mods/tests/fixture_shared.rs::api63_shared_remove_keeps_other_mods_entries_and_clears_own_keys",
+          "crates/horizon-mods/tests/fixture_shared.rs::api63_a_trapped_watcher_stops_alone_and_writes_keep_working",
+          "crates/horizon-mods/tests/fixture_shared.rs::api63_missing_shared_changed_export_is_silent_and_capability_is_required",
+          "crates/horizon-mods/tests/fixture_shared.rs::api63_shared_entries_round_trip_through_each_mods_saved_data"
+        ]
+      }
+    },
+    {
+      "id": "shared-transfer",
+      "group": "shared",
+      "family": "Machine inventories and energy",
+      "java": [
+        "Fabric Transfer API",
+        "NeoForge capabilities"
+      ],
+      "symbols": [
+        "world.transfer-items",
+        "world.machine-stacks",
+        "energy.energy-side",
+        "energy.transfer-energy",
+        "lookup.find",
+        "net.call-mod",
+        "net-events.request",
+        "world.transfer-items-batch"
+      ],
+      "side": "server",
+      "phase": "state / transaction",
+      "powers": [
+        "modify"
+      ],
+      "gates": [
+        "world",
+        "energy",
+        "lookup",
+        "net"
+      ],
+      "api_floor": 61,
+      "status": "supported",
+      "limitations": "Optional synchronous provider calls; no nested calls; inventory-only groups (no composters), same dimension. Budgets are charged on failed attempts. Runtime fixtures verify grouping and cancellation; live container rollback requires prepared resources and remains unrun. Two-client consistency is untested.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/shared-a",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/afterlight36/mod.rs::api37_machine_stacks_read_components_and_queue_checked_writes",
+          "crates/horizon-mods/tests/afterlight36/mod.rs::api39_energy_reads_and_queues_checked_changes",
+          "crates/horizon-mods/tests/afterlight36/mod.rs::api44_transfer_is_one_atomic_operation",
+          "crates/horizon-mods/tests/fixture_shared.rs::items_queue_across_independent_mods_and_read_supplied_before_after_views",
+          "crates/horizon-mods/tests/fixture_shared.rs::energy_reservations_are_shared_across_both_mods",
+          "crates/horizon-mods/tests/fixture_shared.rs::invalid_second_transfer_does_not_roll_back_first_queued_transfer",
+          "crates/horizon-mods/tests/fixture_shared.rs::api61_provider_lookup_reply_decline_and_call_order_across_two_builds",
+          "crates/horizon-mods/tests/fixture_shared.rs::api61_groups_queue_in_leg_order_or_cancel_every_leg",
+          "crates/horizon-mods/tests/fixture_shared.rs::api61_provider_failure_isolated_and_reservations_rolled_back",
+          "crates/horizon-mods/tests/fixture_shared.rs::api61_missing_optional_request_export_is_silent_and_capabilities_are_required"
+        ]
+      }
+    },
+    {
+      "id": "shared-fluids",
+      "group": "shared",
+      "family": "General fluid transfer",
+      "java": [
+        "Fabric Transfer fluid storage",
+        "NeoForge fluid capabilities"
+      ],
+      "symbols": [
+        "fluids.fluid-side",
+        "fluids.set-fluid-capacity",
+        "fluids.insert-fluid",
+        "fluids.extract-fluid",
+        "fluids.transfer-fluid",
+        "fluids.stored-fluid"
+      ],
+      "side": "server",
+      "phase": "state / transaction",
+      "powers": [
+        "observe",
+        "modify"
+      ],
+      "gates": [
+        "fluids"
+      ],
+      "api_floor": 62,
+      "status": "supported",
+      "limitations": "Experimental saved content-block tanks, one kind, millibuckets, same-dimension transfers. Separate from native multi-tank storage; custom ids follow native tank identifier rules (no custom-fluid registry). Live save/reopen and two-client consistency are untested.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/shared-a",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/fixture_shared.rs::api62_all_fluid_symbols_share_reservations_and_apply_atomically",
+          "crates/horizon-mods/tests/fixture_shared.rs::api62_invalid_attempts_consume_budget_and_reset_next_tick",
+          "crates/horizon-mods/tests/fixture_shared.rs::api61_missing_optional_request_export_is_silent_and_capabilities_are_required"
+        ]
+      }
+    },
+    {
+      "id": "shared-wearables",
+      "group": "shared",
+      "family": "Wearables and extra equipment slots",
+      "java": [
+        "Curios",
+        "Trinkets",
+        "Accessories"
+      ],
+      "symbols": [
+        "players.equipment",
+        "wearables.register-slot",
+        "wearables.unregister-slot",
+        "wearables.slots",
+        "wearables.equip",
+        "wearables.unequip",
+        "wearables.synced-slots"
+      ],
+      "side": "server",
+      "phase": "extra equipment slots",
+      "powers": [
+        "observe",
+        "modify"
+      ],
+      "gates": [
+        "players",
+        "wearables"
+      ],
+      "api_floor": 87,
+      "status": "supported",
+      "limitations": "Server extra slot kinds with authoritative inventory transfers, component preservation, item-tag checks and per-mod persistence; host-window inventory extra-slot UI, merged per-player client sync protocol (`horizon:wearables`), synced attribute modifiers with cleanup on unequip/stop/trap, and per-player persisted state. Remote clients show synced slots; slot take/put clicks are handled by the host window's authoritative player.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/wearables",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/src/runtime.rs::api15_equipment_reads_the_lent_server_inventory",
+          "crates/horizon-mods/tests/wearables.rs::wearables_register_equip_unequip_preserve_components_and_tags",
+          "crates/horizon-mods/tests/wearables.rs::wearables_persist_across_reload_and_split_existing_stacks",
+          "crates/horizon-mods/tests/wearables.rs::wearables_trap_discards_outputs_and_stops_only_that_mod",
+          "crates/horizon-mods/tests/wearables.rs::wearables_budget_overrun_stops_mod_and_discards_its_reply",
+          "crates/horizon-mods/tests/wearables.rs::missing_wearables_capability_is_refused_at_load",
+          "crates/horizon-mods/tests/wearables.rs::legacy_server_component_coexists_with_wearables_mod",
+          "crates/horizon-mods/tests/wearables.rs::wearables_synced_slots_expose_attributes_for_client_sync",
+          "crates/horizon-mods/tests/wearables.rs::wearables_stop_clears_synced_attributes_and_returns_stored_items",
+          "crates/horizon-mods/tests/wearables.rs::wearables_sync_protocol_rejects_malformed_and_unsafe_snapshots",
+          "crates/horizon-mods/tests/wearables.rs::wearables_ui_extra_slots_put_and_take_keep_tags_and_sync",
+          "crates/horizon-mods/src/api_level.rs::api80_wearables_have_an_additive_level",
+          "crates/horizon-mods/src/api_level.rs::api87_wearables_synced_slots_has_an_additive_level",
+          "crates/horizon-mods/src/manifest.rs::wearables_is_an_experimental_server_capability",
+          "crates/horizon-client/src/mod_wearables.rs::client_sync_payload_lays_out_and_hits_extra_slots",
+          "crates/horizon-client/src/mod_wearables.rs::client_rejects_snapshot_with_attributes_on_empty_slot",
+          "crates/horizon-client/src/mod_wearables.rs::synced_stacks_decode_components_for_drawing"
+        ]
+      }
+    },
+    {
+      "id": "shared-messaging",
+      "group": "shared",
+      "family": "Client/server and cross-mod messaging",
+      "java": [
+        "Fabric networking",
+        "NeoForge payloads",
+        "Architectury network"
+      ],
+      "symbols": [
+        "messaging.define-packet",
+        "messaging.subscribe",
+        "messaging.send",
+        "messaging.send-to",
+        "messaging.cancel",
+        "messaging-events.message",
+        "messaging-events.outgoing",
+        "channel.send",
+        "net.register",
+        "net.send-to-mod",
+        "messaging-ext.set-schema-version",
+        "messaging-ext.server-schema-version",
+        "messaging-ext.player-schema-version",
+        "messaging-ext.send-raw",
+        "messaging-ext.send-raw-to",
+        "messaging-ext.subscribe-raw",
+        "messaging-ext-events.raw",
+        "messaging-ext-events.action"
+      ],
+      "side": "both",
+      "phase": "opt-in messages",
+      "powers": [
+        "modify"
+      ],
+      "gates": [
+        "shared-messaging",
+        "channel",
+        "net"
+      ],
+      "api_floor": 81,
+      "status": "supported",
+      "limitations": "Typed names reuse the mod-scoped channel transport and validate payload schemas; schema versions negotiate through explicit per-mod versions and snapshots; raw payloads are bounded and subscription-gated; client action packets and server-side player actions can be cancelled before handling. Local prediction may already have run on the client before a server cancel is applied.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/messaging-server",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/shared_messaging81.rs::typed_messages_negotiate_schema_and_raw_payloads_on_both_sides",
+          "crates/horizon-mods/tests/shared_messaging81.rs::server_actions_cancel_through_callback_return_cancel_and_trap_fails_open",
+          "crates/horizon-mods/tests/shared_messaging81.rs::missing_shared_messaging_capability_is_refused_and_old_components_coexist",
+          "crates/horizon-mods/tests/sandbox.rs::api28_client_channel_checks_peers_size_scope_and_tick_budget",
+          "crates/horizon-mods/tests/afterlight36/mod.rs::api42_net_registers_sends_and_delivers",
+          "crates/horizon-mods/tests/gap_services.rs::send_to_mod_delivers_registered_message_and_enforces_payload_bound",
+          "crates/horizon-mods/tests/hook_catalog.rs::messaging_is_an_additive_world_for_legacy_components",
+          "crates/horizon-mods/src/runtime/messaging_host.rs::payload_schema_rejects_truncation_bad_presence_and_trailing_bytes",
+          "crates/horizon-mods/src/runtime/messaging_host.rs::action_callback_only_names_the_documented_action_packets"
+        ]
+      }
+    },
+    {
+      "id": "shared-http",
+      "group": "shared",
+      "family": "HTTP and asynchronous services",
+      "java": [
+        "Java HTTP clients"
+      ],
+      "symbols": [
+        "http.get",
+        "http.fetch",
+        "http.read",
+        "http.send",
+        "http-events.response",
+        "http-chunk-events.chunk"
+      ],
+      "side": "client",
+      "phase": "asynchronous",
+      "powers": [
+        "observe"
+      ],
+      "gates": [
+        "http"
+      ],
+      "api_floor": 82,
+      "status": "supported",
+      "limitations": "Declared HTTPS hosts only (exact host match; redirects stay on the list). Requests are asynchronous, bounded to 8 MiB responses, 1 MiB request bodies, 8 pending, 10 per minute and 16 MiB per rolling hour; chunked responses are 64 KiB slices with at most 1 MiB per frame. API 82 `send` allows any HTTP token method except CONNECT, up to 64 validated headers, up to 10 redirect hops with credential stripping across hosts, and host-controlled rustls options (extra roots, client certificate and minimum TLS version).",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md",
+      "fixture": "fixtures/ports/client",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/src/runtime/http_host.rs::fetch_methods_and_chunk_reads_are_bounded",
+          "crates/horizon-mods/tests/hook_catalog.rs::http_chunks_use_a_new_optional_export_world",
+          "crates/horizon-mods/src/runtime/http_host.rs::successful_fetch_without_chunk_export_does_not_retain_response",
+          "crates/horizon-mods/tests/sandbox.rs::api57_http_to_an_unlisted_host_is_denied_by_the_guest_call",
+          "crates/horizon-mods/tests/fixture_client.rs::http_response_export_receives_async_fixture_result",
+          "crates/horizon-mods/tests/fixture_client.rs::http_response_export_is_optional",
+          "crates/horizon-mods/tests/fixture_client.rs::http_response_trap_stops_mod_and_discards_callback_output",
+          "crates/horizon-mods/src/runtime/http_host.rs::redirects_stay_on_listed_https_hosts_and_keep_or_strip_request_parts",
+          "crates/horizon-mods/src/runtime/http_host.rs::method_and_checked_header_rules_are_bounded",
+          "crates/horizon-mods/src/runtime/http_host.rs::extended_requests_send_checked_headers_and_reject_bad_config_before_work",
+          "crates/horizon-mods/src/runtime/http_host.rs::tls_options_add_roots_and_client_auth_without_disabling_verification",
+          "crates/horizon-mods/tests/fixture_client.rs::http_chunk_fetch_streams_and_read_returns_the_slice",
+          "crates/horizon-mods/tests/fixture_client.rs::http_chunk_trap_stops_mod_and_discards_chunk_output",
+          "crates/horizon-mods/tests/fixture_client.rs::http_send_applies_method_headers_redirects_and_tls_options",
+          "crates/horizon-mods/tests/fixture_client.rs::http_send_invalid_tls_options_fail_without_network",
+          "crates/horizon-mods/tests/fixture_client.rs::http_capability_is_required_for_guest_calls",
+          "crates/horizon-mods/src/runtime.rs::api82_pre_http_send_components_still_link",
+          "crates/horizon-mods/src/api_level.rs::api82_http_send_has_an_additive_level"
+        ]
+      }
+    },
+    {
+      "id": "client-fx",
+      "group": "client",
+      "family": "Mod particle kinds, renderers, sounds, ambient loops and mixer gains",
+      "java": [
+        "Loader particle provider registration",
+        "Loader sound event registration",
+        "SoundInstance ambient loops",
+        "SoundSource category volumes"
+      ],
+      "symbols": [
+        "client-fx.register-particle",
+        "client-fx.register-particle-renderer",
+        "client-fx.spawn-particle",
+        "client-fx.register-sound",
+        "client-fx.play-sound",
+        "client-fx.set-ambient",
+        "client-fx.set-mixer"
+      ],
+      "side": "client",
+      "phase": "actions",
+      "powers": [
+        "modify"
+      ],
+      "gates": [
+        "client-fx"
+      ],
+      "api_floor": 84,
+      "status": "supported",
+      "limitations": "Particles and sounds are the mod's own loaded pack resources (sprite sets and sounds.json events); particle renderers are bounded host-owned motion, animation, size/alpha curves and full-bright light applied by the game's engine, with no guest code per particle; one looping ambient layer per mod; mixer gains multiply the player's sound category options by 0..2 and the first mod in load order wins. No gameplay effects (those stay world-side), no sound files the mod does not pack, no custom shaders or engine code.",
+      "residual": "",
+      "contract": "docs/api/mods-reference.md#client-fx",
+      "fixture": "fixtures/ports/client-fx66",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_kind_spawns_the_mods_own_sprite_set",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::a_registered_renderer_spawns_with_its_validated_style",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::spawn_checks_the_name_ranges_and_budget_without_queuing",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::sounds_play_where_asked_and_among_the_loaded_events",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::ambient_loops_a_registered_sound_and_none_stops_it",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::mixer_gains_are_bounded_unique_and_replace_atomically",
+          "crates/horizon-mods/src/runtime/client_fx_host.rs::a_title_screen_or_a_server_has_nothing_to_draw_or_mix",
+          "crates/horizon-mods/src/api_level.rs::api76_client_fx_has_an_additive_level",
+          "crates/horizon-mods/src/api_level.rs::api84_client_fx_renderer_and_mixer_have_an_additive_level",
+          "crates/horizon-mods/src/manifest.rs::client_fx_is_an_experimental_client_capability",
+          "crates/horizon-client-render/src/particles.rs::mod_renderer_style_overrides_pack_behaviour_and_sets_light",
+          "crates/horizon-client-render/src/audio.rs::mod_mixer_multiplies_player_volumes_and_neutral_restores_them",
+          "crates/horizon-mods/tests/fixture_client.rs::client_fx_actions_reach_the_host_particle_and_audio_engines",
+          "crates/horizon-mods/tests/fixture_client.rs::client_fx_mixer_can_be_cleared_to_neutral_gains",
+          "crates/horizon-mods/tests/fixture_client.rs::client_fx_requires_the_capability_in_the_manifest",
+          "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
+          "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx"
+        ]
+      }
+    },
+    {
+      "id": "server-world-events",
+      "group": "server",
+      "family": "World events: explosions, pistons, growth, bonemeal, note blocks, sleep, game rules, teleport/mount/lightning",
+      "java": [
+        "NeoForge ExplosionEvent",
+        "NeoForge PistonEvent",
+        "NeoForge CropGrowEvent",
+        "NeoForge BonemealEvent",
+        "NeoForge NoteBlockEvent",
+        "NeoForge SleepFinishedTimeEvent",
+        "NeoForge GameRuleChangedEvent",
+        "NeoForge EntityTeleportEvent",
+        "NeoForge EntityMountEvent",
+        "NeoForge EntityStruckByLightningEvent"
+      ],
+      "symbols": [
+        "server-world-events.subscribe",
+        "server-world-hooks.on-event"
+      ],
+      "side": "server",
+      "phase": "before action and after rule changes",
+      "powers": [
+        "observe",
+        "cancel",
+        "modify"
+      ],
+      "gates": [
+        "server-world-events"
+      ],
+      "api_floor": 89,
+      "status": "supported",
+      "limitations": "Experimental server subscription. A mod receives at most 256 events per tick. Explosion block vetoes spare the whole target set. Crop growth covers crop age updates. Only note tuning and sleep time accept replacements. Game rule changes are observations. Teleports cover commands, player pearls, chorus fruit, End gateways and mob AI. Dimension travel remains separate.",
+      "residual": "",
+      "contract": "docs/mods.md#api-level-89-server-world-events",
+      "fixture": "fixtures/ports/server-world-events",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/server_world_events.rs::world_events_deliver_payloads_and_apply_only_valid_decisions",
+          "crates/horizon-mods/tests/server_world_events.rs::world_event_budget_recovers_next_tick",
+          "crates/horizon-mods/tests/server_world_events.rs::world_event_trap_discards_broadcast_and_stops_guest",
+          "crates/horizon-mods/tests/server_world_events.rs::world_event_import_requires_capability",
+          "crates/horizon-mods/tests/server_world_events.rs::old_server_without_world_hooks_still_runs",
+          "crates/horizon-world/src/level/tests.rs::world_event_vetoes_preserve_crops_notes_and_piston_bases"
+        ]
+      }
+    },
+    {
+      "id": "server-registration-events",
+      "group": "server",
+      "family": "Registration-time tests, loot, recipes, cauldrons, spawns, POIs, structures, tabs, packs, components and block entities",
+      "java": [
+        "NeoForge RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders",
+        "NeoForge/Fabric creative-tab contents, default data components and block-entity-type block registration"
+      ],
+      "symbols": [
+        "server-registration-events.register-game-test",
+        "server-registration-events.register-loot-context-param",
+        "server-registration-events.register-recipe-property",
+        "server-registration-events.register-cauldron-interaction",
+        "server-registration-events.register-spawn-placement",
+        "server-registration-events.register-poi-type",
+        "server-registration-events.register-structure-conversion",
+        "server-registration-events.add-creative-tab-contents",
+        "server-registration-events.register-pack-finder",
+        "server-registration-events.set-default-data-component",
+        "server-registration-events.register-block-entity-block",
+        "server-registration-events.unregister",
+        "server-registration-events.clear"
+      ],
+      "side": "server",
+      "phase": "registration / replace / remove",
+      "powers": [
+        "modify",
+        "cancel"
+      ],
+      "gates": [
+        "server-registration-events"
+      ],
+      "api_floor": 92,
+      "status": "partial",
+      "limitations": "Experimental server mods only. Each manifest namespace owns up to 128 entries and gets 64 calls per tick including invalid calls. Replacement and removal affect only the caller's entries. Server consumers cover block-based game tests, typed loot predicates on the server and saved-container workers, merged recipes refreshed on registration changes at the next server tick, integrated and dedicated bulk upgrades and lazy chunk structure conversions, cauldron exchanges, spawn placements, POI location and villager job-site acquisition including updates to cached sections, declared mod packs including worldgen at world open, component defaults including names in command feedback and block-entity command parsing. Owned blocks can use chest and furnace implementations with opt-in furnace ticking. Creative-tab entries sync to connected clients. No engine handles, filesystem or network access.",
+      "residual": "Engine coverage in horizon-world/horizon-client remains partial. mobs/villager_brain.rs uses an existing profession slot for a registered job site and cannot add professions or trade tables. game/world_loading.rs fixes worldgen at world open. Later pack finder changes require reopening the world. item_defaults.rs does not rebuild shared prototypes. game/block_entity_ticks.rs has no custom ticker callbacks beyond the existing furnace implementations. Spawn placements change the spawn-position block check, and a test shows a registered placement heightmap affecting mobs/spawn_selection.rs top_non_colliding.",
+      "contract": "docs/mods.md#api-level-92-server-registration-events",
+      "fixture": "fixtures/ports/server-registration-events",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/server_registration_events.rs::registration_events_register_all_kinds_and_replace_own_entry",
+          "crates/horizon-mods/tests/server_registration_events.rs::registration_events_unregister_and_clear",
+          "crates/horizon-mods/tests/server_registration_events.rs::registration_events_tick_budget_recovers_next_tick",
+          "crates/horizon-mods/tests/server_registration_events.rs::registration_events_trap_discards_output_and_removes_entries",
+          "crates/horizon-mods/tests/server_registration_events.rs::registration_events_require_capability_and_old_mod_still_instantiates",
+          "crates/horizon-mods/src/manifest.rs::registration_events_is_an_experimental_server_capability",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_spawn_placement_changes_spawn_check_and_removal_restores",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_update_server_lookups_and_restore_builtins",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_loot_param_checks_roll_kind_and_removal",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_loot_params_follow_server_level_and_registry",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_worker_container_rolls_restore_scope_and_expire",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_recipe_changes_refresh_only_changed_tables",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_recipe_properties_gate_station_and_campfire_recipes",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_recipe_properties_validate_root_and_winning_override",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_bulk_upgrade_persists_registered_structure",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_convert_structure_starts_and_references_only_on_upgrade",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_display_names_follow_stack_patches_and_removal",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_refresh_cached_pois_in_each_level",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_poi_capacity_radius_and_removal",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_poi_types_reach_villager_brain_and_removal_restores_builtin",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_rebind_loaded_furnace_tickers",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_pack_finders_respect_owner_priority_and_required",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_pack_finders_control_worldgen_at_open",
+          "crates/horizon-client/src/creative.rs::server_creative_tab_contents_apply_clear_and_ignore_malformed_payloads",
+          "crates/horizon-client/src/game/server_registration_events.rs::registration_events_spawn_placement_heightmap_affects_top_non_colliding"
+        ]
+      }
+    }
+  ]
 }
