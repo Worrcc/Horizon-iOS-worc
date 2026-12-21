@@ -5,6 +5,7 @@ use horizon_client::{
     containers::{BlockEntity, FurnaceKind},
     creative::{MAX_TAB_ADDITIONS, TAB_CHANNEL},
     datapack::ModPackRef,
+    items::ItemStack,
     mobs::{spawn_rules::SpawnPlacements, spawn_selection::Heightmap, villager_brain::Poi},
     poi_sections::PoiLimits,
     world::World,
@@ -41,7 +42,7 @@ pub(super) struct Registrations {
     /// Block id -> registered POI type (job sites take the profession a
     /// registered POI names; other blocks become a job site of their own).
     poi_kinds: HashMap<String, Poi>,
-    pub(super) poi_limits: Arc<PoiLimits>,
+    poi_limits: Arc<PoiLimits>,
     defaults: HashMap<String, HashMap<String, Tag>>,
     pub(super) packs: Vec<(i64, String, bool)>,
     added_ids: Vec<(&'static str, String)>,
@@ -310,8 +311,33 @@ impl Registrations {
         self.defaults.get(item)?.get(component)
     }
 
+    pub(super) fn name_component<'a>(&'a self, stack: &'a ItemStack, id: &str) -> Option<&'a Tag> {
+        let data = stack.data();
+        if let Some(value) = data.and_then(|d| d.other(id)) {
+            return Some(value);
+        }
+        let value = self.default_component(&stack.item, id)?;
+        if data.is_some_and(|d| d.other(&format!("!{id}")).is_some()) {
+            return None;
+        }
+        match value {
+            Tag::String(_) | Tag::Compound(_) | Tag::List(_) => Some(value),
+            _ => None,
+        }
+    }
+
     pub(super) fn sync_pois(&self, data: &horizon_client::mobs::MobData) {
         data.registered_pois.replace(self.poi_kinds.clone());
+    }
+
+    pub(super) fn bind_pois(&self, world: &mut World) {
+        if !Arc::ptr_eq(&world.poi_limits, &self.poi_limits) {
+            // An unchanged section can gain or lose job sites after registration.
+            if world.poi_limits != self.poi_limits {
+                world.pois = Default::default();
+            }
+            world.poi_limits.clone_from(&self.poi_limits);
+        }
     }
 
     pub(super) fn clear_pois(&self, data: &horizon_client::mobs::MobData) {
@@ -899,6 +925,93 @@ mod tests {
             live.default_component("minecraft:stone", "example:color")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn registration_events_display_names_follow_stack_patches_and_removal() {
+        let mut live = Registrations::default();
+        let mut reg = Registries::default();
+        for id in ["minecraft:custom_name", "minecraft:item_name"] {
+            let mut stack = ItemStack::new("minecraft:stone", 1);
+            let name = |live: &Registrations, stack: &ItemStack| {
+                live.name_component(stack, id)
+                    .map(|tag| horizon_client::component::name_text(tag).plain())
+            };
+            let snapshot = |value: &str| ServerRegistrationSnapshot {
+                entries: vec![entry(
+                    Kind::DefaultDataComponent,
+                    "name",
+                    json!({"item":"minecraft:stone","component":id,"value":value}),
+                )],
+            };
+            live.apply(snapshot(r#"{"text":"registered"}"#), &mut reg);
+            assert_eq!(name(&live, &stack).as_deref(), Some("registered"));
+            assert!(stack.data().is_none());
+            stack
+                .data_mut()
+                .set_other(id, Some(Tag::String("patch".into())));
+            live.apply(snapshot(r#""replacement""#), &mut reg);
+            assert_eq!(name(&live, &stack).as_deref(), Some("patch"));
+            stack.data_mut().set_other(id, None);
+            assert_eq!(name(&live, &stack).as_deref(), Some("replacement"));
+            stack
+                .data_mut()
+                .set_other(&format!("!{id}"), Some(Tag::Byte(1)));
+            assert_eq!(name(&live, &stack), None);
+            stack.data_mut().set_other(&format!("!{id}"), None);
+            live.apply(snapshot("42"), &mut reg);
+            assert_eq!(name(&live, &stack), None);
+            live.apply(snapshot(r#""back""#), &mut reg);
+            live.reset(&mut reg);
+            assert_eq!(name(&live, &stack), None);
+        }
+    }
+
+    #[test]
+    fn registration_events_refresh_cached_pois_in_each_level() {
+        use crate::mobs::{MobData, villager_brain};
+        use horizon_client::chunk::{Chunk, MIN_Y};
+        use horizon_world::registry::BlockStateId;
+
+        let mut live = Registrations::default();
+        let mut reg = Registries::default();
+        let data = MobData::default();
+        let mut chunk = Chunk::empty(0, 0);
+        chunk.set(1, MIN_Y, 0, 1);
+        let scan = |world: &World| {
+            world.pois.get((0, 0, 0), &chunk.sections[0], |state| {
+                let block = if state == 1 {
+                    "example:bench"
+                } else {
+                    "minecraft:air"
+                };
+                villager_brain::classify_poi(block, None, &data)
+            })
+        };
+        let mut levels = [
+            World::new(BlockStateId(0), 0),
+            World::new(BlockStateId(0), 0),
+        ];
+        for world in &levels {
+            assert!(scan(world).is_empty());
+        }
+        let entries = vec![entry(
+            Kind::PoiType,
+            "work",
+            json!({"block":"example:bench","ticket_count":1,"search_radius":16}),
+        )];
+        live.apply(ServerRegistrationSnapshot { entries }, &mut reg);
+        live.sync_pois(&data);
+        for world in &mut levels {
+            live.bind_pois(world);
+            assert!(matches!(&*scan(world), [(1, Poi::Job(_))]));
+        }
+        live.reset(&mut reg);
+        live.clear_pois(&data);
+        for world in &mut levels {
+            live.bind_pois(world);
+            assert!(scan(world).is_empty());
+        }
     }
 
     #[test]

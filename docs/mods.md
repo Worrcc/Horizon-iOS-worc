@@ -2647,10 +2647,11 @@ or network access are granted.
 | Cauldron use | Exchange one held item for a known non-air output using the normal inventory and creative rules. Leave the fluid level unchanged. |
 | Spawn placement | Server spawn checks require the specified support block and two empty spawn positions. Terrain placement uses the selected heightmap. Species rules still apply. |
 | `/locate poi` | Match the requested POI id against the registered block in loaded chunks. |
-| Villager acquisition | Apply `ticket-count` and `search-radius` to existing job sites, bed heads and bells. A registered block also joins villagers' job-site scans: a vanilla job site keeps its profession, a mod block becomes a job site (using an existing profession slot), and a registered type overrides the built-in type for its block. Zero tickets prevents new claims. Existing claims and pathfinding rules stay in effect. |
+| Villager acquisition | Apply `ticket-count` and `search-radius` to registered blocks. A vanilla job site keeps its profession. Other registered blocks become job sites using an existing profession slot, even if the block was a bed or bell. Each dimension refreshes cached POI lists before its next mob tick when registrations change. Zero tickets prevents new claims. Existing claims and pathfinding rules stay in effect. |
 | Data-pack discovery | On the next pack load, expose only the caller's already validated manifest packs, named `mod/<owner>/<name>`. Required packs are enabled in ascending priority unless already selected. World feature requirements still apply. The next server tick refreshes the content tables after a finder changes. |
 | World generation | Register pack finders in `init`. Integrated and dedicated servers use the selected packs for terrain, biomes, dimension heights and worldgen command completions. Saved API 86 entries take precedence. All dimensions keep this selection until the world reopens, including across `/reload`. |
 | Component reads | Item command predicates and registered native custom components use JSON values that pass network NBT validation. Explicit stack patches and removals take precedence. Other opaque values remain registry data. |
+| Item names in command feedback | Server display names use registered `minecraft:custom_name` and `minecraft:item_name` defaults when the stack has no patch or removal for that component. Custom names take precedence over item names. Reading the name leaves the stack unchanged. |
 | Block command parsing | Accept block-entity data for a known block mapped to a known block-entity type. |
 | Block entities | A mod's own blocks without a built-in entity can use a chest, furnace, blast furnace or smoker. Only furnaces with `ticking` enabled cook and catch up on unloaded ticks. Changing the flag or removing the entry updates loaded ticker slots on the next block-entity tick and preserves inventory. |
 
@@ -2675,7 +2676,8 @@ cleanup, capability denial and a legacy server mod loading unchanged.
 lookup replacement and cleanup, loot in both engines, worker isolation,
 recipe replacement, removal and overrides,
 saved structure upgrades, POI capacity, distance and villager job-site
-classification, loaded furnace ticker changes, pack ownership, priority,
+classification across cached sections, item name overrides and removals,
+loaded furnace ticker changes, pack ownership, priority,
 feature gating and dimension heights after finder removal.
 `crates/horizon-client/src/creative.rs` tests client application, malformed
 payload retention and clearing of synced creative-tab contents.

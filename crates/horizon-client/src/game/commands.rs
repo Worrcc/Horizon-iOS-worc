@@ -1306,10 +1306,14 @@ impl Game<'_> {
     pub(super) fn stack_display_name(&self, s: &ItemStack) -> Text {
         let item = &*s.item;
         let empty = item == "minecraft:air" || s.count == 0;
-        let custom = s.data().and_then(|data| data.custom_name.as_ref());
+        #[cfg(feature = "mods")]
+        let component = |id: &str| self.mods.registrations.name_component(s, id);
+        #[cfg(not(feature = "mods"))]
+        let component = |id: &str| s.data().and_then(|data| data.other(id));
+        let custom = component("minecraft:custom_name");
         let hover = if let Some(c) = custom {
             horizon_client::component::name_text(c)
-        } else if let Some(name) = s.data().and_then(|d| d.other("minecraft:item_name")) {
+        } else if let Some(name) = component("minecraft:item_name") {
             // `ItemStack.getItemName`: the `item_name` component wins over the
             // item's own name (`Item.getName`), so a datapack's or a server's
             // renaming shows here as it does on the tooltip's first line.

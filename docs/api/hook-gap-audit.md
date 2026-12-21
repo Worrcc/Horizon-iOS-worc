@@ -6,6 +6,8 @@ The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes i
 
 [`server-registration-events`](../mods.md#api-level-92-server-registration-events) remains **partial**. Server consumers cover block-based tests, typed loot predicates on the server and saved-container workers, recipe validation on load and on the next tick after a registration change, structure conversion during integrated and dedicated bulk upgrades and lazy chunk reads, cauldron exchanges, spawn placements, POI location and villager job-site acquisition (including registered POI blocks, with an existing profession slot), declared data packs, component lookups, block-entity command parsing, chest and furnace construction and opt-in furnace ticking. Creative-tab entries sync to connected clients.
 
+Each dimension refreshes cached POI sections after job-site registration changes. Server command feedback reads registered custom names and item names unless a stack overrides or removes them.
+
 Integrated and dedicated servers use the registered pack stack for terrain, biomes and dimension heights when opening a world. Later finder changes require reopening the world for worldgen (`game/world_loading.rs`). Gaps remain for custom villager roles (`mobs/villager_brain.rs`), shared item prototypes (`item_defaults.rs`) and custom tick callbacks (`game/block_entity_ticks.rs`).
 
 ## API level 89 update

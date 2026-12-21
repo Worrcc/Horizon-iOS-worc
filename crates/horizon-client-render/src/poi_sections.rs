@@ -80,7 +80,7 @@ impl<T: Copy> PoiSections<T> {
 }
 
 /// Server overrides for villager acquisition. The block still determines the role.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub struct PoiLimits {
     blocks: FxHashMap<String, (usize, i32)>,
     max_radius: i32,
