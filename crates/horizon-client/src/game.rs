@@ -18701,6 +18701,7 @@ impl Game<'_> {
                         r.resize(size.width, size.height);
                     }
                     self.observe_fullscreen();
+                    self.mod_window_resize(size.width, size.height);
                 }
                 WindowEvent::Focused(focused) => {
                     self.focused = focused;
@@ -18893,12 +18894,13 @@ impl Game<'_> {
                                 );
                             }
                         } else {
-                            self.selected =
+                            let next =
                                 horizon_client::mouse::ScrollWheelHandler::next_selection(
                                     f64::from(wheel),
                                     self.selected as i32,
                                     9,
                                 ) as usize;
+                            self.selected = self.mod_hotbar_scroll(self.selected, next);
                         }
                     }
                     if self.screen == Screen::Chat && d != 0.0 {

@@ -25,6 +25,7 @@ mod hud_host;
 mod lifecycle_host;
 mod registry_edit_host;
 mod render_events_host;
+mod client_world_events_host;
 mod render_stages_host;
 mod tooltip_host;
 pub use http_host::{
@@ -1264,6 +1265,7 @@ struct Running {
     /// API 85: the mod's `client-render-stages-events.frame` export.
     render_stages: render_stages_host::RenderStageCallbacks,
     render_events: Option<render_events_host::RenderEventsHost>,
+    client_world_events: Option<client_world_events_host::ClientWorldEventsHost>,
     /// API 57: the mod's `http-events.response` export.
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
@@ -1686,6 +1688,8 @@ struct State {
 /// the state with none: no engine, and every hook a no-op.
 #[derive(Default)]
 pub struct Mods {
+    /// API 102: what `chunk-load` has reported, and in which dimension.
+    seen_chunks: client_world_events_host::SeenChunks,
     engine_cache: Option<Arc<engine::Cache>>,
     container_bridge: container_host::Bridge,
     machine_bridge: machines::Bridge,
@@ -2451,6 +2455,18 @@ impl Mods {
         } else {
             hud_host::HudCallbacks::default()
         };
+        let client_world_events = if !server
+            && m.capabilities
+                .contains(&crate::Capability::ClientWorldEvents)
+        {
+            client_world_events_host::ClientWorldEventsHost::new(&mut store, &instance).ok()
+        } else {
+            None
+        };
+        // A new subscriber has seen no column: report every resident one again.
+        if client_world_events.is_some() {
+            self.seen_chunks = Default::default();
+        }
         let render_events = if !server
             && m.capabilities
                 .contains(&crate::Capability::ClientRenderEvents)
@@ -2563,6 +2579,7 @@ impl Mods {
             hud,
             render_stages,
             render_events,
+            client_world_events,
             http,
             tooltip,
             lifecycle,

@@ -56,6 +56,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `wearables` | [`wearables`](#wearables) | register extra equipment slots and move your items into and out of them |
 | `screens` | [`screens`](#screens) | see the buttons and widgets of your open game screen, press them or close it |
 | `client-render-stages` | [`client-render-stages`](#client-render-stages) | draw in your game's world and camera render passes at engine stages |
+| `client-world-events` | [`client-world-events`](#client-world-events) | see which chunks are loaded and the window size, and change which hotbar slot the wheel selects |
 | `client-render-events` | [`client-render-events`](#client-render-events) | change movement, camera and music, hide models and name tags, and block screenshots, toasts and sounds |
 
 ## World `hud-host`
@@ -78,6 +79,13 @@ Optional client presentation exports, separate from the original client world.
 
 - Imports (what the game offers): none
 - Exports (what the mod provides): `client-render-events`
+
+## World `client-world-events-host`
+
+Optional client world exports, separate from the original client world.
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `client-world-events`
 
 ## World `http-host`
 
@@ -1008,6 +1016,19 @@ API level 91, experimental. Optional client callbacks for mods declaring `client
 | `toast` | `func(kind: string, id: string) -> bool` | Before a new toast enters the queue. |
 | `sound-play` | `func(event: string, volume: f32, pitch: f32) -> bool` | Veto a resolved sound before mixer start, with its volume and pitch. While subscribed, starts wait for the next sound tick or frame. |
 | `music-select` | `func(event: string) -> option<string>` | Select situational music. None keeps the current choice, an empty string silences it and a loaded namespaced sound event ID replaces it. |
+
+## `client-world-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 102, experimental. Optional client callbacks for mods declaring `client-world-events` in both `capabilities` and `experimental`. Implement `client_world_events::Guest` and use `client_world_events::export!(MyHooks)` alongside `export_mod!`. A trap discards the failing call's outputs and stops that mod. Chunk coordinates are chunk positions, not block positions.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `hotbar-scroll` | `func(current: u32, next: u32) -> u32` | The mouse wheel is about to move the selected hotbar slot (0 to 8) from `current` to `next`. Return the slot to select: `next` keeps the choice, `current` vetoes it. Values above 8 are ignored. Mods compose in load order and a veto ends dispatch. |
+| `window-resize` | `func(width: u32, height: u32)` | The game window now has this size in physical pixels. |
+| `chunk-load` | `func(chunks: list<tuple<s32, s32>>)` | Chunk columns that entered the client's world since the last frame. After a subscriber starts or reloads, every resident column again. |
+| `chunk-unload` | `func(chunks: list<tuple<s32, s32>>)` | Chunk columns that left it, on leaving a dimension or the world too. |
 
 ## `hud`
 

@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 91,
+ "reviewed_api_level": 102,
  "rows": [
   {
    "id": "server-player-items",
@@ -1912,6 +1912,50 @@
      "crates/horizon-world/src/level/tests.rs::world_event_vetoes_preserve_crops_notes_and_piston_bases"
     ]
    }
-  }
- ]
+  },
+    {
+      "id": "client-world-events",
+      "group": "client",
+      "family": "Client world, input and window events",
+      "java": [
+        "NeoForge InputEvent.MouseScrollingEvent (hotbar)",
+        "NeoForge client ChunkEvent.Load and Unload",
+        "GLFW window resize",
+        "Fabric ClientChunkEvents"
+      ],
+      "symbols": [
+        "client-world-events.hotbar-scroll",
+        "client-world-events.window-resize",
+        "client-world-events.chunk-load",
+        "client-world-events.chunk-unload"
+      ],
+      "side": "client",
+      "phase": "before the hotbar selection moves; after a resize; once per frame for chunks",
+      "powers": [
+        "observe",
+        "modify",
+        "cancel"
+      ],
+      "gates": [
+        "client-world-events (experimental)"
+      ],
+      "api_floor": 102,
+      "status": "partial",
+      "limitations": "Chunk columns are compared once per frame: a column resent, or unloaded and loaded again between two frames in the same dimension, is not reported. Scroll covers the wheel (and pad wheel), not number keys, and not while a mod holds the wheel (input.claim-wheel). After a subscriber starts or reloads, all resident columns are reported again.",
+      "residual": "No client block-entity, entity or item-in-frame render events, block outline or screen effect extraction, or fluid tooltip. Level load/unload is backed by client-connect (client-events.connect, world-unload) and render frames by client-hud (client-hud-events.frame, client-render-stages); neither has a second API here. Engine call sites in horizon-client are compile-checked, not exercised by a test.",
+      "contract": "docs/mods.md#api-level-102-client-world-events",
+      "fixture": "fixtures/ports/client-world-events",
+      "test": {
+        "state": "verified",
+        "refs": [
+          "crates/horizon-mods/tests/client_world_events102.rs::hotbar_scroll_can_move_veto_and_ignores_bad_slots",
+          "crates/horizon-mods/tests/client_world_events102.rs::window_resize_reports_the_size",
+          "crates/horizon-mods/tests/client_world_events102.rs::chunk_loads_and_unloads_follow_the_resident_columns",
+          "crates/horizon-mods/tests/client_world_events102.rs::trap_discards_output_and_keeps_the_vanilla_slot",
+          "crates/horizon-mods/tests/client_world_events102.rs::denied_and_legacy_guests_load_without_callbacks",
+          "crates/horizon-mods/tests/client_world_events102.rs::a_mod_started_mid_world_is_told_the_resident_columns"
+        ]
+      }
+    }
+  ]
 }

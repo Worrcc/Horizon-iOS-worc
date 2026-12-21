@@ -638,6 +638,31 @@ world render-events-host {
     export client-render-events;
 }
 
+/// API level 102, experimental. Optional client callbacks for mods declaring
+/// `client-world-events` in both `capabilities` and `experimental`. Implement
+/// `client_world_events::Guest` and use `client_world_events::export!(MyHooks)`
+/// alongside `export_mod!`. A trap discards the failing call's outputs and
+/// stops that mod. Chunk coordinates are chunk positions, not block positions.
+interface client-world-events {
+    /// The mouse wheel is about to move the selected hotbar slot (0 to 8)
+    /// from `current` to `next`. Return the slot to select: `next` keeps the
+    /// choice, `current` vetoes it. Values above 8 are ignored. Mods compose in
+    /// load order and a veto ends dispatch.
+    hotbar-scroll: func(current: u32, next: u32) -> u32;
+    /// The game window now has this size in physical pixels.
+    window-resize: func(width: u32, height: u32);
+    /// Chunk columns that entered the client's world since the last frame.
+    /// After a subscriber starts or reloads, every resident column again.
+    chunk-load: func(chunks: list<tuple<s32, s32>>);
+    /// Chunk columns that left it, on leaving a dimension or the world too.
+    chunk-unload: func(chunks: list<tuple<s32, s32>>);
+}
+
+/// Optional client world exports, separate from the original client world.
+world client-world-events-host {
+    export client-world-events;
+}
+
 /// Capability `hud`: one panel of text lines per mod, drawn by the game
 /// every frame until the mod changes or clears it (no call per frame).
 interface hud {

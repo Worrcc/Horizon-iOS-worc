@@ -2,6 +2,10 @@
 
 The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes in `event/`, `client/event/`, `network/`, `common/`) and Fabric API 0.161.0+26.2 (44 modules, 81 event/callback types). It listed class names without running the jars. The classifications follow `horizon.wit` and `hook-catalog.json` at API level 91. **Covered** means a catalog row backs the event, **approx** indicates a coarser hook and **gap** means no Horizon hook.
 
+## API level 102 update
+
+[`client-world-events`](../mods.md#api-level-102-client-world-events) covers client chunk load and unload, hotbar wheel scroll and window resize. Level and frame events stay with `client-connect` and `client-hud`. Block-entity and entity load, item-in-frame render, block outline, screen effects and fluid tooltip remain gaps. The counts below describe the original level 87 audit.
+
 ## API level 89 update
 
 [`server-world-events`](../mods.md#api-level-89-server-world-events) covers ExplosionEvent, PistonEvent, NoteBlockEvent, CropGrow, Bonemeal, GameRuleChanged, SleepFinishedTime, EntityTeleport, EntityMount and EntityStruckByLightning. The counts below describe the original level 87 audit.
