@@ -2641,9 +2641,9 @@ or network access are granted.
 | Server consumer | Effect |
 |---|---|
 | Test instances and `/test` | A block-based test runs in the default environment. Its attempt count matches the required successes. |
-| Loot conditions | On block breaks, explosions and mob deaths, `{"type":"horizon:context_param","param":"example:tool","value":"minecraft:shears"}` tests a registered `item` parameter against the tool id. The other kinds read luck (`number`), rain (`flag`), dimension id (`text`), victim type (`entity`) and broken block id (`block`). Missing parameters, unavailable values and type mismatches fail the condition. |
-| Pack recipes | On table load, `"horizon:properties":{"example:hot":true}` supplies a registered `flag`. Registered `number`, `flag` and `text` fields require JSON numbers, booleans and strings respectively. A mismatch drops that pack recipe before stations, campfires, the recipe book and LAN sync read it. Unknown fields are ignored. Use `/reload` after changing registrations. |
-| Structure conversions | When reading an older chunk across DataVersion 2970, map legacy structure keys to target ids in starts and references. Bare keys use the `minecraft` namespace. An explicit mapping takes precedence over biome selection. Removing it restores vanilla conversion for subsequent reads and cannot undo a saved upgrade. |
+| Loot conditions | `{"type":"horizon:context_param","param":"example:tool","value":"minecraft:shears"}` tests a registered `item` parameter against the tool id. The other kinds read luck (`number`), rain (`flag`), dimension id (`text`), victim type (`entity`) and broken block id (`block`). Server-thread rolls without an explicit place, including fishing and commands, use the active level. Missing parameters, unavailable values and type mismatches fail the condition. |
+| Recipes | On table load, `"horizon:properties":{"example:hot":true}` supplies a registered `flag`. Registered `number`, `flag` and `text` fields require JSON numbers, booleans and strings respectively. Validation uses the winning file across resource roots and packs. An invalid override hides the lower recipe too, across crafting, stations, campfires, the recipe book and LAN sync. Unknown fields are ignored. Use `/reload` after changing registrations. |
+| Structure conversions | Dedicated server bulk upgrades and lazy chunk reads crossing DataVersion 2970 map legacy structure keys to target ids in starts and references. Bare keys use the `minecraft` namespace. An explicit mapping takes precedence over biome selection. Removing it restores vanilla conversion for subsequent reads and cannot undo a saved upgrade. |
 | Cauldron use | Exchange one held item for a known non-air output using the normal inventory and creative rules. Leave the fluid level unchanged. |
 | Spawn placement | Server spawn checks require the specified support block and two empty spawn positions. Terrain placement uses the selected heightmap. Species rules still apply. |
 | `/locate poi` | Match the requested POI id against the registered block in loaded chunks. |
@@ -2655,9 +2655,9 @@ or network access are granted.
 
 Coverage remains **partial**. `creative.rs` applies server-synced tab entries,
 and the LAN chunk encoder binds supported registered block-entity types.
-Other loot rolls lack parameter bindings. Recipes loaded directly from the
-resource root bypass pack validation. World upgrades and chunk reads before
-server mods start use vanilla conversions. A POI registration cannot assign a new villager
+Worker threads decoding containers in `save.rs` lack server loot bindings.
+Integrated servers prepare worlds before mods start, so their bulk upgrades
+use vanilla conversions. A POI registration cannot assign a new villager
 role (`mobs/villager_brain.rs`). Pack discovery in `game/functions.rs` does
 not update worldgen in `game/world_loading.rs`. Item defaults do not rebuild
 shared prototypes (`item_defaults.rs`). The ticker in `game/block_entity_ticks.rs`
@@ -2669,7 +2669,8 @@ kinds, own replacement, foreign/invalid vetoes, unregister and clear, the
 64-call tick budget and next-tick recovery, trap output discard and entry
 cleanup, capability denial and a legacy server mod loading unchanged.
 `crates/horizon-client/src/game/server_registration_events.rs` tests server
-lookup replacement and cleanup, POI capacity and distance, loaded furnace
+lookup replacement and cleanup, loot in both engines, recipe overrides,
+saved structure upgrades, POI capacity and distance, loaded furnace
 ticker changes, pack discovery, ownership and ordering.
 `crates/horizon-client/src/creative.rs` tests client application, malformed
 payload retention and clearing of synced creative-tab contents.

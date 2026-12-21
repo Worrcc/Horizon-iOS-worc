@@ -2,6 +2,7 @@
 use super::*;
 
 pub(super) struct WorldRequest {
+    pub conversions: Arc<HashMap<String, String>>,
     pub save_root: PathBuf,
     pub folder: String,
     pub name: Option<String>,
@@ -32,6 +33,7 @@ impl WorldRequest {
         create: Option<&horizon_client::title::WorldOptions>,
     ) -> Result<Self> {
         Ok(Self {
+            conversions: Arc::default(),
             save_root: std::env::current_dir()?.join("saves").join(folder),
             folder: folder.to_owned(),
             name: name.map(str::to_owned),
@@ -91,6 +93,7 @@ impl WorldRequest {
         upgrade: &horizon_world::datafix::progress::UpgradeProgress,
     ) -> Result<PreparedWorld> {
         let Self {
+            conversions,
             save_root,
             folder,
             name,
@@ -137,7 +140,11 @@ impl WorldRequest {
             )
             .into());
         }
-        horizon_client::save::upgrade_older_world_with(&save_root, upgrade)?;
+        horizon_client::save::upgrade_older_world_with_conversions(
+            &save_root,
+            upgrade,
+            &conversions,
+        )?;
         horizon_client::save::migrate_legacy(&save_root)?;
         let session_lock = horizon_client::save::SessionLock::acquire(&save_root)?;
         // RandomSequences: the world's data/minecraft/random_sequences.dat.
@@ -238,6 +245,7 @@ impl WorldRequest {
             &level.enabled_features,
         )?;
         drop(streaming_step);
+        save.set_structure_conversions(conversions);
         streaming.radius = settings.render_distance;
         let mut world = World::new(res.facts().air, level.seed);
         world.attachments = save.load_attachments();

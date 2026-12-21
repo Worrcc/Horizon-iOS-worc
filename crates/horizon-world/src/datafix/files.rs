@@ -11,6 +11,7 @@ use super::{CURRENT, update};
 use crate::compression::Compression;
 use crate::nbt::{self, Compound, JavaString, Limits, NamedTag, Tag};
 use crate::region::{ChunkRecord, RegionFile, RegionWriter};
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -904,6 +905,15 @@ pub fn upgrade_world_data_with(
     progress: &UpgradeProgress,
     cancelable: bool,
 ) -> io::Result<()> {
+    upgrade_world_data_with_conversions(base, progress, cancelable, &HashMap::new())
+}
+
+fn upgrade_world_data_with_conversions(
+    base: &Path,
+    progress: &UpgradeProgress,
+    cancelable: bool,
+    conversions: &HashMap<String, String>,
+) -> io::Result<()> {
     let generators = generators(base)?;
     let dimensions: Vec<(String, PathBuf)> = subdirectories(&base.join("dimensions"))
         .into_iter()
@@ -942,7 +952,13 @@ pub fn upgrade_world_data_with(
             .find(|(d, _)| d == id)
             .map(|(_, g)| g.clone());
         upgrade_regions(&dim.join("region"), &run, |tag| {
-            super::update_chunk(tag, id, generator.as_deref())
+            super::update_chunk_with_conversions(
+                tag,
+                id,
+                generator.as_deref(),
+                CURRENT,
+                conversions,
+            )
         })?;
         upgrade_regions(&dim.join("entities"), &run, |tag| {
             super::update_region_tag(Ty::EntityChunk, tag)
@@ -1057,8 +1073,17 @@ pub fn upgrade_world(base: &Path) -> io::Result<i32> {
 /// [`upgrade_world`] reporting to `progress`, which also carries the player's
 /// cancel (`FileFixerProgressScreen`'s button).
 pub fn upgrade_world_with(base: &Path, progress: &UpgradeProgress) -> io::Result<i32> {
+    upgrade_world_with_conversions(base, progress, &HashMap::new())
+}
+
+/// Apply the same registered structure mappings as lazy chunk reads.
+pub fn upgrade_world_with_conversions(
+    base: &Path,
+    progress: &UpgradeProgress,
+    conversions: &HashMap<String, String>,
+) -> io::Result<i32> {
     let (version, pending) = fix_world_files_deferred(base, progress)?;
-    upgrade_world_data_with(base, progress, !progress.is_file_fixing())?;
+    upgrade_world_data_with_conversions(base, progress, !progress.is_file_fixing(), conversions)?;
     // Stamp the current DataVersion only once everything converted, so a failed
     // upgrade is retried on the next open.
     if let Some(data) = pending {

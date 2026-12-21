@@ -88,16 +88,11 @@ pub fn native_loot_condition(
     holds: &mut bool,
 ) {
     if kind == "horizon:context_param" {
-        *holds = NATIVE_LOOT_PLACE.with_borrow(|roll| {
-            let Some(roll) = roll else { return false };
-            let Some(param) = data["param"]
-                .as_str()
-                .and_then(|id| roll.params.as_ref()?.get(id))
-            else {
+        let matches = |params: &HashMap<String, ContextKind>, level: Option<&NativeLootLevel>| {
+            let Some(param) = data["param"].as_str().and_then(|id| params.get(id)) else {
                 return false;
             };
             let value = &data["value"];
-            let level = roll.place.level.as_ref();
             match param {
                 ContextKind::Number => value.as_f64().is_some_and(|v| v as f32 == ctx.luck),
                 ContextKind::Flag => level.is_some_and(|l| value.as_bool() == Some(l.raining)),
@@ -106,6 +101,20 @@ pub fn native_loot_condition(
                 ContextKind::Item => ctx.tool.as_ref().is_some_and(|t| value == &t.item),
                 ContextKind::Block => ctx.block.is_some_and(|b| value == b),
             }
+        };
+        *holds = NATIVE_LOOT_PLACE.with_borrow(|roll| {
+            if let Some(roll) = roll
+                && let Some(params) = &roll.params
+            {
+                return matches(params, roll.place.level.as_ref());
+            }
+            SERVER_LOOT.with_borrow(|server| {
+                let Some(server) = server else { return false };
+                server.params.upgrade().is_some_and(|params| {
+                    let level = ctx.place.as_ref().and_then(|p| p.level.as_ref());
+                    matches(&params, level.or(Some(&server.level)))
+                })
+            })
         });
         return;
     }
@@ -205,6 +214,21 @@ pub struct LootRoll {
 
 thread_local! {
     static NATIVE_LOOT_PLACE: RefCell<Option<LootRoll>> = const { RefCell::new(None) };
+    static SERVER_LOOT: RefCell<Option<ServerLoot>> = const { RefCell::new(None) };
+}
+
+struct ServerLoot {
+    params: Weak<HashMap<String, ContextKind>>,
+    level: NativeLootLevel,
+}
+
+/// Rolls without an explicit place (fishing, containers, commands) share the
+/// server thread's active level. Never keep a stopped server's registry alive.
+pub fn bind_server_loot(params: &Arc<HashMap<String, ContextKind>>, level: NativeLootLevel) {
+    SERVER_LOOT.set(Some(ServerLoot {
+        params: Arc::downgrade(params),
+        level,
+    }));
 }
 
 /// Runs `roll` with `place` as where its loot rolls happen: every

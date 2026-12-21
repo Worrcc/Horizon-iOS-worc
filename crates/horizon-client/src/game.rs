@@ -4327,20 +4327,10 @@ impl Game<'_> {
         origin: [f64; 3],
         block_entity: Option<horizon_world::nbt::Tag>,
     ) -> horizon_world::loot::LootRoll {
-        let (rain, thunder) = self.world.weather.levels(1.0);
-        // Level.canHaveWeather: sky light, no ceiling and not the End.
-        let weather =
-            self.world.shape.sky_light && !self.world.shape.has_ceiling && self.dim != Dim::End;
         let place = horizon_world::loot::NativeLootPlace {
             origin: Some(origin),
             block_entity,
-            level: Some(horizon_world::loot::NativeLootLevel {
-                dimension: self.dim.id().to_owned(),
-                game_time: self.world.game_time,
-                day_time: self.world.day_time,
-                raining: weather && rain > 0.2,
-                thundering: weather && thunder > 0.9,
-            }),
+            level: Some(self.loot_level()),
         };
         horizon_world::loot::LootRoll {
             place: place.into(),
@@ -4348,6 +4338,25 @@ impl Game<'_> {
             params: Some(self.mods.registrations.loot_params.clone()),
             #[cfg(not(feature = "mods"))]
             params: None,
+        }
+    }
+    fn loot_level(&self) -> horizon_world::loot::NativeLootLevel {
+        let (rain, thunder) = self.world.weather.levels(1.0);
+        let weather =
+            self.world.shape.sky_light && !self.world.shape.has_ceiling && self.dim != Dim::End;
+        horizon_world::loot::NativeLootLevel {
+            dimension: self.dim.id().to_owned(),
+            game_time: self.world.game_time,
+            day_time: self.world.day_time,
+            raining: weather && rain > 0.2,
+            thundering: weather && thunder > 0.9,
+        }
+    }
+    #[cfg(feature = "mods")]
+    fn bind_server_loot(&self) {
+        let params = &self.mods.registrations.loot_params;
+        if !params.is_empty() {
+            horizon_world::loot::bind_server_loot(params, self.loot_level());
         }
     }
     /// `Block.getDrops` for a block a player breaks: the block's loot table
@@ -8113,6 +8122,8 @@ impl Game<'_> {
                 self.world.weather.tick_timers(&mut self.world.random);
             }
             self.world.weather.tick_levels();
+            #[cfg(feature = "mods")]
+            self.bind_server_loot();
         }
         // ClientLevel.tick: the sky flash fades in a frozen level too.
         self.tick_weather_effects();
@@ -13051,6 +13062,11 @@ impl Game<'_> {
     fn load_world(&mut self, request: world_loading::WorldRequest) -> Result<()> {
         self.join_world_rest()?;
         self.perf.world_opening();
+        #[cfg(feature = "mods")]
+        let request = world_loading::WorldRequest {
+            conversions: self.mods.registrations.conversions.clone(),
+            ..request
+        };
         let prepared = request.prepare(
             &self.res,
             &self.pack,
@@ -13194,6 +13210,8 @@ impl Game<'_> {
         book.recipes.retain(|r| index.contains(r));
         book.to_be_displayed.retain(|r| index.contains(r));
         self.dim = dim;
+        #[cfg(feature = "mods")]
+        self.bind_server_loot();
         self.audio.set_world(dim.id());
         // LevelStorageAccess.getIconFile: this save's icon.png is what the
         // Select World list shows.
@@ -20937,7 +20955,9 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         let files = {
             let mut files = files;
-            self.mods.registrations.filter_recipes(&mut files);
+            self.mods
+                .registrations
+                .filter_recipes(&self.options.resources, &mut files)?;
             files
         };
         let overlay = horizon_world::loot::PackOverlay { files: &files };

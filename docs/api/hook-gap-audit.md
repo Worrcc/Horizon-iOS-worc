@@ -4,9 +4,9 @@ The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes i
 
 ## API level 92 update
 
-[`server-registration-events`](../mods.md#api-level-92-server-registration-events) remains **partial**. Server consumers cover block-based tests, typed loot predicates on block breaks, explosions and deaths, pack recipe property validation, structure conversion during lazy chunk upgrades, cauldron exchanges, spawn placements, POI location, ticket counts and search radii for existing villager roles, declared data packs, component lookups, block-entity command parsing, chest and furnace construction and opt-in furnace ticking. Creative-tab entries sync to connected clients.
+[`server-registration-events`](../mods.md#api-level-92-server-registration-events) remains **partial**. Server consumers cover block-based tests, typed loot predicates on the server thread, property validation on merged resource-root and pack recipes, structure conversion during dedicated bulk upgrades and lazy chunk reads, cauldron exchanges, spawn placements, POI location, ticket counts and search radii for existing villager roles, declared data packs, component lookups, block-entity command parsing, chest and furnace construction and opt-in furnace ticking. Creative-tab entries sync to connected clients.
 
-Gaps remain for other loot rolls (`loot.rs`), resource-root recipes (`stations.rs`, `crafting.rs`), upgrades before mods load (`datafix/files.rs`), new POI roles (`mobs/villager_brain.rs`), pack-driven worldgen (`game/world_loading.rs`), shared item prototypes (`item_defaults.rs`) and custom tick callbacks (`game/block_entity_ticks.rs`).
+Gaps remain for worker-thread container loot (`save.rs`), recipe changes before `/reload` (`game.rs`), integrated upgrades before mods load (`game/integrated.rs`), new POI roles (`mobs/villager_brain.rs`), pack-driven worldgen (`game/world_loading.rs`), shared item prototypes (`item_defaults.rs`) and custom tick callbacks (`game/block_entity_ticks.rs`).
 
 ## API level 89 update
 

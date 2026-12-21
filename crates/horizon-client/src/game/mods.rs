@@ -1759,6 +1759,7 @@ impl Game<'_> {
             self.mods
                 .registrations
                 .apply(snapshot, &mut self.ui.registries);
+            self.bind_server_loot();
             self.bind_structure_conversions();
             self.mods.registrations.bind_states(
                 self.res

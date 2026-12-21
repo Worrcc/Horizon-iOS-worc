@@ -396,6 +396,8 @@ impl Game<'_> {
             }
             p.idle = 0;
             let left = std::mem::replace(&mut self.dim, target);
+            #[cfg(feature = "mods")]
+            self.bind_server_loot();
             self.levels.parked.insert(left, p);
             if opened {
                 // The new streaming's radius and meshing options.

@@ -200,6 +200,14 @@ pub fn upgrade_older_world_with(
     world: &Path,
     progress: &horizon_world::datafix::progress::UpgradeProgress,
 ) -> Result<()> {
+    upgrade_older_world_with_conversions(world, progress, &HashMap::new())
+}
+
+pub fn upgrade_older_world_with_conversions(
+    world: &Path,
+    progress: &horizon_world::datafix::progress::UpgradeProgress,
+    conversions: &HashMap<String, String>,
+) -> Result<()> {
     let Some(root) = read_dat(&world.join("level.dat")) else {
         return Ok(());
     };
@@ -218,7 +226,7 @@ pub fn upgrade_older_world_with(
         )
         .into());
     }
-    horizon_world::datafix::files::upgrade_world_with(world, progress)
+    horizon_world::datafix::files::upgrade_world_with_conversions(world, progress, conversions)
         .map_err(|e| format!("upgrading {}: {e}", world.display()))?;
     Ok(())
 }
