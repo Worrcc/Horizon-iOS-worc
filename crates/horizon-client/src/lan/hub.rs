@@ -270,7 +270,31 @@ fn take_tracking(
     }
 }
 
+#[cfg(feature = "mods")]
+#[derive(Default)]
+pub struct ChunkWatches(pub Vec<(String, horizon_mods::MiscEvent)>);
+
+#[cfg(feature = "mods")]
+impl ChunkWatches {
+    fn record(&mut self, guest: &Guest, chunks: impl Iterator<Item = (i32, i32)>, watch: bool) {
+        use horizon_mods::MiscEvent::{ChunkUnwatch, ChunkWatch};
+        for (x, z) in chunks.take(256usize.saturating_sub(self.0.len())) {
+            let payload = (guest.entity_id, x, z);
+            self.0.push((
+                guest.dimension.clone(),
+                if watch {
+                    ChunkWatch(payload)
+                } else {
+                    ChunkUnwatch(payload)
+                },
+            ));
+        }
+    }
+}
+
 pub struct Hub {
+    #[cfg(feature = "mods")]
+    pub chunk_watches: Option<ChunkWatches>,
     /// Clicks on and closings of native mods' menus, for the game.
     pub native_menu_events: Vec<super::menu::NativeMenuEvent>,
     /// Kicks waiting for the game thread to notify native mods.
@@ -687,6 +711,8 @@ impl Hub {
             native_advancement_grants: Vec::new(),
             mods_loaded: false,
             behaviour_chat: false,
+            #[cfg(feature = "mods")]
+            chunk_watches: None,
             hidden: Default::default(),
             teams: Vec::new(),
             nicknames: std::collections::HashMap::new(),
@@ -2010,6 +2036,10 @@ impl Hub {
 
     fn remove_guest(&mut self, i: usize, reason: &str) -> Guest {
         let mut g = self.guests.remove(i);
+        #[cfg(feature = "mods")]
+        if let Some(events) = &mut self.chunk_watches {
+            events.record(&g, g.sent_chunks.iter().copied(), false);
+        }
         if let Some(m) = g
             .menu
             .as_ref()
@@ -2285,6 +2315,10 @@ impl Hub {
                 }
                 sent.then_some(key)
             }));
+            #[cfg(feature = "mods")]
+            if let Some(events) = &mut self.chunk_watches {
+                events.record(g, seen.iter().copied(), true);
+            }
             g.sent_chunks.extend(seen);
         }
     }
@@ -2314,6 +2348,10 @@ impl Hub {
             .copied()
             .filter(|&(x, z)| !tracked(cx, cz, reach, x, z))
             .collect();
+        #[cfg(feature = "mods")]
+        if let Some(events) = &mut self.chunk_watches {
+            events.record(g, forget.iter().copied(), false);
+        }
         for (x, z) in forget {
             g.sent_chunks.remove(&(x, z));
             g.far_sent_chunks.remove(&(x, z));
@@ -4258,6 +4296,10 @@ impl Hub {
         let info = self.spawn_info(i, 0);
         self.close_container_for(i);
         let g = &mut self.guests[i];
+        #[cfg(feature = "mods")]
+        if let Some(events) = &mut self.chunk_watches {
+            events.record(g, g.sent_chunks.iter().copied(), false);
+        }
         // PlayerList.respawn: into the level in place (the respawn level).
         g.dimension = self.config.dimension.clone();
         // restartClientLoadTimerAfterRespawn: the client loads a whole new level before it
@@ -4391,6 +4433,10 @@ impl Hub {
         let info = self.spawn_info(i, portal_cooldown);
         self.close_container_for(i);
         let g = &mut self.guests[i];
+        #[cfg(feature = "mods")]
+        if let Some(events) = &mut self.chunk_watches {
+            events.record(g, g.sent_chunks.iter().copied(), false);
+        }
         g.dimension = self.config.dimension.clone();
         // The load timer is not restarted: vanilla resets the client's loaded state on death and
         // respawn only, and covers a level change with its separate `isChangingDimension` term.
@@ -4628,6 +4674,24 @@ mod tests {
     mod sound_tests;
     use super::*;
     use crate::fast_hash::FxHashSet;
+
+    #[cfg(feature = "mods")]
+    #[test]
+    fn leaving_view_reports_only_forgotten_chunks() {
+        let (mut hub, _rx) = hub_with_a_guest();
+        let guest = &mut hub.guests[0];
+        let center = guest.chunk();
+        let id = guest.entity_id;
+        guest.sent_chunks.extend([center, (10000, -10000)]);
+        guest.center = None;
+        hub.chunk_watches = Some(ChunkWatches::default());
+        hub.update_view(0);
+        let events = hub.chunk_watches.unwrap().0;
+        assert!(
+            matches!(&events[..], [(_, horizon_mods::MiscEvent::ChunkUnwatch((player, 10000, -10000)))] if *player == id)
+        );
+        assert!(hub.guests[0].sent_chunks.contains(&center));
+    }
 
     /// A hub with one placed guest, the speed effect registered, and what the
     /// guest is sent.

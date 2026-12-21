@@ -362,6 +362,9 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             && self.feature_exists(mega)
             && let Some((dx, dz, around)) = self.two_by_two(state, pos)
         {
+            if !self.level.allow_grow_feature(pos.offset(dx, 0, dz), mega) {
+                return false;
+            }
             for &(_, p) in &around {
                 self.remove_sapling(p);
             }
@@ -382,7 +385,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         let Some(feature) = weighted(list, self.random()) else {
             return false;
         };
-        if !self.feature_exists(feature) {
+        if !self.feature_exists(feature) || !self.level.allow_grow_feature(pos, feature) {
             return false;
         }
         self.remove_sapling(pos);
@@ -449,7 +452,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         let Some(feature) = self.b.data(state).feature.clone() else {
             return false;
         };
-        if !self.feature_exists(&feature) {
+        if !self.feature_exists(&feature) || !self.level.allow_grow_feature(pos, &feature) {
             return false;
         }
         self.remove_block(pos, false);

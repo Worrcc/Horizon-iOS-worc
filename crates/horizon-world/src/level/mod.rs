@@ -365,6 +365,15 @@ pub trait LevelAccess {
     fn allow_block_form(&self, _pos: BlockPos, _from: BlockStateId, _to: BlockStateId) -> bool {
         true
     }
+    fn allow_fluid_source(&mut self, _pos: BlockPos, _fluid: &str) -> bool {
+        true
+    }
+    fn allow_grow_feature(&mut self, _pos: BlockPos, _feature: &str) -> bool {
+        true
+    }
+    fn allow_alter_ground(&mut self, _pos: BlockPos, _state: BlockStateId) -> bool {
+        true
+    }
     /// Before the piston base or its head changes, including empty retractions.
     fn allow_piston_event(&mut self, _pos: BlockPos, _extending: bool) -> bool {
         true

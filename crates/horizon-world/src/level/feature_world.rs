@@ -48,6 +48,9 @@ impl<L: LevelAccess + ?Sized> LevelFeatureWorld<'_, '_, L> {
 
 impl<L: LevelAccess + ?Sized> FeatureWorld for LevelFeatureWorld<'_, '_, L> {
     type Error = PlacementQueryError;
+    fn allow_alter_ground(&mut self, position: [i32; 3], state: BlockStateId) -> bool {
+        self.sim.level.allow_alter_ground(pos(position), state)
+    }
     fn block(&mut self, position: [i32; 3]) -> Result<BlockStateId, Self::Error> {
         Ok(self.sim.state(pos(position)))
     }

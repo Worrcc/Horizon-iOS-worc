@@ -7002,6 +7002,7 @@ impl Game<'_> {
             entity,
             knockback_velocity,
         );
+        self.wasm_explosion_knockback(entity, center, knockback_velocity);
     }
     /// A player fills (`stack` an empty bucket) or empties a bucket at `pos`:
     /// `BucketItem.use`, where it asks `Level.mayInteract`. Set `canceled`

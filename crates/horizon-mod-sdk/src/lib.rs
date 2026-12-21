@@ -360,6 +360,17 @@ mod wearables_world_metadata {
     });
 }
 
+/// API 96. Use `export_server_mod!(MyMod, world_misc)` and subscribe in init.
+pub mod server_world_misc {
+    wit_bindgen::generate!({
+        path: "wit", world: "server-world-misc-host", pub_export_macro: true,
+        export_macro_name: "__export_world_misc",
+        default_bindings_module: "horizon_mod_sdk::server_world_misc",
+    });
+    pub use exports::horizon::mods::server_world_misc_hooks::{Decision, Guest, MiscEvent};
+    pub use horizon::mods::server_world_misc::subscribe;
+}
+
 /// API 89 server world events. Call `subscribe(true)` in server init.
 pub mod server_world_events {
     wit_bindgen::generate!({
@@ -1503,6 +1514,15 @@ pub mod server {
     /// The server's calls into a mod. Only the hooks [`Registration`] asks
     /// for are called; the others may stay as their defaults.
     pub trait ServerMod: Sized + 'static {
+        /// API 96. Requires server-world-misc and a subscription.
+        fn world_misc(
+            &mut self,
+            _dimension: &str,
+            _event: crate::server_world_misc::MiscEvent,
+        ) -> crate::server_world_misc::Decision {
+            crate::server_world_misc::Decision::Allow
+        }
+
         /// API 89. Requires the experimental server-world-events capability and subscription.
         fn world_event(
             &mut self,
@@ -2841,11 +2861,15 @@ macro_rules! __impl_server_mod_guest {
 /// `server-events` interface, as [`export_mod!`] does for a client mod.
 #[macro_export]
 macro_rules! export_server_mod {
+    (@events world_misc, $export:ident) => {
+        #[cfg(target_arch = "wasm32")]
+        $crate::server_world_misc::__export_world_misc!($export);
+    };
     (@events world_events, $export:ident) => {
         #[cfg(target_arch = "wasm32")]
         $crate::server_world_events::__export_world_events!($export);
     };
-    ($t:ty $(, $events:ident)?) => {
+    ($t:ty $(, $events:ident)*) => {
         const _: () = {
             use ::std::cell::RefCell;
             use $crate::server::{Args, ArgumentValue, BlockPos, Player, Registration, ServerMod};
@@ -2897,7 +2921,17 @@ macro_rules! export_server_mod {
                     result
                 }
             }
-            $($crate::export_server_mod!(@events $events, Export);)?
+            impl $crate::server_world_misc::Guest for Export {
+                fn on_event(
+                    dimension: String,
+                    event: $crate::server_world_misc::MiscEvent,
+                ) -> $crate::server_world_misc::Decision {
+                    let mut result = $crate::server_world_misc::Decision::Allow;
+                    with(|m| result = m.world_misc(&dimension, event));
+                    result
+                }
+            }
+            $($crate::export_server_mod!(@events $events, Export);)*
             #[cfg(target_arch = "wasm32")]
             $crate::server::__export_horizon_server_mod!(Export);
             #[cfg(target_arch = "wasm32")]

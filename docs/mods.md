@@ -2499,6 +2499,33 @@ The mixer is cleared when its mod stops or reloads. Both APIs keep older
 components instantiating: components built before API 84 simply import fewer
 functions, and mods without `client-fx` are refused if they import it.
 
+## API level 96 server world misc
+
+Declare `server-world-misc` in both `capabilities` and `experimental` on a server mod.
+Use `export_server_mod!(MyMod, world_misc)`, call `server_world_misc::subscribe(true)` in
+`init`, and implement `ServerMod::world_misc` as in the [fixture](../fixtures/ports/server-world-misc/src/lib.rs).
+Use `subscribe(false)` to stop delivery. The [callback](api/mods-reference.md#server-world-misc-hooks)
+receives a dimension ID and a value copied from the server. It grants no file or network access.
+
+| Event | Timing and decision |
+|---|---|
+| `chunk-watch`, `chunk-unwatch` | Observe chunks sent to a player or forgotten on view changes, disconnect, respawn or dimension travel. |
+| `chunk-ticket-level` | Observe a loading level change. Level 33 includes chunks outside the tracked range. |
+| `vanilla-game-event` | Cancel before vibration listeners hear the event at its block position. |
+| `stat-award` | Cancel or return `ReplaceStat(n)` with a nonnegative increment before the counter and scoreboard update. |
+| `level-sound-play` | Cancel a block-position `LevelEvent::Sound` before playback. |
+| `explosion-knockback` | Cancel the target's impulse independently of damage. |
+| `create-fluid-source` | Cancel conversion to a water or lava source during fluid simulation. |
+| `alter-ground` | Cancel an individual ground replacement by a live tree decorator. Terrain generation workers do not call mods. |
+| `block-grow-feature` | Cancel a selected tree, mushroom or fungus feature before growth. |
+| `loot-table-context` | Observe table ID and origin when block, entity or item-use drops are ready. Custom loot parameters and container rolls are outside this callback. |
+
+Player and target IDs are runtime entity IDs, with zero for an unspecified actor.
+The first valid change or veto in load order wins. Observations ignore decisions.
+Each mod receives up to 256 callbacks per tick across this family. Excess events pass
+through. A trap discards that call's outputs and stops the failing mod. Older server
+components need no new exports.
+
 ## API level 89 server world events
 
 List `server-world-events` in both `capabilities` and `experimental` on a server mod.

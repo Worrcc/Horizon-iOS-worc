@@ -1,6 +1,61 @@
 //! API 60: optional server events, sharing behaviour opt-ins, fuel and family budgets.
 use super::*;
 
+impl misc_bindings::horizon::mods::server_world_misc::Host for State {
+    fn subscribe(&mut self, enabled: bool) {
+        if let Some(active) = &mut self.world_misc_enabled {
+            *active = enabled;
+        }
+    }
+}
+
+impl Mods {
+    pub fn wants_world_misc(&self) -> bool {
+        self.entries
+            .iter()
+            .filter_map(|e| e.run.as_ref())
+            .any(|r| r.store.data().world_misc_enabled == Some(true))
+    }
+
+    pub fn world_misc(&mut self, tick: u64, dimension: &str, event: MiscEvent) -> MiscDecision {
+        use MiscDecision::*;
+        use MiscEvent::*;
+        for i in 0..self.entries.len() {
+            let Some(run) = self.entries[i].run.as_mut() else {
+                continue;
+            };
+            let Hooks::Server(callbacks, _) = &run.hooks else {
+                continue;
+            };
+            let Some(callback) = callbacks.world_misc else {
+                continue;
+            };
+            let state = run.store.data_mut();
+            if state.world_misc_enabled != Some(true)
+                || !channel_host::allowance(&mut state.world_misc_budget, tick, 256)
+            {
+                continue;
+            }
+            self.set_event_tick(tick);
+            let decision = self.call(i, FUEL_EVENT, |run| {
+                let (decision,) =
+                    callback.call(&mut run.store, (dimension.to_owned(), event.clone()))?;
+                Ok(decision)
+            });
+            match (&event, decision) {
+                (
+                    ChunkWatch(_) | ChunkUnwatch(_) | ChunkTicketLevel(_) | LootTableContext(_),
+                    _,
+                ) => {}
+                (_, Some(Cancel)) => return Cancel,
+                (StatAward(_), Some(ReplaceStat(n @ 0..))) => return ReplaceStat(n),
+                _ => {}
+            }
+        }
+        Allow
+    }
+}
+
 #[allow(clippy::derivable_impls)]
 impl server_world_bindings::horizon::mods::server_world_events::Host for State {
     fn subscribe(&mut self, enabled: bool) {

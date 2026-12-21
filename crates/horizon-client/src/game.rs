@@ -1371,6 +1371,35 @@ impl LevelAccess for GameLevel<'_> {
         !cancel
     }
     #[cfg(feature = "mods")]
+    fn allow_fluid_source(&mut self, pos: BlockPos, fluid: &str) -> bool {
+        !self.behaviour_mods.wants_world_misc()
+            || self.misc_allowed(horizon_mods::MiscEvent::CreateFluidSource((
+                (pos.x, pos.y, pos.z),
+                fluid.into(),
+            )))
+    }
+    #[cfg(feature = "mods")]
+    fn allow_grow_feature(&mut self, pos: BlockPos, feature: &str) -> bool {
+        !self.behaviour_mods.wants_world_misc()
+            || self.misc_allowed(horizon_mods::MiscEvent::BlockGrowFeature((
+                (pos.x, pos.y, pos.z),
+                feature.into(),
+            )))
+    }
+    #[cfg(feature = "mods")]
+    fn allow_alter_ground(&mut self, pos: BlockPos, state: BlockStateId) -> bool {
+        if !self.behaviour_mods.wants_world_misc() {
+            return true;
+        }
+        let Some(block) = self.registry.state(state) else {
+            return true;
+        };
+        self.misc_allowed(horizon_mods::MiscEvent::AlterGround((
+            (pos.x, pos.y, pos.z),
+            block.name.clone(),
+        )))
+    }
+    #[cfg(feature = "mods")]
     fn allow_piston_event(&mut self, pos: BlockPos, extending: bool) -> bool {
         use horizon_mods::WorldEvent::{PistonExtend, PistonRetract};
         let at = (pos.x, pos.y, pos.z);
@@ -5183,7 +5212,24 @@ impl Game<'_> {
                 simulation_distance: self.settings.simulation_distance.max(2),
             }
         });
+        #[cfg(feature = "mods")]
+        let before =
+            (self.mods.server && self.remote.is_none() && self.mods.mods.wants_world_misc())
+                .then(|| self.tickets.levels());
         self.tickets.update(sources);
+        #[cfg(feature = "mods")]
+        if let Some(before) = before {
+            self.tickets
+                .levels()
+                .loading_changes(&before, |x, z, old, new| {
+                    self.wasm_world_misc(horizon_mods::MiscEvent::ChunkTicketLevel((
+                        x,
+                        z,
+                        old.into(),
+                        new.into(),
+                    )));
+                });
+        }
     }
     /// `ServerLevel.startTickingChunk`: a loaded chunk's saved ticks are
     /// scheduled from the game time at which it becomes a ticking chunk
@@ -5846,6 +5892,20 @@ impl Game<'_> {
                     } else {
                         format!("minecraft:{sound}")
                     };
+                    #[cfg(feature = "mods")]
+                    if self.mods.mods.wants_world_misc()
+                        && matches!(
+                            self.wasm_world_misc(horizon_mods::MiscEvent::LevelSoundPlay((
+                                (pos.x, pos.y, pos.z),
+                                name.clone(),
+                                volume,
+                                pitch,
+                            ))),
+                            horizon_mods::MiscDecision::Cancel
+                        )
+                    {
+                        continue;
+                    }
                     self.audio.play(&name, Some(c), volume, pitch);
                 }
                 // Handled as the behaviour emits it (GameLevel::emit).

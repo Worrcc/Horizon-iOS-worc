@@ -3050,6 +3050,35 @@ interface server-state {
     subscribe: func(advancements: bool, changes: bool, score-values: bool);
 }
 
+/// API 96. Server only, initially disabled.
+interface server-world-misc {
+    /// Replace this mod's subscription.
+    subscribe: func(enabled: bool);
+}
+
+/// Coordinates are xyz or chunk xz. Watches carry player id, tickets old/new level.
+/// Stat payloads carry player id, type, key and increment. Sounds include volume and pitch.
+/// Knockback carries target id, blast centre and impulse. Block events carry the proposed
+/// fluid, ground block or configured feature. Loot carries table id and origin.
+interface server-world-misc-hooks {
+    variant misc-event {
+        chunk-watch(tuple<s32, s32, s32>),
+        chunk-unwatch(tuple<s32, s32, s32>),
+        chunk-ticket-level(tuple<s32, s32, s32, s32>),
+        vanilla-game-event(tuple<tuple<s32, s32, s32>, string>),
+        stat-award(tuple<s32, string, string, s32>),
+        level-sound-play(tuple<tuple<s32, s32, s32>, string, f32, f32>),
+        explosion-knockback(tuple<s32, tuple<f64, f64, f64>, tuple<f64, f64, f64>>),
+        create-fluid-source(tuple<tuple<s32, s32, s32>, string>),
+        alter-ground(tuple<tuple<s32, s32, s32>, string>),
+        block-grow-feature(tuple<tuple<s32, s32, s32>, string>),
+        loot-table-context(tuple<string, tuple<f64, f64, f64>>),
+    }
+    variant decision { allow, cancel, replace-stat(s32) }
+    /// Chunk transitions and loot are observations. First valid decision wins.
+    on-event: func(dimension: string, event: misc-event) -> decision;
+}
+
 /// API 89 server world events. Disabled until the mod subscribes.
 interface server-world-events {
     /// Enable or disable delivery for this mod.
@@ -4207,6 +4236,11 @@ world server-state-host {
     export server-state-events;
 }
 
+world server-world-misc-host {
+    import server-world-misc;
+    export server-world-misc-hooks;
+}
+
 world server-world-events-host {
     import server-world-events;
     export server-world-hooks;
@@ -4742,6 +4776,12 @@ world server-state-mod {
     include horizon-server-mod;
     import server-state;
     export server-state-events;
+}
+
+world server-world-misc-mod {
+    include horizon-server-mod;
+    import server-world-misc;
+    export server-world-misc-hooks;
 }
 
 world server-world-events-mod {

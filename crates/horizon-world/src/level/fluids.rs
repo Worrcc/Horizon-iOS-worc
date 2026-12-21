@@ -528,6 +528,18 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             .count() as i32
     }
     /// `FlowingFluid.spreadTo` (with LavaFluid's water-to-stone override).
+    fn source_allowed(&mut self, pos: BlockPos, target: FluidState) -> bool {
+        !target.is_source()
+            || self.level.allow_fluid_source(
+                pos,
+                if is_water(target.kind()) {
+                    "minecraft:water"
+                } else {
+                    "minecraft:lava"
+                },
+            )
+    }
+
     fn spread_to(
         &mut self,
         kind: FluidKind,
@@ -540,6 +552,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         if !self
             .level
             .allow_spread(Spread::Fluid, rel(pos, direction.opposite()), pos)
+            || !self.source_allowed(pos, target)
         {
             return;
         }
@@ -620,6 +633,9 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         }
         if !fluid.is_source() {
             let new_fluid = self.new_liquid(kind, pos, state);
+            if !self.source_allowed(pos, new_fluid) {
+                return;
+            }
             let delay = self.spread_delay(kind, pos, fluid, new_fluid);
             if new_fluid != fluid {
                 let name = match kind {

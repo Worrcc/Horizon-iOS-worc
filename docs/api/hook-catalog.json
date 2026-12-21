@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 91,
+ "reviewed_api_level": 96,
  "rows": [
   {
    "id": "server-player-items",
@@ -1862,6 +1862,50 @@
      "crates/horizon-mods/tests/fixture_client.rs::client_fx_requires_the_capability_in_the_manifest",
      "crates/horizon-mods/tests/fixture_client.rs::client_fx_trap_discards_queued_work_and_stops_only_its_mod",
      "crates/horizon-mods/tests/fixture_client.rs::an_old_client_mod_still_instantiates_without_client_fx"
+    ]
+   }
+  },
+  {
+   "id": "server-world-misc",
+   "group": "server",
+   "family": "Chunk watching and tickets, game events, statistics, level sounds, explosion knockback, fluid sources, ground alteration, feature growth and loot context",
+   "java": [
+    "NeoForge ChunkWatchEvent.Watch, ChunkWatchEvent.UnWatch, ChunkTicketLevelUpdatedEvent",
+    "NeoForge VanillaGameEvent, StatAwardEvent, PlayLevelSoundEvent, ExplosionKnockbackEvent",
+    "NeoForge CreateFluidSourceEvent, AlterGroundEvent, BlockGrowFeatureEvent",
+    "NeoForge loot table context, Fabric LootTableEvents"
+   ],
+   "symbols": [
+    "server-world-misc.subscribe",
+    "server-world-misc-hooks.on-event"
+   ],
+   "side": "server",
+   "phase": "before actions, after chunk transitions and loot rolls",
+   "powers": [
+    "observe",
+    "cancel",
+    "modify"
+   ],
+   "gates": [
+    "server-world-misc"
+   ],
+   "api_floor": 96,
+   "status": "supported",
+   "limitations": "Experimental, 256 callbacks per mod per tick. Chunk watches, loading ticket changes and loot drop contexts are observations. Only stat increments accept replacements. Sound covers LevelEvent::Sound. Ground alteration covers live trees. Loot reports table and origin for block, entity and use drops.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-96-server-world-misc",
+   "fixture": "fixtures/ports/server-world-misc",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_world_misc.rs::misc_events_deliver_context_and_validate_decisions",
+     "crates/horizon-mods/tests/server_world_misc.rs::world_misc_budget_recovers_next_tick",
+     "crates/horizon-mods/tests/server_world_misc.rs::world_misc_trap_discards_broadcast_and_stops_guest",
+     "crates/horizon-mods/tests/server_world_misc.rs::world_misc_import_requires_capability",
+     "crates/horizon-mods/tests/server_world_misc.rs::old_server_without_world_misc_still_runs",
+     "crates/horizon-world/src/level/tests.rs::fluid_source_veto_preserves_neighbouring_sources",
+     "crates/horizon-client/src/ticket_levels.rs::loading_changes_include_moves_and_removals_across_tiles",
+     "crates/horizon-client/src/lan/hub.rs::leaving_view_reports_only_forgotten_chunks"
     ]
    }
   },

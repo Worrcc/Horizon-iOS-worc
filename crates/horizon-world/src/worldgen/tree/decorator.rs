@@ -521,7 +521,9 @@ impl<W: FeatureWorld + PlacementContext, R: RandomSource> Decorate<'_, '_, '_, W
                         if let Some(state) =
                             sample_optional(provider, self.run.world, self.run.random, cursor)?
                         {
-                            self.set(cursor, state)?;
+                            if self.run.world.allow_alter_ground(cursor, state) {
+                                self.set(cursor, state)?;
+                            }
                             break;
                         }
                         if !self.is_air(cursor)? && dy < 0 {

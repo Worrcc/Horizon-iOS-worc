@@ -2738,12 +2738,24 @@ impl Game<'_> {
                 if !pass.packets_drained {
                     events.extend(host.hub.drain_packets(&mut ctx));
                 }
+                #[cfg(feature = "mods")]
+                if self.mods.server && self.mods.mods.wants_world_misc() {
+                    host.hub.chunk_watches.get_or_insert_default();
+                } else {
+                    host.hub.chunk_watches = None;
+                }
                 events.extend(host.hub.tick_level(&mut ctx));
                 if pass.last {
                     host.hub.end_tick();
                 }
                 events
             };
+            #[cfg(feature = "mods")]
+            if let Some(watches) = &mut host.hub.chunk_watches {
+                for (dimension, event) in watches.0.drain(..) {
+                    self.mods.mods.world_misc(self.ticks, &dimension, event);
+                }
+            }
             self.wake_woken_guests(&mut host);
             let Some(back) = self.lan_process_events(host, events, entities, spawn) else {
                 return;

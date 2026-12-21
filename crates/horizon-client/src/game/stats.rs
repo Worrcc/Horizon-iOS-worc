@@ -207,6 +207,22 @@ impl Game<'_> {
     /// `ServerPlayer.awardStat`: `n` more of the statistic `ty` (a bare type
     /// such as `used`) and `key`, unless a native mod cancels the award.
     pub(super) fn award_stat(&mut self, ty: &str, key: &str, n: i32) {
+        #[cfg(feature = "mods")]
+        let n = if self.mods.mods.wants_world_misc() {
+            let player = self.lan_acting_entity.unwrap_or_default() as i32;
+            match self.wasm_world_misc(horizon_mods::MiscEvent::StatAward((
+                player,
+                format!("minecraft:{ty}"),
+                key.into(),
+                n,
+            ))) {
+                horizon_mods::MiscDecision::Cancel => return,
+                horizon_mods::MiscDecision::ReplaceStat(amount) => amount,
+                horizon_mods::MiscDecision::Allow => n,
+            }
+        } else {
+            n
+        };
         // No mod, no name copied: the per-tick counters come through here.
         let acting = if horizon_client::mod_api::mods().is_empty() {
             None
