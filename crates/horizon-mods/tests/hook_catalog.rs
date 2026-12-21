@@ -511,7 +511,8 @@ fn server_registration_events_is_partial_with_host_registry_tests_and_engine_res
     for reference in &row.test.refs {
         assert!(
             reference.contains("server_registration_events.rs::")
-                || reference.contains("manifest.rs::registration_events_"),
+                || reference.contains("manifest.rs::registration_events_")
+                || reference.contains("creative.rs::server_creative_tab_contents_"),
             "{reference}"
         );
     }
