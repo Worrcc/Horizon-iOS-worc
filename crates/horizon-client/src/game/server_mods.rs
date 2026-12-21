@@ -3848,6 +3848,7 @@ impl Game<'_> {
         self.mods.mods.clear_living();
         self.mods.mods.clear_server_block_ticks();
         self.mods.mods.clear_server_use();
+        self.mods.mods.clear_entity_travel_attack();
     }
     /// API 68: apply validated shortening requests from successful mod calls
     /// to the real vanilla scheduler. Requests for another dimension are

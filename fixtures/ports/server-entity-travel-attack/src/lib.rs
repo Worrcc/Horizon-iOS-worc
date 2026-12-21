@@ -1,15 +1,31 @@
+use horizon_mod_sdk::server_entity_travel_attack::Guest;
 use horizon_mod_sdk::{
     server::{Args, Player, Registration, ServerMod, players},
     server_entity_travel_attack::{
         self, Decision, EntityConfig, ItemPrototype, TravelDecision, VillagerRole,
     },
 };
-use horizon_mod_sdk::server_entity_travel_attack::Guest;
 
 struct Fixture;
 
-fn config(attack: bool, travel: bool, tick_pre: bool, tick_post: bool, finalize_spawn: bool, mob_spawn: bool, block_entity_tick: bool) -> EntityConfig {
-    EntityConfig { attack, travel, tick_pre, tick_post, finalize_spawn, mob_spawn, block_entity_tick }
+fn config(
+    attack: bool,
+    travel: bool,
+    tick_pre: bool,
+    tick_post: bool,
+    finalize_spawn: bool,
+    mob_spawn: bool,
+    block_entity_tick: bool,
+) -> EntityConfig {
+    EntityConfig {
+        attack,
+        travel,
+        tick_pre,
+        tick_post,
+        finalize_spawn,
+        mob_spawn,
+        block_entity_tick,
+    }
 }
 
 fn set_subscriptions(config: EntityConfig) {
@@ -175,15 +191,11 @@ impl Guest for Fixture {
         }
     }
 
-    fn block_entity_tick(
-        dimension: String,
-        x: i32,
-        y: i32,
-        z: i32,
-        block: String,
-    ) -> Decision {
+    fn block_entity_tick(dimension: String, x: i32, y: i32, z: i32, block: String) -> Decision {
         trap();
-        players::broadcast(&format!("eta block-entity-tick {dimension} {x} {y} {z} {block}"));
+        players::broadcast(&format!(
+            "eta block-entity-tick {dimension} {x} {y} {z} {block}"
+        ));
         if block == "minecraft:trap" {
             core::arch::wasm32::unreachable();
         }
