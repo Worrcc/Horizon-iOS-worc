@@ -143,6 +143,20 @@ pub enum PipelineProgram {
     Sky,
 }
 
+impl PipelineProgram {
+    /// Shared draws use the last matching owner in load order, then its highest
+    /// stable id. GUI draws always resolve by owner and decoration name instead.
+    pub fn selected(self, registrations: &[Registered<RenderPipeline>]) -> Option<RenderPipeline> {
+        if self == Self::Gui {
+            return None;
+        }
+        registrations
+            .iter()
+            .rfind(|entry| entry.value.program == self)
+            .map(|entry| entry.value)
+    }
+}
+
 /// Blend modes a pipeline description may use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PipelineBlend {
@@ -1046,6 +1060,64 @@ mod tests {
         assert!(!allowed_resource("other:block/glow", &ns()));
         assert!(owned_resource("mymod:block/glow", &ns()));
         assert!(!owned_resource("minecraft:block/stone", &ns()));
+    }
+
+    #[test]
+    fn shared_pipeline_selection_follows_owner_order_and_stable_ids() {
+        use PipelineProgram::*;
+        let mut first = ModRenderRegistry::new(ns());
+        let mut last = ModRenderRegistry::new(ns());
+        let base = RenderPipeline {
+            program: Solid,
+            blend: PipelineBlend::Opaque,
+            depth_test: true,
+            depth_write: true,
+            cull: true,
+        };
+        let programs = [Solid, Cutout, Translucent, Entity, Item, Lines, Sky, Text];
+        for (i, program) in programs.into_iter().enumerate() {
+            first
+                .register_render_pipeline(format!("pass{i}"), RenderPipeline { program, ..base })
+                .unwrap();
+        }
+        first
+            .register_render_pipeline(
+                "gui".into(),
+                RenderPipeline {
+                    program: Gui,
+                    ..base
+                },
+            )
+            .unwrap();
+        let older = RenderPipeline {
+            blend: PipelineBlend::Invert,
+            ..base
+        };
+        let newer = RenderPipeline {
+            blend: PipelineBlend::Additive,
+            ..base
+        };
+        last.register_render_pipeline("z".into(), base).unwrap();
+        last.register_render_pipeline("a".into(), newer).unwrap();
+        assert_eq!(last.register_render_pipeline("z".into(), older), Ok(1));
+        let mut snapshot = ClientRenderRegistrySnapshot::default();
+        first.snapshot_into("first", &mut snapshot);
+        last.snapshot_into("last", &mut snapshot);
+        assert_eq!(Gui.selected(&snapshot.render_pipelines), None);
+        for program in programs {
+            let expected = if program == Solid {
+                newer
+            } else {
+                RenderPipeline { program, ..base }
+            };
+            assert_eq!(program.selected(&snapshot.render_pipelines), Some(expected));
+        }
+        last.clear();
+        let mut snapshot = ClientRenderRegistrySnapshot::default();
+        first.snapshot_into("first", &mut snapshot);
+        last.snapshot_into("last", &mut snapshot);
+        assert_eq!(Solid.selected(&snapshot.render_pipelines), Some(base));
+        assert_eq!(Solid.selected(&[]), None);
     }
 
     #[test]

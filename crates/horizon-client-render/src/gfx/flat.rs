@@ -355,7 +355,7 @@ fn plan(
 }
 
 impl Flat {
-    /// `pipeline(layout, label, vertex entry, fragment entry, blend, cull, pulled)` builds a
+    /// `pipeline(layout, program, label, vertex entry, fragment entry, blend, cull, pulled)` builds a
     /// terrain pipeline as the per-section ones, without the origin buffer, and without
     /// vertex buffers when `pulled` (its vertex shader reads the page, `ARENA_BINDING`).
     pub fn new(
@@ -365,6 +365,7 @@ impl Flat {
         min_sections: usize,
         pipeline: impl Fn(
             &wgpu::PipelineLayout,
+            Option<horizon_mods::PipelineProgram>,
             &str,
             &str,
             &str,
@@ -434,6 +435,7 @@ impl Flat {
             // the page; translucent ones keep their vertex buffer.
             solid: pipeline(
                 &layout,
+                None,
                 "Terrain solid (flat)",
                 "vs_section_flat",
                 "fs_solid",
@@ -443,6 +445,7 @@ impl Flat {
             ),
             solid_opaque: pipeline(
                 &layout,
+                Some(horizon_mods::PipelineProgram::Solid),
                 "Terrain solid opaque (flat)",
                 "vs_section_flat_opaque",
                 "fs_opaque",
@@ -452,6 +455,7 @@ impl Flat {
             ),
             solid_cutout: pipeline(
                 &layout,
+                Some(horizon_mods::PipelineProgram::Cutout),
                 "Terrain solid cutout (flat)",
                 "vs_section_flat_cutout",
                 "fs_solid",
@@ -462,6 +466,7 @@ impl Flat {
             // The mirror flips the winding: its solid terrain culls the front.
             solid_mirror: pipeline(
                 &layout,
+                None,
                 "Terrain solid mirrored (flat)",
                 "vs_section_flat",
                 "fs_solid_mirror",
@@ -471,6 +476,7 @@ impl Flat {
             ),
             translucent: pipeline(
                 &layout,
+                Some(horizon_mods::PipelineProgram::Translucent),
                 "Terrain translucent (flat)",
                 "vs_terrain_flat",
                 "fs_translucent",
@@ -480,6 +486,7 @@ impl Flat {
             ),
             translucent_mark: pipeline(
                 &layout,
+                None,
                 "Terrain translucent HDR mark (flat)",
                 "vs_terrain_flat",
                 "fs_translucent_mark",

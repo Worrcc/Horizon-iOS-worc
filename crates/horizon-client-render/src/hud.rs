@@ -1716,13 +1716,38 @@ impl HudBatch {
         }
         out
     }
-    fn runs_in(&self, vertices: std::ops::Range<u32>) -> Vec<(std::ops::Range<u32>, Blend)> {
+    fn runs_in(
+        &self,
+        vertices: std::ops::Range<u32>,
+        text: Option<horizon_mods::RenderPipeline>,
+    ) -> Vec<(std::ops::Range<u32>, Blend)> {
         let mut runs = self.runs();
         for (range, _) in &mut runs {
             *range = range.start.max(vertices.start)..range.end.min(vertices.end);
         }
         runs.retain(|(range, _)| !range.is_empty());
-        runs
+        let Some(text) = text else {
+            return runs;
+        };
+        // Split before pass creation so a text registration can request depth.
+        let mut out = Vec::new();
+        for (range, blend) in runs {
+            if blend == Blend::Alpha {
+                for (part, glyph) in pack_text::text_runs(&self.vertices, range) {
+                    out.push((
+                        part,
+                        if glyph {
+                            Blend::Registered(text)
+                        } else {
+                            blend
+                        },
+                    ));
+                }
+            } else {
+                out.push((range, blend));
+            }
+        }
+        out
     }
     /// `AbstractContainerScreen.init`: center in integer GUI coordinates.
     pub fn centered_origin(&self, width: f32, height: f32) -> (f32, f32) {
@@ -2402,6 +2427,7 @@ impl HudUniform {
 }
 pub struct HudRenderer {
     registered: HashMap<horizon_mods::RenderPipeline, wgpu::RenderPipeline>,
+    registered_text: Option<horizon_mods::RenderPipeline>,
     pub sprite_animations: Vec<(Rect, crate::sprites::SpriteAnimation, (usize, usize, u32))>,
     /// The shared atlas texture, for run-time glyph uploads.
     pub atlas_texture: Option<wgpu::Texture>,
@@ -2602,10 +2628,10 @@ impl HudRenderer {
                 })
             };
         let mut registered = HashMap::new();
+        let registered_text = horizon_mods::PipelineProgram::Text.selected(registrations);
         for entry in registrations {
-            use horizon_mods::PipelineProgram::{Gui, Text};
             let p = &entry.value;
-            if matches!(p.program, Gui | Text) {
+            if p.program == horizon_mods::PipelineProgram::Gui || Some(*p) == registered_text {
                 let compiled = build(
                     "Registered HUD",
                     crate::gfx::registered_blend(p.blend),
@@ -2700,6 +2726,7 @@ impl HudRenderer {
             additive_pipeline,
             depth_pipeline,
             registered,
+            registered_text,
             vignette_pipeline,
             end_portal_pipeline,
             layout,
@@ -2913,7 +2940,10 @@ impl HudRenderer {
                 store: wgpu::StoreOp::Store,
             },
         })];
-        let runs = batch.runs_in(vertices);
+        let runs = batch.runs_in(
+            vertices,
+            self.registered_text.filter(|_| self.pack_text.is_none()),
+        );
         let mut at = 0;
         while at < runs.len() {
             let clip = match runs[at].1 {
@@ -4426,6 +4456,37 @@ texture=wide",
     }
 
     #[test]
+    fn registered_text_only_changes_glyph_runs_within_the_draw_range() {
+        let root = two_glyph_font("registered");
+        let atlas = HudAtlas::build(&root).unwrap();
+        let _ = fs::remove_dir_all(root);
+        let mut batch = HudBatch::new([854, 480]);
+        batch.quad([[0.0; 2]; 4], [[0.0; 2]; 4], 0);
+        batch.text(&atlas, "ab", 0.0, 0.0, 0xffffffff, false);
+        batch.quad([[0.0; 2]; 4], [[0.0; 2]; 4], 0);
+        let text = horizon_mods::RenderPipeline {
+            program: horizon_mods::PipelineProgram::Text,
+            blend: horizon_mods::PipelineBlend::Additive,
+            depth_test: true,
+            depth_write: false,
+            cull: false,
+        };
+        assert_eq!(
+            batch.runs_in(0..24, Some(text)),
+            [
+                (0..6, Blend::Alpha),
+                (6..18, Blend::Registered(text)),
+                (18..24, Blend::Alpha)
+            ]
+        );
+        assert_eq!(
+            batch.runs_in(12..18, Some(text)),
+            [(12..18, Blend::Registered(text))]
+        );
+        assert_eq!(batch.runs_in(0..24, None), [(0..24, Blend::Alpha)]);
+    }
+
+    #[test]
     fn inverted_ranges_split_the_draws_in_order() {
         let mut batch = HudBatch::new([854, 480]);
         let quad = |b: &mut HudBatch| b.quad([[0.0; 2]; 4], [[0.0; 2]; 4], 0);
@@ -4467,8 +4528,8 @@ texture=wide",
             (18..24, Blend::Depth([0, 0, 10, 10])),
         ];
         for split in [0, 6, 12, 18, 24, 30] {
-            let before = batch.runs_in(0..split);
-            let after = batch.runs_in(split..30);
+            let before = batch.runs_in(0..split, None);
+            let after = batch.runs_in(split..30, None);
             let actual: Vec<_> = before
                 .into_iter()
                 .chain(after)

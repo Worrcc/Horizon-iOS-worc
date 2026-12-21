@@ -912,7 +912,7 @@ interface client-render-registry {
     register-sprite-source: func(name: string, source: sprite-source) -> result<u32, string>;
     /// Register a bounded render-pipeline description. Returns its id, 1 and up.
     /// A GUI pipeline draws this mod's item decoration of the same local name.
-    /// Other program families currently compile without a draw binding.
+    /// Other families apply to shared built-in passes. The last matching mod in load order wins, then its highest id.
     register-render-pipeline: func(name: string, pipeline: render-pipeline) -> result<u32, string>;
     /// Register a particle group. Returns its id, 1 and up.
     register-particle-group: func(name: string, group: particle-group) -> result<u32, string>;

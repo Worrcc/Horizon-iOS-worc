@@ -316,7 +316,7 @@ impl Mods {
     }
 
     /// Every running client mod's validated render registrations, in manifest
-    /// load order. Empty when no mod uses the capability.
+    /// load order, then stable id order for shared pipeline selection.
     pub fn client_render_registry_snapshot(&self) -> ClientRenderRegistrySnapshot {
         let mut out = ClientRenderRegistrySnapshot::default();
         for entry in &self.entries {

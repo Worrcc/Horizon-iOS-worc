@@ -2640,8 +2640,24 @@ can use a name such as `demo:entity/sign`.
 
 Give a GUI pipeline and an item decoration the same local registration
 name to draw that decoration with the pipeline. Each mod's names are private
-to that mod. The catalog remains `partial` because the terrain, entity, item,
-line, sky and text programs compile without a draw binding.
+to that mod.
+
+Other programs affect shared client draws. For each program the last mod in
+load order with a matching registration wins. Within that mod the highest id
+wins. Replacing an entry preserves its id. Clearing or losing an owner restores
+the previous selection or the built-in state on resource reload.
+
+- `solid` and `cutout` select separate terrain passes. Either registration
+  switches off combined GPU culling and visibility-buffer rendering.
+  `translucent` selects the classic blended terrain pass.
+- `entity` selects dynamic entity batches and classic translucent particles.
+  `item` selects first-person hands and separate translucent items. Opaque
+  items in the entity batch share its state.
+- `sky` selects the sky base and reflected sky. `lines` selects the primary
+  block outline. `text` selects alpha-blended HUD glyphs.
+
+Order-independent transparency and replacement shader passes retain their own
+pipelines. These exceptions and batched opaque items keep the row `partial`.
 
 `fixtures/ports/client-render-registry`,
 `fixtures/ports/client-render-registry-legacy` and
