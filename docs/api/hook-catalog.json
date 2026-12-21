@@ -453,9 +453,9 @@
     "client-render-registry"
    ],
    "api_floor": 93,
-   "status": "partial",
-   "limitations": "Experimental client capability. The host validates bounded registrations, replaces by local name and drops entries on clear, stop, reload or trap. A changed snapshot reloads resources while preserving pack selection. Fluid models supply face sprites for matching liquid blocks and waterlogged states. Bed and sign items use single-sprite geometry. A GUI pipeline binds only to its owner's same-name item decoration. Shared built-in passes use the last matching mod in load order and its highest stable id. Item selects first-person hands and separate translucent item draws. Text selects HUD glyphs.",
-   "residual": "Missing engine call sites: crates/horizon-client-render/src/gfx.rs still draws opaque items batched with entities through Entity and does not apply registered pipelines to order-independent transparency (oit.terrain, oit.flat and oit.features use separate render targets). Shader-pack replacements for terrain, sky, outlines and the pack_text path in crates/horizon-client-render/src/hud.rs also bypass registered state.",
+   "status": "supported",
+   "limitations": "Experimental client capability. The host validates bounded registrations, replaces by local name and drops entries on clear, stop, reload or trap. Snapshot changes reload resources while preserving pack selection. Fluid models supply face sprites for matching liquid blocks and waterlogged states. Bed and sign items use single-sprite geometry. GUI pipelines bind to their owner's same-name item decorations. Shared programs use the last matching mod in load order and its highest stable id. Item selects hands and world item quads. Text selects HUD glyphs. Registered draws take precedence over conflicting pack stages, including shared terrain and model stages. Improved transparency supports culling with depth-tested translucent or overlay blending and no depth writes. Other translucent, entity or item states select ordered transparency.",
+   "residual": "",
    "contract": "docs/api/mods-reference.md#client-render-registry",
    "fixture": "fixtures/ports/client-render-registry",
    "test": {
@@ -482,6 +482,10 @@
      "crates/horizon-client-render/src/hud.rs::registered_sprite_aliases_enter_the_hud_atlas",
      "crates/horizon-client-render/src/hud.rs::registered_text_only_changes_glyph_runs_within_the_draw_range",
      "crates/horizon-client-render/src/gfx.rs::registered_pipeline_blends_map_to_the_expected_fixed_function_state",
+     "crates/horizon-client-render/src/gfx.rs::registered_blends_route_only_conflicting_programs_out_of_oit",
+     "crates/horizon-client-render/src/gfx.rs::registered_draws_take_precedence_over_pack_replacements",
+     "crates/horizon-client-render/src/gfx/entity_batch.rs::registered_item_runs_keep_pose_offsets_glint_and_translucent_tail",
+     "crates/horizon-client-render/src/gfx/entity_batch.rs::registered_oit_items_draw_separately_from_models_and_moved_eyes",
      "crates/horizon-client-render/src/particles.rs::registered_particle_group_limits_static_frames_and_selects_layer",
      "crates/horizon-client/src/item_render/registered.rs::registered_item_layers_follow_components_and_clear",
      "crates/horizon-client/src/item_render/registered.rs::registered_bed_and_sign_submit_textured_geometry_and_bounds",

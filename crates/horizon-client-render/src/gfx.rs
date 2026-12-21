@@ -18,6 +18,74 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Instant};
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
+/// A registered program owns its draw even when another renderer could replace it.
+struct RegisteredPasses {
+    solid: bool,
+    translucent: Option<horizon_mods::RenderPipeline>,
+    entity: Option<horizon_mods::RenderPipeline>,
+    item: Option<horizon_mods::RenderPipeline>,
+    sky: bool,
+    lines: bool,
+}
+
+impl RegisteredPasses {
+    fn new(pipelines: &[horizon_mods::Registered<horizon_mods::RenderPipeline>]) -> Self {
+        use PipelineProgram::*;
+        let has = |p: PipelineProgram| p.selected(pipelines).is_some();
+        Self {
+            solid: has(Solid) || has(Cutout),
+            translucent: Translucent.selected(pipelines),
+            entity: Entity.selected(pipelines),
+            item: Item.selected(pipelines),
+            sky: has(Sky),
+            lines: has(Lines),
+        }
+    }
+
+    // OIT accumulates into multiple targets with mandatory blend equations.
+    // Its stages depth-test against the opaque world without writing depth.
+    fn allows_oit(&self) -> bool {
+        use horizon_mods::PipelineBlend::{Overlay, Translucent};
+        [self.translucent, self.entity, self.item]
+            .into_iter()
+            .flatten()
+            .all(|p| matches!(p.blend, Translucent | Overlay) && p.depth_test && !p.depth_write)
+    }
+
+    fn split_models(&self) -> bool {
+        self.entity.is_some() || self.item.is_some()
+    }
+
+    fn filter_pack(&self, pack: &mut horizon_shaders::Post) {
+        // The pack draws both solid parts together and schedules water after them.
+        if self.solid {
+            pack.terrain = None;
+            pack.terrain_cutout = None;
+        }
+        if self.solid || self.translucent.is_some() {
+            pack.water = None;
+        }
+        if self.sky {
+            pack.sky = None;
+        }
+        if self.lines {
+            pack.lines = None;
+        }
+        if self.item.is_some() {
+            pack.hand = None;
+        }
+        // Pack entity spans can contain both equipment and ordinary model quads.
+        if self.split_models() {
+            pack.entities = None;
+            pack.entities_translucent = None;
+            pack.block = None;
+        }
+        if self.entity.is_some() {
+            pack.particles = None;
+        }
+    }
+}
+
 pub(crate) fn registered_blend(mode: horizon_mods::PipelineBlend) -> wgpu::BlendState {
     use horizon_mods::PipelineBlend::*;
     use wgpu::BlendFactor::{One, OneMinusDst, OneMinusSrc};
@@ -78,9 +146,9 @@ mod weather;
 mod world_text;
 use entity_batch::EntityBatch;
 pub use entity_batch::{
-    DISSOLVE_OVERLAY, DRAGON_RAYS_OVERLAY, ENERGY_SWIRL_OVERLAY, OIT_ENTITY, SHADOW_OVERLAY,
-    TEXT_POLYGON_OFFSET_OVERLAY, TRANSLUCENT_GLINT_ITEM_OVERLAY, TRANSLUCENT_ITEM_OVERLAY,
-    TRANSLUCENT_PARTICLE_OVERLAY, WATER_MASK_OVERLAY, WORLD_TEXT_OVERLAY,
+    DISSOLVE_OVERLAY, DRAGON_RAYS_OVERLAY, ENERGY_SWIRL_OVERLAY, ITEM_QUAD, OIT_ENTITY,
+    SHADOW_OVERLAY, TEXT_POLYGON_OFFSET_OVERLAY, TRANSLUCENT_GLINT_ITEM_OVERLAY,
+    TRANSLUCENT_ITEM_OVERLAY, TRANSLUCENT_PARTICLE_OVERLAY, WATER_MASK_OVERLAY, WORLD_TEXT_OVERLAY,
     WORLD_TEXT_POLYGON_OFFSET_OVERLAY, mark_oit,
 };
 pub use view::{View, ViewSet};
@@ -1136,7 +1204,7 @@ pub struct Renderer {
     /// operation fails on a lost device (no error scope sees it).
     device_lost: Arc<std::sync::atomic::AtomicBool>,
     pub config: wgpu::SurfaceConfiguration,
-    registered_solid: bool,
+    registered: RegisteredPasses,
     solid: wgpu::RenderPipeline,
     /// `solid` split in two passes for the world pass (terrain.wgsl's `opaque_quad`).
     solid_opaque: wgpu::RenderPipeline,
@@ -2811,8 +2879,7 @@ impl Renderer {
             ),
         };
         let selected = |program: PipelineProgram| program.selected(&prepared.pipelines);
-        let registered_solid = selected(PipelineProgram::Solid).is_some()
-            || selected(PipelineProgram::Cutout).is_some();
+        let registered = RegisteredPasses::new(&prepared.pipelines);
         let pipeline_in = |layout: &wgpu::PipelineLayout,
                            program: Option<PipelineProgram>,
                            label: &str,
@@ -4432,7 +4499,7 @@ impl Renderer {
         let flat_wanted = flat::wanted(&adapter, &device);
         // Independent solid and cutout state needs the same split as Metal.
         crate::mesher::group_parts(
-            registered_solid || adapter.get_info().backend == wgpu::Backend::Metal,
+            registered.solid || adapter.get_info().backend == wgpu::Backend::Metal,
         );
         // Readable as storage where flat draws run: a shader pack's terrain program reads them.
         let arena = arena::Arena::new(
@@ -4683,7 +4750,7 @@ impl Renderer {
             config,
             solid,
             solid_opaque,
-            registered_solid,
+            registered,
             solid_cutout,
             translucent,
             translucent_mark,
@@ -4969,6 +5036,7 @@ impl Renderer {
     /// The resource packs' `core/rendertype_lines` (`HudAtlas::lines_shader`) for the block
     /// outline, or the built-in one.
     pub fn set_lines_shader(&mut self, program: Option<&horizon_shaders::CoreProgram>) {
+        let program = program.filter(|_| !self.registered.lines);
         let format = self.frame_format;
         self.core_lines =
             program.and_then(|program| core_lines::CoreLines::new(&self.device, format, program));
@@ -6809,7 +6877,8 @@ impl Renderer {
             .pack_atlas
             .as_ref()
             .map_or_else(Vec::new, |a| a.rects_table());
-        let post = pack.map(|post| {
+        let post = pack.map(|mut post| {
+            self.registered.filter_pack(&mut post);
             let world = pack_post::World {
                 atlas: self.pack_atlas.as_ref().map(|a| (a.view.clone(), a.size())),
                 sprite_rects: &sprite_rects,
@@ -6903,10 +6972,20 @@ impl Renderer {
             block_light::LightTable,
         )>,
     ) -> std::result::Result<Vec<String>, String> {
-        let Some((report, constants, sprite_tags, sprite_materials, lights)) = pack else {
+        let Some((mut report, constants, sprite_tags, sprite_materials, lights)) = pack else {
             self.native = None;
             return Ok(Vec::new());
         };
+        use horizon_shader_api::StageKind;
+        if self.registered.sky {
+            report.stages.retain(|s| s.kind != StageKind::Sky);
+            report.sky = None;
+        }
+        // A native material builds one set of solid, translucent and displaced draws.
+        if self.registered.solid || self.registered.translucent.is_some() {
+            report.stages.retain(|s| s.kind != StageKind::Material);
+            report.manifest.displacement = None;
+        }
         let terrain = native_material::TerrainShape {
             globals: &self.terrain_layout,
             flat: self.flat.as_ref().map(|f| &f.draw_layout),
@@ -7979,7 +8058,7 @@ impl Renderer {
             .as_ref()
             .is_some_and(|n| n.displacement.is_some());
         let mut gpu_frame = self.gpu_culling.is_some()
-            && !self.registered_solid
+            && !self.registered.solid
             && !frame.title
             && !pack_terrain
             && shadow_view.is_none()
@@ -8293,7 +8372,7 @@ impl Renderer {
         // ones (`Part`), each solid pass drawing its own: `[..opaque_draws]`,
         // then the rest; phase 2 likewise. A fading list's quads all draw in the
         // cutout pass.
-        let split_solid = self.registered_solid || self.info.backend == wgpu::Backend::Metal;
+        let split_solid = self.registered.solid || self.info.backend == wgpu::Backend::Metal;
         let parts = |fading: bool| -> &'static [(u8, Quads)] {
             match (split_solid, fading) {
                 (false, _) => &[(0, Quads::All)],
@@ -8811,6 +8890,7 @@ impl Renderer {
             hdr.lighting = hdr_lighting && hdr.look;
         }
         let oit_on = self.improved_transparency
+            && self.registered.allows_oit()
             && !frame.title
             && self.pack_post.as_ref().is_none_or(|p| p.1.is_none())
             && self.native.is_none()
@@ -9443,6 +9523,7 @@ impl Renderer {
                         [&clouds[0], &clouds[1]],
                         sprites,
                         format,
+                        &self.registered,
                     )
                 })
                 .prepare(
@@ -9833,7 +9914,7 @@ impl Renderer {
         // Solid terrain through the visibility buffer (`visbuffer`): flat frames without a
         // pack drawing terrain, a material stage, a surface target or a shadow pass.
         let vis_frame = flat_frame
-            && !self.registered_solid
+            && !self.registered.solid
             && !frame.title
             && !pack_terrain
             && !pack_draws_terrain
@@ -10283,10 +10364,22 @@ impl Renderer {
             }
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
             if entity_quads > 0 {
-                pass.set_pipeline(&self.entity_pipeline);
                 pass.set_bind_group(0, &self.entity_group, &[]);
                 pass.set_vertex_buffer(0, self.entity_buffer.slice(..));
-                pass.draw_indexed(0..entity_quads * 6, 0, 0..1);
+                self.entity_batch.model_runs(
+                    0,
+                    posed / 4,
+                    entity_quads,
+                    self.registered.split_models(),
+                    |item, first, count| {
+                        pass.set_pipeline(if item {
+                            &self.hand_pipeline
+                        } else {
+                            &self.entity_pipeline
+                        });
+                        pass.draw_indexed(0..count * 6, (first * 4) as i32, 0..1);
+                    },
+                );
                 if self.hdr.is_some() {
                     pass.set_pipeline(&self.hdr_mark_pipeline);
                     pass.draw_indexed(0..entity_quads * 6, 0, 0..1);
@@ -10557,14 +10650,23 @@ impl Renderer {
                         );
                         quads(
                             pass,
-                            &f.entity[s],
+                            &f.item[s],
                             translucent_item_quads,
                             base_quads - translucent_item_quads,
                         );
                         // Translucent, emissive, eyes and breeze wind models:
                         // the same fragment, their light and shading are in
                         // the vertices.
-                        quads(pass, &f.entity[s], oit_entity_quads, base_quads);
+                        self.entity_batch.model_runs(
+                            base_quads - posed / 4,
+                            0,
+                            oit_entity_quads,
+                            self.registered.split_models(),
+                            |item, first, count| {
+                                let pipeline = if item { &f.item[s] } else { &f.entity[s] };
+                                quads(pass, pipeline, count, base_quads + first);
+                            },
+                        );
                         if !frame.lightning.bolts.is_empty() {
                             pass.set_pipeline(&f.lightning[s]);
                             self.lightning.draw(pass, &frame.lightning);
@@ -14141,8 +14243,92 @@ mod shadow_caster_tests {
 
 #[cfg(test)]
 mod registry_pipeline_tests {
-    use super::registered_blend;
-    use horizon_mods::PipelineBlend;
+    use super::{RegisteredPasses, registered_blend};
+    use horizon_mods::{PipelineBlend, PipelineProgram, Registered, RenderPipeline};
+
+    fn passes(programs: &[PipelineProgram]) -> RegisteredPasses {
+        let entries: Vec<_> = programs
+            .iter()
+            .enumerate()
+            .map(|(i, &program)| Registered {
+                owner: "demo".into(),
+                id: i as u32 + 1,
+                value: RenderPipeline {
+                    program,
+                    blend: PipelineBlend::Additive,
+                    depth_test: true,
+                    depth_write: false,
+                    cull: false,
+                },
+            })
+            .collect();
+        RegisteredPasses::new(&entries)
+    }
+
+    #[test]
+    fn registered_blends_route_only_conflicting_programs_out_of_oit() {
+        use PipelineProgram::*;
+        assert!(passes(&[]).allows_oit());
+        assert!(passes(&[Solid, Cutout, Gui, Text, Lines, Sky]).allows_oit());
+        for program in [Entity, Item, Translucent] {
+            assert!(!passes(&[program]).allows_oit());
+        }
+        let mut state = passes(&[Translucent]);
+        state.translucent.as_mut().unwrap().blend = PipelineBlend::Translucent;
+        assert!(state.allows_oit());
+        state.translucent.as_mut().unwrap().depth_write = true;
+        assert!(!state.allows_oit());
+    }
+
+    #[test]
+    fn registered_draws_take_precedence_over_pack_replacements() {
+        use PipelineProgram::*;
+        use std::io::{Cursor, Write};
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (ext, source) in [
+            ("vsh", "#version 120\nvoid main(){gl_Position=gl_Vertex;}\n"),
+            (
+                "fsh",
+                "#version 120\nvoid main(){gl_FragData[0]=vec4(1.0);}\n",
+            ),
+        ] {
+            zip.start_file(
+                format!("shaders/gbuffers_basic.{ext}"),
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            zip.write_all(source.as_bytes()).unwrap();
+        }
+        let pack =
+            horizon_shaders::Pack::from_zip_bytes("registry", zip.finish().unwrap().into_inner())
+                .unwrap();
+        let macros = horizon_shaders::Macros::standard();
+        let inputs = horizon_shaders::GameInputs {
+            terrain: Some(Default::default()),
+            terrain_parts: Some(Default::default()),
+            entities: Some(Default::default()),
+            sky: Some(Default::default()),
+            lines: Some(Default::default()),
+            hand: Some(Default::default()),
+            ..Default::default()
+        };
+        let properties = horizon_shaders::Properties::parse("", &macros);
+        let mut post = horizon_shaders::load_post(&pack, "", &properties, &macros, &inputs);
+        passes(&[]).filter_pack(&mut post);
+        assert!(
+            post.terrain.is_some() && post.terrain_cutout.is_some() && post.water.is_some(),
+            "{:?}",
+            post.notes
+        );
+        assert!(post.entities.is_some() && post.hand.is_some() && post.block.is_some());
+        assert!(post.sky.is_some() && post.lines.is_some());
+        passes(&[Translucent, Lines]).filter_pack(&mut post);
+        assert!(post.water.is_none() && post.lines.is_none());
+        assert!(post.terrain.is_some() && post.sky.is_some() && post.hand.is_some());
+        passes(&[Cutout, Sky, Item]).filter_pack(&mut post);
+        assert!(post.terrain.is_none() && post.terrain_cutout.is_none() && post.sky.is_none());
+        assert!(post.entities.is_none() && post.hand.is_none() && post.block.is_none());
+    }
 
     #[test]
     fn registered_pipeline_blends_map_to_the_expected_fixed_function_state() {

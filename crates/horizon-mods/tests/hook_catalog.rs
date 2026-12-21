@@ -510,7 +510,7 @@ fn client_audio_fx_catalog_is_supported_with_renderer_mixer_and_behavioural_cove
 }
 
 #[test]
-fn client_render_registry_is_partial_for_the_remaining_engine_call_sites() {
+fn client_render_registry_covers_the_level_93_contract() {
     let c = catalog();
     let row = c
         .rows
@@ -518,15 +518,14 @@ fn client_render_registry_is_partial_for_the_remaining_engine_call_sites() {
         .find(|r| r.id == "client-render-registry")
         .unwrap();
     assert_eq!(row.api_floor, 93);
-    assert_eq!(row.status, "partial");
+    assert_eq!(row.status, "supported");
+    assert!(row.residual.is_empty());
     assert_eq!(row.test.state, "verified");
     assert_eq!(
         row.contract,
         "docs/api/mods-reference.md#client-render-registry"
     );
-    for site in ["gfx.rs", "hud.rs"] {
-        assert!(row.residual.contains(site), "{site}");
-    }
+    assert_eq!(row.gates, ["client-render-registry"]);
     for symbol in [
         "client-render-registry.register-block-color-handler",
         "client-render-registry.register-item-color-handler",

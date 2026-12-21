@@ -21,6 +21,8 @@ const MATERIALS: usize = 12;
 /// (`RenderTypes.entityTranslucent`, `entityTranslucentEmissive`, `eyes`,
 /// `breezeWind`). Only the improved transparency path reads it.
 pub const OIT_ENTITY: u32 = 1 << 24;
+/// CPU draw routing only. The shader reads the overlay and HDR tier below bit 24.
+pub const ITEM_QUAD: u32 = 1 << 25;
 /// `RenderPipelines.DRAGON_RAYS`: untextured colour, additive with depth writes.
 pub const DRAGON_RAYS_OVERLAY: u32 = 37;
 /// `RenderPipelines.ENTITY_CUTOUT_DISSOLVE` (the dying dragon): a pixel is dropped where the
@@ -92,6 +94,38 @@ pub(super) struct EntityBatch {
 }
 
 impl EntityBatch {
+    /// Preserve submission order and the offsets used by shadows and HDR. GPU-posed
+    /// vertices precede the CPU batch and always belong to the entity program.
+    pub(super) fn model_runs(
+        &self,
+        cpu_start: u32,
+        posed_quads: u32,
+        total: u32,
+        split: bool,
+        mut draw: impl FnMut(bool, u32, u32),
+    ) {
+        let mut first = 0;
+        let mut item = false;
+        if split {
+            let start = cpu_start as usize * 4;
+            let cpu = &self.combined[start..start + (total - posed_quads) as usize * 4];
+            for (i, quad) in cpu.as_chunks::<4>().0.iter().enumerate() {
+                let next = quad[0].layer & ITEM_QUAD != 0;
+                if next != item {
+                    let end = posed_quads + i as u32;
+                    if first < end {
+                        draw(item, first, end - first);
+                    }
+                    first = end;
+                    item = next;
+                }
+            }
+        }
+        if first < total {
+            draw(item, first, total - first);
+        }
+    }
+
     /// After `update`: quads only a native pack's shadow pass draws, at the buffer's end.
     pub(super) fn append_shadow_only(&mut self, shadow_only: &[Vertex]) {
         self.combined.extend_from_slice(shadow_only);
@@ -188,6 +222,65 @@ impl EntityBatch {
 mod tests {
     use super::*;
     use std::{hint::black_box, time::Instant};
+
+    #[test]
+    fn registered_item_runs_keep_pose_offsets_glint_and_translucent_tail() {
+        let mut vertices = geometry(5, false);
+        for (quad, layer) in vertices.as_chunks_mut::<4>().0.iter_mut().zip([
+            ITEM_QUAD,
+            ITEM_QUAD | TRANSLUCENT_ITEM_OVERLAY,
+            ITEM_QUAD | (3 << 16) | 7,
+            7,
+            ITEM_QUAD | OIT_ENTITY,
+        ]) {
+            for v in quad {
+                v.layer = layer;
+            }
+        }
+        let mut batch = EntityBatch::default();
+        let counts = batch.update(&vertices, &[], &[], &[], false);
+        assert_eq!((counts[0], counts[8]), (4, 1));
+        let runs = |posed, split| {
+            let mut runs = Vec::new();
+            batch.model_runs(0, posed, posed + counts[0], split, |item, first, count| {
+                runs.push((item, first, count));
+            });
+            runs
+        };
+        assert_eq!(runs(2, false), [(false, 0, 6)]);
+        assert_eq!(runs(0, true), [(true, 0, 2), (false, 2, 1), (true, 3, 1)]);
+        assert_eq!(
+            runs(2, true),
+            [(false, 0, 2), (true, 2, 2), (false, 4, 1), (true, 5, 1)]
+        );
+    }
+    #[test]
+    fn registered_oit_items_draw_separately_from_models_and_moved_eyes() {
+        let quad = |layer| {
+            [Vertex {
+                layer,
+                ..geometry(1, false)[0]
+            }; 4]
+        };
+        let vertices: Vec<_> = [
+            0,
+            OIT_ENTITY,
+            TRANSLUCENT_ITEM_OVERLAY,
+            ITEM_QUAD | OIT_ENTITY,
+        ]
+        .into_iter()
+        .flat_map(quad)
+        .collect();
+        let mut batch = EntityBatch::default();
+        let counts = batch.update(&vertices, &quad(OIT_ENTITY | 2), &[], &[], true);
+        assert_eq!((counts[0], counts[8], counts[9]), (1, 1, 3));
+        let mut runs = Vec::new();
+        batch.model_runs(2, 0, counts[9], true, |item, first, count| {
+            runs.push((item, first, count));
+        });
+        assert_eq!(runs, [(false, 0, 1), (true, 1, 1), (false, 2, 1)]);
+    }
+
     #[test]
     fn world_canvas_sorts_after_oit_eyes_before_frame_tails() {
         let quad = |layer, x| {

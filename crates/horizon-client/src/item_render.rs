@@ -1131,7 +1131,7 @@ impl ItemSink for WorldSink<'_> {
                 normal: if q.cull_back { CULL_BACK } else { [0; 4] },
                 pos: p.to_array(),
                 uv,
-                layer: overlay | oit | u32::from(self.tier) << 16,
+                layer: crate::gfx::ITEM_QUAD | overlay | oit | u32::from(self.tier) << 16,
                 color,
                 light,
                 glint_uv,

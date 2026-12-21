@@ -366,6 +366,26 @@ mod tests {
             );
             assert_eq!(quads.len(), faces);
             assert_eq!(quads[0].uv[0], [0.25, 0.5]);
+            let mut vertices = Vec::new();
+            item.submit(
+                &renderer,
+                &[(sprite.to_owned(), rect)].into(),
+                &NoHost,
+                glam::Mat4::IDENTITY,
+                &mut super::super::WorldSink {
+                    out: &mut vertices,
+                    light: 0,
+                    lights: None,
+                    glint: None,
+                    tier: 3,
+                },
+            );
+            assert_eq!(vertices.len(), faces * 4);
+            assert!(
+                vertices
+                    .iter()
+                    .all(|v| v.layer == crate::gfx::ITEM_QUAD | (3 << 16))
+            );
             let (lo, hi) = item.bounding_box();
             assert!(lo.cmplt(hi).all());
             for point in quads.iter().flat_map(|q| q.pos) {

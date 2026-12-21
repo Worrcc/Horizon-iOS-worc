@@ -375,6 +375,8 @@ pub mod server_world_events {
 /// opt into `client-render-registry` in both `capabilities` and `experimental`.
 /// Give a GUI pipeline and an item decoration the same local name to bind them.
 /// For each shared program the last matching mod in load order wins, then its highest id.
+/// Registered programs take precedence over conflicting shader pack draws.
+/// Item covers both first-person hands and world item quads.
 pub mod client_render_registry {
     wit_bindgen::generate!({
         path: "wit", world: "client-render-registry-host",

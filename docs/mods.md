@@ -2649,15 +2649,25 @@ the previous selection or the built-in state on resource reload.
 
 - `solid` and `cutout` select separate terrain passes. Either registration
   switches off combined GPU culling and visibility-buffer rendering.
-  `translucent` selects the classic blended terrain pass.
-- `entity` selects dynamic entity batches and classic translucent particles.
-  `item` selects first-person hands and separate translucent items. Opaque
-  items in the entity batch share its state.
+  `translucent` selects translucent terrain, including flat draws.
+- `entity` selects dynamic entities and translucent particles.
+  `item` selects first-person hands and world item quads, including opaque
+  and enchanted items drawn among entities. The renderer preserves draw order.
 - `sky` selects the sky base and reflected sky. `lines` selects the primary
   block outline. `text` selects alpha-blended HUD glyphs.
 
-Order-independent transparency and replacement shader passes retain their own
-pipelines. These exceptions and batched opaque items keep the row `partial`.
+Improved transparency needs fixed blend equations on its accumulation targets.
+It can apply registered culling when every selected `translucent`, `entity`
+and `item` program uses `translucent` or `overlay` blending with depth testing
+and no depth writes. Any other state on those programs switches the frame to
+ordered transparency. Clearing the registrations restores the player's setting.
+
+Registered programs take precedence over pack replacements. Shared pack draws
+switch together. Either solid registration returns both terrain parts and water
+to the game. Any terrain registration replaces the native material stage and
+its displacement. Either model registration returns entity and block entity
+spans to the game. A matching sky, hand, outline or HUD text registration
+replaces that pack draw. Other stages, including post-processing, remain eligible.
 
 `fixtures/ports/client-render-registry`,
 `fixtures/ports/client-render-registry-legacy` and

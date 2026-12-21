@@ -10,8 +10,9 @@ use super::oit::{Stage, stage_targets};
 type Set = [wgpu::RenderPipeline; 3];
 
 pub struct Features {
-    /// `OIT_ENTITY`/`OIT_ITEM`: translucent items and particles.
+    /// `OIT_ENTITY`: translucent models and particles.
     pub entity: Set,
+    pub item: Set,
     /// `OIT_TEXT_POLYGON_OFFSET`.
     pub text: Set,
     /// `OIT_CRUMBLING`.
@@ -55,6 +56,7 @@ impl Features {
         entity: &wgpu::BindGroupLayout,
         weather: &wgpu::BindGroupLayout,
         border: &wgpu::BindGroupLayout,
+        registered: &super::RegisteredPasses,
     ) -> Self {
         let entity_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Horizon improved transparency features"),
@@ -165,13 +167,25 @@ impl Features {
             slope_scale: 0.015,
             clamp: 0.0,
         };
-        Self {
-            entity: set(
+        let models = |label, cull: bool| {
+            set(
                 &entity_module,
                 entities,
                 &entity_buffers,
-                kind("entities", "entity", None, PLAIN),
-            ),
+                kind(label, "entity", cull.then_some(wgpu::Face::Back), PLAIN),
+            )
+        };
+        let cull_entity = registered.entity.is_some_and(|p| p.cull);
+        let cull_item = registered.item.is_some_and(|p| p.cull);
+        let entity_pipelines = models("entities", cull_entity);
+        let item = if cull_item == cull_entity {
+            entity_pipelines.clone()
+        } else {
+            models("items", cull_item)
+        };
+        Self {
+            entity: entity_pipelines,
+            item,
             text: set(
                 &entity_module,
                 entities,

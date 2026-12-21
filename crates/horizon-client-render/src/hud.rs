@@ -2759,6 +2759,7 @@ impl HudRenderer {
         device: &wgpu::Device,
         shader: Option<&horizon_shaders::CoreProgram>,
     ) {
+        let shader = shader.filter(|_| self.registered_text.is_none());
         self.pack_text = shader.and_then(|shader| {
             pack_text::PackText::new(device, self.format, &self.atlas_view, shader)
         });
@@ -2940,10 +2941,7 @@ impl HudRenderer {
                 store: wgpu::StoreOp::Store,
             },
         })];
-        let runs = batch.runs_in(
-            vertices,
-            self.registered_text.filter(|_| self.pack_text.is_none()),
-        );
+        let runs = batch.runs_in(vertices, self.registered_text);
         let mut at = 0;
         while at < runs.len() {
             let clip = match runs[at].1 {

@@ -913,6 +913,10 @@ interface client-render-registry {
     /// Register a bounded render-pipeline description. Returns its id, 1 and up.
     /// A GUI pipeline draws this mod's item decoration of the same local name.
     /// Other families apply to shared built-in passes. The last matching mod in load order wins, then its highest id.
+    /// Registered passes take precedence over conflicting pack shaders. Item covers
+    /// hands and world item quads. Improved transparency keeps its accumulation
+    /// targets for translucent or overlay blending with depth testing and no depth
+    /// writes. Other translucent, entity or item states select ordered drawing.
     register-render-pipeline: func(name: string, pipeline: render-pipeline) -> result<u32, string>;
     /// Register a particle group. Returns its id, 1 and up.
     register-particle-group: func(name: string, group: particle-group) -> result<u32, string>;
