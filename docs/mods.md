@@ -2644,7 +2644,7 @@ or network access are granted.
 | Loot conditions | `{"type":"horizon:context_param","param":"example:tool","value":"minecraft:shears"}` tests a registered `item` parameter against the tool id. The other kinds read luck (`number`), rain (`flag`), dimension id (`text`), victim type (`entity`) and broken block id (`block`). Server-thread rolls without an explicit place, including fishing and commands, use the active level. Missing parameters, unavailable values and type mismatches fail the condition. |
 | Recipes | On table load, `"horizon:properties":{"example:hot":true}` supplies a registered `flag`. Registered `number`, `flag` and `text` fields require JSON numbers, booleans and strings respectively. Validation uses the winning file across resource roots and packs. An invalid override hides the lower recipe too, across crafting, stations, campfires, the recipe book and LAN sync. Unknown fields are ignored. The server combines changes to recipe properties and pack finders and refreshes the tables at the start of the next server tick. A failed reload keeps the previous tables and logs the error. Use `/reload` to retry. |
 | Structure conversions | Integrated and dedicated server bulk upgrades and lazy chunk reads crossing DataVersion 2970 map legacy structure keys to target ids in starts and references. Bare keys use the `minecraft` namespace. An explicit mapping takes precedence over biome selection. Removing it restores vanilla conversion for subsequent reads and cannot undo a saved upgrade. |
-| Cauldron use | Exchange one held item for a known non-air output using the normal inventory and creative rules. Leave the fluid level unchanged. |
+| Cauldron use | Exchange one held item for a known non-air output using the normal inventory and creative rules. Leave the fluid level unchanged. Client-side prediction follows the same registered exchanges. |
 | Spawn placement | Server spawn checks require the specified support block and two empty spawn positions. Terrain placement uses the selected heightmap. Species rules still apply. |
 | `/locate poi` | Match the requested POI id against the registered block in loaded chunks. |
 | Villager acquisition | Apply `ticket-count` and `search-radius` to registered blocks. A vanilla job site keeps its profession. Other registered blocks become job sites using an existing profession slot, even if the block was a bed or bell. Each dimension refreshes cached POI lists before its next mob tick when registrations change. Zero tickets prevents new claims. Existing claims and pathfinding rules stay in effect. |
@@ -2673,7 +2673,8 @@ kinds, own replacement, foreign/invalid vetoes, unregister and clear, the
 64-call tick budget and next-tick recovery, trap output discard and entry
 cleanup, capability denial and a legacy server mod loading unchanged.
 `crates/horizon-client/src/game/server_registration_events.rs` tests server
-lookup replacement and cleanup, loot in both engines, worker isolation,
+lookup replacement and cleanup, cauldron exchange output filtering and
+removal, loot in both engines, worker isolation,
 recipe replacement, removal and overrides,
 saved structure upgrades, POI capacity, distance and villager job-site
 classification across cached sections, item name overrides and removals,

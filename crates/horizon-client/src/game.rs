@@ -13876,6 +13876,15 @@ impl Game<'_> {
         let Some((state, under_water)) = self.cauldron_at(pos) else {
             return Outcome::Pass;
         };
+        #[cfg(feature = "mods")]
+        if self
+            .mods
+            .registrations
+            .cauldron_output(&state.name, &held.item, self.items())
+            .is_some()
+        {
+            return Outcome::Success;
+        }
         let removes_dye = cauldron::removes_dye(self.items(), &held.item);
         cauldron::outcome(&state, under_water, removes_dye, held)
     }
@@ -13924,9 +13933,10 @@ impl Game<'_> {
             return Ok(false);
         }
         #[cfg(feature = "mods")]
-        if let Some(output) = self.mods.registrations.cauldron(&state.name, &held.item)
-            && output != "minecraft:air"
-            && self.items().get(output).is_some()
+        if let Some(output) =
+            self.mods
+                .registrations
+                .cauldron_output(&state.name, &held.item, self.items())
         {
             let stack = ItemStack::new(output, 1);
             cauldron::filled(&mut Hand(self), stack, true);

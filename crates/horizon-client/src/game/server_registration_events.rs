@@ -307,6 +307,19 @@ impl Registrations {
         self.cauldrons.get(block)?.get(item).map(String::as_str)
     }
 
+    /// A registered cauldron exchange that the item registry can resolve to a
+    /// non-air output, ready for `cauldron::filled`.
+    #[cfg(any(feature = "mods", test))]
+    pub(super) fn cauldron_output<'a>(
+        &'a self,
+        block: &str,
+        item: &str,
+        items: &horizon_client::items::Items,
+    ) -> Option<&'a str> {
+        let output = self.cauldron(block, item)?;
+        (output != "minecraft:air" && items.get(output).is_some()).then_some(output)
+    }
+
     pub(super) fn default_component(&self, item: &str, component: &str) -> Option<&Tag> {
         self.defaults.get(item)?.get(component)
     }
@@ -924,6 +937,59 @@ mod tests {
         assert!(
             live.default_component("minecraft:stone", "example:color")
                 .is_none()
+        );
+    }
+
+    /// API 92: registered cauldron exchanges resolve only tray-known non-air
+    /// outputs, and removal restores vanilla cauldron behavior.
+    #[test]
+    fn registration_events_cauldron_exchange_filters_outputs_and_removal_restores() {
+        let root =
+            std::env::temp_dir().join(format!("horizon-reg-cauldron-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("items.json"), r#"{"minecraft:clay":{}}"#).unwrap();
+        let items = horizon_client::items::Items::catalog(&root, &PackOverlay::NONE).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let mut live = Registrations::default();
+        let mut reg = Registries::default();
+        let entries = vec![
+            entry(
+                Kind::CauldronInteraction,
+                "clay",
+                json!({"cauldron":"minecraft:cauldron","item":"minecraft:dirt","output":"minecraft:clay"}),
+            ),
+            entry(
+                Kind::CauldronInteraction,
+                "air",
+                json!({"cauldron":"minecraft:water_cauldron","item":"minecraft:dirt","output":"minecraft:air"}),
+            ),
+            entry(
+                Kind::CauldronInteraction,
+                "unknown",
+                json!({"cauldron":"minecraft:lava_cauldron","item":"minecraft:dirt","output":"example:no_such_item"}),
+            ),
+        ];
+        live.apply(ServerRegistrationSnapshot { entries }, &mut reg);
+        assert_eq!(
+            live.cauldron_output("minecraft:cauldron", "minecraft:dirt", &items),
+            Some("minecraft:clay")
+        );
+        assert_eq!(
+            live.cauldron_output("minecraft:water_cauldron", "minecraft:dirt", &items),
+            None
+        );
+        assert_eq!(
+            live.cauldron_output("minecraft:lava_cauldron", "minecraft:dirt", &items),
+            None
+        );
+        assert_eq!(
+            live.cauldron_output("minecraft:cauldron", "minecraft:stone", &items),
+            None
+        );
+        live.apply(ServerRegistrationSnapshot::default(), &mut reg);
+        assert_eq!(
+            live.cauldron_output("minecraft:cauldron", "minecraft:dirt", &items),
+            None
         );
     }
 

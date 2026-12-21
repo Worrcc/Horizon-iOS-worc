@@ -8433,6 +8433,15 @@ impl Game<'_> {
         let under_water = registry
             .state(above)
             .is_some_and(|s| s.name == "minecraft:water");
+        #[cfg(feature = "mods")]
+        if self
+            .mods
+            .registrations
+            .cauldron_output(&state.name, &held.item, self.items())
+            .is_some()
+        {
+            return Some((InteractionResult::Success, DryUse::default()));
+        }
         let removes_dye = cauldron::removes_dye(self.items(), &held.item);
         let mut hand = DryHand {
             creative: self.creative,
