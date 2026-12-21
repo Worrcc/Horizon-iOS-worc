@@ -455,7 +455,7 @@
    "api_floor": 93,
    "status": "partial",
    "limitations": "Experimental client capability. The host validates bounded registrations, replaces by local name and drops entries on clear, stop, reload or trap. A changed snapshot reloads resources while preserving pack selection. Fluid models supply face sprites for matching liquid blocks and waterlogged states. Bed and sign items use single-sprite geometry. A GUI pipeline binds only to its owner's same-name item decoration. Shared built-in passes use the last matching mod in load order and its highest stable id. Item selects first-person hands and separate translucent item draws. Text selects HUD glyphs.",
-   "residual": "In crates/horizon-client-render/src/gfx.rs opaque items batched with entities still use Entity. Order-independent transparency uses oit.terrain, oit.flat and oit.features with separate render targets. Shader packs can replace terrain, sky, outlines and the pack_text path in crates/horizon-client-render/src/hud.rs without applying registered state.",
+   "residual": "Missing engine call sites: crates/horizon-client-render/src/gfx.rs still draws opaque items batched with entities through Entity and does not apply registered pipelines to order-independent transparency (oit.terrain, oit.flat and oit.features use separate render targets). Shader-pack replacements for terrain, sky, outlines and the pack_text path in crates/horizon-client-render/src/hud.rs also bypass registered state.",
    "contract": "docs/api/mods-reference.md#client-render-registry",
    "fixture": "fixtures/ports/client-render-registry",
    "test": {
