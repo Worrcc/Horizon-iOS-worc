@@ -155,7 +155,7 @@ const PACK: &str = "registration92:pack";
 const COMPONENT: &str = "registration92:component";
 const BLOCK_ENTITY: &str = "registration92:block_entity";
 
-fn data<'a>(mods: &'a Mods, kind: RegistrationKind, id: &str) -> serde_json::Value {
+fn data(mods: &Mods, kind: RegistrationKind, id: &str) -> serde_json::Value {
     let snapshot = mods.server_registration_snapshot();
     let entry = snapshot.get(kind, id).expect("registered entry");
     assert_eq!(entry.owner, "registration92");
