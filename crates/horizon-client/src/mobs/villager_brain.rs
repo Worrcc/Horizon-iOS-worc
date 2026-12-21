@@ -825,6 +825,13 @@ pub fn poi_at(w: &MobWorld, x: i32, y: i32, z: i32) -> Option<Poi> {
 /// The POI a block state is, if any (`PoiTypes.forState`), from the table
 /// of every state built on first use.
 fn poi_of_state(w: &MobWorld, state: horizon_world::registry::BlockStateId) -> Option<Poi> {
+    let name = &*w.facts.get(state).name;
+    // API 92: a server mod's registered POI type wins for its block. Checked
+    // before the cached built-in table, so a registration made after a
+    // villager already searched still applies, and removal restores built-ins.
+    if let Some(poi) = w.data.registered_pois.get(name) {
+        return Some(poi);
+    }
     let table = w.data.pois.get_or_init(|| {
         (0..w.registry.len())
             .map(|i| state_poi(w, horizon_world::registry::BlockStateId(i as u32)))
@@ -835,19 +842,32 @@ fn poi_of_state(w: &MobWorld, state: horizon_world::registry::BlockStateId) -> O
         None => state_poi(w, state),
     }
 }
+/// The built-in `PoiTypes.forState` (bell, bed head, job site).
 fn state_poi(w: &MobWorld, state: horizon_world::registry::BlockStateId) -> Option<Poi> {
     let name = &*w.facts.get(state).name;
+    let part = w
+        .registry
+        .state(state)
+        .and_then(|s| s.properties.get("part"));
+    builtin_poi(name, part.map(String::as_str))
+}
+/// The built-in `PoiTypes.forState`: bell, bed head, job site.
+fn builtin_poi(name: &str, part: Option<&str>) -> Option<Poi> {
     if name == "minecraft:bell" {
         return Some(Poi::Meeting);
     }
     if name.ends_with("_bed") {
-        let part = w
-            .registry
-            .state(state)
-            .and_then(|s| s.properties.get("part"));
-        return (part.map(String::as_str) == Some("head")).then_some(Poi::Home);
+        return (part == Some("head")).then_some(Poi::Home);
     }
     super::villager::job_site_profession(name).map(Poi::Job)
+}
+/// `PoiTypes.forState` with the server mods' registered POIs (API 92): a
+/// registered block takes the registered POI type (a job site gives the
+/// profession of that POI), else the built-in bell/bed/job-site table.
+pub fn classify_poi(name: &str, part: Option<&str>, data: &super::data::MobData) -> Option<Poi> {
+    data.registered_pois
+        .get(name)
+        .or_else(|| builtin_poi(name, part))
 }
 /// Which POI types a predicate accepts.
 #[derive(Clone, Copy, Debug, PartialEq)]

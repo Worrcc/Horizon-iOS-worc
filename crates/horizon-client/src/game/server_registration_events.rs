@@ -5,7 +5,7 @@ use horizon_client::{
     containers::{BlockEntity, FurnaceKind},
     creative::{MAX_TAB_ADDITIONS, TAB_CHANNEL},
     datapack::{DataPack, ModPackRef},
-    mobs::{spawn_rules::SpawnPlacements, spawn_selection::Heightmap},
+    mobs::{spawn_rules::SpawnPlacements, spawn_selection::Heightmap, villager_brain::Poi},
     poi_sections::PoiLimits,
     world::World,
 };
@@ -38,6 +38,9 @@ pub(super) struct Registrations {
     creative_tabs: Option<Arc<[u8]>>,
     cauldrons: HashMap<String, HashMap<String, String>>,
     pois: HashMap<String, String>,
+    /// Block id -> registered POI type (job sites take the profession a
+    /// registered POI names; other blocks become a job site of their own).
+    poi_kinds: HashMap<String, Poi>,
     pub(super) poi_limits: Arc<PoiLimits>,
     defaults: HashMap<String, HashMap<String, Tag>>,
     pub(super) packs: Vec<(i64, String, bool)>,
@@ -58,6 +61,7 @@ impl Registrations {
         for block in &self.added_blocks {
             reg.block_entities.remove(block);
         }
+        self.poi_kinds.clear();
         *self = Self {
             tables_dirty: self.tables_dirty || self.changes_pack_tables(),
             ..Self::default()
@@ -92,7 +96,15 @@ impl Registrations {
                     ) {
                         limits.register(field("block"), tickets as usize, radius as i32);
                     }
-                    self.pois.insert(entry.id.clone(), field("block"));
+                    let block = field("block");
+                    // Vanilla job site blocks keep their profession; a new
+                    // block of the mod's own becomes a job site of its own.
+                    let kind = Poi::Job(
+                        horizon_client::mobs::villager::job_site_profession(&block)
+                            .unwrap_or(registration_job_index()),
+                    );
+                    self.poi_kinds.insert(block.clone(), kind);
+                    self.pois.insert(entry.id.clone(), block);
                     "minecraft:point_of_interest_type"
                 }
                 Kind::CauldronInteraction => {
@@ -298,6 +310,14 @@ impl Registrations {
         self.defaults.get(item)?.get(component)
     }
 
+    pub(super) fn sync_pois(&self, data: &horizon_client::mobs::MobData) {
+        data.registered_pois.replace(self.poi_kinds.clone());
+    }
+
+    pub(super) fn clear_pois(&self, data: &horizon_client::mobs::MobData) {
+        data.registered_pois.replace(HashMap::new());
+    }
+
     pub(super) fn poi(&self, block: &str, wanted: &[String]) -> Option<&str> {
         wanted.iter().find_map(|id| {
             let (key, registered) = self.pois.get_key_value(id)?;
@@ -332,6 +352,13 @@ impl Registrations {
             }
         }
     }
+}
+
+/// A job-site profession index for a block that is not a vanilla job site:
+/// the last vanilla slot, so a registered POI for a new block still gives a
+/// villager a job (`Poi::Job`).
+fn registration_job_index() -> u8 {
+    horizon_client::mobs::villager::last_profession_index()
 }
 
 #[cfg(test)]
@@ -912,6 +939,87 @@ mod tests {
         }
         live.apply(ServerRegistrationSnapshot::default(), &mut reg);
         assert!(live.poi_limits.has_space(bell, vanilla, 31, 48 * 48));
+    }
+
+    /// API 92: a registered POI type is what villager brains see for its
+    /// block: a vanilla job site keeps its profession, a new block becomes a
+    /// job site of its own, a registered bell overrides the built-in meeting
+    /// point, and removal restores the built-in table.
+    #[test]
+    fn registration_events_poi_types_reach_villager_brain_and_removal_restores_builtin() {
+        use crate::mobs::{MobData, villager, villager_brain};
+        let mut reg = Registries::default();
+        let mut live = Registrations::default();
+        let data = MobData::default();
+        let last = villager::last_profession_index();
+        let entries = vec![
+            entry(
+                Kind::PoiType,
+                "bench",
+                json!({"block":"example:poi_bench","ticket_count":2,"search_radius":16}),
+            ),
+            entry(
+                Kind::PoiType,
+                "composter",
+                json!({"block":"minecraft:composter","ticket_count":4,"search_radius":16}),
+            ),
+            entry(
+                Kind::PoiType,
+                "bell",
+                json!({"block":"minecraft:bell","ticket_count":1,"search_radius":8}),
+            ),
+        ];
+        live.apply(ServerRegistrationSnapshot { entries }, &mut reg);
+        live.sync_pois(&data);
+        use villager_brain::Poi;
+        // A mod block is a job site of its own: a villager assigned there
+        // takes a real profession (the registered POI's job).
+        assert_eq!(
+            villager_brain::classify_poi("example:poi_bench", None, &data),
+            Some(Poi::Job(last))
+        );
+        // A vanilla job site keeps its profession even when registered.
+        assert_eq!(
+            villager_brain::classify_poi("minecraft:composter", None, &data),
+            Some(Poi::Job(5))
+        );
+        // The registered type overrides the built-in type for its block.
+        assert_eq!(
+            villager_brain::classify_poi("minecraft:bell", None, &data),
+            Some(Poi::Job(last))
+        );
+        // Built-ins without a registration still classify as before.
+        assert_eq!(
+            villager_brain::classify_poi("minecraft:red_bed", Some("head"), &data),
+            Some(Poi::Home)
+        );
+        assert_eq!(
+            villager_brain::classify_poi("minecraft:red_bed", Some("foot"), &data),
+            None
+        );
+        assert_eq!(
+            villager_brain::classify_poi("minecraft:barrel", None, &data),
+            Some(Poi::Job(6))
+        );
+        assert_eq!(
+            villager_brain::classify_poi("minecraft:stone", None, &data),
+            None
+        );
+        // Removal restores the built-in table.
+        live.apply(ServerRegistrationSnapshot::default(), &mut reg);
+        live.sync_pois(&data);
+        assert_eq!(
+            villager_brain::classify_poi("example:poi_bench", None, &data),
+            None
+        );
+        assert_eq!(
+            villager_brain::classify_poi("minecraft:bell", None, &data),
+            Some(Poi::Meeting)
+        );
+        assert_eq!(
+            villager_brain::classify_poi("minecraft:composter", None, &data),
+            Some(Poi::Job(5))
+        );
     }
 
     #[test]

@@ -1006,6 +1006,7 @@ impl Game<'_> {
             self.fns.loaded = false;
         }
         self.mods.registrations.reset(&mut self.ui.registries);
+        self.mods.registrations.clear_pois(self.res.mob_data());
         self.bind_save_registrations();
         // `init` may define particle effects, checked against the loaded sprite sets,
         // and register its own particle kinds and sounds (`client-fx`).
@@ -1767,6 +1768,8 @@ impl Game<'_> {
                     .iter()
                     .map(|state| state.name.as_ref()),
             );
+            // API 92: registered POI types reach villagers (`mobs/villager_brain.rs`).
+            self.mods.registrations.sync_pois(self.res.mob_data());
             if packs != self.mods.registrations.packs {
                 self.fns.loaded = false;
                 self.mods.registrations.tables_dirty = true;

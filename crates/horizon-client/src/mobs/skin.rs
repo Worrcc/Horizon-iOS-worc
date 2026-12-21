@@ -563,6 +563,7 @@ mod tests {
             emissive: Default::default(),
             blinks: Default::default(),
             pois: Default::default(),
+            registered_pois: Default::default(),
             species_placements: Default::default(),
         };
         // Every texture its own rect, so a swapped texture shows.

@@ -2647,7 +2647,7 @@ or network access are granted.
 | Cauldron use | Exchange one held item for a known non-air output using the normal inventory and creative rules. Leave the fluid level unchanged. |
 | Spawn placement | Server spawn checks require the specified support block and two empty spawn positions. Terrain placement uses the selected heightmap. Species rules still apply. |
 | `/locate poi` | Match the requested POI id against the registered block in loaded chunks. |
-| Villager acquisition | Apply `ticket-count` and `search-radius` to existing job sites, bed heads and bells. Zero tickets prevents new claims. Existing claims and pathfinding rules stay in effect. |
+| Villager acquisition | Apply `ticket-count` and `search-radius` to existing job sites, bed heads and bells. A registered block also joins villagers' job-site scans: a vanilla job site keeps its profession, a mod block becomes a job site (using an existing profession slot), and a registered type overrides the built-in type for its block. Zero tickets prevents new claims. Existing claims and pathfinding rules stay in effect. |
 | Data-pack discovery | On the next pack load, expose only the caller's already validated manifest packs, named `mod/<owner>/<name>`. Required packs are enabled in ascending priority unless already selected. World feature requirements still apply. The next server tick refreshes the content tables after a finder changes. |
 | Component reads | Item command predicates and registered native custom components use JSON values that pass network NBT validation. Explicit stack patches and removals take precedence. Other opaque values remain registry data. |
 | Block command parsing | Accept block-entity data for a known block mapped to a known block-entity type. |
@@ -2659,11 +2659,12 @@ Workers decoding saved containers in `save.rs` use the dimension’s loot bindin
 for that decode only. Removing the registry expires outstanding weak bindings.
 Integrated servers with enabled mods run server init before a bulk upgrade.
 Structure conversions must be registered during init to affect bulk upgrades.
-A POI registration cannot assign a new villager
-role (`mobs/villager_brain.rs`). Pack discovery in `game/functions.rs` does
-not update worldgen in `game/world_loading.rs`. Item defaults do not rebuild
-shared prototypes (`item_defaults.rs`). The ticker in `game/block_entity_ticks.rs`
-uses existing furnace logic and cannot run custom callbacks.
+A registered POI for a mod block joins the villager
+job-site scan with an existing profession slot; there is no custom profession
+or trade table. Pack discovery in `game/functions.rs` does not update worldgen
+in `game/world_loading.rs`. Item defaults do not rebuild shared prototypes
+(`item_defaults.rs`). The ticker in `game/block_entity_ticks.rs` uses existing
+furnace logic and cannot run custom callbacks.
 
 `fixtures/ports/server-registration-events` and
 `crates/horizon-mods/tests/server_registration_events.rs` cover all eleven
@@ -2673,7 +2674,8 @@ cleanup, capability denial and a legacy server mod loading unchanged.
 `crates/horizon-client/src/game/server_registration_events.rs` tests server
 lookup replacement and cleanup, loot in both engines, worker isolation,
 recipe replacement, removal and overrides,
-saved structure upgrades, POI capacity and distance, loaded furnace
-ticker changes, pack discovery, ownership and ordering.
+saved structure upgrades, POI capacity, distance and villager job-site
+classification, loaded furnace ticker changes, pack discovery, ownership and
+ordering.
 `crates/horizon-client/src/creative.rs` tests client application, malformed
 payload retention and clearing of synced creative-tab contents.

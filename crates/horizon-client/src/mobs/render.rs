@@ -3029,6 +3029,7 @@ mod tests {
             emissive: Default::default(),
             blinks: Default::default(),
             pois: Default::default(),
+            registered_pois: Default::default(),
             species_placements: Default::default(),
         };
         let atlas = |name: &str| {
@@ -3122,6 +3123,7 @@ mod tests {
             emissive: Default::default(),
             blinks: Default::default(),
             pois: Default::default(),
+            registered_pois: Default::default(),
             species_placements: Default::default(),
         };
         let atlas = |name: &str| {
@@ -3179,6 +3181,7 @@ mod tests {
             emissive: Default::default(),
             blinks: Default::default(),
             pois: Default::default(),
+            registered_pois: Default::default(),
             species_placements: Default::default(),
         };
         for left in [false, true] {
@@ -3292,6 +3295,7 @@ mod tests {
             emissive: Default::default(),
             blinks: Default::default(),
             pois: Default::default(),
+            registered_pois: Default::default(),
             species_placements: Default::default(),
         };
         let atlas = |_: &str| Some([0.0, 0.0, 0.25, 0.25]);
@@ -3601,6 +3605,7 @@ mod scroll_tests {
             emissive: Default::default(),
             blinks: Default::default(),
             pois: Default::default(),
+            registered_pois: Default::default(),
             species_placements: Default::default(),
         };
         let atlas = |name: &str| {
@@ -3756,6 +3761,7 @@ mod emissive_tests {
             emissive: RwLock::new(Arc::new(emissive)),
             blinks: RwLock::new(blinks),
             pois: Default::default(),
+            registered_pois: Default::default(),
             species_placements: Default::default(),
         }
     }
@@ -4034,6 +4040,7 @@ mod random_texture_tests {
             biome_tags: Default::default(),
             entity_tags: Default::default(),
             pois: Default::default(),
+            registered_pois: Default::default(),
             species_placements: Default::default(),
         }
     }

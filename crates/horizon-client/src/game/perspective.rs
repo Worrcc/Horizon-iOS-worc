@@ -1565,6 +1565,7 @@ mod preview_tests {
             emissive: Default::default(),
             blinks: Default::default(),
             pois: Default::default(),
+            registered_pois: Default::default(),
             species_placements: Default::default(),
         };
         let draw = |body: bool| {
