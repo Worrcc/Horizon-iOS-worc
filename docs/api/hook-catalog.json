@@ -455,7 +455,7 @@
    "api_floor": 93,
    "status": "partial",
    "limitations": "Experimental client capability. The host validates bounded registrations, replaces by local name and drops entries on clear, stop, reload or trap. A changed snapshot reloads resources while preserving pack selection. Fluid models supply face sprites for matching liquid blocks and waterlogged states. Bed and sign items use single-sprite geometry. A GUI pipeline binds only to its owner's same-name item decoration.",
-   "residual": "crates/horizon-client-render/src/gfx.rs has no draw selector for registered terrain, entity, item, lines or sky programs. Text draws in crates/horizon-client-render/src/hud.rs also lack a registered pipeline selector. These programs compile but have no owner-scoped draw binding.",
+   "residual": "crates/horizon-client-render/src/gfx.rs compiles registered pipelines into _registered_pipelines (keyed by owner and id) but no draw reads them. Unbound call sites: terrain section passes (Solid, Cutout, Translucent), entity_pipeline set_pipeline sites (Entity, Item), self.lines (Lines) and self.sky (Sky) bind fixed pipelines only. Text draws in crates/horizon-client-render/src/hud.rs have no registered pipeline selector; only Fill decorations bind through Blend::Registered. Blocking decision: terrain sections, entity batches, lines and sky carry no owner at draw time, so an owner-to-draw rule must be defined before these binds can be tested.",
    "contract": "docs/api/mods-reference.md#client-render-registry",
    "fixture": "fixtures/ports/client-render-registry",
    "test": {
