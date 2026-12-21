@@ -1245,7 +1245,10 @@ impl Game<'_> {
     }
     /// API 83: apply mod-queued vanilla screen presses and closes through the
     /// game's own click and Escape input paths, skipping stale screens.
-    pub(super) fn apply_mod_screen_actions(&mut self, event_loop: &dyn super::event_loop::EventLoopCtl) {
+    pub(super) fn apply_mod_screen_actions(
+        &mut self,
+        event_loop: &dyn super::event_loop::EventLoopCtl,
+    ) {
         for action in std::mem::take(&mut self.mods.screen_actions) {
             let Some(current) = self.mod_screen_snapshot() else {
                 continue;
@@ -1856,14 +1859,7 @@ impl Game<'_> {
                     count,
                     speed,
                 } => {
-                    self.mod_particle_burst(
-                        &sprite_set,
-                        style.as_ref(),
-                        at,
-                        delta,
-                        count,
-                        speed,
-                    );
+                    self.mod_particle_burst(&sprite_set, style.as_ref(), at, delta, count, speed);
                     continue;
                 }
                 Output::ClientFxSound {
@@ -1981,14 +1977,11 @@ impl Game<'_> {
                     self.mod_give(&item, count, &components);
                     continue;
                 }
-                Output::ScreenPress {
-                    screen, widget, ..
-                } => {
+                Output::ScreenPress { screen, widget, .. } => {
                     if self.mods.screen_actions.len() < 64 {
-                        self.mods.screen_actions.push(PendingModScreen::Press {
-                            screen,
-                            widget,
-                        });
+                        self.mods
+                            .screen_actions
+                            .push(PendingModScreen::Press { screen, widget });
                     }
                     continue;
                 }
@@ -3426,15 +3419,25 @@ mod reserve_tests {
     }
 }
 
-
 impl Game<'_> {
-    pub(super) fn mods_hotbar_slot_switch(&mut self, name: &str, from_slot: i32, to_slot: i32, cancel: &mut bool) {
+    pub(super) fn mods_hotbar_slot_switch(
+        &mut self,
+        name: &str,
+        from_slot: i32,
+        to_slot: i32,
+        cancel: &mut bool,
+    ) {
         #[cfg(feature = "mods")]
         if !*cancel {
             *cancel = self.mods.mods.hotbar_slot_switch(name, from_slot, to_slot);
         }
     }
-    pub(super) fn mods_can_sleep(&mut self, name: &str, pos: [i32; 3], problem: &mut Option<String>) {
+    pub(super) fn mods_can_sleep(
+        &mut self,
+        name: &str,
+        pos: [i32; 3],
+        problem: &mut Option<String>,
+    ) {
         #[cfg(feature = "mods")]
         if problem.is_none() && self.mods.mods.can_sleep(name, pos) {
             *problem = Some("other_problem".into());
@@ -3444,13 +3447,25 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         self.mods.mods.wake_up(name, pos);
     }
-    pub(super) fn mods_set_spawn(&mut self, name: &str, dimension: &str, pos: [i32; 3], cause: &str, cancel: &mut bool) {
+    pub(super) fn mods_set_spawn(
+        &mut self,
+        name: &str,
+        dimension: &str,
+        pos: [i32; 3],
+        cause: &str,
+        cancel: &mut bool,
+    ) {
         #[cfg(feature = "mods")]
         if !*cancel {
             *cancel = self.mods.mods.set_spawn(name, dimension, pos, cause);
         }
     }
-    pub(super) fn mods_villager_trade(&mut self, merchant: u32, kind: &str, offer: &horizon_client::merchant::MerchantOffer) {
+    pub(super) fn mods_villager_trade(
+        &mut self,
+        merchant: u32,
+        kind: &str,
+        offer: &horizon_client::merchant::MerchantOffer,
+    ) {
         #[cfg(feature = "mods")]
         if let Some(name) = &self.lan_acting_name {
             self.mods.mods.villager_trade(
@@ -3462,11 +3477,23 @@ impl Game<'_> {
             );
         }
     }
-    pub(super) fn mods_enchant_item(&mut self, name: &str, pos: [i32; 3], item: &horizon_client::items::ItemStack, levels: i32) {
+    pub(super) fn mods_enchant_item(
+        &mut self,
+        name: &str,
+        pos: [i32; 3],
+        item: &horizon_client::items::ItemStack,
+        levels: i32,
+    ) {
         #[cfg(feature = "mods")]
         self.mods.mods.enchant_item(name, pos, &item.item, levels);
     }
-    pub(super) fn mods_anvil_update(&mut self, name: &str, pos: [i32; 3], result: &mut Option<horizon_client::items::ItemStack>, cost: &mut i32) {
+    pub(super) fn mods_anvil_update(
+        &mut self,
+        name: &str,
+        pos: [i32; 3],
+        result: &mut Option<horizon_client::items::ItemStack>,
+        cost: &mut i32,
+    ) {
         #[cfg(feature = "mods")]
         if let Some(stack) = result
             && let Some(edit) = self.mods.mods.anvil_update(name, pos, &stack.item, *cost)
@@ -3477,13 +3504,24 @@ impl Game<'_> {
             }
         }
     }
-    pub(super) fn mods_anvil_craft(&mut self, name: &str, pos: [i32; 3], craft: &horizon_client::menu::AnvilCraft, cancel: &mut bool) {
+    pub(super) fn mods_anvil_craft(
+        &mut self,
+        name: &str,
+        pos: [i32; 3],
+        craft: &horizon_client::menu::AnvilCraft,
+        cancel: &mut bool,
+    ) {
         #[cfg(feature = "mods")]
         if !*cancel {
             *cancel = self.mods.mods.anvil_craft(name, pos, &craft.output.item);
         }
     }
-    pub(super) fn mods_grindstone(&mut self, name: &str, pos: [i32; 3], result: &mut Option<horizon_client::items::ItemStack>) {
+    pub(super) fn mods_grindstone(
+        &mut self,
+        name: &str,
+        pos: [i32; 3],
+        result: &mut Option<horizon_client::items::ItemStack>,
+    ) {
         #[cfg(feature = "mods")]
         if let Some(stack) = result
             && self.mods.mods.grindstone(name, pos, &stack.item)
@@ -3491,7 +3529,10 @@ impl Game<'_> {
             *result = None;
         }
     }
-    pub(super) fn mods_chunk_unload_refresh(&mut self, unloaded: &[std::sync::Arc<horizon_client::chunk::Chunk>]) {
+    pub(super) fn mods_chunk_unload_refresh(
+        &mut self,
+        unloaded: &[std::sync::Arc<horizon_client::chunk::Chunk>],
+    ) {
         #[cfg(feature = "mods")]
         if !unloaded.is_empty() && self.mods.server {
             let players = self.server_players(None);
@@ -3499,7 +3540,10 @@ impl Game<'_> {
             self.mods.mods.set_snapshot(snapshot);
         }
     }
-    pub(super) fn mods_new_entity(&mut self, name: &str) -> Option<horizon_client::containers::BlockEntity> {
+    pub(super) fn mods_new_entity(
+        &mut self,
+        name: &str,
+    ) -> Option<horizon_client::containers::BlockEntity> {
         #[cfg(feature = "mods")]
         {
             return self.mods.registrations.new_entity(name);

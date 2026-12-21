@@ -1678,10 +1678,21 @@ mod tests {
             fn mob_type(&self, _: &str) -> Option<spawn_selection::MobType> {
                 None
             }
-            fn biome_spawns(&self, _: i32, _: i32, _: i32) -> Option<&HashMap<String, Vec<crate::biome::SpawnEntry>>> {
+            fn biome_spawns(
+                &self,
+                _: i32,
+                _: i32,
+                _: i32,
+            ) -> Option<&HashMap<String, Vec<crate::biome::SpawnEntry>>> {
                 None
             }
-            fn spawn_cost(&self, _: &str, _: i32, _: i32, _: i32) -> Option<spawn_selection::SpawnCost> {
+            fn spawn_cost(
+                &self,
+                _: &str,
+                _: i32,
+                _: i32,
+                _: i32,
+            ) -> Option<spawn_selection::SpawnCost> {
                 None
             }
             fn creature_probability(&self, _: i32, _: i32, _: i32) -> f32 {

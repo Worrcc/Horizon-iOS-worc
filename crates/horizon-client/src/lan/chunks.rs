@@ -716,7 +716,11 @@ impl ChunkEncoder {
         // The heightmaps depend on the level's height.
         self.heights.get_mut().unwrap().clear();
     }
-    pub fn bind_registered_entities(&mut self, states: &Arc<HashMap<u32, String>>, builtin: &Builtin) {
+    pub fn bind_registered_entities(
+        &mut self,
+        states: &Arc<HashMap<u32, String>>,
+        builtin: &Builtin,
+    ) {
         if Arc::ptr_eq(states, &self.registered) || states == &self.registered {
             self.registered = states.clone();
             return;
@@ -732,7 +736,8 @@ impl ChunkEncoder {
         if let Some(types) = builtin.get("minecraft:block_entity_type") {
             for (&state, name) in states.iter() {
                 let i = state as usize;
-                if i < flags.len() && flags[i] & (NON_AIR | ENTITY) == NON_AIR
+                if i < flags.len()
+                    && flags[i] & (NON_AIR | ENTITY) == NON_AIR
                     && let Some(id) = types.id(name)
                 {
                     flags[i] |= ENTITY | REGISTERED;
@@ -1139,7 +1144,8 @@ impl ChunkEncoder {
                 let pos = (chunk.x * 16 + x, wy, chunk.z * 16 + z);
                 let entity = block_entities.get(&pos);
                 if self.coder.flags[state as usize] & REGISTERED != 0
-                    && entity.map(BlockEntity::id) != self.registered.get(&state).map(String::as_str)
+                    && entity.map(BlockEntity::id)
+                        != self.registered.get(&state).map(String::as_str)
                 {
                     continue;
                 }

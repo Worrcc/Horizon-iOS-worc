@@ -418,15 +418,20 @@ impl Creative {
             .unzip();
         for (tab, item, position) in &self.server_contents {
             // Reuse only stacks the current player can already see in search.
-            let Some(target) = self.tabs.iter_mut().find(|t| {
-                t.id == *tab && !t.inventory && !t.hotbar && !t.search
-            }) else {
+            let Some(target) = self
+                .tabs
+                .iter_mut()
+                .find(|t| t.id == *tab && !t.inventory && !t.hotbar && !t.search)
+            else {
                 continue;
             };
             if let Some(stack) = self.search_items.iter().find(|s| &*s.item == item)
                 && !target.items.iter().any(|s| same_components(s, stack))
             {
-                target.items.insert(usize::from(*position).min(target.items.len()), stack.clone());
+                target.items.insert(
+                    usize::from(*position).min(target.items.len()),
+                    stack.clone(),
+                );
             }
         }
         self.forget_items();
@@ -440,7 +445,9 @@ impl Creative {
             return;
         };
         if entries.len() <= MAX_TAB_ADDITIONS
-            && entries.iter().all(|(tab, item, pos)| tab.len() <= 256 && item.len() <= 256 && *pos <= 1024)
+            && entries
+                .iter()
+                .all(|(tab, item, pos)| tab.len() <= 256 && item.len() <= 256 && *pos <= 1024)
             && entries != self.server_contents
         {
             self.server_contents = entries;
@@ -1108,20 +1115,34 @@ mod tests {
     #[test]
     fn server_creative_tab_contents_apply_clear_and_ignore_malformed_payloads() {
         let mut c = tooltip_tabs();
-        c.sync_server_contents(
-            br#"[["minecraft:building_blocks","minecraft:dirt",0]]"#,
-        );
-        let tab = c.tabs.iter().find(|t| t.id == "minecraft:building_blocks").unwrap();
+        c.sync_server_contents(br#"[["minecraft:building_blocks","minecraft:dirt",0]]"#);
+        let tab = c
+            .tabs
+            .iter()
+            .find(|t| t.id == "minecraft:building_blocks")
+            .unwrap();
         assert_eq!(tab.items[0].item.as_ref(), "minecraft:dirt");
 
         c.sync_server_contents(b"not json");
         assert_eq!(
-            c.tabs.iter().find(|t| t.id == "minecraft:building_blocks").unwrap().items[0].item.as_ref(),
+            c.tabs
+                .iter()
+                .find(|t| t.id == "minecraft:building_blocks")
+                .unwrap()
+                .items[0]
+                .item
+                .as_ref(),
             "minecraft:dirt"
         );
         c.sync_server_contents(b"[]");
         assert_eq!(
-            c.tabs.iter().find(|t| t.id == "minecraft:building_blocks").unwrap().items[0].item.as_ref(),
+            c.tabs
+                .iter()
+                .find(|t| t.id == "minecraft:building_blocks")
+                .unwrap()
+                .items[0]
+                .item
+                .as_ref(),
             "minecraft:oak_log"
         );
     }
