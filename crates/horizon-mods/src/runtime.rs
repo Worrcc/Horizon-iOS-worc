@@ -222,6 +222,7 @@ mod atmosphere_host;
 
 mod audio_host;
 
+mod client_extras_host;
 mod client_fx_host;
 mod screens_host;
 mod wearables_host;
@@ -230,6 +231,7 @@ pub use screens_host::{
     ScreenWidgetKind,
 };
 
+pub use client_extras_host::TransitionBackdrop;
 pub use client_fx_host::{ClientFxParticleAnimation, ClientFxParticleStyle};
 
 pub use atmosphere_host::{AtmosphereEmitter, AtmosphereMix, AtmosphereScene, EyeMedium};
@@ -1573,6 +1575,8 @@ struct State {
     atmosphere: atmosphere_host::AtmosphereState,
     /// API 66: capability `client-fx`'s particle kinds, sounds and call budget.
     client_fx: client_fx_host::ClientFxState,
+    /// API 103: capability `client-extras`' registrations.
+    client_extras: client_extras_host::ClientExtrasState,
     /// API 80: capability `wearables` gate, persistent slots and call budget.
     wearables_allowed: bool,
     wearables: wearables_host::WearablesState,
@@ -2325,6 +2329,7 @@ impl Mods {
             active_action: None,
             atmosphere: atmosphere_host::AtmosphereState::new(m.namespaces.clone()),
             client_fx: client_fx_host::ClientFxState::new(m.namespaces.clone()),
+            client_extras: client_extras_host::ClientExtrasState::new(m.namespaces.clone()),
             wearables_allowed: m.capabilities.contains(&crate::Capability::Wearables),
             wearables: wearables_host::WearablesState::load(&wearables_path),
             wearables_path,
@@ -3709,6 +3714,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     audio_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     client_fx_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    client_extras_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     wearables_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     screens_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
@@ -6804,6 +6810,7 @@ mod entity_tests {
             active_action: None,
             atmosphere: Default::default(),
             client_fx: Default::default(),
+            client_extras: Default::default(),
             wearables_allowed: false,
             wearables: Default::default(),
             wearables_path: PathBuf::new(),

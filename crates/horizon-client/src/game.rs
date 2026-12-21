@@ -17273,6 +17273,23 @@ impl Game<'_> {
         use horizon_client::level_loading::Reason;
         let atlas = &self.gui.atlas;
         let (w, h) = (batch.width, batch.height);
+        // API 103: a mod's backdrop for this dimension replaces the reason's.
+        // Keyed by the raw level: `self.dim` folds custom dimensions into the
+        // overworld.
+        #[cfg(feature = "mods")]
+        let reason = match self
+            .mods
+            .mods
+            .transition_backdrop(self.remote.as_ref().map_or("", |r| r.level.as_str()))
+        {
+            Some(horizon_mods::TransitionBackdrop::Color(argb)) => {
+                let [a, r, g, b] = argb.to_be_bytes();
+                return batch.fill(atlas, 0.0, 0.0, w, h, rgba(r, g, b, a));
+            }
+            Some(horizon_mods::TransitionBackdrop::NetherPortal) => Reason::NetherPortal,
+            Some(horizon_mods::TransitionBackdrop::EndPortal) => Reason::EndPortal,
+            None => reason,
+        };
         match reason {
             // The panorama and its blur are drawn by the renderer.
             Reason::Other => {

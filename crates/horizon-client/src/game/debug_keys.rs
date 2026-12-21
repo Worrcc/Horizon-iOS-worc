@@ -297,7 +297,8 @@ impl Game<'_> {
         let screen_open = self.screen != Screen::Playing;
         let reduced = self.reduced_debug_info();
         if self.title.is_some()
-            || !self.debug_entries.any_enabled(self.debug, reduced)
+            || !(self.debug_entries.any_enabled(self.debug, reduced)
+                || !self.mod_debug_lines(reduced).is_empty())
             || (self.ui.hide_gui && !screen_open)
         {
             return;

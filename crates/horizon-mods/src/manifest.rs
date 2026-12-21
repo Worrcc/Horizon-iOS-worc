@@ -218,9 +218,12 @@ pub enum Capability {
     ClientRenderStages,
     /// Optional client presentation and movement callbacks (API 91).
     ClientRenderEvents,
+    /// F3 debug entries and dimension loading backdrops (client mods;
+    /// interface `client-extras`, API 103).
+    ClientExtras,
 }
 impl Capability {
-    pub const ALL: [Capability; 50] = [
+    pub const ALL: [Capability; 51] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -271,6 +274,7 @@ impl Capability {
         Capability::Screens,
         Capability::ClientRenderStages,
         Capability::ClientRenderEvents,
+        Capability::ClientExtras,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -366,6 +370,7 @@ impl Capability {
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
             Capability::ClientRenderEvents => "client-render-events",
+            Capability::ClientExtras => "client-extras",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -415,6 +420,7 @@ impl Capability {
                 | Capability::Screens
                 | Capability::ClientRenderStages
                 | Capability::ClientRenderEvents
+                | Capability::ClientExtras
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -511,6 +517,9 @@ impl Capability {
             }
             Capability::ClientRenderEvents => {
                 "change movement, camera and music, hide models and name tags, and block screenshots, toasts and sounds"
+            }
+            Capability::ClientExtras => {
+                "add lines to your debug screen and change dimension loading backgrounds"
             }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
@@ -659,6 +668,7 @@ impl fmt::Display for Capability {
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
             Capability::ClientRenderEvents => "client-render-events",
+            Capability::ClientExtras => "client-extras",
         };
         f.write_str(name)
     }
