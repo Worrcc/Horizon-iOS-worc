@@ -1,4 +1,4 @@
-# Hook gap audit (loader events vs the 39 catalog rows)
+# Hook gap audit (loader events vs the 40 catalog rows)
 
 The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes in `event/`, `client/event/`, `network/`, `common/`) and Fabric API 0.161.0+26.2 (44 modules, 81 event/callback types). It listed class names without running the jars. The classifications follow `horizon.wit` and `hook-catalog.json` at API level 99. **Covered** means a catalog row backs the event, **approx** indicates a coarser hook and **gap** means no Horizon hook.
 
