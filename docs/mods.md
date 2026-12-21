@@ -2634,7 +2634,7 @@ The runtime exposes the combined entries through
 `Mods::server_registration_snapshot()`, sorted by kind then id. The server
 drains changes after callbacks, including traps. Rebuilding its lookups from
 the surviving entries restores built-in behavior when the last override goes
-away. For conflicting cauldron, spawn or component targets the last id in
+away. For conflicting cauldron, spawn, villager limit or component targets the last id in
 sorted order wins. Entries stay in memory. No raw engine pointers, filesystem
 or network access are granted.
 
@@ -2644,19 +2644,21 @@ or network access are granted.
 | Cauldron use | Exchange one held item for a known non-air output using the normal inventory and creative rules. Leave the fluid level unchanged. |
 | Spawn placement | Server spawn checks require the specified support block and two empty spawn positions. Terrain placement uses the selected heightmap. Species rules still apply. |
 | `/locate poi` | Match the requested POI id against the registered block in loaded chunks. |
+| Villager acquisition | Apply `ticket-count` and `search-radius` to existing job sites, bed heads and bells. Zero tickets prevents new claims. Existing claims and pathfinding rules stay in effect. |
 | Data-pack discovery | On the next pack load, expose only the caller's already validated manifest packs, named `mod/<owner>/<name>`. Required packs are enabled in ascending priority unless already selected. World feature requirements still apply. Reload to refresh previously loaded content. |
 | Component reads | Item command predicates and registered native custom components use JSON values that pass network NBT validation. Explicit stack patches and removals take precedence. Other opaque values remain registry data. |
 | Block command parsing | Accept block-entity data for a known block mapped to a known block-entity type. |
+| Block entities | A mod's own blocks without a built-in entity can use a chest, furnace, blast furnace or smoker. Only furnaces with `ticking` enabled cook and catch up on unloaded ticks. Changing the flag or removing the entry updates loaded ticker slots on the next block-entity tick and preserves inventory. |
 
 Coverage remains **partial**. `creative.rs` applies server-synced tab entries,
-and the LAN chunk encoder binds supported registered block-entity types; the
-game can construct the existing chest and furnace implementations for those
-blocks. Loot contexts (`loot.rs`) and recipe properties (`stations.rs`,
+and the LAN chunk encoder binds supported registered block-entity types.
+Loot contexts (`loot.rs`) and recipe properties (`stations.rs`,
 `game/campfire.rs`) lack typed extension points, structure conversion has no
-registration site, and villager POI tickets and search radii are not wired.
-Pack discovery does not update worldgen (`game/functions.rs`), item defaults
-do not rebuild shared prototypes (`item_defaults.rs`), and registered
-block-entity ticking has no call site (`game/block_entity_ticks.rs`).
+registration site, and a POI registration cannot assign a new villager
+role (`mobs/villager_brain.rs`). Pack discovery in `game/functions.rs` does
+not update worldgen in `game/world_loading.rs`. Item defaults do not rebuild
+shared prototypes (`item_defaults.rs`). The ticker in `game/block_entity_ticks.rs`
+uses existing furnace logic and cannot run custom callbacks.
 
 `fixtures/ports/server-registration-events` and
 `crates/horizon-mods/tests/server_registration_events.rs` cover all eleven
@@ -2664,6 +2666,7 @@ kinds, own replacement, foreign/invalid vetoes, unregister and clear, the
 64-call tick budget and next-tick recovery, trap output discard and entry
 cleanup, capability denial and a legacy server mod loading unchanged.
 `crates/horizon-client/src/game/server_registration_events.rs` tests server
-lookup replacement and cleanup, pack discovery, ownership and ordering;
+lookup replacement and cleanup, POI capacity and distance, loaded furnace
+ticker changes, pack discovery, ownership and ordering.
 `crates/horizon-client/src/creative.rs` tests client application, malformed
 payload retention and clearing of synced creative-tab contents.

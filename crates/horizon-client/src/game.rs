@@ -12812,6 +12812,10 @@ impl Game<'_> {
         .collect()
     }
     fn tick_mobs(&mut self) -> Result<()> {
+        #[cfg(feature = "mods")]
+        self.world
+            .poi_limits
+            .clone_from(&self.mods.registrations.poi_limits);
         self.tick_creatures()?;
         if !self.entity_attachments.is_empty() {
             self.prune_entity_attachments();

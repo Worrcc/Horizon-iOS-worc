@@ -25,7 +25,7 @@
 //! the start of the next tick, from the block state then.
 use crate::chunk::block_entity::{BlockEntity, ModContainer, ModEnergyBuffer, ModFluidTanks};
 use crate::fast_hash::{FxHashMap, FxHashSet};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub type Pos = (i32, i32, i32);
@@ -71,6 +71,7 @@ pub struct BlockEntities {
     replaced: FxHashSet<Pos>,
     /// `Ticking` by block state id; empty until the game builds it.
     states: Vec<Ticking>,
+    registered: Arc<HashSet<u32>>,
     /// The containers of mod blocks' block entities, by block state id;
     /// built with `states`.
     mod_containers: FxHashMap<u32, Arc<ModContainer>>,
@@ -193,7 +194,43 @@ impl BlockEntities {
         self.states = states;
     }
     pub fn ticking(&self, state: u32) -> Ticking {
-        self.states.get(state as usize).copied().unwrap_or_default()
+        match self.states.get(state as usize).copied().unwrap_or_default() {
+            Ticking::No if self.registered.contains(&state) => Ticking::Yes,
+            ticking => ticking,
+        }
+    }
+    /// Rebind already loaded furnaces when a registration changes between ticks.
+    pub fn set_registered_tickers(
+        &mut self,
+        states: &Arc<HashSet<u32>>,
+        state: impl Fn(Pos) -> u32,
+    ) {
+        if Arc::ptr_eq(&self.registered, states) {
+            return;
+        }
+        let old = std::mem::replace(&mut self.registered, states.clone());
+        if old == *states {
+            return;
+        }
+        let mut changed = Vec::new();
+        for (&pos, entity) in &self.map {
+            if matches!(entity, BlockEntity::Furnace(_)) {
+                let id = state(pos);
+                if old.contains(&id) != states.contains(&id)
+                    && self.states.get(id as usize) == Some(&Ticking::No)
+                {
+                    changed.push((pos, states.contains(&id)));
+                }
+            }
+        }
+        changed.sort_unstable();
+        for (pos, enabled) in changed {
+            if !enabled {
+                self.cancel(&pos);
+            } else if !self.pending.contains_key(&pos) {
+                self.add(pos);
+            }
+        }
     }
     pub fn set_mod_containers(&mut self, containers: FxHashMap<u32, Arc<ModContainer>>) {
         self.mod_containers = containers;

@@ -4,7 +4,7 @@ The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes i
 
 ## API level 92 update
 
-[`server-registration-events`](../mods.md#api-level-92-server-registration-events) remains **partial**. Server consumers cover block-based tests, cauldron exchanges, spawn placements, POI location, declared data packs, component lookups, block-entity command parsing and supported registered block-entity construction; creative-tab entries sync to connected clients. Engine call sites are still missing for loot context parameters (`loot.rs`), typed recipe properties (`stations.rs`, `game/campfire.rs`), structure conversions (no registration site), custom POI tickets/radius (`mobs/villager.rs`), pack-driven worldgen (`game/functions.rs`), shared item prototypes (`item_defaults.rs`) and registered block-entity ticking (`game/block_entity_ticks.rs`). See the catalog row for the full residual.
+[`server-registration-events`](../mods.md#api-level-92-server-registration-events) remains **partial**. Server consumers cover block-based tests, cauldron exchanges, spawn placements, POI location, ticket counts and search radii for existing villager roles, declared data packs, component lookups, block-entity command parsing, chest and furnace construction and opt-in furnace ticking. Creative-tab entries sync to connected clients. Gaps remain for loot context parameters (`loot.rs`), typed recipe properties (`stations.rs`, `game/campfire.rs`), structure conversions (no registration site), new POI roles (`mobs/villager_brain.rs`), pack-driven worldgen (`game/world_loading.rs`), shared item prototypes (`item_defaults.rs`) and custom tick callbacks (`game/block_entity_ticks.rs`).
 
 ## API level 89 update
 

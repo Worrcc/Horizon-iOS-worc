@@ -6,10 +6,15 @@ use horizon_client::{
     creative::{MAX_TAB_ADDITIONS, TAB_CHANNEL},
     datapack::{DataPack, ModPackRef},
     mobs::{spawn_rules::SpawnPlacements, spawn_selection::Heightmap},
+    poi_sections::PoiLimits,
+    world::World,
 };
 use horizon_mods::{RegistrationKind as Kind, ServerRegistrationSnapshot};
 use horizon_world::nbt::Tag;
-use std::{collections::{HashMap, HashSet}, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 #[derive(Default)]
 pub(super) struct Registrations {
@@ -18,6 +23,7 @@ pub(super) struct Registrations {
     creative_tabs: Option<Arc<[u8]>>,
     cauldrons: HashMap<String, HashMap<String, String>>,
     pois: HashMap<String, String>,
+    pub(super) poi_limits: Arc<PoiLimits>,
     defaults: HashMap<String, HashMap<String, Tag>>,
     pub(super) packs: Vec<(i64, String, bool)>,
     added_ids: Vec<(&'static str, String)>,
@@ -43,6 +49,7 @@ impl Registrations {
     pub(super) fn apply(&mut self, snapshot: ServerRegistrationSnapshot, reg: &mut Registries) {
         self.reset(reg);
         let mut tabs = Vec::new();
+        let mut limits = PoiLimits::default();
         for entry in snapshot.entries {
             let Ok(mut data) = serde_json::from_str::<serde_json::Value>(&entry.data) else {
                 continue;
@@ -60,6 +67,12 @@ impl Registrations {
                     "minecraft:test_instance"
                 }
                 Kind::PoiType => {
+                    if let (Some(tickets @ 0..=64), Some(radius @ 1..=128)) = (
+                        data["ticket_count"].as_u64(),
+                        data["search_radius"].as_i64(),
+                    ) {
+                        limits.register(field("block"), tickets as usize, radius as i32);
+                    }
                     self.pois.insert(entry.id.clone(), field("block"));
                     "minecraft:point_of_interest_type"
                 }
@@ -107,10 +120,13 @@ impl Registrations {
                         let kind = field("entity_type");
                         let furnace = FurnaceKind::from_block(&kind).is_some();
                         if self.added_blocks.contains(&block)
-                            && block.split_once(':').is_some_and(|(ns, _)| ns == entry.owner && ns != "minecraft")
+                            && block
+                                .split_once(':')
+                                .is_some_and(|(ns, _)| ns == entry.owner && ns != "minecraft")
                             && (kind == "minecraft:chest" || furnace)
                         {
-                            self.bindings.insert(block, (kind, furnace && data["ticking"] == true));
+                            self.bindings
+                                .insert(block, (kind, furnace && data["ticking"] == true));
                         }
                     }
                     continue;
@@ -144,6 +160,7 @@ impl Registrations {
                 self.added_ids.push((registry, entry.id));
             }
         }
+        self.poi_limits = Arc::new(limits);
         self.packs.sort_by_key(|p| p.0);
         if !tabs.is_empty() {
             self.creative_tabs = serde_json::to_vec(&tabs).ok().map(Arc::from);
@@ -152,6 +169,18 @@ impl Registrations {
 
     pub(super) fn new_entity(&self, block: &str) -> Option<BlockEntity> {
         BlockEntity::for_block(&self.bindings.get(block)?.0)
+    }
+
+    pub(super) fn bind_tickers(&self, world: &mut World) {
+        world
+            .block_entities
+            .set_registered_tickers(&self.ticking, |(x, y, z)| {
+                world
+                    .chunks
+                    .get(&(x >> 4, z >> 4))
+                    .map_or(world.air, |chunk| chunk.block(x & 15, y, z & 15))
+                    .0
+            });
     }
 
     pub(super) fn bind_states<'a>(&mut self, names: impl Iterator<Item = &'a str>) {
@@ -321,6 +350,86 @@ mod tests {
             live.default_component("minecraft:stone", "example:color")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn registration_events_poi_capacity_radius_and_removal() {
+        let mut live = Registrations::default();
+        let mut reg = Registries::default();
+        let bell = || "minecraft:bell";
+        let vanilla = (32, 48);
+        for (tickets, radius) in [(2, 64), (0, 8)] {
+            let entries = vec![entry(
+                Kind::PoiType,
+                "meeting",
+                json!({"block":bell(),"ticket_count":tickets,"search_radius":radius}),
+            )];
+            live.apply(ServerRegistrationSnapshot { entries }, &mut reg);
+            let limits = &live.poi_limits;
+            assert_eq!(limits.search_radius(48), radius.max(48));
+            assert_eq!(limits.has_space(bell, vanilla, 1, 64 * 64), tickets == 2);
+            assert!(!limits.has_space(bell, vanilla, 2, 1));
+            assert!(!limits.has_space(bell, vanilla, 0, 65 * 65));
+            assert!(!limits.has_space(|| "minecraft:barrel", (1, 48), 0, 49 * 49));
+            assert_eq!(limits.has_space(bell, vanilla, 0, 1), tickets > 0);
+        }
+        live.apply(ServerRegistrationSnapshot::default(), &mut reg);
+        assert!(live.poi_limits.has_space(bell, vanilla, 31, 48 * 48));
+    }
+
+    #[test]
+    fn registration_events_rebind_loaded_furnace_tickers() {
+        use horizon_client::{block_entities::Ticking, chunk::Chunk};
+        use horizon_world::registry::BlockStateId;
+        let mut reg = Registries::default();
+        let block = "example:kiln";
+        reg.blocks.insert(block.into(), vec![]);
+        reg.by_registry
+            .entry("minecraft:block_entity_type".into())
+            .or_default()
+            .ids
+            .push("minecraft:furnace".into());
+        let mut live = Registrations::default();
+        let mut world = World::new(BlockStateId(0), 0);
+        let mut chunk = Chunk::empty(0, 0);
+        chunk.set(1, 2, 3, 1);
+        chunk.set(2, 2, 3, 2);
+        world.chunks.insert((0, 0), Arc::new(chunk));
+        world
+            .block_entities
+            .set_states(vec![Ticking::No, Ticking::No, Ticking::Yes]);
+        let vanilla = (2, 2, 3);
+        let kiln = (1, 2, 3);
+        world.block_entities.insert(
+            vanilla,
+            BlockEntity::for_block("minecraft:furnace").unwrap(),
+        );
+        for ticking in [false, true, false, true] {
+            let entries = vec![entry(
+                Kind::BlockEntityBlock,
+                "kiln",
+                json!({"block":block,"entity_type":"minecraft:furnace","ticking":ticking}),
+            )];
+            live.apply(ServerRegistrationSnapshot { entries }, &mut reg);
+            live.bind_states(["minecraft:air", block, "minecraft:furnace"].into_iter());
+            if world.block_entities.get(&kiln).is_none() {
+                world
+                    .block_entities
+                    .insert(kiln, live.new_entity(block).unwrap());
+            }
+            live.bind_tickers(&mut world);
+            let slots = world.block_entity_tickers();
+            assert_eq!(slots[0].0, vanilla);
+            assert_eq!(slots.iter().any(|s| s.0 == kiln), ticking);
+        }
+        live.apply(ServerRegistrationSnapshot::default(), &mut reg);
+        live.bind_tickers(&mut world);
+        assert!(live.new_entity(block).is_none());
+        assert_eq!(world.block_entity_tickers().len(), 1);
+        assert!(matches!(
+            world.block_entities.get(&kiln),
+            Some(BlockEntity::Furnace(_))
+        ));
     }
 
     #[test]

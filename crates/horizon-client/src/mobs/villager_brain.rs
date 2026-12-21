@@ -944,13 +944,15 @@ fn pois_in_range(
     m: &Mob,
     w: &MobWorld,
     f: PoiFilter,
-    radius: i32,
+    vanilla_radius: i32,
     mut accept: impl FnMut([i32; 3]) -> bool,
 ) -> Vec<(Poi, [i32; 3])> {
     let c = block_of(m.position);
     let mut found = Vec::new();
     // Every candidate asks how taken it is: count the others' once.
     let mut taken = None;
+    let limits = &w.world.poi_limits;
+    let radius = limits.search_radius(vanilla_radius);
     let r2 = i64::from(radius) * i64::from(radius);
     let (cx, cz) = (c[0] >> 4, c[2] >> 4);
     let chunks = radius.div_euclid(16) + 1;
@@ -963,8 +965,12 @@ fn pois_in_range(
                     || (p[2] - c[2]).abs() > radius
                     || dist_sqr(p, c) > r2
                     || !poi_matches(m, f, poi)
-                    || tickets(m, taken.get_or_insert_with(|| others_tickets(m, w)), p)
-                        >= poi.max_tickets()
+                    || !limits.has_space(
+                        || w.block_name(p[0], p[1], p[2]),
+                        (poi.max_tickets(), vanilla_radius),
+                        tickets(m, taken.get_or_insert_with(|| others_tickets(m, w)), p),
+                        dist_sqr(p, c),
+                    )
                 {
                     return;
                 }
@@ -3715,12 +3721,18 @@ fn take_bed_for_child(m: &mut Mob, w: &MobWorld) -> Option<[i32; 3]> {
         .chain(m.extra.bed)
         .collect();
     let from = block_of(m.position);
-    let mut beds: Vec<[i32; 3]> = homes_in_range(m, w, 48)
+    let limits = &w.world.poi_limits;
+    let mut beds: Vec<[i32; 3]> = homes_in_range(m, w, limits.search_radius(48))
         .into_iter()
         .filter(|p| {
             w.prop(p[0], p[1], p[2], "part") == Some("head")
                 && w.prop(p[0], p[1], p[2], "occupied") != Some("true")
-                && !claimed.contains(p)
+                && limits.has_space(
+                    || w.block_name(p[0], p[1], p[2]),
+                    (Poi::Home.max_tickets(), 48),
+                    claimed.iter().filter(|q| *q == p).count(),
+                    dist_sqr(*p, from),
+                )
         })
         .collect();
     // Nearest first; equally near beds stay in scan order.

@@ -126,6 +126,7 @@ pub struct World {
     pub light_log: Option<crate::fast_hash::FxHashMap<(i32, i32), SectionMask>>,
     /// The villager POIs of each section (`PoiManager`'s sections).
     pub pois: crate::poi_sections::PoiSections<crate::poi_sections::Poi>,
+    pub poi_limits: Arc<crate::poi_sections::PoiLimits>,
     /// Moving-piston states removed during the last tick; retained until the
     /// final block mesh is visible.
     pub moving_piston_fallback: Vec<([i32; 3], horizon_world::piston_shape::MovingPistonState)>,
@@ -240,6 +241,7 @@ impl World {
             moving_pistons: Vec::new(),
             shulkers: FxHashMap::default(),
             pois: Default::default(),
+            poi_limits: Default::default(),
         }
     }
     /// A controlled blockstate scene for the native scene probes: material

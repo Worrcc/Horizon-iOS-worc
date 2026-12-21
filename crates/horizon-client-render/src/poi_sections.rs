@@ -79,6 +79,36 @@ impl<T: Copy> PoiSections<T> {
     }
 }
 
+/// Server overrides for villager acquisition. The block still determines the role.
+#[derive(Default)]
+pub struct PoiLimits {
+    blocks: FxHashMap<String, (usize, i32)>,
+    max_radius: i32,
+}
+impl PoiLimits {
+    pub fn register(&mut self, block: String, tickets: usize, radius: i32) {
+        self.blocks.insert(block, (tickets, radius));
+        self.max_radius = self.max_radius.max(radius);
+    }
+    pub fn search_radius(&self, vanilla: i32) -> i32 {
+        vanilla.max(self.max_radius)
+    }
+    pub fn has_space<'a>(
+        &self,
+        block: impl FnOnce() -> &'a str,
+        vanilla: (usize, i32),
+        taken: usize,
+        distance_sq: i64,
+    ) -> bool {
+        let (tickets, radius) = if self.blocks.is_empty() {
+            vanilla
+        } else {
+            self.blocks.get(block()).copied().unwrap_or(vanilla)
+        };
+        taken < tickets && distance_sq <= i64::from(radius).pow(2)
+    }
+}
+
 /// The POI types villagers use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Poi {
