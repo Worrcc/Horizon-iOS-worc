@@ -3426,6 +3426,89 @@ mod reserve_tests {
     }
 }
 
+
+impl Game<'_> {
+    pub(super) fn mods_hotbar_slot_switch(&mut self, name: &str, from_slot: i32, to_slot: i32, cancel: &mut bool) {
+        #[cfg(feature = "mods")]
+        if !*cancel {
+            *cancel = self.mods.mods.hotbar_slot_switch(name, from_slot, to_slot);
+        }
+    }
+    pub(super) fn mods_can_sleep(&mut self, name: &str, pos: [i32; 3], problem: &mut Option<String>) {
+        #[cfg(feature = "mods")]
+        if problem.is_none() && self.mods.mods.can_sleep(name, pos) {
+            *problem = Some("other_problem".into());
+        }
+    }
+    pub(super) fn mods_wake_up(&mut self, name: &str, pos: [i32; 3]) {
+        #[cfg(feature = "mods")]
+        self.mods.mods.wake_up(name, pos);
+    }
+    pub(super) fn mods_set_spawn(&mut self, name: &str, dimension: &str, pos: [i32; 3], cause: &str, cancel: &mut bool) {
+        #[cfg(feature = "mods")]
+        if !*cancel {
+            *cancel = self.mods.mods.set_spawn(name, dimension, pos, cause);
+        }
+    }
+    pub(super) fn mods_villager_trade(&mut self, merchant: u32, kind: &str, offer: &horizon_client::merchant::MerchantOffer) {
+        #[cfg(feature = "mods")]
+        if let Some(name) = &self.lan_acting_name {
+            self.mods.mods.villager_trade(
+                name,
+                merchant,
+                kind,
+                &offer.result.item,
+                offer.result.count,
+            );
+        }
+    }
+    pub(super) fn mods_enchant_item(&mut self, name: &str, pos: [i32; 3], item: &horizon_client::items::ItemStack, levels: i32) {
+        #[cfg(feature = "mods")]
+        self.mods.mods.enchant_item(name, pos, &item.item, levels);
+    }
+    pub(super) fn mods_anvil_update(&mut self, name: &str, pos: [i32; 3], result: &mut Option<horizon_client::items::ItemStack>, cost: &mut i32) {
+        #[cfg(feature = "mods")]
+        if let Some(stack) = result
+            && let Some(edit) = self.mods.mods.anvil_update(name, pos, &stack.item, *cost)
+        {
+            *cost = edit;
+            if edit == 0 {
+                *result = None;
+            }
+        }
+    }
+    pub(super) fn mods_anvil_craft(&mut self, name: &str, pos: [i32; 3], craft: &horizon_client::menu::AnvilCraft, cancel: &mut bool) {
+        #[cfg(feature = "mods")]
+        if !*cancel {
+            *cancel = self.mods.mods.anvil_craft(name, pos, &craft.output.item);
+        }
+    }
+    pub(super) fn mods_grindstone(&mut self, name: &str, pos: [i32; 3], result: &mut Option<horizon_client::items::ItemStack>) {
+        #[cfg(feature = "mods")]
+        if let Some(stack) = result
+            && self.mods.mods.grindstone(name, pos, &stack.item)
+        {
+            *result = None;
+        }
+    }
+    pub(super) fn mods_chunk_unload_refresh(&mut self, unloaded: &[std::sync::Arc<horizon_client::chunk::Chunk>]) {
+        #[cfg(feature = "mods")]
+        if !unloaded.is_empty() && self.mods.server {
+            let players = self.server_players(None);
+            let snapshot = self.server_snapshot(players, None);
+            self.mods.mods.set_snapshot(snapshot);
+        }
+    }
+    pub(super) fn mods_new_entity(&mut self, name: &str) -> Option<horizon_client::containers::BlockEntity> {
+        #[cfg(feature = "mods")]
+        {
+            return self.mods.registrations.new_entity(name);
+        }
+        #[allow(unreachable_code)]
+        None
+    }
+}
+
 #[cfg(test)]
 mod consent_tests {
     use super::*;
