@@ -311,7 +311,7 @@ enum Publish {
 
 /// What the server thread hands the window once the world is open: its end
 /// of the connection and the world's name, or why it failed.
-type Ready = std::result::Result<(Pipe, String), String>;
+type Ready = std::result::Result<(Pipe, String, Arc<super::Biomes>), String>;
 
 /// An integrated server loading its world: the window keeps drawing its
 /// loading screen and joins once the server is ready, as vanilla's client
@@ -420,20 +420,6 @@ impl Game<'_> {
         options.server = None;
         options.world = None;
         self.join_world_rest()?;
-        // The window plays against the world's own biome table (its chunks
-        // carry the packs' ids past the built-in list, `set_registries`
-        // names them through it), as the server thread's copy does.
-        let world = std::env::current_dir()?.join("saves").join(folder);
-        let enabled_features = horizon_client::save::Level::read(&world)
-            .map(|l| l.enabled_features)
-            .unwrap_or_default();
-        self.world_biomes = Some(super::world_loading::packed_biomes(
-            &world,
-            &self.options.resources,
-            self.res.biomes(),
-            &enabled_features,
-        ));
-        self.world_biomes_base = self.world_biomes.clone();
         let (res, pack, settings) = (self.res.clone(), self.pack.clone(), self.settings.clone());
         let flags = Arc::new(Flags::default());
         flags
@@ -504,7 +490,7 @@ impl Game<'_> {
         let Some(starting) = &self.integrated_starting else {
             return Ok(());
         };
-        let (pipe, world_name) = match starting.ready.try_recv() {
+        let (pipe, world_name, biomes) = match starting.ready.try_recv() {
             Ok(Ok(ready)) => ready,
             Err(std::sync::mpsc::TryRecvError::Empty) => return Ok(()),
             // FileFixerProgressScreen's Cancel: the upgrade stopped, back to the title.
@@ -534,6 +520,9 @@ impl Game<'_> {
         };
         handle.world_name = world_name;
         handle.folder.clone_from(&folder);
+        // The window needs the server's exact ordering of pack biome ids.
+        self.world_biomes_base = Some(biomes.clone());
+        self.world_biomes = Some(biomes);
         self.server_packs_world_pack(&folder);
         self.connect_local(pipe, &player)?;
         if let Some(r) = self.remote.as_mut() {
@@ -786,6 +775,7 @@ impl Game<'_> {
                 self.world_root.clone_from(&request.save_root);
                 startup::time("server.start_mods", || self.start_mods());
                 request.conversions = self.mods.registrations.conversions.clone();
+                request.pack_finders = self.pack_finders();
                 let prepared = request.prepare(
                     &self.res,
                     &self.pack,
@@ -887,7 +877,8 @@ impl Game<'_> {
         let view = &flags.load;
         view.start(Stage::LoadInitialChunks, 0);
         view.finish(Stage::LoadInitialChunks);
-        let _ = ready.send(Ok((pipe, self.level.name.clone())));
+        let biomes = self.world_biomes_base.as_ref().unwrap_or(self.res.biomes());
+        let _ = ready.send(Ok((pipe, self.level.name.clone(), biomes.clone())));
         startup::time("server.settle_spawn", || self.settle_spawn())
     }
 
@@ -1233,8 +1224,7 @@ fn serve(
     tasks: Receiver<Task>,
     ready: &Sender<Ready>,
 ) -> Result<()> {
-    // Overlap unmodded preparation with Game construction. A modded upgrade
-    // must wait for init because the file fixers persist their conversions.
+    // Pack finders and upgrade conversions must run before world preparation.
     let world = WorldRequest::new(
         &launch.folder,
         launch.name.as_deref(),
@@ -1245,7 +1235,8 @@ fn serve(
     .and_then(|request| {
         #[cfg(feature = "mods")]
         if (!settings.mods.enabled.is_empty() || !options.dev_mods.is_empty())
-            && horizon_client::save::older_world_version(&request.save_root).is_some()
+            && (!horizon_client::datapack::mod_packs().is_empty()
+                || horizon_client::save::older_world_version(&request.save_root).is_some())
         {
             return Ok(WorldStart::Deferred(Box::new(request)));
         }

@@ -4,7 +4,7 @@ use horizon_client::{
     command::Registries,
     containers::{BlockEntity, FurnaceKind},
     creative::{MAX_TAB_ADDITIONS, TAB_CHANNEL},
-    datapack::{DataPack, ModPackRef},
+    datapack::ModPackRef,
     mobs::{spawn_rules::SpawnPlacements, spawn_selection::Heightmap, villager_brain::Poi},
     poi_sections::PoiLimits,
     world::World,
@@ -326,31 +326,16 @@ impl Registrations {
     }
 
     // Only open packs checked by register_mod_datapacks. Never resolve a guest path.
-    pub(super) fn discover(
-        &self,
-        refs: &[ModPackRef],
-        packs: &mut Vec<DataPack>,
-        features: &[String],
-    ) {
-        for (_, id, _) in &self.packs {
-            if !packs.iter().any(|p| &p.id == id)
-                && let Some(r) = refs
+    pub(super) fn pack_finders(&self, refs: &[ModPackRef]) -> Vec<(ModPackRef, bool)> {
+        self.packs
+            .iter()
+            .filter_map(|(_, id, required)| {
+                let source = refs
                     .iter()
-                    .find(|r| format!("mod/{}/{}", r.mod_id, r.pack) == *id)
-                && let Some(pack) = DataPack::from_mod(r)
-                && pack.features().iter().all(|f| features.contains(f))
-            {
-                packs.push(pack);
-            }
-        }
-    }
-
-    pub(super) fn enable_required(&self, packs: &[DataPack], enabled: &mut Vec<String>) {
-        for (_, id, required) in &self.packs {
-            if *required && packs.iter().any(|p| &p.id == id) && !enabled.contains(id) {
-                enabled.push(id.clone());
-            }
-        }
+                    .find(|r| format!("mod/{}/{}", r.mod_id, r.pack) == *id)?;
+                Some((source.clone(), *required))
+            })
+            .collect()
     }
 }
 
@@ -1078,6 +1063,81 @@ mod tests {
     }
 
     #[test]
+    fn registration_events_pack_finders_control_worldgen_at_open() {
+        use super::super::{
+            functions::pack_stack,
+            world_loading::{level_shapes, worldgen_overrides_of},
+        };
+        use horizon_client::chunk::LevelShape;
+        let archive =
+            std::env::temp_dir().join(format!("horizon-worldgen92-{}", std::process::id()));
+        let world = archive.join("world");
+        let refs = [("low", 256), ("high", 512), ("gated", 768)].map(|(name, height)| {
+            let root = archive.join("datapacks").join(name);
+            let types = root.join("data/minecraft/dimension_type");
+            std::fs::create_dir_all(&types).unwrap();
+            let meta = if name == "gated" {
+                json!({"features":{"enabled":["example:experimental"]}})
+            } else {
+                json!({})
+            };
+            std::fs::write(root.join("pack.mcmeta"), meta.to_string()).unwrap();
+            std::fs::write(
+                types.join(if name == "gated" {
+                    "the_end.json"
+                } else {
+                    "overworld.json"
+                }),
+                json!({"min_y":0,"height":height,"logical_height":height,"has_skylight":true})
+                    .to_string(),
+            )
+            .unwrap();
+            ModPackRef {
+                mod_id: "example".into(),
+                pack: name.into(),
+                archive: archive.clone(),
+            }
+        });
+        let mut live = Registrations::default();
+        let entries =
+            [("high", 2), ("low", 1), ("gated", 3), ("undeclared", 4)].map(|(id, priority)| {
+                entry(
+                    Kind::PackFinder,
+                    id,
+                    json!({"pack":format!("example:{id}"),"priority":priority,"required":true}),
+                )
+            });
+        let mut reg = Registries::default();
+        live.apply(
+            ServerRegistrationSnapshot {
+                entries: entries.into(),
+            },
+            &mut reg,
+        );
+        let open = |live: &Registrations, features: &[String]| {
+            let stack = pack_stack(&world, &world, true, features, &live.pack_finders(&refs));
+            let (overrides, warnings) = worldgen_overrides_of(&world, &stack);
+            assert!(warnings.is_empty(), "{warnings:?}");
+            level_shapes(&overrides)
+        };
+        let shapes = open(&live, &[]);
+        assert_eq!(shapes.get("minecraft:overworld").height, 512);
+        assert_eq!(shapes.get("minecraft:the_end"), LevelShape::END);
+        assert_eq!(
+            open(&live, &["example:experimental".into()])
+                .get("minecraft:the_end")
+                .height,
+            768
+        );
+        live.reset(&mut reg);
+        assert_eq!(
+            open(&live, &[]).get("minecraft:overworld"),
+            LevelShape::OVERWORLD
+        );
+        std::fs::remove_dir_all(archive).unwrap();
+    }
+
+    #[test]
     fn registration_events_pack_finders_respect_owner_priority_and_required() {
         let mut live = Registrations::default();
         let finder = |id, pack: &str, priority, required| {
@@ -1113,19 +1173,27 @@ mod tests {
                 archive: archive.clone(),
             }
         });
-        let mut packs = vec![];
-        live.discover(&refs, &mut packs, &[]);
+        let world = archive.join("world");
+        let stack = super::super::functions::pack_stack(
+            &world,
+            &world,
+            true,
+            &[],
+            &live.pack_finders(&refs),
+        );
         assert_eq!(
-            packs.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            stack
+                .packs
+                .iter()
+                .map(|p| p.id.as_str())
+                .collect::<Vec<_>>(),
             [
                 "mod/example/first",
                 "mod/example/optional",
                 "mod/example/last"
             ]
         );
-        let mut enabled = vec![];
-        live.enable_required(&packs, &mut enabled);
-        assert_eq!(enabled, ["mod/example/first", "mod/example/last"]);
+        assert_eq!(stack.enabled, ["mod/example/first", "mod/example/last"]);
         std::fs::remove_dir_all(archive).unwrap();
     }
 }

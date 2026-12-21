@@ -2649,6 +2649,7 @@ or network access are granted.
 | `/locate poi` | Match the requested POI id against the registered block in loaded chunks. |
 | Villager acquisition | Apply `ticket-count` and `search-radius` to existing job sites, bed heads and bells. A registered block also joins villagers' job-site scans: a vanilla job site keeps its profession, a mod block becomes a job site (using an existing profession slot), and a registered type overrides the built-in type for its block. Zero tickets prevents new claims. Existing claims and pathfinding rules stay in effect. |
 | Data-pack discovery | On the next pack load, expose only the caller's already validated manifest packs, named `mod/<owner>/<name>`. Required packs are enabled in ascending priority unless already selected. World feature requirements still apply. The next server tick refreshes the content tables after a finder changes. |
+| World generation | Register pack finders in `init`. Integrated and dedicated servers use the selected packs for terrain, biomes, dimension heights and worldgen command completions. Saved API 86 entries take precedence. All dimensions keep this selection until the world reopens, including across `/reload`. |
 | Component reads | Item command predicates and registered native custom components use JSON values that pass network NBT validation. Explicit stack patches and removals take precedence. Other opaque values remain registry data. |
 | Block command parsing | Accept block-entity data for a known block mapped to a known block-entity type. |
 | Block entities | A mod's own blocks without a built-in entity can use a chest, furnace, blast furnace or smoker. Only furnaces with `ticking` enabled cook and catch up on unloaded ticks. Changing the flag or removing the entry updates loaded ticker slots on the next block-entity tick and preserves inventory. |
@@ -2661,8 +2662,7 @@ Integrated servers with enabled mods run server init before a bulk upgrade.
 Structure conversions must be registered during init to affect bulk upgrades.
 A registered POI for a mod block joins the villager
 job-site scan with an existing profession slot; there is no custom profession
-or trade table. Pack discovery in `game/functions.rs` does not update worldgen
-in `game/world_loading.rs`. Item defaults do not rebuild shared prototypes
+or trade table. Item defaults do not rebuild shared prototypes
 (`item_defaults.rs`). The ticker in `game/block_entity_ticks.rs` uses existing
 furnace logic and cannot run custom callbacks.
 
@@ -2675,7 +2675,7 @@ cleanup, capability denial and a legacy server mod loading unchanged.
 lookup replacement and cleanup, loot in both engines, worker isolation,
 recipe replacement, removal and overrides,
 saved structure upgrades, POI capacity, distance and villager job-site
-classification, loaded furnace ticker changes, pack discovery, ownership and
-ordering.
+classification, loaded furnace ticker changes, pack ownership, priority,
+feature gating and dimension heights after finder removal.
 `crates/horizon-client/src/creative.rs` tests client application, malformed
 payload retention and clearing of synced creative-tab contents.

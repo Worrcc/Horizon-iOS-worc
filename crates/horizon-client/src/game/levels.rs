@@ -237,7 +237,8 @@ impl Game<'_> {
             dim,
             self.level_shapes.get(dim.id()),
             self.level.seed,
-            &self.level.enabled_features,
+            &self.worldgen_overrides,
+            self.world_biomes_base.as_ref().unwrap_or(self.res.biomes()),
         )?;
         #[cfg(feature = "mods")]
         save.set_structure_conversions(self.mods.registrations.conversions.clone());

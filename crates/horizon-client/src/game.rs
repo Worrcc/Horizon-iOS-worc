@@ -2577,6 +2577,8 @@ struct Game<'a> {
     world_biomes: Option<Arc<Biomes>>,
     /// `world_biomes` as the biome files made it, before `native_biome_colors`.
     world_biomes_base: Option<Arc<Biomes>>,
+    /// All dimensions use the pack selection fixed at world open.
+    worldgen_overrides: horizon_world::worldgen::overrides::WorldgenOverrides,
     streaming: Streaming,
     lod: Option<horizon_client::lod::Lod>,
     lod_source_attempted: bool,
@@ -13070,6 +13072,7 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         let request = world_loading::WorldRequest {
             conversions: self.mods.registrations.conversions.clone(),
+            pack_finders: self.pack_finders(),
             ..request
         };
         let prepared = request.prepare(
@@ -13088,6 +13091,8 @@ impl Game<'_> {
         self.debug_density.borrow_mut().clear();
         let world_loading::PreparedWorld {
             save_root,
+            overrides,
+            biomes,
             shapes,
             level,
             world,
@@ -13102,7 +13107,8 @@ impl Game<'_> {
         self.world_root = save_root.clone();
         // The world's packs over the game's biomes (`Biomes::with_packs`),
         // the table its chunks were built with.
-        self.world_biomes = self.packed_biomes();
+        self.worldgen_overrides = overrides;
+        self.world_biomes = (!Arc::ptr_eq(&biomes, self.res.biomes())).then_some(biomes);
         self.world_biomes_base = self.world_biomes.clone();
         horizon_client::crash::set_detail(
             "World",
@@ -20078,6 +20084,7 @@ impl<'a> Game<'a> {
         let mut game = Game {
             world_biomes: None,
             world_biomes_base: None,
+            worldgen_overrides: Default::default(),
             res: res.clone(),
             rest_loader: None,
             pending_entry: None,
@@ -20923,17 +20930,6 @@ impl Game<'_> {
             Some(e) => e,
             None => &self.stations().enchantments,
         }
-    }
-    /// The world's packs' content files, none without packs.
-    /// The biome table the world plays with, `None` before a world opens.
-    fn packed_biomes(&self) -> Option<Arc<Biomes>> {
-        let table = world_loading::packed_biomes(
-            &self.world_root,
-            &self.options.resources,
-            self.res.biomes(),
-            &self.level.enabled_features,
-        );
-        (!Arc::ptr_eq(&table, self.res.biomes())).then_some(table)
     }
     /// What the chunk and far-terrain workers mesh with: the pack's context,
     /// over the world's biomes when it has its own.
