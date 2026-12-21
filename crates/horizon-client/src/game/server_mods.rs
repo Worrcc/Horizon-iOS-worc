@@ -150,6 +150,7 @@ impl Game<'_> {
     pub(in crate::game) fn wasm_wants_entity_tick_callbacks(&self) -> bool {
         false
     }
+    #[cfg_attr(not(feature = "mods"), allow(dead_code))]
     pub(in crate::game) fn wasm_eta_attack(
         &mut self,
         _dimension: &str,
