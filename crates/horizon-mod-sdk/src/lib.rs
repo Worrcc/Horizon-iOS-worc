@@ -2359,6 +2359,29 @@ pub mod server_player_items {
     pub use exports::horizon::mods::server_player_items::Guest;
 }
 
+/// API 99. Implement [`server_entity_travel_attack::Guest`] and call
+/// `server_entity_travel_attack::export!(MyHooks)` alongside
+/// [`export_server_mod!`]. Requires capability and experimental opt-in
+/// `server-entity-travel-attack`.
+#[cfg(feature = "server-entity-travel-attack-mod")]
+pub mod server_entity_travel_attack {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "server-entity-travel-attack-host",
+        pub_export_macro: true,
+        export_macro_name: "export_server_entity_travel_attack",
+        default_bindings_module: "horizon_mod_sdk::server_entity_travel_attack",
+    });
+    pub use export_server_entity_travel_attack as export;
+    pub use exports::horizon::mods::server_entity_travel_attack_events::{
+        Decision, Guest, TravelDecision,
+    };
+    pub use horizon::mods::server_entity_travel_attack::{
+        EntityConfig, ItemPrototype, VillagerRole, register_item_prototype, register_villager_role,
+        subscribe,
+    };
+}
+
 /// API 68 server-use imports and callback types (`server-use-host` bindings).
 /// Capability `server-use` is required for the `server-use` import.
 pub mod server_use_api {

@@ -137,8 +137,15 @@ pub use server_bindings::{
 };
 type ClientEvents = bindings::exports::horizon::mods::events::Guest;
 mod server_callbacks;
+mod server_entity_travel_attack_host;
 mod server_player_items;
 use server_callbacks::ServerCallbacks as HorizonServerMod;
+pub use server_entity_travel_attack_host::{
+    ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK, ENTITY_TRAVEL_ATTACK_COMPONENTS,
+    ENTITY_TRAVEL_ATTACK_PROTOTYPES, ENTITY_TRAVEL_ATTACK_ROLES, EntitySubscriptions,
+    ItemPrototypeInfo, VillagerRoleInfo,
+};
+pub use server_entity_travel_attack_host::{EntityDecision, TravelDecision};
 type ServerEvents = HorizonServerMod;
 mod storage_api;
 pub use storage_api::*;
@@ -1611,6 +1618,11 @@ struct State {
     living_allowed: bool,
     living_subscriptions: living_host::LivingConfig,
     living_budget: (Option<u64>, usize),
+    /// API 99: entity travel, attack, tick, spawn and block-entity hooks.
+    entity_travel_attack_allowed: bool,
+    entity_travel_attack_subscriptions: server_entity_travel_attack_host::EntitySubscriptions,
+    entity_travel_attack_budget: (Option<u64>, usize),
+    entity_travel_attack_registry: server_entity_travel_attack_host::EntityTravelAttackRegistrySlot,
     server_block_ticks_allowed: bool,
     server_block_tick_watches: Vec<String>,
     server_block_tick_subscriptions: (bool, bool, bool),
@@ -1702,6 +1714,8 @@ pub struct Mods {
     registry_edits: registries_host::RegistryEditSlot,
     /// API 43/86: world-owned worldgen feature sites and registry entries.
     worldgen: worldgen_host::WorldgenRegistrySlot,
+    /// API 99: shared villager roles and item prototypes owned by running mods.
+    entity_travel_attack_registry: server_entity_travel_attack_host::EntityTravelAttackRegistrySlot,
     /// API 44: shared energy reservations for this tick.
     energy_ledger: EnergyLedger,
     fluid_ledger: fluids_host::Ledger,
@@ -2163,6 +2177,7 @@ impl Mods {
                                 Err(e) => {
                                     mods.clear_registry_edits(&package.manifest.id);
                                     mods.clear_worldgen_edits(&package.manifest.id);
+                                    mods.clear_entity_travel_attack_edits(&package.manifest.id);
                                     Status::Failed(e)
                                 }
                             };
@@ -2359,6 +2374,12 @@ impl Mods {
             living_allowed: server && m.capabilities.contains(&crate::Capability::Living),
             living_subscriptions: living_host::LivingConfig::default(),
             living_budget: (None, 0),
+            entity_travel_attack_allowed: server
+                && m.capabilities
+                    .contains(&crate::Capability::ServerEntityTravelAttack),
+            entity_travel_attack_subscriptions: Default::default(),
+            entity_travel_attack_budget: (None, 0),
+            entity_travel_attack_registry: self.entity_travel_attack_registry.clone(),
             server_block_ticks_allowed: m
                 .capabilities
                 .contains(&crate::Capability::ServerBlockTicks),
@@ -2506,6 +2527,12 @@ impl Mods {
                 &mut store,
                 &instance,
                 m.capabilities.contains(&crate::Capability::ServerUse),
+            );
+            exports.bind_server_entity_travel_attack(
+                &mut store,
+                &instance,
+                m.capabilities
+                    .contains(&crate::Capability::ServerEntityTravelAttack),
             );
             if m.capabilities
                 .contains(&crate::Capability::ServerPlayerItems)
@@ -2839,6 +2866,7 @@ impl Mods {
                 // worldgen registrations go with it.
                 self.clear_registry_edits(&mod_id);
                 self.clear_worldgen_edits(&mod_id);
+                self.clear_entity_travel_attack_edits(&mod_id);
                 None
             }
         };
@@ -3596,6 +3624,7 @@ impl Mods {
             if let Some(id) = &old_id {
                 self.clear_registry_edits(id);
                 self.clear_worldgen_edits(id);
+                self.clear_entity_travel_attack_edits(id);
             }
             let path = self.entries[i].path.clone();
             let started = Package::read(&path).and_then(|p| {
@@ -3620,6 +3649,7 @@ impl Mods {
                     log::warn!("Horizon: mod {id} did not reload: {e}");
                     self.clear_registry_edits(&id);
                     self.clear_worldgen_edits(&id);
+                    self.clear_entity_travel_attack_edits(&id);
                     self.entries[i].status = Status::Failed(e);
                 }
             }
@@ -3644,6 +3674,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     state_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     server_use::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     living_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    server_entity_travel_attack_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     server_world_bindings::horizon::mods::server_world_events::add_to_linker::<State, HasSelf<State>>(
         &mut linker, |s| s,
     ).map_err(|e| e.to_string())?;
@@ -6831,6 +6862,10 @@ mod entity_tests {
             living_allowed: false,
             living_subscriptions: living_host::LivingConfig::default(),
             living_budget: (None, 0),
+            entity_travel_attack_allowed: false,
+            entity_travel_attack_subscriptions: Default::default(),
+            entity_travel_attack_budget: (None, 0),
+            entity_travel_attack_registry: Default::default(),
             server_block_ticks_allowed: false,
             server_block_tick_watches: Vec::new(),
             server_block_tick_subscriptions: (false, false, false),

@@ -3195,6 +3195,82 @@ interface server-block-ticks-events {
     ticked: func(dimension: string, x: s32, y: s32, z: s32, state: string, late: u32);
 }
 
+/// API 99 experimental server entity travel, attack, tick and spawn hooks,
+/// with mod-owned villager roles and shared item prototypes. Requires
+/// capability and experimental opt-in `server-entity-travel-attack` on a
+/// server mod. Positions, entity ids and world snapshots are bounded values;
+/// no engine handles cross. Registrations are shared across mods and removed
+/// when their owner stops or reloads.
+interface server-entity-travel-attack {
+    /// Select the event families delivered to this mod; all default false.
+    record entity-config {
+        attack: bool,
+        travel: bool,
+        tick-pre: bool,
+        tick-post: bool,
+        finalize-spawn: bool,
+        mob-spawn: bool,
+        block-entity-tick: bool,
+    }
+    /// A villager role owned by the calling mod. Namespaced ids are validated;
+    /// names are literal text up to 128 characters without controls.
+    record villager-role {
+        id: string,
+        name: string,
+        work-block: string,
+        biome: string,
+    }
+    /// A shared item prototype: an item id with an optional component patch.
+    record item-prototype {
+        id: string,
+        item: string,
+        components: option<list<u8>>,
+    }
+    /// Replace this mod's event family flags. Requires the capability on a
+    /// server mod; without it the host leaves the flags off.
+    subscribe: func(config: entity-config);
+    /// Register or replace a villager role in the shared host registry. The
+    /// id must be a namespaced resource id outside the reserved namespaces;
+    /// work-block and biome may be empty for none. At most 64 roles per mod.
+    register-villager-role: func(role: villager-role) -> result<_, string>;
+    /// Register or replace a shared item prototype. The id and item must be
+    /// namespaced resource ids; component bytes are capped at 4096. At most
+    /// 256 prototypes per mod.
+    register-item-prototype: func(prototype: item-prototype) -> result<_, string>;
+}
+
+/// API 99 server entity travel and attack callbacks. Delivery is selected by
+/// `server-entity-travel-attack.subscribe`; callbacks run in load order at most
+/// 256 times per mod per tick. The first cancel or valid redirect stops later
+/// callbacks; a trap, fuel overrun or budget overrun limits only that mod,
+/// discards its outputs and fails open.
+interface server-entity-travel-attack-events {
+    /// Allow or cancel an action.
+    enum decision { allow, cancel }
+    /// Allow, cancel or redirect travel to another dimension id; unknown or
+    /// malformed redirect dimensions allow the original travel.
+    variant travel-decision { allow, cancel, redirect(string) }
+    /// An entity is about to attack `target`; cancel skips the attack. The
+    /// attacker is none when the engine has no entity id for it. `item` is the
+    /// held item id, or minecraft:air when empty.
+    attack-entity: func(dimension: string, attacker: option<s32>, target: s32, target-kind: string, item: string) -> decision;
+    /// An entity is about to travel to dimension `to`; cancel stops it and
+    /// redirect replaces the destination dimension id.
+    travel-to-dimension: func(dimension: string, entity-id: s32, entity-kind: string, to: string) -> travel-decision;
+    /// An entity is about to tick in its family; cancel skips this tick and
+    /// its matching post callback.
+    entity-tick-pre: func(dimension: string, entity-id: s32, entity-kind: string) -> decision;
+    /// The entity ticked in its family after its pre callback allowed it.
+    entity-tick-post: func(dimension: string, entity-id: s32, entity-kind: string);
+    /// A mob is about to be finalized as it spawns; cancel refuses the spawn.
+    finalize-spawn: func(dimension: string, entity-kind: string, pos: tuple<f64, f64, f64>, reason: string) -> decision;
+    /// A mob is about to be added to the level; cancel refuses the spawn.
+    mob-spawn: func(dimension: string, entity-kind: string, pos: tuple<f64, f64, f64>, reason: string) -> decision;
+    /// A mod-owned block entity is about to tick at the block position; cancel
+    /// skips this tick.
+    block-entity-tick: func(dimension: string, x: s32, y: s32, z: s32, block: string) -> decision;
+}
+
 interface server-state-events {
     use server-state.{team};
     /// Returning true refuses this mod's grant; a trap allows it and stops that mod.
@@ -4259,6 +4335,21 @@ world server-player-items-mod {
 world server-block-ticks-host {
     import server-block-ticks;
     export server-block-ticks-events;
+}
+
+/// API 99 additive server entity travel, attack, tick, spawn, role, prototype
+/// and block-entity tick callbacks; legacy components remain unchanged.
+world server-entity-travel-attack-host {
+    import server-entity-travel-attack;
+    export server-entity-travel-attack-events;
+}
+
+/// API 99 server entity travel and attack hooks for SDK mods; legacy server
+/// components keep using earlier worlds without the added import or export.
+world server-entity-travel-attack-mod {
+    include horizon-server-mod;
+    import server-entity-travel-attack;
+    export server-entity-travel-attack-events;
 }
 
 /// A client mod: runs in the player's game.

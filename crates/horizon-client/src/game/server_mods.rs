@@ -147,6 +147,72 @@ impl Game<'_> {
     pub(super) fn mod_item_used(&mut self, _hit: Option<&super::Hit>) {}
     pub(super) fn mod_melee_hit(&mut self, _mob: u32, _damage: f32) {}
     pub(super) fn mod_mob_interacted(&mut self, _index: usize, _item: Option<String>) {}
+    pub(in crate::game) fn wasm_wants_entity_tick_callbacks(&self) -> bool {
+        false
+    }
+    pub(in crate::game) fn wasm_eta_attack(
+        &mut self,
+        _dimension: &str,
+        _attacker: Option<i32>,
+        _target: i32,
+        _target_kind: &str,
+        _item: &str,
+    ) -> bool {
+        true
+    }
+    pub(in crate::game) fn wasm_eta_travel(
+        &mut self,
+        _host: &mut LanHost,
+        _conn: u32,
+        _dimension: &str,
+        _entity: i32,
+        _kind: &str,
+        _to: &str,
+        _redirect: &mut Option<String>,
+    ) -> bool {
+        true
+    }
+    pub(in crate::game) fn wasm_eta_tick_pre(
+        &mut self,
+        _dimension: &str,
+        _entity: u32,
+        _kind: &str,
+    ) -> bool {
+        true
+    }
+    pub(in crate::game) fn wasm_eta_tick_post(
+        &mut self,
+        _dimension: &str,
+        _entity: u32,
+        _kind: &str,
+    ) {
+    }
+    pub(in crate::game) fn wasm_eta_finalize_spawn(
+        &mut self,
+        _dimension: &str,
+        _kind: &str,
+        _pos: [f64; 3],
+        _reason: &str,
+    ) -> bool {
+        true
+    }
+    pub(in crate::game) fn wasm_eta_mob_spawn(
+        &mut self,
+        _dimension: &str,
+        _kind: &str,
+        _pos: [f64; 3],
+        _reason: &str,
+    ) -> bool {
+        true
+    }
+    pub(in crate::game) fn wasm_eta_block_entity_tick(
+        &mut self,
+        _dimension: &str,
+        _pos: [i32; 3],
+        _block: &str,
+    ) -> bool {
+        true
+    }
 }
 
 #[cfg(feature = "mods")]
@@ -1220,6 +1286,144 @@ pub(super) mod run {
             self.return_world();
             self.show_mod_output();
             matches!(decision, horizon_mods::ServerUseDecision::Cancel)
+        }
+        fn with_eta_mods<R: Send>(
+            &mut self,
+            mut host: Option<&mut LanHost>,
+            run: impl FnOnce(&mut horizon_mods::Mods) -> R + Send,
+        ) -> R {
+            let players = self.server_players(host.as_deref());
+            let snapshot = self.server_snapshot(players, host.as_deref());
+            self.mods.mods.set_snapshot(snapshot);
+            self.lend_world(host.as_deref());
+            let result = self.with_machine_mods(host.as_deref_mut(), run);
+            self.return_world();
+            self.route_mod_output(host.as_deref_mut());
+            result
+        }
+        pub(in crate::game) fn wasm_wants_entity_tick_callbacks(&self) -> bool {
+            self.mods.mods.wants_entity_tick_callbacks()
+        }
+        pub(in crate::game) fn wasm_eta_attack(
+            &mut self,
+            dimension: &str,
+            attacker: Option<i32>,
+            target: i32,
+            target_kind: &str,
+            item: &str,
+        ) -> bool {
+            if !self.hears_players() {
+                return true;
+            }
+            let dimension = dimension.to_owned();
+            let target_kind = target_kind.to_owned();
+            let item = item.to_owned();
+            self.with_eta_mods(None, |mods| {
+                mods.attack_entity(&dimension, attacker, target, &target_kind, &item)
+            })
+        }
+        pub(in crate::game) fn wasm_eta_travel(
+            &mut self,
+            host: &mut LanHost,
+            _conn: u32,
+            dimension: &str,
+            entity: i32,
+            kind: &str,
+            to: &str,
+            redirect: &mut Option<String>,
+        ) -> bool {
+            if !self.hears_players() {
+                return true;
+            }
+            let dimension = dimension.to_owned();
+            let kind = kind.to_owned();
+            let to = to.to_owned();
+            let decision = self.with_eta_mods(Some(host), |mods| {
+                mods.travel_to_dimension(&dimension, entity, &kind, &to)
+            });
+            match decision {
+                horizon_mods::TravelDecision::Allow => true,
+                horizon_mods::TravelDecision::Cancel => false,
+                horizon_mods::TravelDecision::Redirect(next) => {
+                    *redirect = Some(next);
+                    true
+                }
+            }
+        }
+        pub(in crate::game) fn wasm_eta_tick_pre(
+            &mut self,
+            dimension: &str,
+            entity: u32,
+            kind: &str,
+        ) -> bool {
+            if !self.hears_players() {
+                return true;
+            }
+            let dimension = dimension.to_owned();
+            let kind = kind.to_owned();
+            self.with_eta_mods(None, |mods| {
+                mods.entity_tick_pre(&dimension, entity as i32, &kind)
+            })
+        }
+        pub(in crate::game) fn wasm_eta_tick_post(
+            &mut self,
+            dimension: &str,
+            entity: u32,
+            kind: &str,
+        ) {
+            if !self.hears_players() {
+                return;
+            }
+            let dimension = dimension.to_owned();
+            let kind = kind.to_owned();
+            self.with_eta_mods(None, |mods| {
+                mods.entity_tick_post(&dimension, entity as i32, &kind);
+            });
+        }
+        pub(in crate::game) fn wasm_eta_finalize_spawn(
+            &mut self,
+            dimension: &str,
+            kind: &str,
+            pos: [f64; 3],
+            reason: &str,
+        ) -> bool {
+            if !self.hears_players() {
+                return true;
+            }
+            let dimension = dimension.to_owned();
+            let kind = kind.to_owned();
+            let reason = reason.to_owned();
+            self.with_eta_mods(None, |mods| {
+                mods.finalize_spawn(&dimension, &kind, pos, &reason)
+            })
+        }
+        pub(in crate::game) fn wasm_eta_mob_spawn(
+            &mut self,
+            dimension: &str,
+            kind: &str,
+            pos: [f64; 3],
+            reason: &str,
+        ) -> bool {
+            if !self.hears_players() {
+                return true;
+            }
+            let dimension = dimension.to_owned();
+            let kind = kind.to_owned();
+            let reason = reason.to_owned();
+            self.with_eta_mods(None, |mods| mods.mob_spawn(&dimension, &kind, pos, &reason))
+        }
+        pub(in crate::game) fn wasm_eta_block_entity_tick(
+            &mut self,
+            dimension: &str,
+            pos: [i32; 3],
+            block: &str,
+        ) -> bool {
+            if !self.hears_players() {
+                return true;
+            }
+            let dimension = dimension.to_owned();
+            let block = block.to_owned();
+            self.with_eta_mods(None, |mods| mods.block_entity_tick(&dimension, pos, &block))
         }
         pub(in crate::game) fn server_use_before_attack(
             &mut self,
@@ -3610,6 +3814,12 @@ impl Game<'_> {
                 .held()
                 .map(|s| s.item.to_string())
                 .unwrap_or_else(|| "minecraft:air".into());
+            let dimension = self.dim.id().to_owned();
+            let attacker = self.player.as_ref().map(|p| p.entity_id);
+            if !self.wasm_eta_attack(&dimension, attacker, entity, kind, &item) {
+                *canceled = true;
+                return;
+            }
             if self.server_use_before_attack(entity, &item) {
                 *canceled = true;
                 return;

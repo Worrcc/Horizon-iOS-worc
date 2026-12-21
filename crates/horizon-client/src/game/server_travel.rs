@@ -218,22 +218,46 @@ impl Game<'_> {
         }
     }
 
-    /// Whether this guest's dimension change may start (`native_player_portal`).
-    fn server_player_portal_allowed(
+    /// The guest's dimension change target, or None when a mod cancels it
+    /// (`native_player_portal` and the API 99 travel callback, which may
+    /// redirect to one of the three dimensions).
+    fn server_player_portal_target(
         &mut self,
-        host: &LanHost,
+        host: &mut LanHost,
         conn: u32,
         target: Dim,
         cause: &str,
-    ) -> bool {
+    ) -> Option<Dim> {
         let Some(g) = host.hub.guest(conn) else {
-            return false;
+            return None;
         };
-        let (player, name) = (g.uuid, g.name.clone());
+        let (player, name, entity) = (g.uuid, g.name.clone(), g.entity_id);
         let (from, to) = (self.dim.id(), target.id());
         let mut cancel = false;
         self.native_player_portal(player, &name, from, to, cause, &mut cancel);
-        !cancel
+        if cancel {
+            return None;
+        }
+        let mut redirect = None;
+        let dimension = self.dim.id().to_owned();
+        if !self.wasm_eta_travel(
+            host,
+            conn,
+            &dimension,
+            entity,
+            "minecraft:player",
+            target.id(),
+            &mut redirect,
+        ) {
+            return None;
+        }
+        let target = match redirect.as_deref() {
+            Some("minecraft:overworld") => Dim::Overworld,
+            Some("minecraft:the_nether") => Dim::Nether,
+            Some("minecraft:the_end") => Dim::End,
+            _ => target,
+        };
+        Some(target)
     }
 
     /// `Entity.handlePortal` for one player, whose portal state is in place.
@@ -261,9 +285,11 @@ impl Game<'_> {
                 .get(&conn)
                 .is_some_and(|play| play.respawn_requested)
             {
-                if !self.server_player_portal_allowed(host, conn, Dim::Overworld, "end_portal") {
+                let Some(target) =
+                    self.server_player_portal_target(host, conn, Dim::Overworld, "end_portal")
+                else {
                     return;
-                }
+                };
                 if let Some(play) = host.play.get_mut(&conn) {
                     play.respawn_requested = false;
                     play.won_game = false;
@@ -274,7 +300,7 @@ impl Game<'_> {
                     let (uuid, name) = (g.uuid, g.name.clone());
                     self.native_player_clone(uuid, &name, false);
                 }
-                self.start_server_trip(host, conn, Dim::Overworld, None);
+                self.start_server_trip(host, conn, target, None);
                 self.portals.player.cooldown = 10;
             }
             return;
@@ -303,9 +329,11 @@ impl Game<'_> {
                 } else {
                     Dim::End
                 };
-                if !self.server_player_portal_allowed(host, conn, target, "end_portal") {
+                let Some(target) =
+                    self.server_player_portal_target(host, conn, target, "end_portal")
+                else {
                     return;
-                }
+                };
                 self.start_server_trip(host, conn, target, None);
             }
             // Entity.setAsInsidePortal while cooling down restarts the cooldown.
@@ -329,7 +357,14 @@ impl Game<'_> {
                 if cancel {
                     return;
                 }
-                if !self.server_player_portal_allowed(host, conn, self.dim, "end_gateway") {
+                let Some(gateway_target) =
+                    self.server_player_portal_target(host, conn, self.dim, "end_gateway")
+                else {
+                    return;
+                };
+                if gateway_target != self.dim {
+                    self.portals.player.cooldown = 10;
+                    self.start_server_trip(host, conn, gateway_target, None);
                     return;
                 }
             }
@@ -359,13 +394,16 @@ impl Game<'_> {
         if !self.may_enter(plan.dim) {
             return;
         }
-        if !self.server_player_portal_allowed(host, conn, plan.dim, "nether_portal") {
+        let Some(target) = self.server_player_portal_target(host, conn, plan.dim, "nether_portal")
+        else {
             // The processor already reached its threshold. Forget this attempt
             // so a canceled trip must complete a fresh portal wait before retrying.
             self.portals.player.process = None;
             return;
-        }
-        self.start_server_trip(host, conn, plan.dim, Some(plan));
+        };
+        let mut plan = plan;
+        plan.dim = target;
+        self.start_server_trip(host, conn, target, Some(plan));
     }
 
     /// `Entity.handlePortal` of a vehicle server players ride, once through

@@ -458,6 +458,13 @@ impl Game<'_> {
         } else {
             format!("minecraft:{kind}")
         };
+        let dimension = self.dim.id().to_owned();
+        let reason = if natural { "natural" } else { "other" };
+        if !self.wasm_eta_finalize_spawn(&dimension, &kind, at, reason)
+            || !self.wasm_eta_mob_spawn(&dimension, &kind, at, reason)
+        {
+            return None;
+        }
         let t = self
             .mods
             .custom_mob_types

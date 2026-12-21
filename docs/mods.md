@@ -2216,6 +2216,63 @@ The engine tests in `crates/horizon-client/src/server_damage.rs` and
 The latter needs prepared 26.3 resources in `HORIZON_TEST_RESOURCES` and
 runs with `cargo test -p horizon-client --lib --features mods living88 -- --include-ignored`.
 
+### API level 99: entity travel, attack, ticks, spawns and roles
+
+Experimental server capability `server-entity-travel-attack` is an additive
+`server-entity-travel-attack` import plus optional
+`server-entity-travel-attack-events` export. Add the capability to both
+`capabilities` and `experimental` in `horizon-mod.toml`. The SDK feature is
+`server-entity-travel-attack-mod`: implement
+`server_entity_travel_attack::Guest` and call
+`server_entity_travel_attack::export!(Hooks)` beside `export_server_mod!`.
+Legacy server components keep their import and export lists and still
+instantiate; a component importing the new interface without the manifest
+capability is refused at load with `uses capability
+server-entity-travel-attack`.
+
+`server-entity-travel-attack.subscribe(EntityConfig)` selects `attack`,
+`travel`, `tick-pre`, `tick-post`, `finalize-spawn`, `mob-spawn` and
+`block-entity-tick` independently, all off by default. Callbacks run in load
+order and share a budget of 256 calls per mod per server tick; the first
+cancel or valid redirect stops later mods. A trap or budget overrun discards
+that mod's output, stops only that mod and fails open.
+
+- `attack-entity(dimension, attacker, target, target-kind, item) -> decision`
+  runs before a player's melee attack; `cancel` suppresses damage and
+  knockback (alongside the existing Fabric before-attack hook).
+- `travel-to-dimension(dimension, entity-id, entity-kind, to) ->
+  travel-decision` runs before a dimension change; `allow`, `cancel` or
+  `redirect(id)`. Malformed redirect ids are ignored; the engine only accepts
+  the three known dimension ids.
+- `entity-tick-pre(dimension, entity-id, entity-kind) -> decision` can stop
+  one entity's tick; `entity-tick-post(...)` observes entities whose tick ran.
+- `finalize-spawn(dimension, entity-kind, pos, reason) -> decision` and
+  `mob-spawn(dimension, entity-kind, pos, reason) -> decision` veto a mob
+  spawn; `cancel` refuses the spawn.
+- `block-entity-tick(dimension, x, y, z, block) -> decision` runs before a
+  mod block entity ticks; `cancel` skips that tick.
+
+`register-villager-role(VillagerRole)` and
+`register-item-prototype(ItemPrototype)` register shared, mod-owned entries
+with namespaced ids (reserved `minecraft:`, `c:`, `horizon:` refused), role
+names 1..=128 characters without controls, work-block/biome resource ids or
+empty, prototype item resource ids and component patches up to 4096 bytes.
+Caps are 64 roles and 256 prototypes per mod; ids from different mods may not
+collide. Registrations are removed when their owning mod stops. A villager
+role carries id, name, work-block and biome; an item prototype carries id,
+item id and optional component bytes. The host exposes them to the engine
+through `Mods::villager_roles()` and `Mods::item_prototypes()`.
+
+The runtime fixtures `fixtures/ports/server-entity-travel-attack` and
+`fixtures/ports/server-entity-travel-attack-legacy` and
+`crates/horizon-mods/tests/server_entity_travel_attack.rs` cover all ten
+symbols, exact arguments and decisions, subscription filtering, redirect and
+cancel composition, capability denial, trap isolation, budget and legacy
+instantiation. The game dispatches attack, travel, entity ticks, spawn vetoes
+and mod block-entity ticks; custom villager roles and shared item prototypes
+are stored in the host registry but their engine consumer call sites remain
+unwired, so the catalog row stays `partial` with that residual.
+
 ## API level 78: entity AI
 
 Experimental server capability `entity-ai` adds the `entity-ai` import and an
