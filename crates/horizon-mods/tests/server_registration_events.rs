@@ -1,5 +1,5 @@
 //! API 92: real SDK components exercising registration-time entries through
-//! the server runtime (happy path, own replacement/foreign veto, unregister,
+//! the server runtime (happy path, own replacement/namespace refusal, unregister,
 //! clear, tick budget, trap rollback, capability denial and old mods).
 #![cfg(all(feature = "runtime", feature = "pack"))]
 use horizon_mods::{
