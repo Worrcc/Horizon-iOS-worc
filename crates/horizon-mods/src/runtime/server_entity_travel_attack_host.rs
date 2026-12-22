@@ -1,7 +1,9 @@
 //! API 99: capability-gated server entity travel, attack, tick, spawn and
 //! block-entity tick hooks, plus mod-owned villager roles and shared item
-//! prototypes. Decisions run in load order with a per-mod per-tick budget; a
-//! trap or overrun discards that mod's outputs and fails open.
+//! prototypes. Decisions run in load order with a per-mod per-tick budget
+//! (per player for attacks, which a client can trigger); a trap or overrun
+//! discards that mod's outputs and fails open, and an attack past its player's
+//! allowance is refused while the mod keeps running.
 use super::server_callbacks::ServerCallbacks;
 use super::*;
 use std::collections::BTreeMap;
@@ -16,7 +18,9 @@ pub use exports::horizon::mods::server_entity_travel_attack_events::{
 };
 use horizon::mods::server_entity_travel_attack as wit;
 
-/// Attack callbacks accepted per mod per tick; one more stops the mod.
+/// Attack callbacks accepted per mod per tick and per player: attacking is a
+/// client's doing, so one player's flood spends only their own allowance and
+/// the call past it is refused, the mod keeps running.
 pub const ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK: usize = 256;
 /// Travel and spawn callbacks accepted per mod per tick, each counted alone.
 /// The world, not a player, decides how many there are: the rest are skipped.
@@ -47,6 +51,24 @@ impl Budget {
 
 /// One mod's calls so far this tick, by [`Budget`].
 pub(super) type EntityBudgets = [(Option<u64>, usize); 5];
+/// Callbacks so far this tick, by callback and player: one player's flood
+/// spends only that player's own allowance.
+pub(super) type PlayerBudget = (Option<u64>, HashMap<(&'static str, String), usize>);
+pub(super) fn player_allowance(
+    budget: &mut PlayerBudget,
+    callback: &'static str,
+    player: &str,
+    tick: u64,
+    limit: usize,
+) -> bool {
+    if budget.0 != Some(tick) {
+        budget.0 = Some(tick);
+        budget.1.clear();
+    }
+    let used = budget.1.entry((callback, player.to_owned())).or_default();
+    *used += 1;
+    *used <= limit
+}
 /// Most villager roles one mod may register.
 pub const ENTITY_TRAVEL_ATTACK_ROLES: usize = 64;
 /// Most item prototypes one mod may register.
@@ -394,29 +416,37 @@ impl Mods {
         self.out.extend(stopped);
     }
 
-    fn eta_budget_ok(&mut self, i: usize, budget: Budget, output_start: usize) -> bool {
+    /// The per-tick budget of a world- or entity-triggered callback (every
+    /// family but attack): past it the call is skipped, the mod keeps running.
+    fn eta_budget_ok(&mut self, i: usize, budget: Budget) -> bool {
         let tick = self.snapshot.tick;
-        let allowance = self.entries[i].run.as_mut().is_some_and(|run| {
+        self.entries[i].run.as_mut().is_some_and(|run| {
             channel_host::allowance(
                 &mut run.store.data_mut().entity_travel_attack_budget[budget as usize],
                 tick,
                 budget.limit(),
             )
-        });
-        if allowance {
-            return true;
-        }
-        // Only attacks are a player's doing: a busy world is not the mod's fault.
-        if budget != Budget::Attack {
-            return false;
-        }
-        let _: Option<()> = self.call(i, FUEL_EVENT, |_| {
-            Err(wasmtime::Error::msg(
-                "server-entity-travel-attack budget exceeded",
-            ))
-        });
-        self.take_eta_stopped_only(output_start);
-        false
+        })
+    }
+
+    /// The attack allowance: per mod, per player, per tick. Attacks are a
+    /// player's doing, so a player who attacks fast spends only their own
+    /// share; the attack past it is refused (the caller reads false as
+    /// cancel, the vanilla attack's own fail-closed decision) and the mod
+    /// keeps running.
+    fn attack_budget_ok(&mut self, i: usize, player: Option<&str>) -> bool {
+        let tick = self.snapshot.tick;
+        let callback = "attack_entity";
+        let player = player.unwrap_or("?");
+        self.entries[i].run.as_mut().is_some_and(|run| {
+            player_allowance(
+                &mut run.store.data_mut().entity_travel_attack_players,
+                callback,
+                player,
+                tick,
+                ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK,
+            )
+        })
     }
 
     /// Forget all per-tick entity travel/attack budgets (leaving a world).
@@ -424,16 +454,22 @@ impl Mods {
         for entry in &mut self.entries {
             if let Some(run) = entry.run.as_mut() {
                 run.store.data_mut().entity_travel_attack_budget = Default::default();
+                run.store.data_mut().entity_travel_attack_players = Default::default();
             }
         }
     }
 
     /// Run one decision callback over every eligible mod in load order.
     /// `step` returns Some(outcome) to stop dispatch; a trap or overrun
-    /// returns None for that mod and continues with the next.
+    /// returns None for that mod and continues with the next. `player` names
+    /// who did the act for [`Budget::Attack`]'s per-player allowance; every
+    /// other family is the world's doing and has a single per-tick budget.
     fn eta_decision<T: Clone>(
         &mut self,
         budget: Budget,
+        player: Option<&str>,
+        // The answer for a call past the allowance; None skips that mod.
+        refusal: Option<T>,
         select: impl Fn(&EntitySubscriptions) -> bool,
         has: impl Fn(&ServerCallbacks) -> bool,
         default: T,
@@ -447,7 +483,15 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.eta_budget_ok(i, budget, output_start) {
+            let allowed = if budget == Budget::Attack {
+                self.attack_budget_ok(i, player)
+            } else {
+                self.eta_budget_ok(i, budget)
+            };
+            if !allowed {
+                if let Some(refusal) = &refusal {
+                    return refusal.clone();
+                }
                 continue;
             }
             let result = self.call(i, FUEL_EVENT, |run| {
@@ -481,7 +525,7 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.eta_budget_ok(i, budget, output_start) {
+            if !self.eta_budget_ok(i, budget) {
                 continue;
             }
             let result = self.call(i, FUEL_EVENT, |run| {
@@ -497,7 +541,8 @@ impl Mods {
     }
 
     /// An entity is about to attack `target`. Returns false when a mod
-    /// cancelled the attack.
+    /// cancelled the attack, or when `player` has used up their attack
+    /// allowance for this tick (refused, the mod keeps running).
     pub fn attack_entity(
         &mut self,
         dimension: &str,
@@ -506,8 +551,26 @@ impl Mods {
         target_kind: &str,
         item: &str,
     ) -> bool {
+        self.attack_entity_for(None, dimension, attacker, target, target_kind, item)
+    }
+
+    /// [`Mods::attack_entity`] with the player whose attack it is (their id,
+    /// as in the snapshot's players): the attack allowance is per player per
+    /// tick, so one player's flood neither stops the mod nor spends another
+    /// player's share.
+    pub fn attack_entity_for(
+        &mut self,
+        player: Option<&str>,
+        dimension: &str,
+        attacker: Option<i32>,
+        target: i32,
+        target_kind: &str,
+        item: &str,
+    ) -> bool {
         let outcome = self.eta_decision(
             Budget::Attack,
+            player,
+            Some(EntityDecision::Cancel),
             |s| s.attack,
             |m| m.eta_attack.is_some(),
             EntityDecision::Allow,
@@ -543,6 +606,8 @@ impl Mods {
     ) -> TravelDecision {
         self.eta_decision(
             Budget::Travel,
+            None,
+            None,
             |s| s.travel,
             |m| m.eta_travel.is_some(),
             TravelDecision::Allow,
@@ -570,6 +635,8 @@ impl Mods {
     pub fn entity_tick_pre(&mut self, dimension: &str, entity: i32, kind: &str) -> bool {
         let outcome = self.eta_decision(
             Budget::EntityTick,
+            None,
+            None,
             |s| s.tick_pre,
             |m| m.eta_tick_pre.is_some(),
             EntityDecision::Allow,
@@ -610,6 +677,8 @@ impl Mods {
     ) -> bool {
         let outcome = self.eta_decision(
             Budget::Spawn,
+            None,
+            None,
             |s| s.finalize_spawn,
             |m| m.eta_finalize_spawn.is_some(),
             EntityDecision::Allow,
@@ -637,6 +706,8 @@ impl Mods {
     pub fn mob_spawn(&mut self, dimension: &str, kind: &str, pos: [f64; 3], reason: &str) -> bool {
         let outcome = self.eta_decision(
             Budget::Spawn,
+            None,
+            None,
             |s| s.mob_spawn,
             |m| m.eta_mob_spawn.is_some(),
             EntityDecision::Allow,
@@ -664,6 +735,8 @@ impl Mods {
     pub fn block_entity_tick(&mut self, dimension: &str, pos: [i32; 3], block: &str) -> bool {
         let outcome = self.eta_decision(
             Budget::BlockEntityTick,
+            None,
+            None,
             |s| s.block_entity_tick,
             |m| m.eta_block_entity_tick.is_some(),
             EntityDecision::Allow,

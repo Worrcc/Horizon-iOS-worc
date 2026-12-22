@@ -205,6 +205,17 @@ impl Game<'_> {
     ) -> bool {
         true
     }
+    /// API 99: `finalize-spawn` then `mob-spawn` for one spawn, sharing one
+    /// snapshot (only built if a running mod reads it) and one lent world.
+    pub(in crate::game) fn wasm_eta_spawn_allowed(
+        &mut self,
+        _dimension: &str,
+        _kind: &str,
+        _pos: [f64; 3],
+        _reason: &str,
+    ) -> bool {
+        true
+    }
     pub(in crate::game) fn wasm_eta_block_entity_tick(
         &mut self,
         _dimension: &str,
@@ -651,30 +662,37 @@ pub(super) mod run {
     }
 
     impl Game<'_> {
+        /// The window's own player when this game simulates it in-frame (a
+        /// single player's server, a LAN host without a server thread).
+        fn local_server_player(&self) -> Option<ServerPlayer> {
+            if !(self.options.execution_role.is_client() && self.remote.is_none()) {
+                return None;
+            }
+            let p = self.player.as_ref()?;
+            Some(ServerPlayer {
+                id: self.player_uuid_string(),
+                name: crate::game::chat::PLAYER_NAME.to_owned(),
+                x: p.position.x,
+                y: p.position.y,
+                z: p.position.z,
+                dimension: self.dim.id().to_owned(),
+                game_mode: match self.mode {
+                    Mode::Survival => GameMode::Survival,
+                    Mode::Creative => GameMode::Creative,
+                    Mode::Adventure => GameMode::Adventure,
+                    Mode::Spectator => GameMode::Spectator,
+                },
+                health: p.health.health(),
+            })
+        }
+
         /// The players on this game's server: the window's own player
         /// in-frame, then every connection's. `host` is the hub when it is
         /// out of `self.lan`.
         pub(in crate::game) fn server_players(&self, host: Option<&LanHost>) -> Vec<ServerPlayer> {
             let mut out = Vec::new();
-            if self.options.execution_role.is_client()
-                && self.remote.is_none()
-                && let Some(p) = &self.player
-            {
-                out.push(ServerPlayer {
-                    id: self.player_uuid_string(),
-                    name: crate::game::chat::PLAYER_NAME.to_owned(),
-                    x: p.position.x,
-                    y: p.position.y,
-                    z: p.position.z,
-                    dimension: self.dim.id().to_owned(),
-                    game_mode: match self.mode {
-                        Mode::Survival => GameMode::Survival,
-                        Mode::Creative => GameMode::Creative,
-                        Mode::Adventure => GameMode::Adventure,
-                        Mode::Spectator => GameMode::Spectator,
-                    },
-                    health: p.health.health(),
-                });
+            if let Some(p) = self.local_server_player() {
+                out.push(p);
             }
             let guests = host
                 .or(self.lan.as_ref())
@@ -1290,19 +1308,54 @@ pub(super) mod run {
             self.show_mod_output();
             matches!(decision, horizon_mods::ServerUseDecision::Cancel)
         }
+        /// One entity-hook callback (API 99) for the events that belong to
+        /// the world (travel, ticks, spawns, block entities): any running
+        /// mod that wants it hears it, and it is run with the world lent so
+        /// a mod can write blocks or orders.
         fn with_eta_mods<R: Send>(
             &mut self,
             mut host: Option<&mut LanHost>,
             run: impl FnOnce(&mut horizon_mods::Mods) -> R + Send,
         ) -> R {
-            let players = self.server_players(host.as_deref());
-            let snapshot = self.server_snapshot(players, host.as_deref());
-            self.mods.mods.set_snapshot(snapshot);
+            if self.eta_wants_snapshot() {
+                let players = self.server_players(host.as_deref());
+                let snapshot = self.server_snapshot(players, host.as_deref());
+                self.mods.mods.set_snapshot(snapshot);
+            }
             self.lend_world(host.as_deref());
             let result = self.with_machine_mods(host.as_deref_mut(), run);
             self.return_world();
             self.route_mod_output(host.as_deref_mut());
             result
+        }
+        /// Whether some running server mod reads the snapshot the entity
+        /// hooks set: a mod that only hears the event does not, so the
+        /// snapshot (every player, every mob) is not rebuilt for it.
+        fn eta_wants_snapshot(&self) -> bool {
+            let mods = &self.mods.mods;
+            mods.wants_players()
+                || mods.wants_attributes()
+                || mods.wants_machines()
+                || mods.wants_advancements()
+                || mods.wants_server_block_tick(horizon_mods::BlockTickKind::Scheduled, "")
+                || (self.mods.world
+                    && (mods.wants_machine_stacks()
+                        || mods.wants_fluids()
+                        || mods.wants_energy()
+                        || mods.wants_storage()
+                        || mods.wants_block_entities()))
+                || (self.mods.entities
+                    && (mods.wants_entity_raycast() || mods.wants_container()))
+        }
+        /// The player an attack belongs to: the guest whose action is
+        /// swapped in, else the window's own player in-frame, else the shim
+        /// player a use or command runs as. None for an attack no player
+        /// made (mob against mob): those share one unnamed allowance.
+        fn eta_attack_player(&mut self) -> Option<String> {
+            if let Some(uuid) = self.lan_acting_uuid {
+                return Some(uuid_string(uuid));
+            }
+            self.server_use_player(None, None).map(|p| p.id)
         }
         pub(in crate::game) fn wasm_wants_entity_tick_callbacks(&self) -> bool {
             let mods = &self.mods.mods;
@@ -1319,11 +1372,19 @@ pub(super) mod run {
             if !self.hears_players() || !self.mods.mods.wants_entity_attack_callbacks() {
                 return true;
             }
+            let player = self.eta_attack_player();
             let dimension = dimension.to_owned();
             let target_kind = target_kind.to_owned();
             let item = item.to_owned();
             self.with_eta_mods(None, |mods| {
-                mods.attack_entity(&dimension, attacker, target, &target_kind, &item)
+                mods.attack_entity_for(
+                    player.as_deref(),
+                    &dimension,
+                    attacker,
+                    target,
+                    &target_kind,
+                    &item,
+                )
             })
         }
         pub(in crate::game) fn wasm_eta_travel(
@@ -1415,6 +1476,42 @@ pub(super) mod run {
             let reason = reason.to_owned();
             self.with_eta_mods(None, |mods| mods.mob_spawn(&dimension, &kind, pos, &reason))
         }
+        /// API 99: the spawn pair (`finalize-spawn` then `mob-spawn`) for
+        /// one spawn, sharing one snapshot and one lent world.
+        pub(in crate::game) fn wasm_eta_spawn_allowed(
+            &mut self,
+            dimension: &str,
+            kind: &str,
+            pos: [f64; 3],
+            reason: &str,
+        ) -> bool {
+            if !self.hears_players()
+                || (!self.mods.mods.wants_finalize_spawn_callbacks()
+                    && !self.mods.mods.wants_mob_spawn_callbacks())
+            {
+                return true;
+            }
+            if self.eta_wants_snapshot() {
+                let players = self.server_players(None);
+                let snapshot = self.server_snapshot(players, None);
+                self.mods.mods.set_snapshot(snapshot);
+            }
+            self.lend_world(None);
+            let mut allowed = true;
+            if self.mods.mods.wants_finalize_spawn_callbacks() {
+                allowed = self.with_machine_mods(None, |mods| {
+                    mods.finalize_spawn(dimension, kind, pos, reason)
+                });
+            }
+            if allowed && self.mods.mods.wants_mob_spawn_callbacks() {
+                allowed = self.with_machine_mods(None, |mods| {
+                    mods.mob_spawn(dimension, kind, pos, reason)
+                });
+            }
+            self.return_world();
+            self.route_mod_output(None);
+            allowed
+        }
         pub(in crate::game) fn wasm_eta_block_entity_tick(
             &mut self,
             dimension: &str,
@@ -1426,7 +1523,9 @@ pub(super) mod run {
             }
             let dimension = dimension.to_owned();
             let block = block.to_owned();
-            self.with_eta_mods(None, |mods| mods.block_entity_tick(&dimension, pos, &block))
+            self.with_eta_mods(None, |mods| {
+                mods.block_entity_tick(&dimension, pos, &block)
+            })
         }
         pub(in crate::game) fn server_use_before_attack(
             &mut self,

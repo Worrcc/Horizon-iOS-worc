@@ -1627,6 +1627,9 @@ struct State {
     entity_travel_attack_allowed: bool,
     entity_travel_attack_subscriptions: server_entity_travel_attack_host::EntitySubscriptions,
     entity_travel_attack_budget: server_entity_travel_attack_host::EntityBudgets,
+    /// API 99: per-player attack allowances, so one player's flood spends only
+    /// their own share and the mod keeps running.
+    entity_travel_attack_players: server_entity_travel_attack_host::PlayerBudget,
     entity_travel_attack_registry: server_entity_travel_attack_host::EntityTravelAttackRegistrySlot,
     server_block_ticks_allowed: bool,
     server_block_tick_watches: Vec<String>,
@@ -2384,6 +2387,7 @@ impl Mods {
                     .contains(&crate::Capability::ServerEntityTravelAttack),
             entity_travel_attack_subscriptions: Default::default(),
             entity_travel_attack_budget: Default::default(),
+            entity_travel_attack_players: Default::default(),
             entity_travel_attack_registry: self.entity_travel_attack_registry.clone(),
             server_block_ticks_allowed: m
                 .capabilities
@@ -6871,6 +6875,7 @@ mod entity_tests {
             entity_travel_attack_allowed: false,
             entity_travel_attack_subscriptions: Default::default(),
             entity_travel_attack_budget: Default::default(),
+            entity_travel_attack_players: Default::default(),
             entity_travel_attack_registry: Default::default(),
             server_block_ticks_allowed: false,
             server_block_tick_watches: Vec::new(),

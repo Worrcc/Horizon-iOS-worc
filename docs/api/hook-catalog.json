@@ -47,7 +47,7 @@
      "crates/horizon-mods/tests/server_entity_travel_attack.rs::registries_and_all_hooks_deliver_exact_arguments_and_decisions",
      "crates/horizon-mods/tests/server_entity_travel_attack.rs::subscriptions_filter_families_and_first_cancel_short_circuits",
      "crates/horizon-mods/tests/server_entity_travel_attack.rs::trap_discards_outputs_stops_only_that_mod_and_fails_open",
-     "crates/horizon-mods/tests/server_entity_travel_attack.rs::budget_overrun_stops_the_mod_and_fails_open",
+     "crates/horizon-mods/tests/server_entity_travel_attack.rs::one_players_attack_flood_refuses_only_that_player_and_keeps_the_mod",
      "crates/horizon-mods/tests/server_entity_travel_attack.rs::capability_denied_refuses_load_and_legacy_mod_still_instantiates",
      "crates/horizon-mods/tests/server_entity_travel_attack.rs::a_busy_world_skips_callbacks_past_the_budget_and_keeps_the_mod",
      "crates/horizon-mods/tests/server_entity_travel_attack.rs::registrations_are_handed_to_the_engine_once_per_change",

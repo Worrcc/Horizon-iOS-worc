@@ -1,7 +1,7 @@
 //! Behavioural tests for API 99 entity travel, attack, entity ticks, spawn
 //! vetoes, block-entity ticks, custom villager roles, shared item prototypes,
-//! subscriptions, trap isolation, per-tick budgets, capability denial and
-//! legacy instantiation.
+//! subscriptions, trap isolation, per-tick budgets (per-player for attacks),
+//! capability denial and legacy instantiation.
 #![cfg(all(feature = "runtime", feature = "pack"))]
 use horizon_mods::{
     ENTITY_TICK_CALLS_PER_TICK, ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK,
@@ -458,28 +458,54 @@ fn trap_discards_outputs_stops_only_that_mod_and_fails_open() {
     assert!(outputs.iter().any(|o| matches!(o, Output::Stopped { .. })));
 }
 
+/// Attacking is a player's doing: a player who attacks faster than the
+/// allowance stops hearing the attack hook for the rest of the tick (their
+/// attack is refused, fail-closed), the mod keeps running, and another
+/// player's allowance is untouched.
 #[test]
-fn budget_overrun_stops_the_mod_and_fails_open() {
+fn one_players_attack_flood_refuses_only_that_player_and_keeps_the_mod() {
     let temp = Temp::new("budget");
     let p = packages();
     let mut mods = load(&temp, &[("normal", &p.normal)], 5);
     for _ in 0..ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK {
-        assert!(mods.attack_entity("d", None, 1, "k", "i"));
+        assert!(mods.attack_entity_for(Some("alice"), "d", None, 1, "k", "i"));
     }
-    mods.drain();
+    assert_eq!(broadcasts(&mut mods).len(), ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK);
     assert!(
-        mods.attack_entity("d", None, 1, "minecraft:cancel", "i"),
-        "overrun fails open"
+        !mods.attack_entity_for(Some("alice"), "d", None, 1, "k", "i"),
+        "past the allowance the call is refused"
     );
     let outputs = mods.drain();
     assert!(
-        !outputs
+        outputs
             .iter()
-            .any(|o| matches!(o, Output::Broadcast { .. })),
-        "overrun output discarded"
+            .all(|o| !matches!(o, Output::Broadcast { .. })),
+        "the refused attack never reaches the mod"
     );
-    assert!(outputs.iter().any(|o| matches!(o, Output::Stopped { .. })));
-    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+    assert!(
+        !outputs.iter().any(|o| matches!(o, Output::Stopped { .. })),
+        "the mod is not stopped"
+    );
+    assert_eq!(mods.entries()[0].status, Status::Running, "mod keeps running");
+
+    // Another player's attack in the same tick still reaches the mod.
+    assert!(mods.attack_entity_for(Some("bob"), "d", None, 2, "k", "i"));
+    assert_eq!(
+        broadcasts(&mut mods),
+        ["eta attack d - 2 k i"],
+        "bob's allowance is his own"
+    );
+    for _ in 0..ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK - 1 {
+        assert!(mods.attack_entity_for(Some("bob"), "d", None, 2, "k", "i"));
+    }
+    mods.drain();
+    assert!(!mods.attack_entity_for(Some("bob"), "d", None, 2, "k", "i"));
+    assert_eq!(mods.entries()[0].status, Status::Running);
+
+    // The next tick starts both allowances afresh.
+    next_tick(&mut mods, 6);
+    assert!(mods.attack_entity_for(Some("alice"), "d", None, 1, "k", "i"));
+    assert!(mods.attack_entity_for(Some("bob"), "d", None, 1, "k", "i"));
 }
 
 #[test]
