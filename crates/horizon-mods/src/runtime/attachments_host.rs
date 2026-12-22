@@ -14,6 +14,15 @@ fn key(target: &AttachmentTarget, name: &str) -> Key {
     }
 }
 
+fn valid_dimension(target: &AttachmentTarget) -> bool {
+    match target {
+        AttachmentTarget::Chunk(c) => resource_id(&c.dimension),
+        AttachmentTarget::World(d) => resource_id(d),
+        AttachmentTarget::Block(b) => resource_id(&b.dimension),
+        AttachmentTarget::Entity(_) => true,
+    }
+}
+
 #[derive(Default)]
 pub(super) struct AttachmentStore {
     pub(super) values: HashMap<Key, Vec<u8>>,
@@ -68,10 +77,17 @@ impl AttachmentStore {
                 break;
             };
             at += len as usize;
-            if len as usize > MAX_VALUE || store.bytes.saturating_add(len as u64) > MAX_BYTES {
+            if kind == 0
+                || (kind != 2 && kind != 1 && kind != 3)
+                || (kind != 0 && !resource_id(&dimension))
+            {
                 continue;
             }
-            store.bytes += len as u64;
+            let cost = len as u64 + dimension.len() as u64;
+            if len as usize > MAX_VALUE || store.bytes.saturating_add(cost) > MAX_BYTES {
+                continue;
+            }
+            store.bytes += cost;
             store.values.insert((kind, dimension, a, b, c, name), value);
             if store.values.len() >= MAX_KEYS {
                 break;
@@ -83,6 +99,9 @@ impl AttachmentStore {
     pub(super) fn save(&self, path: &Path) {
         let mut raw = Vec::new();
         for ((kind, dimension, a, b, c, name), value) in &self.values {
+            if *kind == 0 {
+                continue;
+            }
             raw.push(*kind);
             let string = |out: &mut Vec<u8>, s: &str| {
                 out.extend_from_slice(&(s.len() as u32).to_be_bytes());
@@ -118,6 +137,9 @@ impl attachments::Host for State {
         name: String,
         value: Option<Vec<u8>>,
     ) -> Result<(), String> {
+        if !valid_dimension(&target) {
+            return Err("attachment dimension must be a resource id".into());
+        }
         if name.is_empty() || name.len() > 64 {
             return Err("attachment key must be 1..64 bytes".into());
         }
@@ -127,8 +149,12 @@ impl attachments::Host for State {
                 if bytes.len() > MAX_VALUE {
                     return Err("attachment value exceeds 4096 bytes".into());
                 }
-                let old = self.attachments.values.get(&k).map_or(0, Vec::len) as u64;
-                let next = self.attachments.bytes - old + bytes.len() as u64;
+                let old = self
+                    .attachments
+                    .values
+                    .get(&k)
+                    .map_or(0, |v| v.len() as u64 + k.1.len() as u64);
+                let next = self.attachments.bytes - old + bytes.len() as u64 + k.1.len() as u64;
                 if next > MAX_BYTES {
                     return Err("attachment quota of 4 MiB exceeded".into());
                 }
@@ -142,7 +168,7 @@ impl attachments::Host for State {
             }
             None => {
                 if let Some(old) = self.attachments.values.remove(&k) {
-                    self.attachments.bytes -= old.len() as u64;
+                    self.attachments.bytes -= old.len() as u64 + k.1.len() as u64;
                 }
             }
         }
@@ -151,5 +177,26 @@ impl attachments::Host for State {
 
     fn attachment(&mut self, target: AttachmentTarget, name: String) -> Option<Vec<u8>> {
         self.attachments.values.get(&key(&target, &name)).cloned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dimensions_are_validated_and_entity_attachments_are_not_persisted() {
+        assert!(!valid_dimension(&AttachmentTarget::World(
+            "bad dimension".into()
+        )));
+        let mut store = AttachmentStore::default();
+        store
+            .values
+            .insert(key(&AttachmentTarget::Entity(7), "k"), vec![1]);
+        let path =
+            std::env::temp_dir().join(format!("horizon-attachments-{}.bin", std::process::id()));
+        store.save(&path);
+        assert!(AttachmentStore::load(&path).values.is_empty());
+        let _ = std::fs::remove_file(path);
     }
 }

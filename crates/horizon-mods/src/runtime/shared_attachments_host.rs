@@ -254,6 +254,7 @@ impl SharedStore {
             if !read_key_ok(&key)
                 || !key_body_ok(&key)
                 || !value_ok(&value)
+                || target.0 == 0
                 || size(&value) > MAX_BYTES as u64
                 // A saved file holds one writer's entries; a crafted file
                 // under another mod's prefix is not this mod's to load.
@@ -267,12 +268,14 @@ impl SharedStore {
                 continue;
             }
             // The same per-mod quota a crafted `set_shared` stream would face.
-            if keys >= MAX_KEYS_PER_MOD || bytes + size(&value) > MAX_BYTES_PER_MOD {
+            if keys >= MAX_KEYS_PER_MOD
+                || bytes + size(&value) + target.1.len() as u64 > MAX_BYTES_PER_MOD
+            {
                 continue;
             }
             self.next_seq += 1;
             keys += 1;
-            bytes += size(&value);
+            bytes += size(&value) + target.1.len() as u64;
             self.entries.insert(
                 (target, key),
                 SharedEntry {
@@ -287,7 +290,13 @@ impl SharedStore {
     /// Writes each writer's entries beside that writer's storage.
     pub(super) fn save(&self, dirs: &HashMap<String, PathBuf>) {
         let mut by_writer: HashMap<&str, Vec<u8>> = HashMap::new();
+        for writer in dirs.keys() {
+            by_writer.entry(writer).or_default();
+        }
         for ((target, key), entry) in &self.entries {
+            if target.0 == 0 {
+                continue;
+            }
             let raw = by_writer.entry(owner(key)).or_default();
             raw.push(target.0);
             write_string(raw, &target.1);
@@ -341,8 +350,8 @@ impl State {
             .entries
             .iter()
             .filter(|((_, key), _)| key.starts_with(&prefix))
-            .fold((0, 0), |(keys, bytes), (_, entry)| {
-                (keys + 1, bytes + size(&entry.value))
+            .fold((0, 0), |(keys, bytes), ((target, _), entry)| {
+                (keys + 1, bytes + size(&entry.value) + target.1.len() as u64)
             })
     }
 }
@@ -357,6 +366,12 @@ impl shared_attachments::Host for State {
     ) -> Result<(), String> {
         self.shared_call()?;
         let target = attachment_target(target);
+        if matches!(&target, AttachmentTarget::Chunk(c) if !resource_id(&c.dimension))
+            || matches!(&target, AttachmentTarget::World(d) if !resource_id(d))
+            || matches!(&target, AttachmentTarget::Block(b) if !resource_id(&b.dimension))
+        {
+            return Err("attachment dimension must be a resource id".into());
+        }
         let prefix = format!("{}:", self.id);
         if !key.starts_with(&prefix) {
             return Err("shared keys must start with this mod's id (\"<api>:<key>\")".into());
@@ -385,7 +400,9 @@ impl shared_attachments::Host for State {
                     return Err("at most 256 shared keys per mod".into());
                 }
                 let old = store.entries.get(&k).map_or(0, |e| size(&e.value));
-                if bytes - old + size(&value) > MAX_BYTES_PER_MOD {
+                if bytes - old + size(&value) + if replacing { 0 } else { k.0.1.len() as u64 }
+                    > MAX_BYTES_PER_MOD
+                {
                     return Err("shared attachment quota of 4 MiB exceeded".into());
                 }
                 store.next_seq += 1;
@@ -556,5 +573,21 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), raw);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&corrupt);
+    }
+
+    #[test]
+    fn saving_after_deleting_an_owners_last_entry_clears_its_file() {
+        let base = temp_base("deleted");
+        let path = SharedStore::path(&base);
+        std::fs::create_dir_all(base.parent().unwrap()).unwrap();
+        std::fs::write(&path, record("m:k", SharedValue::Flag(true))).unwrap();
+        let mut store = SharedStore::default();
+        store.load("m", &path);
+        store.entries.clear();
+        store.save(&HashMap::from([("m".to_string(), base.clone())]));
+        let mut loaded = SharedStore::default();
+        loaded.load("m", &path);
+        assert!(loaded.entries.is_empty());
+        let _ = std::fs::remove_file(path);
     }
 }

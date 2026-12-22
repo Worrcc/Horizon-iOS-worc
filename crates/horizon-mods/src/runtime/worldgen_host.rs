@@ -26,6 +26,7 @@ pub(super) struct WorldgenRegistryState {
     sites: BTreeMap<String, (String, WorldFeature)>,
     pub(super) path: Option<PathBuf>,
     pub(super) loaded_from: Option<PathBuf>,
+    corrupt_file: bool,
 }
 
 pub(super) type WorldgenRegistrySlot = Arc<Mutex<WorldgenRegistryState>>;
@@ -70,6 +71,10 @@ impl WorldgenRegistryState {
         }
         self.loaded_from = Some(path.to_path_buf());
         let Some(file) = WorldgenFile::read(path) else {
+            if path.exists() {
+                let _ = std::fs::copy(path, path.with_extension("corrupt"));
+                self.corrupt_file = true;
+            }
             return;
         };
         for entry in file.entries {
@@ -93,6 +98,11 @@ impl WorldgenRegistryState {
         let Some(path) = &self.path else {
             return Ok(());
         };
+        if self.corrupt_file {
+            return Err(
+                "cannot save worldgen registry: existing file is corrupt (backup kept)".into(),
+            );
+        }
         self.file()
             .write(path)
             .map_err(|e| format!("cannot save worldgen registry: {e}"))
@@ -190,6 +200,7 @@ impl worldgen::Host for State {
         spacing: u32,
         salt: u32,
     ) -> Result<(), String> {
+        self.check_worldgen_call()?;
         if !self.server {
             return Err("server only".into());
         }
@@ -233,6 +244,7 @@ impl worldgen::Host for State {
     }
 
     fn unregister_feature(&mut self, id: String) -> Result<(), String> {
+        self.check_worldgen_call()?;
         let mut registry = self.worldgen.lock().map_err(|_| "worldgen unavailable")?;
         if registry
             .sites
@@ -391,6 +403,9 @@ impl Mods {
         if let Ok(mut registry) = self.worldgen.lock() {
             match path {
                 Some(path) if !path.as_os_str().is_empty() => {
+                    if registry.path.as_deref() != Some(path.as_path()) {
+                        registry.corrupt_file = false;
+                    }
                     registry.path = Some(path.clone());
                     registry.load_existing(&path);
                 }
@@ -451,5 +466,26 @@ mod tests {
         assert_ne!(a, site(42, 3, -2, 8));
         assert!((0..16).contains(&(a.x & 15)));
         assert!((0..16).contains(&(a.z & 15)));
+    }
+
+    #[test]
+    fn corrupt_worldgen_file_is_preserved_on_persist() {
+        let path = std::env::temp_dir().join(format!(
+            "horizon-worldgen-corrupt-{}.json",
+            std::process::id()
+        ));
+        let corrupt = path.with_extension("corrupt");
+        let raw = b"not json";
+        std::fs::write(&path, raw).unwrap();
+        let mut registry = WorldgenRegistryState {
+            path: Some(path.clone()),
+            ..Default::default()
+        };
+        registry.load_existing(&path);
+        assert!(registry.persist().is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), raw);
+        assert_eq!(std::fs::read(&corrupt).unwrap(), raw);
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(corrupt);
     }
 }
