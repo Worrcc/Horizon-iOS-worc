@@ -58,7 +58,12 @@ fn load(name: &str, denied: bool) -> Mods {
     } else {
         manifest.to_owned()
     };
-    let dir = std::env::temp_dir().join(format!("horizon-extra101-{}-{name}", std::process::id()));
+    static LOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "horizon-extra101-{}-{name}-{}",
+        std::process::id(),
+        LOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     fs::create_dir(&dir).unwrap();
     let path = dir.join("test.hmod");
     fs::write(&path, Package::write(&manifest, &component).unwrap()).unwrap();
@@ -118,6 +123,16 @@ fn extra_event_budget_recovers_next_tick() {
     }
     assert!(matches!(mods.extra_event(0, DIM, swap("a")), D::Allow));
     assert!(matches!(mods.extra_event(1, DIM, swap("a")), D::Cancel));
+}
+
+#[test]
+fn fluid_events_do_not_exhaust_swap_hands_budget() {
+    let mut mods = load("events", false);
+    for _ in 0..300 {
+        mods.extra_event(0, DIM, FluidFlow(((1, 2, 3), "water".into(), 0, 1)));
+    }
+    assert!(matches!(mods.extra_event(0, DIM, swap("Alex")), D::Cancel));
+    assert_eq!(mods.entries()[0].status, Status::Running);
 }
 
 #[test]

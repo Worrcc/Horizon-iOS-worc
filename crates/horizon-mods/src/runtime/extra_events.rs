@@ -18,7 +18,7 @@ impl Mods {
     }
 
     /// First cancel wins; experience replacements chain. A trap or an invalid
-    /// decision changes nothing, and each mod hears 256 events a tick at most.
+    /// decision changes nothing, and each mod hears 256 events of each kind a tick at most.
     pub fn extra_event(
         &mut self,
         tick: u64,
@@ -37,8 +37,14 @@ impl Mods {
                 continue;
             };
             let state = run.store.data_mut();
+            let kind = match event {
+                ExtraEvent::SwapHands(_) => 0,
+                ExtraEvent::DifficultyChanged(_) => 1,
+                ExtraEvent::ExperienceDrop(_) => 2,
+                ExtraEvent::FluidFlow(_) => 3,
+            };
             if state.extra_events_enabled != Some(true)
-                || !channel_host::allowance(&mut state.extra_events_budget, tick, 256)
+                || !channel_host::allowance(&mut state.extra_events_budget[kind], tick, 256)
             {
                 continue;
             }

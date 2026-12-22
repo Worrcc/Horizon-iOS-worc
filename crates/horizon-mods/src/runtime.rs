@@ -1614,7 +1614,7 @@ struct State {
     world_events_budget: (Option<u64>, usize),
     /// API 101: `None` without the capability, else whether subscribed.
     extra_events_enabled: Option<bool>,
-    extra_events_budget: (Option<u64>, usize),
+    extra_events_budget: [(Option<u64>, usize); 4],
     server_use_subscriptions: (bool, bool, bool),
     server_use_budget: (Option<u64>, usize),
     /// API 88: living-entity combat subscriptions, capability gate and budget.
@@ -2368,7 +2368,7 @@ impl Mods {
                 && m.capabilities
                     .contains(&crate::Capability::ServerExtraEvents))
             .then_some(false),
-            extra_events_budget: (None, 0),
+            extra_events_budget: [(None, 0); 4],
             server_use_subscriptions: (false, false, false),
             server_use_budget: (None, 0),
             living_allowed: server && m.capabilities.contains(&crate::Capability::Living),
@@ -6845,7 +6845,7 @@ mod entity_tests {
             world_events_enabled: None,
             world_events_budget: (None, 0),
             extra_events_enabled: None,
-            extra_events_budget: (None, 0),
+            extra_events_budget: [(None, 0); 4],
             server_use_subscriptions: (false, false, false),
             server_use_budget: (None, 0),
             living_allowed: false,
