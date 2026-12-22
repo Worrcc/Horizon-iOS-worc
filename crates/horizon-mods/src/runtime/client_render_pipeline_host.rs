@@ -37,7 +37,8 @@ fn viewport_value(v: f32, min: f32, max: f32) -> bool {
 
 impl Mods {
     /// Resolve the main draw before acquiring a surface. A veto skips the
-    /// remaining callbacks for this frame.
+    /// remaining callbacks for this frame and returns `None`, which vetoes only
+    /// the world pass: the HUD and menus still draw.
     pub fn pipeline_frame(&mut self, width: u32, height: u32) -> Option<[f32; 4]> {
         if !self.wants_render_pipeline() {
             return Some([0., 0., width as f32, height as f32]);
