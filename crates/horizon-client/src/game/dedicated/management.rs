@@ -686,7 +686,10 @@ impl Game<'_> {
             "operators/remove" => {
                 for user in entries.iter().filter_map(|e| self.management_user(e)).collect::<Vec<_>>() {
                     rpc(format!("Deop '{}'", shown(&user)));
-                    self.change_operator(&mut lists.lock().unwrap().ops, &user, None, None);
+                    let before = lists.lock().unwrap().ops.get(&user).map_or(0, |op| op.level);
+                    if self.operator_change_allowed(&user, before, 0) {
+                        self.change_operator(&mut lists.lock().unwrap().ops, &user, None, None);
+                    }
                 }
                 self.sync_ops(&lists);
             }
@@ -709,7 +712,10 @@ impl Game<'_> {
                     .collect();
                 for op in current.iter().filter(|o| !wanted.iter().any(|w| w.user.id == o.user.id)) {
                     rpc(format!("Deop '{}'", shown(&op.user)));
-                    self.change_operator(&mut lists.lock().unwrap().ops, &op.user, None, None);
+                    let before = op.level.unwrap_or(0);
+                    if self.operator_change_allowed(&op.user, before, 0) {
+                        self.change_operator(&mut lists.lock().unwrap().ops, &op.user, None, None);
+                    }
                 }
                 for op in wanted.into_iter().filter(|o| !current.contains(o)) {
                     self.management_add_op(&rpc, state, op);
@@ -718,12 +724,13 @@ impl Game<'_> {
             }
             "operators/clear" => {
                 rpc("Clear operator list".into());
-                let mut l = lists.lock().unwrap();
-                let users: Vec<_> = l.ops.entries().iter().map(|e| e.user.clone()).collect();
+                let users: Vec<_> = lists.lock().unwrap().ops.entries().iter().map(|e| e.user.clone()).collect();
                 for user in users {
-                    self.change_operator(&mut l.ops, &user, None, None);
+                    let before = lists.lock().unwrap().ops.get(&user).map_or(0, |op| op.level);
+                    if self.operator_change_allowed(&user, before, 0) {
+                        self.change_operator(&mut lists.lock().unwrap().ops, &user, None, None);
+                    }
                 }
-                drop(l);
                 self.sync_ops(&lists);
             }
             other => return json!({ "error": format!("unknown management method {other:?}") }),
@@ -767,10 +774,13 @@ impl Game<'_> {
     /// the player had. The commands an online player may run follow (`sync_ops`, after the edit).
     fn management_add_op(&mut self, rpc: &impl Fn(String), state: &ServerState, op: Op) {
         rpc(format!("Op '{}'", shown(&op.user)));
-        let mut lists = state.lists.lock().unwrap();
-        let level = op.level.unwrap_or(lists.op_level);
-        self.change_operator(&mut lists.ops, &op.user, Some(level), op.bypass);
-        drop(lists);
+        let (level, before) = {
+            let mut lists = state.lists.lock().unwrap();
+            (op.level.unwrap_or(lists.op_level), lists.ops.get(&op.user).map_or(0, |old| old.level))
+        };
+        if self.operator_change_allowed(&op.user, before, level) {
+            self.change_operator(&mut state.lists.lock().unwrap().ops, &op.user, Some(level), op.bypass);
+        }
         self.sync_ops(&state.lists);
     }
 

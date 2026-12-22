@@ -1,4 +1,5 @@
 {
+  "horizon.commands.op.refused": "A mod refused the operator change for %s",
   "horizon.touch.sprint": "Sprint",
   "horizon.touch.attack": "Attack",
   "horizon.touch.show.default": "Show: Default",

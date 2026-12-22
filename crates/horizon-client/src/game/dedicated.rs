@@ -1476,21 +1476,26 @@ impl Game<'_> {
         bypass: Option<bool>,
     ) -> bool {
         let old = ops.get(user);
-        #[cfg(feature = "mods")]
-        let before = old.map_or(0, |op| op.level);
-        #[cfg(feature = "mods")]
-        let after = level.unwrap_or(0);
-        #[cfg(feature = "mods")]
-        if before != after
-            && self.mods.mods.permissions_changed(&user.name, before as u8, after as u8)
-        {
-            return false;
-        }
         let Some(level) = level else {
             return ops.remove(user);
         };
         let bypasses_player_limit = bypass.unwrap_or_else(|| old.is_some_and(|e| e.bypasses_player_limit));
         ops.add(OpEntry { user: user.clone(), level, bypasses_player_limit })
+    }
+
+    pub(in crate::game) fn operator_change_allowed(
+        &mut self, user: &NameAndId, before: i32, after: i32,
+    ) -> bool {
+        #[cfg(feature = "mods")]
+        if before != after {
+            // Both calls answer "a mod refused it".
+            return !self.ask_server_state(|mods| {
+                mods.permissions_changed(&user.name, before as u8, after as u8)
+            });
+        }
+        #[cfg(not(feature = "mods"))]
+        let _ = (user, before, after);
+        true
     }
 
     /// Ops' permission levels for the hub (PlayerList.getProfilePermissions).
@@ -1731,18 +1736,31 @@ impl Game<'_> {
                     return;
                 };
                 let level = state.op_level;
-                let changed = {
+                let add = command == "op";
+                let (before, listed) = {
                     let mut l = state.lists.lock().unwrap();
-                    let add = command == "op";
-                    add != l.ops.contains(&user)
-                        && self.change_operator(&mut l.ops, &user, add.then_some(level), None)
+                    (l.ops.get(&user).map_or(0, |op| op.level), l.ops.contains(&user))
                 };
-                let key = match (command, changed) {
+                let wanted = add != listed;
+                let after = if add { level } else { 0 };
+                let refused = wanted && !self.operator_change_allowed(&user, before, after);
+                let changed = wanted
+                    && !refused
+                    && self.change_operator(
+                        &mut state.lists.lock().unwrap().ops,
+                        &user,
+                        add.then_some(level),
+                        None,
+                    );
+                let mut key = match (command, changed) {
                     ("op", true) => "commands.op.success",
                     ("op", false) => "commands.op.failed",
                     (_, true) => "commands.deop.success",
                     _ => "commands.deop.failed",
                 };
+                if refused {
+                    key = "horizon.commands.op.refused";
+                }
                 self.console_reply(Text::translate(key, &[lit(&user.name)]));
                 let lists = state.lists.clone();
                 self.sync_ops(&lists);

@@ -5037,7 +5037,12 @@ impl Game<'_> {
                         && w.player.status.levitation.is_none()
                         && let Some(name) = &game.lan_acting_name
                     {
-                        game.mods.mods.reduced_fall(name, w.player.fall_distance, 0.0)
+                        // The damage scope holds the mods while it is open.
+                        let distance = w.player.fall_distance;
+                        horizon_client::server_damage::living(|mods, _| {
+                            mods.reduced_fall(name, distance, 0.0)
+                        })
+                        .unwrap_or_else(|| game.mods.mods.reduced_fall(name, distance, 0.0))
                     } else { 0.0 };
                     #[cfg(not(feature = "mods"))]
                     let reduced = 0.0;

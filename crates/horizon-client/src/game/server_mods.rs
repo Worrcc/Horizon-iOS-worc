@@ -717,6 +717,24 @@ pub(super) mod run {
             self.mods.server && self.remote.is_none()
         }
 
+        /// Run server state vetoes through the active damage scope when present.
+        pub(in crate::game) fn ask_server_state(
+            &mut self,
+            ask: impl FnOnce(&mut horizon_mods::Mods) -> bool,
+        ) -> bool {
+            if !self.hears_players() {
+                return false;
+            }
+            let mut ask = Some(ask);
+            if let Some(answer) = horizon_client::server_damage::living(|mods, _| {
+                ask.take().is_none_or(|ask| ask(mods))
+            }) {
+                return answer;
+            }
+            self.mods.mods.set_event_tick(self.ticks);
+            ask.is_none_or(|ask| ask(&mut self.mods.mods))
+        }
+
         pub(in crate::game) fn mod_use_consumed(&mut self, conn: u32) -> bool {
             self.mods
                 .consumed_uses

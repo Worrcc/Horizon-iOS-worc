@@ -142,30 +142,52 @@ impl Game<'_> {
         let mut count = 0;
         match id {
             "op" => {
+                let mut refused = false;
                 for player in &players {
-                    let added = {
+                    let (level, listed) = {
                         let mut l = lists.lock().unwrap();
-                        let level = l.op_level;
-                        !l.ops.contains(player)
-                            && self.change_operator(&mut l.ops, player, Some(level), None)
+                        (l.op_level, l.ops.contains(player))
                     };
-                    if added {
+                    if listed {
+                        continue;
+                    }
+                    if !self.operator_change_allowed(player, 0, level) {
+                        refused = true;
+                        self.feedback(Text::translate(
+                            "horizon.commands.op.refused",
+                            &[lit(&player.name)],
+                        ));
+                        continue;
+                    }
+                    if self.change_operator(&mut lists.lock().unwrap().ops, player, Some(level), None) {
                         self.sync_ops(&lists);
                         count += 1;
                         self.feedback(Text::translate("commands.op.success", &[lit(&player.name)]));
                     }
                 }
-                if count == 0 {
+                if count == 0 && !refused {
                     return Err(err("commands.op.failed", &[]));
                 }
             }
             "deop" => {
+                let mut refused = false;
                 for player in &players {
-                    let removed = {
+                    let (before, listed) = {
                         let mut l = lists.lock().unwrap();
-                        l.ops.contains(player) && self.change_operator(&mut l.ops, player, None, None)
+                        (l.ops.get(player).map_or(0, |op| op.level), l.ops.contains(player))
                     };
-                    if removed {
+                    if !listed {
+                        continue;
+                    }
+                    if !self.operator_change_allowed(player, before, 0) {
+                        refused = true;
+                        self.feedback(Text::translate(
+                            "horizon.commands.op.refused",
+                            &[lit(&player.name)],
+                        ));
+                        continue;
+                    }
+                    if self.change_operator(&mut lists.lock().unwrap().ops, player, None, None) {
                         self.sync_ops(&lists);
                         count += 1;
                         self.feedback(Text::translate(
@@ -174,7 +196,7 @@ impl Game<'_> {
                         ));
                     }
                 }
-                if count == 0 {
+                if count == 0 && !refused {
                     return Err(err("commands.deop.failed", &[]));
                 }
                 self.kick_unlisted_players(&lists);
