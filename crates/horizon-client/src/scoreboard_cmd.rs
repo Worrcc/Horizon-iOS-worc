@@ -46,6 +46,18 @@ pub trait Env {
         c
     }
     fn feedback(&mut self, message: Text);
+    /// Whether `team`, as it is now, may change: `create`, `remove`, `modify`,
+    /// or `add-member` and `remove-member` with the `members` named.
+    /// `state_changed` is false when everyone to add is on it already.
+    fn team_changed(
+        &mut self,
+        _team: &sb::Team,
+        _action: &str,
+        _members: &[String],
+        _state_changed: bool,
+    ) -> bool {
+        true
+    }
 }
 
 pub fn err(key: &str, args: &[&dyn std::fmt::Display]) -> CommandError {
@@ -815,6 +827,40 @@ pub fn apply_operation(op: &str, a: i32, b: i32) -> CmdResult<(i32, i32)> {
 
 // ---- /team -----------------------------------------------------------------
 
+/// Asks [`Env::team_changed`] about the team `name`; a refusal fails the command.
+fn ask_team(
+    env: &mut dyn Env,
+    name: &str,
+    action: &str,
+    members: &[String],
+    state_changed: bool,
+) -> CmdResult<()> {
+    let Some(team) = env.sb().team(name).cloned() else {
+        return Ok(());
+    };
+    if env.team_changed(&team, action, members, state_changed) {
+        Ok(())
+    } else {
+        Err(err("command.failed", &[]))
+    }
+}
+/// Asks each team that `members` are on, other than `to`, to let them go.
+fn ask_leave(env: &mut dyn Env, members: &[Holder], to: Option<&str>) -> CmdResult<()> {
+    let mut leaving = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for m in members {
+        if let Some(team) = env.sb().players_team(&m.name)
+            && Some(team.name.as_str()) != to
+        {
+            let names = leaving.entry(team.name.clone()).or_default();
+            names.push(m.name.clone());
+        }
+    }
+    for (team, names) in leaving {
+        ask_team(env, &team, "remove-member", &names, true)?;
+    }
+    Ok(())
+}
+
 fn team(id: &str, ctx: &Context, env: &mut dyn Env) -> CmdResult<i32> {
     let formatted = |env: &dyn Env, name: &str| {
         env.sb()
@@ -870,6 +916,12 @@ fn team(id: &str, ctx: &Context, env: &mut dyn Env) -> CmdResult<i32> {
             } else {
                 literal(&name)
             };
+            let mut new = Scoreboard::default();
+            let new = new.add_team(&name);
+            new.display_name = display.clone();
+            if !env.team_changed(new, "create", &[], true) {
+                return Err(err("command.failed", &[]));
+            }
             env.sb_mut().add_team(&name).display_name = display;
             let shown = formatted(env, &name);
             env.feedback(tr("commands.team.add.success", &[shown]));
@@ -877,6 +929,7 @@ fn team(id: &str, ctx: &Context, env: &mut dyn Env) -> CmdResult<i32> {
         }
         "team.remove" => {
             let name = team_name(ctx, env, "team")?;
+            ask_team(env, &name, "remove", &[], true)?;
             let shown = formatted(env, &name);
             env.sb_mut().remove_team(&name);
             env.feedback(tr("commands.team.remove.success", &[shown]));
@@ -892,6 +945,7 @@ fn team(id: &str, ctx: &Context, env: &mut dyn Env) -> CmdResult<i32> {
             if members.is_empty() {
                 return Err(err("commands.team.empty.unchanged", &[]));
             }
+            ask_team(env, &name, "remove-member", &members, true)?;
             for m in &members {
                 env.sb_mut().remove_from_team(m);
             }
@@ -912,6 +966,11 @@ fn team(id: &str, ctx: &Context, env: &mut dyn Env) -> CmdResult<i32> {
                     None => return Err(err("permissions.requires.entity", &[])),
                 }
             };
+            ask_leave(env, &members, Some(&name))?;
+            let names: Vec<String> = members.iter().map(|m| m.name.clone()).collect();
+            let on = env.sb().team(&name).map(|t| t.players.clone());
+            let joins = on.is_some_and(|on| names.iter().any(|n| !on.contains(n)));
+            ask_team(env, &name, "add-member", &names, joins)?;
             let mut tracker = Tracker::default();
             for m in &members {
                 let joined = env.sb_mut().add_to_team(&m.name, &name);
@@ -939,6 +998,7 @@ fn team(id: &str, ctx: &Context, env: &mut dyn Env) -> CmdResult<i32> {
         }
         "team.leave" => {
             let members = holders(ctx, "members", env, true)?;
+            ask_leave(env, &members, None)?;
             let mut tracker = Tracker::default();
             for m in &members {
                 let left = env.sb_mut().remove_from_team(&m.name);
@@ -963,6 +1023,7 @@ fn team(id: &str, ctx: &Context, env: &mut dyn Env) -> CmdResult<i32> {
 
 fn team_modify(id: &str, ctx: &Context, env: &mut dyn Env) -> CmdResult<i32> {
     let name = team_name(ctx, env, "team")?;
+    ask_team(env, &name, "modify", &[], true)?;
     let shown = |env: &dyn Env| {
         env.sb()
             .team(&name)

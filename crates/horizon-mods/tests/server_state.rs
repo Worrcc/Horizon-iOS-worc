@@ -332,3 +332,37 @@ fn legacy_component_still_instantiates_and_runs() {
     assert!(outputs.iter().any(|o| matches!(o, Output::Broadcast { text, .. } if text == "legacy ok")), "{outputs:?}");
     assert_eq!(mods.entries()[0].status, Status::Running);
 }
+
+#[test]
+fn a_flood_of_grants_is_refused_for_that_player_only() {
+    let temp = Temp::new("flood");
+    let p = packages();
+    let mut mods = load(&temp, &[(NORMAL_ID, &p.normal)]);
+    for _ in 0..256 {
+        assert!(!mods.advancement_added("alice", "example:refuse", &[]));
+    }
+    assert!(!mods.advancement_added("alice", "example:refuse", &[]), "past the budget");
+    assert!(!mods.advancement_added("alice", "example:adv", &[]), "past the budget");
+    assert!(mods.advancement_added("bob", "example:adv", &[]));
+    assert!(mods.team_changed(&team("red", &[]), "create", &[], true));
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    mods.set_snapshot(Snapshot { tick: 2, ..Default::default() });
+    assert!(mods.advancement_added("alice", "example:adv", &[]));
+}
+
+#[test]
+fn scores_past_a_ticks_budget_wait_for_the_next() {
+    let temp = Temp::new("score-queue");
+    let p = packages();
+    let mut mods = load(&temp, &[(NORMAL_ID, &p.normal)]);
+    for i in 0..300 {
+        mods.score_changed("o", "h", None, Some(i));
+    }
+    let count = |temp: &Temp| temp.scores(NORMAL_ID).unwrap().split(';').count();
+    mods.flush_server_state_scores();
+    assert_eq!(count(&temp), 256);
+    mods.set_snapshot(Snapshot { tick: 2, ..Default::default() });
+    mods.flush_server_state_scores();
+    assert_eq!(count(&temp), 300);
+    assert!(temp.scores(NORMAL_ID).unwrap().ends_with("score:o:h:-:299"));
+}

@@ -25,6 +25,19 @@ pub fn run(player: &Player, mode: &str) -> Result<Option<String>, String> {
     let sand = BlockChangePos { x: 0, y: 64, z: 0 };
     let sound = "minecraft:entity.experience_orb.pickup";
     match mode {
+        // One big list, queued again and again: cheap here, not for the host.
+        "flood" | "blocks" => {
+            let block = world::BlockChange {
+                x: 0,
+                y: 64,
+                z: 0,
+                state: "minecraft:stone".into(),
+            };
+            let blocks = vec![block; 4096];
+            for _ in 0..if mode == "flood" { 10_000 } else { 16 } {
+                world::set_blocks(dim, &blocks)?;
+            }
+        }
         "invalid" => {
             // Offline players.
             assert!(players::vitals("offline").is_none());

@@ -4,6 +4,9 @@ use crate::command::{Registries, vanilla};
 struct Mock {
     sb: Scoreboard,
     out: Vec<String>,
+    /// Each `team_changed`; `locked` teams refuse.
+    asked: Vec<String>,
+    locked: Vec<&'static str>,
 }
 impl Env for Mock {
     fn sb(&self) -> &Scoreboard {
@@ -32,11 +35,26 @@ impl Env for Mock {
     fn feedback(&mut self, message: Text) {
         self.out.push(message.plain());
     }
+    fn team_changed(
+        &mut self,
+        team: &sb::Team,
+        action: &str,
+        members: &[String],
+        state_changed: bool,
+    ) -> bool {
+        let members = members.join(",");
+        let name = &team.name;
+        self.asked
+            .push(format!("{name} {action} [{members}] {state_changed}"));
+        !self.locked.contains(&team.name.as_str())
+    }
 }
 fn mock() -> Mock {
     Mock {
         sb: Scoreboard::default(),
         out: Vec::new(),
+        asked: Vec::new(),
+        locked: Vec::new(),
     }
 }
 fn run(env: &mut Mock, line: &str) -> CmdResult<i32> {
@@ -355,4 +373,39 @@ fn selector_options_parse() {
     // Single-target arguments refuse multi-entity selectors.
     let parse = vanilla::dispatcher().parse("scoreboard players get @e kills", &reg);
     assert!(parse.executable().is_err());
+}
+
+#[test]
+fn a_refused_team_change_changes_nothing() {
+    let mut m = mock();
+    run(&mut m, "team add red").unwrap();
+    run(&mut m, "team add blue").unwrap();
+    run(&mut m, "team join red Steve").unwrap();
+    run(&mut m, "team join red Steve").unwrap();
+    assert_eq!(
+        std::mem::take(&mut m.asked),
+        [
+            "red create [] true",
+            "blue create [] true",
+            "red add-member [Steve] true",
+            "red add-member [Steve] false",
+        ]
+    );
+    m.locked = vec!["red", "green"];
+    let before = m.sb.clone();
+    for line in [
+        "team add green",
+        "team modify red color red",
+        "team modify red friendlyFire false",
+        "team join red Alex",
+        // Leaving red for blue is red's to refuse.
+        "team join blue Steve",
+        "team leave Steve",
+        "team empty red",
+        "team remove red",
+    ] {
+        assert_eq!(fail(&mut m, line), "command.failed", "{line}");
+        assert_eq!(m.sb, before, "{line}");
+    }
+    run(&mut m, "team join blue Alex").unwrap();
 }

@@ -731,6 +731,9 @@ impl Game<'_> {
             let a = &tree.list[ai];
             let was = self.adv.progress.done(a);
             let criterion = &a.criteria[ci].name;
+            if !self.mod_may_grant(&a.id, &[criterion]) {
+                continue;
+            }
             if self.adv.progress.grant(&a.id, criterion, &date) {
                 self.advancement_progress(&a.id, criterion, true);
                 if let (Some(player), Some(name)) =
@@ -2202,6 +2205,11 @@ impl Game<'_> {
             Some(c) => vec![c],
             None => a.criteria.iter().map(|c| c.name.as_str()).collect(),
         };
+        let mut new = names.clone();
+        new.retain(|c| !self.adv.progress.has(&a.id, c));
+        if !new.is_empty() && !self.mod_may_grant(&a.id, &new) {
+            return false;
+        }
         let date = now_text();
         let mut changed = false;
         for c in names {

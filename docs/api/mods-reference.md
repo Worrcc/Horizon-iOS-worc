@@ -3293,9 +3293,9 @@ Access: exported by the mod: the game calls it.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
-| `before-use` | `func(player: string, item: string, block: option<tuple<string, s32, s32, s32>>, entity: option<s32>, ctx: use-context) -> decision` | Trap or budget overrun allows this action and stops the mod. |
+| `before-use` | `func(player: string, item: string, block: option<tuple<string, s32, s32, s32>>, entity: option<s32>, ctx: use-context) -> decision` | A trap allows this action and stops the mod. Past the player's 256 server-use callbacks a tick the action is cancelled. |
 | `after-use` | `func(player: string, item: string, consumed: bool)` | Observe the completed use after vanilla has applied its effects. |
-| `before-attack` | `func(player: string, entity: s32, item: string) -> decision` | Trap or budget overrun allows this action and stops the mod. |
+| `before-attack` | `func(player: string, entity: s32, item: string) -> decision` | A trap allows this action and stops the mod. Past the player's 256 server-use callbacks a tick the action is cancelled. |
 | `after-interact` | `func(player: string, block: tuple<string, s32, s32, s32>, changed: bool)` | Observe a block interaction after vanilla has applied its effects. |
 
 ## `living-hooks`

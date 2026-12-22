@@ -151,3 +151,24 @@ fn denied_and_legacy_mods_load_without_callbacks() {
         assert_eq!(mods.entries()[0].status, Status::Running);
     }
 }
+
+#[test]
+fn a_flood_is_refused_for_that_player_and_callback_only() {
+    let mut mods = load("flood");
+    for _ in 0..256 {
+        assert!(!mods.hotbar_slot_switch("Steve", 1, 2));
+        assert_eq!(mods.anvil_update("Steve", POS, "minecraft:bow", 5), Some(4));
+        mods.wake_up("Steve", POS);
+    }
+    mods.drain();
+    assert!(mods.hotbar_slot_switch("Steve", 1, 2), "refused past the budget");
+    // Cost 0 leaves no result, so the flood cannot get vanilla's price.
+    assert_eq!(mods.anvil_update("Steve", POS, "minecraft:bow", 5), Some(0));
+    mods.wake_up("Steve", POS);
+    assert!(messages(&mut mods).is_empty());
+    assert!(!mods.anvil_craft("Steve", POS, "minecraft:bow"));
+    assert!(!mods.hotbar_slot_switch("Alex", 8, 1));
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    mods.set_snapshot(horizon_mods::Snapshot { tick: 1, ..Default::default() });
+    assert!(!mods.hotbar_slot_switch("Steve", 1, 2));
+}

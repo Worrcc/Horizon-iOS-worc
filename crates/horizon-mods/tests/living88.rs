@@ -435,19 +435,51 @@ fn living_observe_trap_stops_only_that_mod_and_discards_outputs() {
 }
 
 #[test]
-fn living_budget_overrun_stops_mod_and_fails_open() {
+fn living_budget_overrun_keeps_the_mod_and_cancels_what_players_can_flood() {
     let temp = Temp::new("budget");
     let p = packages();
     let mut mods = load(&temp, &[("normal", &p.normal)], 1);
-    for _ in 0..horizon_mods::LIVING_CALLS_PER_TICK {
-        assert!(mods.living_knockback("d", 1, "minecraft:quiet", None, 0.4));
+    let limit = horizon_mods::LIVING_CALLS_PER_TICK;
+    let quiet = "minecraft:quiet";
+    for _ in 0..limit {
+        assert!(mods.living_knockback("d", 1, quiet, None, 0.4));
+        assert!(mods.living_critical_hit("d", None, 1, quiet));
+        assert!(mods.living_sweep_attack("d", None, 1, quiet));
+        assert!(mods.living_projectile_impact("d", 1, quiet, None, None));
+        assert_eq!(mods.living_falling("d", 1, "minecraft:cancel", 4.0), None);
     }
-    assert_eq!(mods.entries()[0].status, Status::Running);
-    mods.drain();
-    assert!(mods.living_knockback("d", 1, "minecraft:quiet", None, 0.4));
+    // Attacks and shots: a flood gains nothing.
+    assert!(!mods.living_knockback("d", 1, quiet, None, 0.4));
+    assert!(!mods.living_critical_hit("d", None, 1, quiet));
+    assert!(!mods.living_sweep_attack("d", None, 1, quiet));
+    assert!(!mods.living_projectile_impact("d", 1, quiet, None, None));
+    // The world's doing: skipped.
+    assert_eq!(mods.living_falling("d", 1, "minecraft:cancel", 4.0), Some(4.0));
+    // Another family has its own budget.
+    assert_eq!(mods.living_healing("d", 1, "minecraft:cancel", 1.0), None);
     let outputs = mods.drain();
-    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
-    assert!(outputs.iter().any(|o| matches!(o, Output::Stopped { .. })));
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    assert!(!outputs.iter().any(|o| matches!(o, Output::Stopped { .. })));
+    mods.set_snapshot(Snapshot {
+        tick: 2,
+        ..Default::default()
+    });
+    assert!(mods.living_knockback("d", 1, quiet, None, 0.4));
+    assert_eq!(mods.living_falling("d", 1, "minecraft:cancel", 4.0), None);
+}
+
+#[test]
+fn breathe_hears_a_busy_world_and_leaves_the_vetoes_their_budget() {
+    let temp = Temp::new("breathe");
+    let p = packages();
+    let mut mods = load(&temp, &[("normal", &p.normal)], 1);
+    let limit = horizon_mods::BREATHE_CALLS_PER_TICK;
+    for entity in 0..limit as i32 + 10 {
+        mods.living_breathe("d", entity, "minecraft:cow", 300, 300, false);
+    }
+    assert_eq!(broadcasts(&mut mods).len(), limit);
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    assert!(!mods.living_knockback("d", 1, "minecraft:cancel", None, 0.4));
 }
 
 #[test]

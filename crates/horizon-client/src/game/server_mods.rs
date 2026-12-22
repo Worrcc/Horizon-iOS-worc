@@ -121,6 +121,9 @@ impl Game<'_> {
     ) -> bool {
         false
     }
+    pub(super) fn mod_may_grant(&mut self, _advancement: &str, _criteria: &[&str]) -> bool {
+        true
+    }
     pub(super) fn mod_block_event(&mut self, _pos: [i32; 3], _state: BlockStateId, _placed: bool) {}
     pub(super) fn mod_player_chat(&mut self, _who: Who, _text: &str) {}
     pub(super) fn local_server_mod_command(&mut self, _line: &str) -> bool {
@@ -883,6 +886,44 @@ pub(super) mod run {
             canceled
         }
 
+        /// API 68: whether the mods let a server-state change happen. Asked
+        /// where the runtime is: inside a damage scope that is `server_damage`.
+        /// A change a mod makes from its own callback asks no mod.
+        pub(in crate::game) fn ask_server_state(
+            &mut self,
+            ask: impl FnOnce(&mut horizon_mods::Mods) -> bool,
+        ) -> bool {
+            if !self.hears_players() {
+                return true;
+            }
+            let mut ask = Some(ask);
+            let answer = horizon_client::server_damage::living(|mods, _| {
+                ask.take().is_none_or(|ask| ask(mods))
+            });
+            if let Some(answer) = answer {
+                return answer;
+            }
+            self.mods.mods.set_event_tick(self.ticks);
+            ask.is_none_or(|ask| ask(&mut self.mods.mods))
+        }
+        /// API 68: whether the mods let the acting player gain `criteria`.
+        pub(in crate::game) fn mod_may_grant(
+            &mut self,
+            advancement: &str,
+            criteria: &[&str],
+        ) -> bool {
+            let player = self
+                .lan_acting_uuid
+                .map_or_else(|| self.player_uuid_string(), uuid_string);
+            self.ask_server_state(|mods| {
+                if !mods.wants_server_state(0) {
+                    return true;
+                }
+                let criteria: Vec<String> = criteria.iter().map(|c| (*c).to_owned()).collect();
+                mods.advancement_added(&player, advancement, &criteria)
+            })
+        }
+
         pub(in crate::game) fn begin_player_damage(
             &mut self,
         ) -> Option<super::super::server_mod_events::damage::Scope> {
@@ -1351,6 +1392,7 @@ pub(super) mod run {
             self.mods.use_fallbacks.clear();
             self.mods.last_attacks = std::mem::take(&mut self.mods.attacks).into();
             let players = self.server_players(None);
+            self.tell_score_changes(&players);
             let mut snapshot = self.server_snapshot(players.clone(), None);
             snapshot.interactions = self.take_mod_interactions();
             snapshot.generated_chunks = std::mem::take(&mut self.mods.generated_chunks).into();

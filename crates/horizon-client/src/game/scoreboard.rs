@@ -66,7 +66,12 @@ pub(super) struct ScoreState {
     pub stopwatches: horizon_client::stopwatches::Stopwatches,
     loaded: bool,
     recorded: Recorded,
+    /// The scores the mods were last told of (API 68); None while none listens.
+    #[cfg(feature = "mods")]
+    told: Option<Scores>,
 }
+#[cfg(feature = "mods")]
+type Scores = std::collections::BTreeMap<String, std::collections::BTreeMap<String, sb::Score>>;
 
 fn in_range(v: i32, (lo, hi): IntRange) -> bool {
     lo.is_none_or(|l| v >= l) && hi.is_none_or(|h| v <= h)
@@ -501,6 +506,43 @@ impl Game<'_> {
             if g.scoreboard != view {
                 g.send_all(&g.scoreboard.changes(&view));
                 g.scoreboard = view.clone();
+            }
+        }
+    }
+    /// API 68: the scores that differ from the last tick's, for the mods that
+    /// listen. Compared once a tick, so every way to change a score counts.
+    #[cfg(feature = "mods")]
+    pub(super) fn tell_score_changes(&mut self, players: &[horizon_mods::ServerPlayer]) {
+        if !self.mods.mods.wants_server_state(2) {
+            self.score.told = None;
+            return;
+        }
+        self.load_scoreboard();
+        let now = &self.score.board.scores;
+        if self.score.told.as_ref() == Some(now) {
+            return;
+        }
+        let Some(before) = self.score.told.replace(now.clone()) else {
+            return;
+        };
+        let value = |scores: &Scores, holder: &str, objective: &str| {
+            Some(scores.get(holder)?.get(objective)?.value)
+        };
+        let keys: std::collections::BTreeSet<(&String, &String)> = [&before, now]
+            .into_iter()
+            .flatten()
+            .flat_map(|(holder, scores)| scores.keys().map(move |o| (holder, o)))
+            .collect();
+        for (holder, objective) in keys {
+            let new = value(now, holder, objective);
+            if new != value(&before, holder, objective) {
+                let owner = players.iter().find(|p| p.name == *holder);
+                self.mods.mods.score_changed(
+                    objective,
+                    holder,
+                    owner.map(|p| p.id.as_str()),
+                    new,
+                );
             }
         }
     }
@@ -1067,7 +1109,33 @@ impl Env for GameEnv<'_, '_> {
     fn feedback(&mut self, message: Text) {
         self.g.feedback(message);
     }
+    #[cfg(feature = "mods")]
+    fn team_changed(
+        &mut self,
+        team: &sb::Team,
+        action: &str,
+        members: &[String],
+        state_changed: bool,
+    ) -> bool {
+        self.g.ask_server_state(|mods| {
+            if !mods.wants_server_state(1) {
+                return true;
+            }
+            let team = horizon_mods::Team {
+                name: team.name.clone(),
+                members: team.players.iter().cloned().collect(),
+                color: team.color.clone().unwrap_or_default(),
+                friendly_fire: team.allow_friendly_fire,
+                name_tag: team.nametag_visibility as u8,
+            };
+            mods.team_changed(&team, action, members, state_changed)
+        })
+    }
 }
+
+#[cfg(all(test, feature = "mods"))]
+#[path = "server_state68_tests.rs"]
+mod server_state68_tests;
 
 #[cfg(test)]
 mod tab_list_tests {

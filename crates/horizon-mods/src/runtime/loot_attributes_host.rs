@@ -159,7 +159,7 @@ impl State {
             .filter(|m| m.id.starts_with(&prefix))
             .map(|m| (m.attribute.clone(), m.id.clone()))
             .collect();
-        for o in &self.out {
+        for o in self.out.iter() {
             if let Output::AttributeModifier {
                 mob: m,
                 attribute,

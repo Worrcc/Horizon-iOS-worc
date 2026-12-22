@@ -11,11 +11,22 @@ use super::*;
 
 pub(super) type ScoreChange = (String, String, Option<String>, Option<i32>);
 
+/// Advancement decisions per player, and team decisions, per mod and tick.
 const DECISIONS_PER_TICK: usize = 256;
 const SCORES_PER_TICK: usize = 256;
 const PENDING_SCORES: usize = 1024;
 
 impl Mods {
+    /// Whether a running mod hears of advancements (0), teams (1) or scores (2).
+    pub fn wants_server_state(&self, family: usize) -> bool {
+        self.entries.iter().any(|entry| {
+            entry
+                .run
+                .as_ref()
+                .is_some_and(|run| Self::server_state_eligible(run, family))
+        })
+    }
+
     fn server_state_eligible(run: &Running, family: usize) -> bool {
         let s = run.store.data();
         let subscribed = match family {
@@ -49,8 +60,8 @@ impl Mods {
 
     /// A player's advancement gained `criteria`. Returns true when the grant
     /// may proceed; false refuses it (first subscribed mod to return true
-    /// from `advancement-added` wins). A trap or overrun allows the grant and
-    /// stops only that mod.
+    /// from `advancement-added` wins). A trap allows the grant and stops only
+    /// that mod; past the player's budget the grant is refused.
     pub fn advancement_added(
         &mut self,
         player: &str,
@@ -68,12 +79,14 @@ impl Mods {
             {
                 let run = self.entries[i].run.as_mut().unwrap();
                 let data = run.store.data_mut();
-                if !channel_host::allowance(
+                if !channel_host::player_allowance(
                     &mut data.server_state_budget,
+                    "advancement-added",
+                    player,
                     tick,
                     DECISIONS_PER_TICK,
                 ) {
-                    continue;
+                    return false;
                 }
             }
             let output_start = self.out.len();
@@ -102,7 +115,8 @@ impl Mods {
 
     /// A team changed. Returns true when the mutation may proceed; false
     /// refuses it (first subscribed mod to return false from `team-changed`
-    /// wins). A trap or overrun allows the mutation and stops only that mod.
+    /// wins). A trap allows the mutation and stops only that mod; past the
+    /// budget the mutation is refused.
     pub fn team_changed(
         &mut self,
         team: &Team,
@@ -121,12 +135,14 @@ impl Mods {
             {
                 let run = self.entries[i].run.as_mut().unwrap();
                 let data = run.store.data_mut();
-                if !channel_host::allowance(
+                if !channel_host::player_allowance(
                     &mut data.server_state_budget,
+                    "team-changed",
+                    "",
                     tick,
                     DECISIONS_PER_TICK,
                 ) {
-                    continue;
+                    return false;
                 }
             }
             let output_start = self.out.len();
@@ -201,9 +217,12 @@ impl Mods {
                     run.store.data_mut().server_state_scores.clear();
                     continue;
                 }
-                std::mem::take(&mut run.store.data_mut().server_state_scores)
+                // What is over the budget waits for the next tick.
+                let queue = &mut run.store.data_mut().server_state_scores;
+                let now = queue.len().min(SCORES_PER_TICK);
+                queue.drain(..now).collect::<Vec<_>>()
             };
-            for event in events.into_iter().take(SCORES_PER_TICK) {
+            for event in events {
                 let Some(run) = self.entries[i].run.as_mut() else {
                     break;
                 };

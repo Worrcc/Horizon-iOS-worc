@@ -425,25 +425,34 @@ fn after_interact_trap_stops_only_that_mod_and_discards_outputs() {
 }
 
 #[test]
-fn budget_overrun_stops_mod_and_allows_action() {
+fn budget_overrun_keeps_the_mod_and_cancels_only_the_flooding_player() {
     let temp = Temp::new("budget");
     let p = packages();
     let mut mods = load(&temp, &[("normal", &p.normal)], 1);
+    let quiet = |mods: &mut Mods, player: &str| {
+        mods.before_use(player, "minecraft:quiet", None, None, &ctx())
+    };
     for _ in 0..horizon_mods::SERVER_USE_CALLS_PER_TICK {
-        assert_eq!(
-            mods.before_use("alice", "minecraft:quiet", None, None, &ctx(),),
-            ServerUseDecision::Allow
-        );
+        assert_eq!(quiet(&mut mods, "alice"), ServerUseDecision::Allow);
     }
-    assert_eq!(mods.entries()[0].status, Status::Running);
-    mods.drain();
+    assert_eq!(quiet(&mut mods, "alice"), ServerUseDecision::Cancel);
     assert_eq!(
-        mods.before_use("alice", "minecraft:quiet", None, None, &ctx()),
-        ServerUseDecision::Allow
+        mods.before_attack("alice", 1, "minecraft:stick"),
+        ServerUseDecision::Cancel
     );
-    let outputs = mods.drain();
-    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
-    assert!(outputs.iter().any(|o| matches!(o, Output::Stopped { .. })));
+    mods.after_use("alice", "minecraft:stick", true);
+    assert!(mods.drain().is_empty(), "past the budget nothing is told");
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    assert_eq!(quiet(&mut mods, "bob"), ServerUseDecision::Allow);
+    assert_eq!(
+        mods.before_use("bob", "minecraft:cancel", None, None, &ctx()),
+        ServerUseDecision::Cancel
+    );
+    mods.set_snapshot(Snapshot {
+        tick: 2,
+        ..Default::default()
+    });
+    assert_eq!(quiet(&mut mods, "alice"), ServerUseDecision::Allow);
 }
 
 #[test]

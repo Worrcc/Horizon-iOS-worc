@@ -510,3 +510,33 @@ fn phase_c_demo_loads_and_replies_to_vitals() {
         "{out:?}"
     );
 }
+
+#[test]
+fn one_call_cannot_queue_unbounded_host_memory() {
+    let (mut m, p, _) = setup();
+    let blocks = |out: &[Output]| {
+        let lists = out.iter().map(|o| match o {
+            Output::SetBlocks { blocks, .. } => blocks.len(),
+            _ => 0,
+        });
+        lists.sum::<usize>()
+    };
+    // The budget is for what waits: draining makes room again.
+    for _ in 0..20 {
+        assert_eq!(blocks(&command(&mut m, &p, "blocks")), 16 * 4096);
+    }
+    let started = std::time::Instant::now();
+    assert!(m.server_command(&p, "pw31 flood"));
+    let out = m.drain();
+    assert_eq!(blocks(&out), 0);
+    assert!(
+        out.iter().any(
+            |o| matches!(o, Output::Stopped { reason, .. } if reason.contains("output budget"))
+        ),
+        "{:?}",
+        m.entries()[0].status
+    );
+    // It stops at the call that overran, not after the other thousands.
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert!(matches!(m.entries()[0].status, Status::Failed(_)));
+}

@@ -236,6 +236,10 @@ A slow or busy device completes less guest work within the same wall-clock
 budget. Fuel mode retains the previous instruction accounting and those same
 numeric limits (about one unit per WebAssembly instruction).
 
+Fuel does not count what the host copies for a call, so the changes one mod has
+queued and the game has not taken yet (blocks, orders, sounds and the rest) may
+hold at most 16 MiB. The call that passes it traps and only that mod stops.
+
 The cooperative targets are tighter: **1 ms per tick and 0.1 ms per frame**.
 A mod with heavy `frame` work asks for up to 0.5 ms, or 4 ms while its own
 fullscreen canvas screen is open, with `canvas.request-frame-budget`.
@@ -2117,14 +2121,29 @@ wins. A guest trap or fuel overrun allows the action (fail open), stops only
 the offending mod, discards its pending outputs, and later mods still receive
 the event. `score-changed(objective, holder, owner, value)` is observe-only:
 changes are queued per subscribed mod (up to 1024 pending) and delivered in
-order on the next `server_tick` (at most 256 per mod per tick); advancement
-and team decisions share a budget of 256 calls per mod per tick.
+order on the next `server_tick` (at most 256 per mod per tick, the rest wait);
+a mod decides 256 advancement grants per player and 256 team changes per tick.
+Past that the mod keeps running and the change is refused.
 
 The runtime fixtures
 `fixtures/ports/server-state` and `fixtures/ports/server-state-legacy` and
 `crates/horizon-mods/tests/server_state.rs` exercise subscribe and callbacks,
 refusals, score batching, trap isolation, missing capability and legacy
 instantiation. Boss-bar observation is not part of this callback contract.
+
+The server asks `advancement-added` before a trigger, `/advancement grant` or
+`advancements.award-criterion` grants the listed criteria; `player` is the
+player's id. It is not asked about the `minecraft:tick` criteria a network
+player gets when they join or data packs reload. `/team` asks `team-changed`
+about the team as it is now, with the action `create`, `remove`, `modify`,
+`add-member` or `remove-member`; `state_changed` is false when everyone to add
+is already on the team. A player who joins another team is first a
+`remove-member` of the old one. A refusal fails the command. Teams that mods
+change through `teams`, team tags of saved entities and dead entities leaving
+their team are not asked about, and a change a mod makes from inside its own
+callback asks no mod. Scores are compared once a tick, so a holder has one
+`score-changed` a tick with its last value, or none when it was reset; `owner`
+is the player id when the holder is an online player.
 
 ### API level 68: raw server use callbacks
 
@@ -2145,10 +2164,11 @@ at load.
 block `(state, x, y, z)` or entity id, and context `(hand, sneaking, hit,
 face)`; `before-attack(player, entity, item)` runs before an attack. Both run
 in load order and return `allow`, `cancel` (stop the action and later mods)
-or `finish` (allow the action and stop consulting later mods). A trap, fuel
-overrun or callback budget overrun (256 callbacks per mod per tick across all
-four callbacks) allows the action, stops only that mod and discards its
-outputs. `after-use(player, item, consumed)` and
+or `finish` (allow the action and stop consulting later mods). A trap or fuel
+overrun allows the action, stops only that mod and discards its outputs. Each
+mod hears 256 callbacks per player per tick across all four; past that it keeps
+running, the player's uses and attacks are cancelled and the `after-` callbacks
+are skipped. `after-use(player, item, consumed)` and
 `after-interact(player, block, changed)` observe completed vanilla effects; a
 trap stops only that mod. The runtime fixtures `fixtures/ports/server-use`
 and `fixtures/ports/server-use-legacy` and
@@ -2187,10 +2207,12 @@ drowning)`, `totem-used(dimension, entity, kind, item)`,
 `mob-effect-changed(dimension, entity, kind, effect, added)`,
 `arrow-nocked(player, item)` and `arrow-loosed(player, item, power)` are
 observe-only: vanilla keeps the recovery, burn-out and shot decisions.
-Callbacks run in load order and the first cancel stops later mods; at most
-256 callbacks per mod per server tick are shared across all families, and a
-trap, fuel or budget overrun fails open (the vanilla combat step proceeds),
-stops only that mod and discards its outputs.
+Callbacks run in load order and the first cancel stops later mods; a trap or
+fuel overrun fails open (the vanilla combat step proceeds), stops only that mod
+and discards its outputs. Each family has its own budget per mod per server
+tick: 8192 callbacks for `breathe`, 256 for the others. Past it the mod keeps
+running: `knockback`, `critical-hit`, `sweep-attack` and `projectile-impact`,
+which players can flood, are cancelled and the other families are skipped.
 
 The runtime fixtures `fixtures/ports/living88` and
 `fixtures/ports/living88-legacy` and `crates/horizon-mods/tests/living88.rs`
@@ -2391,7 +2413,10 @@ the negotiated channel (`send-raw-to(player, name, data)` to one player), and
 through `messaging-ext-events.action`, which runs before packet handling with
 the active token; returning `true` or calling `messaging.cancel(token)` cancels.
 Raw payloads, schema negotiation and action callbacks keep their per-tick
-budgets; traps discard queued output and stop only the offending mod.
+budgets; traps discard queued output and stop only the offending mod. A mod
+hears 32 actions per player per tick; the player's further actions that tick
+are cancelled and the mod keeps running. The client's own outgoing actions past
+32 a tick are refused the same way.
 
 `fixtures/ports/messaging-server`, `fixtures/ports/messaging-client` and
 `crates/horizon-mods/tests/shared_messaging81.rs` verify typed sends, schema
@@ -2589,6 +2614,8 @@ without the capability receive no calls.
   occupied slot in a standard server menu. The server resends its state.
 
 A boolean result of `true` cancels the action. The first veto or valid cost
-edit wins in load order. Each mod gets 256 callbacks per tick across this
-interface and the usual event work limit per call. A trap or limit violation
-stops that listener, discards its pending outputs and lets later mods run.
+edit wins in load order. Each mod gets 256 calls of each callback per player per
+tick and the usual event work limit per call. Past the 256 the mod keeps
+running: what it could refuse is refused, an anvil shows no result and the
+observers are skipped. A trap or work limit violation stops that listener,
+discards its pending outputs and lets later mods run.

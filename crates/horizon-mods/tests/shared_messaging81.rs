@@ -544,3 +544,30 @@ fn missing_shared_messaging_capability_is_refused_and_old_components_coexist() {
     assert_eq!(server_reply(&mut mods, "ms81send ping old"), "sent");
     running(&mods);
 }
+
+#[test]
+fn a_flood_of_actions_is_cancelled_for_that_player_and_the_mod_keeps_running() {
+    let temp = Temp::new("flood");
+    let p = packages();
+    let mut server = server_setup(&temp, &[]);
+    for packet in 0..32 {
+        assert!(!server.server_action("alice", "use-item", packet));
+    }
+    for packet in 32..100 {
+        assert!(server.server_action("alice", "use-item", packet));
+    }
+    assert!(!server.server_action("bob", "use-item", 1));
+    assert_eq!(server.entries()[0].status, Status::Running);
+    assert_eq!(server_reply(&mut server, "ms81action cancel"), "action cancel");
+    assert!(server.server_action("bob", "player-action", 2), "still vetoes");
+    server.set_snapshot(Snapshot { tick: 1000, ..Default::default() });
+    assert!(!server.server_action("alice", "use-item", 101));
+
+    let mut client = client_load(&temp);
+    for _ in 0..32 {
+        assert!(!client.messaging_outgoing("use-item"));
+    }
+    assert!(client.messaging_outgoing("use-item"));
+    assert_eq!(client.entries()[0].status, Status::Running);
+    let _ = p;
+}

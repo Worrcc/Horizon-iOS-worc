@@ -6,17 +6,28 @@
 //! `healing`, `shield-block`, `critical-hit`, `sweep-attack`,
 //! `projectile-impact`, `target-changed`) run in load order: the first
 //! `cancel` stops the combat step and later mods, and `replace(f32)` rewrites
-//! the fall distance or heal amount. A trap, fuel overrun or per-tick budget
-//! overrun fails open: the step proceeds as vanilla, only that mod stops and
-//! its outputs are discarded. Observe callbacks are trap-isolated the same way.
+//! the fall distance or heal amount. A trap or fuel overrun fails open: the
+//! step proceeds as vanilla, only that mod stops and its outputs are discarded.
+//! Observe callbacks are trap-isolated the same way.
+//!
+//! Each family has its own per-tick budget, and the mod keeps running past it.
+//! The world decides how many calls most families get: the rest are skipped.
+//! Players can flood `knockback`, `critical-hit`, `sweep-attack` and
+//! `projectile-impact`, so those are cancelled past the budget instead.
 use super::server_callbacks::ServerCallbacks;
 use super::*;
 use living_bindings::exports::horizon::mods::living_events::{
     AmountDecision, Decision as LivingDecision,
 };
 
-/// Callbacks accepted per mod per tick across all living-event callbacks.
+/// Callbacks accepted per mod per tick, by family.
 pub const LIVING_CALLS_PER_TICK: usize = 256;
+/// `breathe` runs for every loaded living entity every tick.
+pub const BREATHE_CALLS_PER_TICK: usize = 8192;
+/// The `breathe` family's index in [`LivingConfig::family`].
+const BREATHE: usize = 3;
+/// One mod's calls so far this tick, by family.
+pub(super) type LivingBudgets = [(Option<u64>, usize); 13];
 
 /// The selected living-event families.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -138,33 +149,25 @@ impl Mods {
         self.out.extend(stopped);
     }
 
-    /// Consume one callback from the mod's per-tick budget. On exhaustion the
-    /// mod is stopped (its outputs discarded) and false returned: the combat
-    /// step fails open and later mods still run.
-    fn living_budget_ok(&mut self, i: usize, output_start: usize) -> bool {
+    /// Consume one callback from the mod's per-tick budget for `family`.
+    fn living_budget_ok(&mut self, i: usize, family: usize) -> bool {
         let tick = self.snapshot.tick;
-        let allowance = self.entries[i].run.as_mut().is_some_and(|run| {
-            channel_host::allowance(
-                &mut run.store.data_mut().living_budget,
-                tick,
-                LIVING_CALLS_PER_TICK,
-            )
-        });
-        if allowance {
-            return true;
-        }
-        let _: Option<()> = self.call(i, FUEL_EVENT, |_| {
-            Err(wasmtime::Error::msg("living-events budget exceeded"))
-        });
-        self.take_living_stopped_only(output_start);
-        false
+        let limit = if family == BREATHE {
+            BREATHE_CALLS_PER_TICK
+        } else {
+            LIVING_CALLS_PER_TICK
+        };
+        self.entries[i].run.as_mut().is_some_and(|run| {
+            let budget = &mut run.store.data_mut().living_budget[family];
+            channel_host::allowance(budget, tick, limit)
+        })
     }
 
     /// Forget per-tick living budgets (called when leaving a world).
     pub fn clear_living(&mut self) {
         for entry in &mut self.entries {
             if let Some(run) = entry.run.as_mut() {
-                run.store.data_mut().living_budget = (None, 0);
+                run.store.data_mut().living_budget = Default::default();
             }
         }
     }
@@ -188,8 +191,8 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.living_budget_ok(i, output_start) {
-                continue;
+            if !self.living_budget_ok(i, families[0]) {
+                return false;
             }
             let result = self.call(i, FUEL_EVENT, |run| {
                 let Hooks::Server(m, _) = &run.hooks else {
@@ -326,7 +329,7 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.living_budget_ok(i, output_start) {
+            if !self.living_budget_ok(i, families[0]) {
                 continue;
             }
             let result = self.call(i, FUEL_EVENT, |run| {
@@ -453,8 +456,8 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.living_budget_ok(i, output_start) {
-                continue;
+            if !self.living_budget_ok(i, families[0]) {
+                return false;
             }
             let result = self.call(i, FUEL_EVENT, |run| {
                 let Hooks::Server(m, _) = &run.hooks else {
@@ -497,8 +500,8 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.living_budget_ok(i, output_start) {
-                continue;
+            if !self.living_budget_ok(i, families[0]) {
+                return false;
             }
             let result = self.call(i, FUEL_EVENT, |run| {
                 let Hooks::Server(m, _) = &run.hooks else {
@@ -565,8 +568,8 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.living_budget_ok(i, output_start) {
-                continue;
+            if !self.living_budget_ok(i, families[0]) {
+                return false;
             }
             let result = self.call(i, FUEL_EVENT, |run| {
                 let Hooks::Server(m, _) = &run.hooks else {
@@ -617,7 +620,7 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.living_budget_ok(i, output_start) {
+            if !self.living_budget_ok(i, families[0]) {
                 continue;
             }
             let result = self.call(i, FUEL_EVENT, |run| {
@@ -658,7 +661,7 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.living_budget_ok(i, output_start) {
+            if !self.living_budget_ok(i, families[0]) {
                 continue;
             }
             let result = self.call(i, FUEL_EVENT, |run| {
@@ -693,7 +696,7 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.living_budget_ok(i, output_start) {
+            if !self.living_budget_ok(i, families[0]) {
                 continue;
             }
             let result = self.call(i, FUEL_EVENT, |run| {

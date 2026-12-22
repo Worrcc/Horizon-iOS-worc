@@ -124,7 +124,7 @@ impl net::Host for State {
         match result {
             Ok(reply) => {
                 if reply.is_ok() {
-                    self.out.append(&mut run.store.data_mut().out);
+                    self.out.absorb(&mut run.store.data_mut().out);
                 } else {
                     run.store.data_mut().out.clear();
                     *self

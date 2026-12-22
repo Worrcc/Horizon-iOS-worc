@@ -4,15 +4,18 @@
 //! block-interaction and attack families. `before-use` and `before-attack`
 //! run in load order: `cancel` stops the action and later mods, `finish`
 //! allows the action and stops consulting later mods, and `allow` continues.
-//! A trap, fuel overrun or per-tick budget overrun allows the action, stops
-//! only that mod and discards its outputs. `after-use` and `after-interact`
-//! observe completed vanilla effects; a trap stops only that mod.
+//! A trap or fuel overrun allows the action, stops only that mod and discards
+//! its outputs. `after-use` and `after-interact` observe completed vanilla
+//! effects; a trap stops only that mod. Each player has a per-tick budget: past
+//! it the mod keeps running, uses and attacks are cancelled and observers are
+//! not told, so a client cannot flood its way past a veto.
 use super::*;
 use server_use_bindings::exports::horizon::mods::server_use_events::{
     Decision as UseDecision, UseContext as WitUseContext,
 };
 
-/// Callbacks accepted per mod per tick across all four server-use callbacks.
+/// Callbacks accepted per mod, player and tick across all four server-use
+/// callbacks.
 pub const SERVER_USE_CALLS_PER_TICK: usize = 256;
 
 /// Context for a raw use action.
@@ -96,31 +99,24 @@ impl Mods {
         self.out.extend(stopped);
     }
 
-    /// Consume one callback from the mod's per-tick budget. On exhaustion the
-    /// mod is stopped (its outputs discarded) and false returned: the action
-    /// is allowed and later mods still run.
-    fn server_use_budget_ok(&mut self, i: usize, output_start: usize) -> bool {
+    /// Consume one callback from the player's per-tick budget for this mod.
+    fn server_use_budget_ok(&mut self, i: usize, player: &str) -> bool {
         let tick = self.snapshot.tick;
-        let allowance = self.entries[i].run.as_mut().is_some_and(|run| {
-            channel_host::allowance(
+        self.entries[i].run.as_mut().is_some_and(|run| {
+            channel_host::player_allowance(
                 &mut run.store.data_mut().server_use_budget,
+                "server-use",
+                player,
                 tick,
                 SERVER_USE_CALLS_PER_TICK,
             )
-        });
-        if allowance {
-            return true;
-        }
-        let _: Option<()> = self.call(i, FUEL_EVENT, |_| {
-            Err(wasmtime::Error::msg("server-use budget exceeded"))
-        });
-        self.take_use_stopped_only(output_start);
-        false
+        })
     }
 
     /// A player is about to use `item`, optionally on `block` or `entity`.
     /// Returns the decision from the first subscribed mod that cancels or
-    /// finishes; trapped/budget-exhausted mods are stopped and fail open.
+    /// finishes; trapped mods are stopped and fail open. Past the player's
+    /// budget the use is cancelled.
     pub fn before_use(
         &mut self,
         player: &str,
@@ -139,8 +135,8 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.server_use_budget_ok(i, output_start) {
-                continue;
+            if !self.server_use_budget_ok(i, player) {
+                return ServerUseDecision::Cancel;
             }
             let block = block.clone();
             let result = self.call(i, FUEL_EVENT, |run| {
@@ -178,7 +174,7 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.server_use_budget_ok(i, output_start) {
+            if !self.server_use_budget_ok(i, player) {
                 continue;
             }
             let result = self.call(i, FUEL_EVENT, |run| {
@@ -209,8 +205,8 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.server_use_budget_ok(i, output_start) {
-                continue;
+            if !self.server_use_budget_ok(i, player) {
+                return ServerUseDecision::Cancel;
             }
             let result = self.call(i, FUEL_EVENT, |run| {
                 let Hooks::Server(m, _) = &run.hooks else {
@@ -246,7 +242,7 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.server_use_budget_ok(i, output_start) {
+            if !self.server_use_budget_ok(i, player) {
                 continue;
             }
             let block = block.clone();
@@ -269,7 +265,7 @@ impl Mods {
     pub fn clear_server_use(&mut self) {
         for entry in &mut self.entries {
             if let Some(run) = entry.run.as_mut() {
-                run.store.data_mut().server_use_budget = (None, 0);
+                run.store.data_mut().server_use_budget = Default::default();
             }
         }
     }

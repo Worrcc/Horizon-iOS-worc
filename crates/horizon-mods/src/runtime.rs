@@ -199,7 +199,7 @@ mod server_state;
 mod server_use;
 pub use server_use::{SERVER_USE_CALLS_PER_TICK, ServerUseContext, ServerUseDecision};
 mod living_host;
-pub use living_host::{LIVING_CALLS_PER_TICK, LivingConfig};
+pub use living_host::{BREATHE_CALLS_PER_TICK, LIVING_CALLS_PER_TICK, LivingConfig};
 
 mod events;
 mod messaging_ext_host;
@@ -393,6 +393,89 @@ const LINE_CHARS: usize = 256;
 /// a cheap-in-fuel loop replacing one key with large payloads needs its own
 /// cap, separate from the on-disk quota it would otherwise stay under.
 const STORAGE_WRITE_BUDGET: u64 = 1 << 20;
+
+/// Host memory one mod's undrained outputs may hold. Fuel bounds what the guest
+/// does, not what the host copies for it, so a cheap loop over one big list
+/// needs its own cap. An overrun stops the mod (`Outbox::check`).
+const OUTPUT_BUDGET: usize = 16 << 20;
+
+/// What a mod's calls queued for the game, within [`OUTPUT_BUDGET`] between two
+/// [`Mods::drain`]s.
+#[derive(Debug, Default)]
+struct Outbox {
+    list: Vec<Output>,
+    bytes: usize,
+}
+impl std::ops::Deref for Outbox {
+    type Target = Vec<Output>;
+    fn deref(&self) -> &Vec<Output> {
+        &self.list
+    }
+}
+impl std::ops::DerefMut for Outbox {
+    fn deref_mut(&mut self) -> &mut Vec<Output> {
+        &mut self.list
+    }
+}
+#[cfg(test)]
+impl<T> PartialEq<T> for Outbox
+where
+    Vec<Output>: PartialEq<T>,
+{
+    fn eq(&self, other: &T) -> bool {
+        self.list == *other
+    }
+}
+impl Outbox {
+    /// Past the budget `output` is dropped: the call is about to trap.
+    fn push(&mut self, output: Output) {
+        self.bytes = self.bytes.saturating_add(output_bytes(&output));
+        if self.bytes <= OUTPUT_BUDGET {
+            self.list.push(output);
+        }
+    }
+    /// Takes over another mod's outputs (`net.call-mod`), and their bytes.
+    fn absorb(&mut self, other: &mut Self) {
+        for output in other.list.drain(..) {
+            self.push(output);
+        }
+    }
+    fn check(&self) -> wasmtime::Result<()> {
+        if self.bytes > OUTPUT_BUDGET {
+            return Err(wasmtime::Error::msg("output budget exceeded"));
+        }
+        Ok(())
+    }
+}
+/// About the memory `output` holds. The long lists are counted directly; the
+/// rest by its printed length (a byte prints as up to five), which needs no arm
+/// per variant.
+fn output_bytes(output: &Output) -> usize {
+    struct Count(usize);
+    impl std::fmt::Write for Count {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0 += s.len();
+            Ok(())
+        }
+    }
+    size_of::<Output>()
+        + match output {
+            Output::SetBlocks {
+                name,
+                dimension,
+                blocks,
+            } => {
+                let states: usize = blocks.iter().map(|b| b.state.len()).sum();
+                name.len() + dimension.len() + blocks.len() * size_of::<BlockChange>() + states
+            }
+            Output::Channel { data, .. } | Output::NetMessage(NetMessage { data, .. }) => data.len(),
+            other => {
+                let mut count = Count(0);
+                let _ = std::fmt::Write::write_fmt(&mut count, format_args!("{other:?}"));
+                count.0
+            }
+        }
+}
 
 /// Resource names accepted by entity orders, shared across ticks until resources reload.
 #[derive(Clone, Debug, Default)]
@@ -1498,7 +1581,7 @@ struct State {
     name: String,
     id: String,
     snapshot: Arc<Snapshot>,
-    out: Vec<Output>,
+    out: Outbox,
     panel: Option<Panel>,
     ui: UiState,
     container: ContainerData,
@@ -1567,7 +1650,7 @@ struct State {
     messaging_raw_subscriptions: std::collections::HashSet<String>,
     messaging_ext_callback: Option<TypedFunc<(u64, String, Vec<u8>), ()>>,
     messaging_action_callback: Option<TypedFunc<(u64, String, String), (bool,)>>,
-    messaging_action_budget: (Option<u64>, usize),
+    messaging_action_budget: channel_host::PlayerBudget,
     active_action: Option<(u64, bool)>,
     /// Capability `atmosphere`'s profiles and mix (API 33).
     atmosphere: atmosphere_host::AtmosphereState,
@@ -1598,7 +1681,7 @@ struct State {
     /// API 68: server-state subscription and capability gate.
     server_state_allowed: bool,
     server_state_subscriptions: (bool, bool, bool),
-    server_state_budget: (Option<u64>, usize),
+    server_state_budget: channel_host::PlayerBudget,
     server_state_score_budget: (Option<u64>, usize),
     server_state_scores: Vec<server_state::ScoreChange>,
     /// API 68: raw server-use subscription, capability gate and call budget.
@@ -1606,11 +1689,11 @@ struct State {
     world_events_enabled: Option<bool>,
     world_events_budget: (Option<u64>, usize),
     server_use_subscriptions: (bool, bool, bool),
-    server_use_budget: (Option<u64>, usize),
+    server_use_budget: channel_host::PlayerBudget,
     /// API 88: living-entity combat subscriptions, capability gate and budget.
     living_allowed: bool,
     living_subscriptions: living_host::LivingConfig,
-    living_budget: (Option<u64>, usize),
+    living_budget: living_host::LivingBudgets,
     server_block_ticks_allowed: bool,
     server_block_tick_watches: Vec<String>,
     server_block_tick_subscriptions: (bool, bool, bool),
@@ -2271,7 +2354,7 @@ impl Mods {
             name: m.name.clone(),
             id: m.id.clone(),
             snapshot,
-            out: Vec::new(),
+            out: Default::default(),
             panel: None,
             ui: UiState::default(),
             container: ContainerData::new(container_bridge, &container_shift),
@@ -2321,7 +2404,7 @@ impl Mods {
             messaging_raw_subscriptions: Default::default(),
             messaging_ext_callback: None,
             messaging_action_callback: None,
-            messaging_action_budget: (None, 0),
+            messaging_action_budget: Default::default(),
             active_action: None,
             atmosphere: atmosphere_host::AtmosphereState::new(m.namespaces.clone()),
             client_fx: client_fx_host::ClientFxState::new(m.namespaces.clone()),
@@ -2345,7 +2428,7 @@ impl Mods {
             ),
             server_state_allowed: m.capabilities.contains(&crate::Capability::ServerState),
             server_state_subscriptions: (false, false, false),
-            server_state_budget: (None, 0),
+            server_state_budget: Default::default(),
             server_state_score_budget: (None, 0),
             server_state_scores: Vec::new(),
             server_use_allowed: server && m.capabilities.contains(&crate::Capability::ServerUse),
@@ -2355,10 +2438,10 @@ impl Mods {
             .then_some(false),
             world_events_budget: (None, 0),
             server_use_subscriptions: (false, false, false),
-            server_use_budget: (None, 0),
+            server_use_budget: Default::default(),
             living_allowed: server && m.capabilities.contains(&crate::Capability::Living),
             living_subscriptions: living_host::LivingConfig::default(),
-            living_budget: (None, 0),
+            living_budget: Default::default(),
             server_block_ticks_allowed: m
                 .capabilities
                 .contains(&crate::Capability::ServerBlockTicks),
@@ -2420,6 +2503,11 @@ impl Mods {
         };
         let mut store = Store::new(engine, state);
         store.limiter(|s| &mut s.limits);
+        // Traps on the way out of the host call that overran.
+        store.call_hook(|store, hook| match hook {
+            wasmtime::CallHook::ReturningFromHost => store.data().out.check(),
+            _ => Ok(()),
+        });
         budget
             .start(&mut store, FUEL_INIT)
             .map_err(|e| e.to_string())?;
@@ -3460,6 +3548,9 @@ impl Mods {
     }
     /// What mods asked to show since the last call.
     pub fn drain(&mut self) -> Vec<Output> {
+        for run in self.entries.iter_mut().filter_map(|e| e.run.as_mut()) {
+            run.store.data_mut().out.bytes = 0;
+        }
         std::mem::take(&mut self.out)
     }
 
@@ -6752,7 +6843,7 @@ mod entity_tests {
             name: "Mob Orders".into(),
             id: "mob_orders".into(),
             snapshot: Arc::new(Snapshot::default()),
-            out: Vec::new(),
+            out: Default::default(),
             panel: None,
             ui: UiState::default(),
             container: ContainerData::default(),
@@ -6800,7 +6891,7 @@ mod entity_tests {
             messaging_raw_subscriptions: Default::default(),
             messaging_ext_callback: None,
             messaging_action_callback: None,
-            messaging_action_budget: (None, 0),
+            messaging_action_budget: Default::default(),
             active_action: None,
             atmosphere: Default::default(),
             client_fx: Default::default(),
@@ -6820,17 +6911,17 @@ mod entity_tests {
             entity_ai: entity_ai_host::EntityAiState::new(false),
             server_state_allowed: false,
             server_state_subscriptions: (false, false, false),
-            server_state_budget: (None, 0),
+            server_state_budget: Default::default(),
             server_state_score_budget: (None, 0),
             server_state_scores: Vec::new(),
             server_use_allowed: false,
             world_events_enabled: None,
             world_events_budget: (None, 0),
             server_use_subscriptions: (false, false, false),
-            server_use_budget: (None, 0),
+            server_use_budget: Default::default(),
             living_allowed: false,
             living_subscriptions: living_host::LivingConfig::default(),
-            living_budget: (None, 0),
+            living_budget: Default::default(),
             server_block_ticks_allowed: false,
             server_block_tick_watches: Vec::new(),
             server_block_tick_subscriptions: (false, false, false),

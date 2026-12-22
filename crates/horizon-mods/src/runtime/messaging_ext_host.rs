@@ -188,8 +188,10 @@ impl Mods {
     }
 
     /// Ask opted-in server mods whether a server action should be cancelled.
-    /// A trap or overrun allows the action, stops that mod and discards its
-    /// outputs; a later mod can still cancel.
+    /// A trap allows the action, stops that mod and discards its outputs; a
+    /// later mod can still cancel. Past 32 actions of one player in a tick the
+    /// mod is not asked and the action is cancelled, so a flood of packets
+    /// neither stops the mod nor slips past it.
     pub fn server_action(&mut self, player: &str, name: &str, packet: u64) -> bool {
         if !super::messaging_host::action_name_ok(name) {
             return false;
@@ -212,12 +214,16 @@ impl Mods {
                 continue;
             }
             let callback = r.store.data().messaging_action_callback.unwrap();
+            if !channel_host::player_allowance(
+                &mut r.store.data_mut().messaging_action_budget,
+                "action",
+                player,
+                tick,
+                32,
+            ) {
+                return true;
+            }
             if self.call(i, FUEL_EVENT, |r| {
-                if !channel_host::allowance(&mut r.store.data_mut().messaging_action_budget, tick, 32) {
-                    return Err(wasmtime::Error::msg(
-                        "at most 32 messaging action callbacks per mod per tick",
-                    ));
-                }
                 r.store.data_mut().active_action = Some((packet, false));
                 let (returned,) = callback.call(
                     &mut r.store,
