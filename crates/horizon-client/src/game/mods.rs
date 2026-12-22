@@ -1776,6 +1776,7 @@ impl Game<'_> {
             if packs != self.mods.registrations.packs {
                 self.fns.loaded = false;
                 self.mods.registrations.tables_dirty = true;
+                self.mods.registrations.worldgen_dirty = true;
             }
         }
         for output in self.mods.mods.drain() {

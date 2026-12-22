@@ -2649,7 +2649,7 @@ or network access are granted.
 | `/locate poi` | Match the requested POI id against the registered block in loaded chunks. |
 | Villager acquisition | Apply `ticket-count` and `search-radius` to registered blocks. A vanilla job site keeps its profession. Other registered blocks become job sites using an existing profession slot, even if the block was a bed or bell. Each dimension refreshes cached POI lists before its next mob tick when registrations change. Zero tickets prevents new claims. Existing claims and pathfinding rules stay in effect. |
 | Data-pack discovery | On the next pack load, expose only the caller's already validated manifest packs, named `mod/<owner>/<name>`. Required packs are enabled in ascending priority unless already selected. World feature requirements still apply. The next server tick refreshes the content tables after a finder changes. |
-| World generation | Register pack finders in `init`. Integrated and dedicated servers use the selected packs for terrain, biomes, dimension heights and worldgen command completions. Saved API 86 entries take precedence. All dimensions keep this selection until the world reopens, including across `/reload`. |
+| World generation | Register pack finders in `init` to cover the whole world. Integrated and dedicated servers use the selected packs for terrain, biomes, dimension heights and worldgen command completions. Saved API 86 entries take precedence. A finder registered, replaced or unregistered later reaches every open dimension at the next server tick, with the world's pack selection at that time. It applies only to chunks not generated yet: loaded and saved chunks keep their blocks, and border chunks a neighbour already decorated keep them too, so terrain can change abruptly there, as after reopening. The change waits for the world to reopen when it alters a biome or a dimension type, or when a mod whose pack is in use has stopped; the log says why. `/reload` alone leaves worldgen as it is, and API 86 entries still wait for the next open. |
 | Component reads | Item command predicates and registered native custom components use JSON values that pass network NBT validation. Explicit stack patches and removals take precedence. Other opaque values remain registry data. |
 | Item names in command feedback | Server display names use registered `minecraft:custom_name` and `minecraft:item_name` defaults when the stack has no patch or removal for that component. Custom names take precedence over item names. Reading the name leaves the stack unchanged. |
 | Block command parsing | Accept block-entity data for a known block mapped to a known block-entity type. |
@@ -2665,7 +2665,9 @@ A registered POI for a mod block joins the villager
 job-site scan with an existing profession slot; there is no custom profession
 or trade table. Item defaults do not rebuild shared prototypes
 (`item_defaults.rs`). The ticker in `game/block_entity_ticks.rs` uses existing
-furnace logic and cannot run custom callbacks.
+furnace logic and cannot run custom callbacks. Pack finder changes to biomes and
+dimension types need the world to reopen, because loaded chunks, the save and
+connected players hold them.
 
 `fixtures/ports/server-registration-events` and
 `crates/horizon-mods/tests/server_registration_events.rs` cover all eleven
@@ -2679,6 +2681,10 @@ recipe replacement, removal and overrides,
 saved structure upgrades, POI capacity, distance and villager job-site
 classification across cached sections, item name overrides and removals,
 loaded furnace ticker changes, spawn placement checks, pack ownership, priority,
-feature gating and dimension heights after finder removal.
+feature gating, dimension heights after finder removal and, with prepared
+resources, pack finder changes in an open world.
+`crates/horizon-client/src/game/world_loading.rs` tests which changes an open
+world takes, and `crates/horizon-client/tests/generation_saves.rs` that a new
+generator leaves existing chunks and their decoration alone.
 `crates/horizon-client/src/creative.rs` tests client application, malformed
 payload retention and clearing of synced creative-tab contents.

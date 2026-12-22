@@ -299,6 +299,49 @@ impl Game<'_> {
         })
     }
 
+    /// Generate every open level's new chunks with `overrides`: all of them, or none on an error.
+    #[cfg(feature = "mods")]
+    pub(super) fn swap_generators(
+        &mut self,
+        overrides: &horizon_world::worldgen::overrides::WorldgenOverrides,
+    ) -> Result<()> {
+        let make = |dim: Dim, save: &Arc<SaveDir>| {
+            super::world_loading::make_streaming_over(
+                save,
+                &self.res,
+                &self.pack,
+                &self.options,
+                &self.settings,
+                &self.world_root,
+                dim,
+                self.level_shapes.get(dim.id()),
+                self.level.seed,
+                overrides,
+                self.world_biomes_base.as_ref().unwrap_or(self.res.biomes()),
+            )
+        };
+        let (streaming, locator) = make(self.dim, &self.save)?;
+        let mut parked = Vec::new();
+        for (&dim, level) in &self.levels.parked {
+            parked.push((dim, make(dim, &level.save)?));
+        }
+        let mut levels = self.levels.parked.values_mut();
+        if !self.streaming.settle_generation(&mut self.world)
+            || !levels.all(|l| l.streaming.settle_generation(&mut l.world))
+        {
+            return Err("chunks were still being generated".into());
+        }
+        self.streaming.take_generator(&mut self.world, streaming);
+        self.end.set_locator(locator);
+        for (dim, (streaming, locator)) in parked {
+            if let Some(level) = self.levels.parked.get_mut(&dim) {
+                level.streaming.take_generator(&mut level.world, streaming);
+                level.locator = locator;
+            }
+        }
+        Ok(())
+    }
+
     /// Exchange the level in place with `p`.
     fn swap_level(&mut self, p: &mut Parked) {
         use std::mem::swap;
@@ -500,6 +543,9 @@ impl Game<'_> {
             // Coalesce guest changes outside dispatch, with the LAN hub back in place.
             if self.mods.registrations.tables_dirty {
                 self.reload_world_tables();
+            }
+            if self.mods.registrations.worldgen_dirty {
+                self.apply_worldgen_changes();
             }
             self.sync_mod_loot_and_attributes();
         }

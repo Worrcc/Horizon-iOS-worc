@@ -2577,8 +2577,11 @@ struct Game<'a> {
     world_biomes: Option<Arc<Biomes>>,
     /// `world_biomes` as the biome files made it, before `native_biome_colors`.
     world_biomes_base: Option<Arc<Biomes>>,
-    /// All dimensions use the pack selection fixed at world open.
+    /// What every dimension generates with: the packs the world opened with, or those a
+    /// later pack finder change could apply (`Game::apply_worldgen_changes`).
     worldgen_overrides: horizon_world::worldgen::overrides::WorldgenOverrides,
+    #[cfg_attr(not(feature = "mods"), allow(dead_code))]
+    worldgen_source: world_loading::WorldgenSource,
     streaming: Streaming,
     lod: Option<horizon_client::lod::Lod>,
     lod_source_attempted: bool,
@@ -13090,6 +13093,7 @@ impl Game<'_> {
         let world_loading::PreparedWorld {
             save_root,
             overrides,
+            worldgen_source,
             biomes,
             shapes,
             level,
@@ -13106,6 +13110,7 @@ impl Game<'_> {
         // The world's packs over the game's biomes (`Biomes::with_packs`),
         // the table its chunks were built with.
         self.worldgen_overrides = overrides;
+        self.worldgen_source = worldgen_source;
         self.world_biomes = (!Arc::ptr_eq(&biomes, self.res.biomes())).then_some(biomes);
         self.world_biomes_base = self.world_biomes.clone();
         horizon_client::crash::set_detail(
@@ -13121,6 +13126,7 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         {
             self.mods.registrations.tables_dirty = false;
+            self.mods.registrations.worldgen_dirty = false;
             self.refresh_mod_registries();
         }
         self.damage_tag_generation = self.damage_tag_generation.wrapping_add(1);
@@ -20093,6 +20099,7 @@ impl<'a> Game<'a> {
             world_biomes: None,
             world_biomes_base: None,
             worldgen_overrides: Default::default(),
+            worldgen_source: Default::default(),
             res: res.clone(),
             rest_loader: None,
             pending_entry: None,

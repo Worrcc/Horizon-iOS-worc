@@ -2314,6 +2314,63 @@ impl Streaming {
         }
         self.written.clear();
     }
+    /// Before `take_generator`: wait for the columns being decorated or
+    /// finished, and save the proto chunks decoration wrote to, as closing the
+    /// world does. False when they did not end: the generator has to stay.
+    pub fn settle_generation(&mut self, world: &mut World) -> bool {
+        if self
+            .shared
+            .aborted
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return false;
+        }
+        {
+            // `save` reads the mailbox alone: what `wait` set aside goes back first.
+            let mut done = self.shared.done.done.lock().unwrap();
+            for deferred in std::mem::take(&mut self.deferred).into_iter().rev() {
+                done.push_front(deferred);
+            }
+        }
+        self.save(world, true);
+        self.saving == 0
+            && self.decorating == 0
+            && self.finishing.is_empty()
+            && self.viewing.is_empty()
+    }
+    /// Generate with `fresh`'s generator from now on, after `settle_generation`.
+    /// The loaded columns stay as they are. The proto chunks are dropped: those
+    /// decoration wrote to come back from the save, as in a reopened world.
+    pub fn take_generator(&mut self, world: &mut World, mut fresh: Streaming) {
+        use std::mem::swap;
+        let context = self.shared.context.read().unwrap().clone();
+        *fresh.shared.context.write().unwrap() = context;
+        swap(&mut self.shared, &mut fresh.shared);
+        swap(&mut self.jobs, &mut fresh.jobs);
+        swap(&mut self.saves, &mut fresh.saves);
+        swap(&mut self.non_air_sections, &mut fresh.non_air_sections);
+        swap(&mut self.proto_bytes, &mut fresh.proto_bytes);
+        swap(&mut self.caches, &mut fresh.caches);
+        self.decorates = fresh.decorates;
+        self.saves_beside_final = fresh.saves_beside_final;
+        // Waits for the old generator's running jobs.
+        drop(fresh);
+        self.deferred.clear();
+        self.generating.clear();
+        self.protos.clear();
+        self.light_views.clear();
+        self.written.clear();
+        self.decorated.retain(|k| world.chunks.contains_key(k));
+        self.generation_scan.invalidate();
+        // The light and mesh jobs that went with the old queue are asked for again.
+        world
+            .dirty_light
+            .extend(self.lighting.drain().map(|(k, _)| k));
+        self.light_snapshots.clear();
+        for (section, _) in self.meshing.drain() {
+            world.dirty_sections.insert(section);
+        }
+    }
     /// Finish generation for a closing world without waiting on the event
     /// loop. No new generation is scheduled while the save screen is shown.
     /// Proto snapshots are checked out to workers before chunk writes, just as

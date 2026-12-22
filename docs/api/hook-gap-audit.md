@@ -8,7 +8,7 @@ The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes i
 
 Each dimension refreshes cached POI sections after job-site registration changes. Server command feedback reads registered custom names and item names unless a stack overrides or removes them.
 
-Integrated and dedicated servers use the registered pack stack for terrain, biomes and dimension heights when opening a world. Later finder changes require reopening the world for worldgen (`game/world_loading.rs`). Gaps remain for custom villager roles (`mobs/villager_brain.rs`), shared item prototypes (`item_defaults.rs`) and custom tick callbacks (`game/block_entity_ticks.rs`).
+Integrated and dedicated servers use the registered pack stack for terrain, biomes and dimension heights when opening a world. Later finder changes reach chunks not generated yet, unless they alter a biome or a dimension type, which needs the world to reopen (`game/world_loading.rs`). Gaps remain for custom villager roles (`mobs/villager_brain.rs`), shared item prototypes (`item_defaults.rs`) and custom tick callbacks (`game/block_entity_ticks.rs`).
 
 ## API level 89 update
 

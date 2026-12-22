@@ -1244,6 +1244,10 @@ pub struct Entry {
     modified: Option<SystemTime>,
 }
 impl Entry {
+    /// False once the mod trapped, was stopped or did not start.
+    pub fn is_running(&self) -> bool {
+        self.run.is_some()
+    }
     /// The running mod has a settings page (capability `ui` set widgets
     /// with `ui.set-settings`, or `input` registered keys the player may
     /// bind there): its row in Options > Mods gains a button.

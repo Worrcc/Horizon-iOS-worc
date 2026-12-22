@@ -16,6 +16,7 @@ pub(super) struct WorldRequest {
 pub(super) struct PreparedWorld {
     pub save_root: PathBuf,
     pub overrides: WorldgenOverrides,
+    pub worldgen_source: WorldgenSource,
     pub biomes: Arc<Biomes>,
     /// The levels' shapes, from the world's dimension types.
     pub shapes: horizon_client::chunk::LevelShapes,
@@ -26,6 +27,16 @@ pub(super) struct PreparedWorld {
     pub session_lock: horizon_client::save::SessionLock,
     pub rand_sequences: horizon_client::random_sequences::RandomSequences,
     pub locator: Option<Arc<VanillaTerrain>>,
+}
+
+/// What a world's `WorldgenOverrides` were made from, beside its pack files.
+#[derive(Default)]
+#[cfg_attr(not(feature = "mods"), allow(dead_code))]
+pub(super) struct WorldgenSource {
+    /// The enabled packs of mods.
+    mod_packs: Vec<String>,
+    /// The API 86 entries saved when the world opened: later ones wait for the next open.
+    saved: Option<horizon_mods::WorldgenFile>,
 }
 
 impl WorldRequest {
@@ -243,12 +254,12 @@ impl WorldRequest {
             &level.enabled_features,
             &pack_finders,
         );
-        let (mut overrides, mut warnings) = worldgen_overrides_of(&save_root, &stack);
-        let biomes = packed_biomes(&overrides, res.biomes());
-        warnings.extend(overrides.finish(|b| biomes.contains(b)));
-        for warning in warnings {
-            log::warn!("Horizon: data pack worldgen: {warning}");
-        }
+        let worldgen_source = WorldgenSource {
+            mod_packs: enabled_mod_packs(&stack),
+            saved: saved_mod_worldgen(&save_root),
+        };
+        let (overrides, biomes) =
+            finished_overrides(&stack, worldgen_source.saved.as_ref(), res.biomes());
         let shapes = level_shapes(&overrides);
         let shape = shapes.get(dim.id());
         let streaming_step = startup::step("world.make_streaming");
@@ -286,6 +297,7 @@ impl WorldRequest {
         Ok(PreparedWorld {
             save_root,
             overrides,
+            worldgen_source,
             biomes,
             shapes,
             level,
@@ -585,16 +597,17 @@ pub(super) fn creation_worldgen_overrides(
         horizon_client::datapack::worldgen_overrides(&enabled, |b| biomes.contains(b));
     overrides
 }
+/// The world's saved mod registrations (API 86).
+fn saved_mod_worldgen(world_root: &std::path::Path) -> Option<horizon_mods::WorldgenFile> {
+    horizon_mods::WorldgenFile::read(&world_root.join(horizon_mods::WORLDGEN_FILE))
+}
+
 /// Layer a world's saved mod registrations (API 86) over the pack overrides.
 fn merge_mod_worldgen(
-    overrides: &mut horizon_world::worldgen::overrides::WorldgenOverrides,
-    world_root: &std::path::Path,
+    overrides: &mut WorldgenOverrides,
+    saved: Option<&horizon_mods::WorldgenFile>,
 ) {
-    let path = world_root.join(horizon_mods::WORLDGEN_FILE);
-    let Some(file) = horizon_mods::WorldgenFile::read(&path) else {
-        return;
-    };
-    for entry in &file.entries {
+    for entry in saved.iter().flat_map(|file| &file.entries) {
         overrides.set(entry.kind.bundle(), &entry.id, entry.json.clone());
     }
 }
@@ -604,11 +617,150 @@ pub(super) fn worldgen_overrides_of(
     world_root: &std::path::Path,
     stack: &functions::PackStack,
 ) -> (WorldgenOverrides, Vec<String>) {
+    stack_overrides(stack, saved_mod_worldgen(world_root).as_ref())
+}
+
+fn stack_overrides(
+    stack: &functions::PackStack,
+    saved: Option<&horizon_mods::WorldgenFile>,
+) -> (WorldgenOverrides, Vec<String>) {
     let enabled: Vec<_> = stack.enabled_packs().collect();
     let (mut overrides, warnings) =
         horizon_client::datapack::worldgen_overrides(&enabled, |_| true);
-    merge_mod_worldgen(&mut overrides, world_root);
+    merge_mod_worldgen(&mut overrides, saved);
     (overrides, warnings)
+}
+
+/// The overrides a world generates with, and its biome table over `base`.
+fn finished_overrides(
+    stack: &functions::PackStack,
+    saved: Option<&horizon_mods::WorldgenFile>,
+    base: &Arc<Biomes>,
+) -> (WorldgenOverrides, Arc<Biomes>) {
+    let (mut overrides, mut warnings) = stack_overrides(stack, saved);
+    let biomes = packed_biomes(&overrides, base);
+    warnings.extend(overrides.finish(|b| biomes.contains(b)));
+    for warning in warnings {
+        log::warn!("Horizon: data pack worldgen: {warning}");
+    }
+    (overrides, biomes)
+}
+
+fn enabled_mod_packs(stack: &functions::PackStack) -> Vec<String> {
+    let mods = stack.enabled.iter().filter(|id| id.starts_with("mod/"));
+    mods.cloned().collect()
+}
+
+/// Whether an open world can generate with `new` instead of `old`, or why that
+/// waits for the next open: `Ok(false)` when they are the same.
+#[cfg(any(feature = "mods", test))]
+pub(super) fn worldgen_change(
+    old: &WorldgenOverrides,
+    new: &WorldgenOverrides,
+) -> std::result::Result<bool, &'static str> {
+    if old == new {
+        return Ok(false);
+    }
+    // Loaded chunks hold biome ids, and the players were sent the registry.
+    if !old.entries("biomes").eq(new.entries("biomes")) {
+        return Err("the packs change biomes");
+    }
+    // Loaded chunks, the save and the players hold each level's dimension type.
+    let types = |o: &WorldgenOverrides| -> Vec<(String, serde_json::Value)> {
+        o.entries("dimensions")
+            .map(|(id, json)| {
+                let stem: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+                // Without a stem of its own, a level's type has the level's name.
+                (id.to_owned(), stem["type"].clone())
+            })
+            .filter(|(id, ty)| ty.as_str() != Some(id))
+            .collect()
+    };
+    if !old
+        .entries("dimension_types")
+        .eq(new.entries("dimension_types"))
+        || types(old) != types(new)
+        || level_shapes(old) != level_shapes(new)
+    {
+        return Err("the packs change a dimension type");
+    }
+    Ok(true)
+}
+
+/// A mod's pack that `old` had and `new` lacks though the mod no longer runs:
+/// a crashed mod's, whose world keeps generating as it did until it opens again.
+#[cfg(any(feature = "mods", test))]
+pub(super) fn orphaned_pack<'a>(
+    old: &'a [String],
+    new: &[String],
+    runs: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
+    old.iter()
+        .filter(|id| !new.contains(id))
+        .find(|id| !id.split('/').nth(1).is_some_and(&runs))
+        .map(String::as_str)
+}
+
+#[cfg(feature = "mods")]
+impl Game<'_> {
+    /// API 92: the chunks not generated yet follow a pack finder change, in
+    /// every open level or in none. What exists stays: the loaded columns, the
+    /// save, and the proto chunks a neighbour's decoration already wrote to.
+    // shortcut: the bundle is read on the server thread, move it to a worker if finders change often.
+    pub(super) fn apply_worldgen_changes(&mut self) {
+        self.mods.registrations.worldgen_dirty = false;
+        if self.world_root.as_os_str().is_empty() {
+            return;
+        }
+        let stack = self.server_pack_stack(&self.level.enabled_features);
+        let mod_packs = enabled_mod_packs(&stack);
+        let entries = self.mods.mods.entries();
+        let runs = |id: &str| {
+            entries
+                .iter()
+                .any(|e| e.is_running() && e.manifest.as_ref().is_some_and(|m| m.id == id))
+        };
+        if let Some(pack) = orphaned_pack(&self.worldgen_source.mod_packs, &mod_packs, runs) {
+            log::warn!(
+                "Horizon: world generation keeps {pack} until the world reopens: its mod stopped"
+            );
+            return;
+        }
+        let (overrides, _) = finished_overrides(
+            &stack,
+            self.worldgen_source.saved.as_ref(),
+            self.res.biomes(),
+        );
+        match worldgen_change(&self.worldgen_overrides, &overrides) {
+            Ok(true) => {}
+            Ok(false) => {
+                self.worldgen_source.mod_packs = mod_packs;
+                return;
+            }
+            Err(why) => {
+                log::warn!(
+                    "Horizon: the pack finder change reaches world generation when the world \
+                     reopens: {why}"
+                );
+                return;
+            }
+        }
+        match self.swap_generators(&overrides) {
+            Ok(()) => {
+                log::info!("Horizon: new chunks generate with the changed pack finders");
+                self.worldgen_overrides = overrides;
+                self.worldgen_source.mod_packs = mod_packs;
+                self.debug_density.borrow_mut().clear();
+                self.share_spawn_conditions();
+                // The worldgen ids commands complete.
+                self.sync_function_registries();
+            }
+            Err(e) => log::warn!(
+                "Horizon: the pack finder change reaches world generation when the world \
+                 reopens: {e}"
+            ),
+        }
+    }
 }
 
 /// The shapes of the world's levels: their dimension types, the world's
@@ -666,6 +818,26 @@ pub(super) fn make_streaming(
             log::warn!("Horizon: End gateway exits not migrated: {e}");
         }
     }
+    let (streaming, locator) = make_streaming_over(
+        &save, res, pack, options, settings, world_root, dim, shape, seed, overrides, biomes,
+    )?;
+    Ok((streaming, save, locator))
+}
+
+/// `make_streaming` over a level's own `SaveDir`: a level has one at a time.
+pub(super) fn make_streaming_over(
+    save: &Arc<SaveDir>,
+    res: &Resources,
+    pack: &PackResources,
+    options: &Options,
+    settings: &Settings,
+    world_root: &std::path::Path,
+    dim: Dim,
+    shape: horizon_client::chunk::LevelShape,
+    seed: i64,
+    overrides: &WorldgenOverrides,
+    biomes: &Arc<Biomes>,
+) -> Result<(Streaming, Option<Arc<VanillaTerrain>>)> {
     let mut locator = None;
     let flat = (dim == Dim::Overworld)
         .then(|| horizon_client::save::world_gen_settings(world_root))
@@ -857,7 +1029,7 @@ pub(super) fn make_streaming(
     // A server draws nothing: neither the integrated server nor the
     // dedicated one meshes sections.
     streaming.mesh = options.execution_role.is_client();
-    Ok((streaming, save, locator))
+    Ok((streaming, locator))
 }
 
 #[cfg(test)]
@@ -879,6 +1051,62 @@ mod tests {
     fn prepared_world_can_cross_threads() {
         fn send<T: Send>() {}
         send::<PreparedWorld>();
+    }
+
+    #[test]
+    fn only_worldgen_an_open_world_can_take_applies_before_it_reopens() {
+        let with = |entries: &[(&str, &str, &str)]| {
+            let mut o = WorldgenOverrides::default();
+            for (bundle, id, json) in entries {
+                o.set(bundle, id, (*json).to_owned());
+            }
+            o
+        };
+        let ow = "minecraft:overworld";
+        let vanilla = with(&[]);
+        assert_eq!(worldgen_change(&vanilla, &vanilla), Ok(false));
+        // What only new chunks are made from, added, changed and taken away.
+        let ore = with(&[("features", "example:ore", "{}"), ("settings", ow, "{}")]);
+        assert_eq!(worldgen_change(&vanilla, &ore), Ok(true));
+        assert_eq!(worldgen_change(&ore, &vanilla), Ok(true));
+        let stem = r#"{"type":"minecraft:overworld","generator":{"type":"minecraft:noise"}}"#;
+        assert_eq!(
+            worldgen_change(&vanilla, &with(&[("dimensions", ow, stem)])),
+            Ok(true)
+        );
+        // What loaded chunks, the save and the players already hold.
+        for refused in [
+            ("biomes", "minecraft:plains", r#"{"temperature":2.0}"#),
+            ("biomes", "example:new", "{}"),
+            (
+                "dimension_types",
+                ow,
+                r#"{"min_y":0,"height":256,"has_skylight":true}"#,
+            ),
+            (
+                "dimensions",
+                ow,
+                r#"{"type":"minecraft:overworld_caves","generator":{}}"#,
+            ),
+        ] {
+            let pack = with(&[refused]);
+            assert!(worldgen_change(&vanilla, &pack).is_err(), "{refused:?}");
+            assert!(worldgen_change(&pack, &vanilla).is_err(), "{refused:?}");
+        }
+    }
+
+    #[test]
+    fn a_stopped_mods_pack_stays_until_the_world_reopens() {
+        let packs = |ids: &[&str]| -> Vec<String> { ids.iter().map(|s| s.to_string()).collect() };
+        let old = packs(&["mod/alive/ores", "mod/dead/caves"]);
+        let runs = |id: &str| id == "alive";
+        assert_eq!(orphaned_pack(&old, &old, runs), None);
+        // Unregistered by a mod that runs: a change like any other.
+        assert_eq!(orphaned_pack(&old, &packs(&["mod/dead/caves"]), runs), None);
+        assert_eq!(
+            orphaned_pack(&old, &packs(&["mod/alive/ores", "mod/alive/new"]), runs),
+            Some("mod/dead/caves")
+        );
     }
 
     #[test]
@@ -909,7 +1137,7 @@ mod tests {
         let path = world.join(horizon_mods::WORLDGEN_FILE);
         file.write(&path).unwrap();
         let mut overrides = horizon_world::worldgen::overrides::WorldgenOverrides::default();
-        merge_mod_worldgen(&mut overrides, &world);
+        merge_mod_worldgen(&mut overrides, saved_mod_worldgen(&world).as_ref());
         for (i, kind) in horizon_mods::WorldgenKind::ALL.iter().enumerate() {
             let id = format!("mod:entry{i}");
             let json = format!("{{\"n\":{i}}}");

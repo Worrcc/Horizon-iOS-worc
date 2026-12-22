@@ -33,6 +33,8 @@ pub(super) struct Registrations {
     pub(super) loot_params: Arc<HashMap<String, ContextKind>>,
     recipe_properties: HashMap<String, ValueKind>,
     pub(super) tables_dirty: bool,
+    /// The pack finders changed: `Game::apply_worldgen_changes` is due.
+    pub(super) worldgen_dirty: bool,
     pub(super) conversions: Arc<HashMap<String, String>>,
     pub(super) tests: HashMap<String, TestDef>,
     pub(super) placements: SpawnPlacements,
@@ -65,6 +67,7 @@ impl Registrations {
         self.poi_kinds.clear();
         *self = Self {
             tables_dirty: self.tables_dirty || self.changes_pack_tables(),
+            worldgen_dirty: self.worldgen_dirty,
             ..Self::default()
         };
     }
@@ -1314,6 +1317,146 @@ mod tests {
             LevelShape::OVERWORLD
         );
         std::fs::remove_dir_all(archive).unwrap();
+    }
+
+    /// The API 92 fixture in an open world, through the server's own path: its
+    /// pack reaches only chunks not generated yet. Taking the finder back
+    /// (`remove`) restores vanilla for later chunks; a crash (`trap`) doesn't.
+    #[cfg(feature = "mods")]
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+    fn registration_events_pack_finders_reach_new_chunks_of_an_open_world() {
+        use super::super::{
+            Dim, execution_role::ExecutionRole, server_mods::engine_test_support::server_game_with,
+            world_loading::WorldRequest,
+        };
+        use horizon_client::{chunk::Chunk, datapack::set_mod_packs};
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let built = std::process::Command::new(env!("CARGO"))
+            .current_dir(root.join("fixtures/ports/server-registration-events"))
+            .args(["run", "--offline", "--quiet", "--manifest-path"])
+            .arg(root.join("Cargo.toml"))
+            .args(["-p", "cargo-horizon-mod", "--", "horizon-mod", "build"])
+            .output()
+            .unwrap();
+        assert!(
+            built.status.success(),
+            "{}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+        let package = std::path::PathBuf::from(
+            std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()),
+        )
+        .join("horizon-mod/registration92.hmod");
+        let resources =
+            std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let scratch = std::env::temp_dir().join(format!("horizon-finder92-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        // The vanilla noise settings with diamond blocks for stone.
+        let bundle = std::fs::read(resources.join("worldgen/settings.json")).unwrap();
+        let bundle: serde_json::Value = serde_json::from_slice(&bundle).unwrap();
+        let mut noise = bundle["minecraft:overworld"].clone();
+        if let Some(text) = noise.as_str() {
+            noise = serde_json::from_str(text).unwrap();
+        }
+        noise["default_block"] = "minecraft:diamond_block".into();
+        let pack = scratch.join("datapacks/default_pack");
+        let folder = pack.join("data/minecraft/worldgen/noise_settings");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(pack.join("pack.mcmeta"), "{}").unwrap();
+        std::fs::write(folder.join("overworld.json"), noise.to_string()).unwrap();
+
+        for ending in ["remove", "trap"] {
+            let world = scratch.join(ending);
+            std::fs::create_dir_all(&world).unwrap();
+            // The fixture's finder is optional: the world has its pack on.
+            std::fs::write(
+                world.join("datapacks.json"),
+                json!({"enabled":["mod/registration92/default_pack"]}).to_string(),
+            )
+            .unwrap();
+            let mut game = server_game_with(
+                ExecutionRole::IntegratedServer,
+                std::slice::from_ref(&package),
+            );
+            set_mod_packs(Vec::new());
+            let mut request = WorldRequest::new(ending, None, Some(92), true, None).unwrap();
+            request.save_root = world;
+            game.load_world(request).unwrap();
+            let diamond = game.pack.assets.registry;
+            let diamond = diamond.default_state("minecraft:diamond_block").unwrap().0;
+            let diamonds = |chunk: &Chunk| {
+                (0..4096)
+                    .filter(|i| chunk.get(i & 15, 16 + (i >> 8), (i >> 4) & 15) == diamond)
+                    .count()
+            };
+            let generate = |game: &mut Game, center: (i32, i32)| {
+                game.streaming.radius = 1;
+                game.streaming.center = center;
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
+                while !game.world.chunks.contains_key(&center) {
+                    assert!(std::time::Instant::now() < until, "{center:?} never came");
+                    game.streaming.update(&mut game.world);
+                    game.streaming.wait(std::time::Duration::from_millis(5));
+                }
+                game.world.chunks[&center].clone()
+            };
+            let before = generate(&mut game, (0, 0));
+            assert_eq!(diamonds(&before), 0);
+            // A second level, open beside the one in place.
+            let back = game.enter_command_level(Dim::Nether).unwrap();
+            let nether = game.end.locator().unwrap();
+            game.enter_command_level(back).unwrap();
+
+            set_mod_packs(vec![ModPackRef {
+                mod_id: "registration92".into(),
+                pack: "default_pack".into(),
+                archive: scratch.clone(),
+            }]);
+            // The mod's registrations arrive with the world open.
+            game.show_mod_output();
+            assert!(game.mods.registrations.worldgen_dirty);
+            let save = game.save.clone();
+            game.apply_worldgen_changes();
+            assert!(!game.mods.registrations.worldgen_dirty);
+            assert!(Arc::ptr_eq(&save, &game.save), "one save for each level");
+            let after = game.world.chunks[&(0, 0)].clone();
+            assert!(Arc::ptr_eq(&before, &after), "a loaded chunk was replaced");
+            // Beside the old chunks, whose border was decorated before, then past them.
+            generate(&mut game, (2, 0));
+            let kept = &game.world.chunks[&(1, 0)];
+            assert_eq!(diamonds(kept), 0, "an old chunk changed");
+            assert!(diamonds(&generate(&mut game, (40, 0))) > 1000);
+            game.enter_command_level(Dim::Nether).unwrap();
+            assert!(!Arc::ptr_eq(&nether, &game.end.locator().unwrap()));
+            game.enter_command_level(back).unwrap();
+
+            let player = horizon_mods::ServerPlayer {
+                id: "engine".into(),
+                name: "Engine".into(),
+                dimension: "minecraft:overworld".into(),
+                x: 0.,
+                y: 64.,
+                z: 0.,
+                game_mode: horizon_mods::GameMode::Survival,
+                health: 20.,
+            };
+            game.mods
+                .mods
+                .server_command(&player, &format!("reg92 {ending}"));
+            game.show_mod_output();
+            assert!(game.mods.registrations.packs.is_empty());
+            assert!(game.mods.registrations.worldgen_dirty);
+            game.apply_worldgen_changes();
+            let last = diamonds(&generate(&mut game, (80, 0)));
+            if ending == "remove" {
+                assert_eq!(last, 0, "the pack outlived its finder");
+            } else {
+                assert!(last > 1000, "a crash changed the world's terrain");
+            }
+        }
+        set_mod_packs(Vec::new());
+        std::fs::remove_dir_all(scratch).unwrap();
     }
 
     #[test]
