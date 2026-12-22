@@ -91,10 +91,15 @@ fn bindings_are_bounded_per_load() {
 #[test]
 fn trap_discards_bindings_and_chat() {
     let mut mods = load(MANIFEST, guest());
-    let events = ["minecraft:a".to_owned(), "demo:trap".to_owned()];
-    assert!(mods.sound_engine_load(true, events.iter()).is_empty());
+    let events = ["minecraft:a".to_owned()];
+    let active = mods.sound_engine_load(false, events.iter());
+    assert_eq!(active["demo:ping"], "minecraft:a");
+    mods.drain();
+    let trap = ["minecraft:a".to_owned(), "demo:trap".to_owned()];
+    assert!(mods.sound_engine_load(true, trap.iter()).is_empty());
     assert!(matches!(mods.drain().as_slice(), [Output::Stopped { .. }]));
     assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+    assert!(mods.sound_engine_load(true, events.iter()).is_empty());
 }
 
 #[test]

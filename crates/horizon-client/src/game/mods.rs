@@ -1806,6 +1806,7 @@ impl Game<'_> {
                     continue;
                 }
                 Output::Stopped { name, reason } => {
+                    self.mod_sound_engine_load(true);
                     // Its screen goes with it: the entry's run is gone, so
                     // `mod_ui_view` finds no widgets and the screen closes.
                     self.list_mods();
