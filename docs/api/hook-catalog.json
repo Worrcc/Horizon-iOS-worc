@@ -1947,7 +1947,7 @@
    ],
    "api_floor": 97,
    "status": "supported",
-   "limitations": "Snapshots only; no engine handles. API 97, capability and experimental opt-in server-player-misc. Vetoes stop in load order; modifiers compose in load order. A trap or the 256 calls/tick budget stops only that mod and discards its queued outputs. Destroy-item vetoes only equipped-item break paths; XP change covers command, orb and advancement grants; flyable-fall covers Slow Falling and elytra gliding reduction for the acting server player; brewed-potion always reports an empty player name; enchanted-loot and enchantment-level cover player-attributed results only. Client information and negotiation are server-side observations.",
+   "limitations": "Snapshots only; no engine handles. API 97, capability and experimental opt-in server-player-misc. Vetoes stop in load order; modifiers compose in load order. A trap stops only that mod and discards its queued outputs. Past 256 calls of a callback per player and tick the mod keeps running; vetoes a client can flood refuse. Destroy-item vetoes only equipped-item break paths; XP change covers command, orb and advancement grants; flyable-fall covers Slow Falling and elytra gliding reduction for the acting server player; brewed-potion always reports an empty player name; enchanted-loot and enchantment-level cover player-attributed results only. Client information and negotiation are server-side observations.",
    "residual": "",
    "contract": "docs/mods.md#api-level-97-player-misc",
    "fixture": "fixtures/ports/server-player-misc",
@@ -1960,6 +1960,7 @@
      "crates/horizon-mods/tests/server_player_misc.rs::observers_fan_out_modifiers_compose_and_first_veto_stops_dispatch",
      "crates/horizon-mods/tests/server_player_misc.rs::trapping_loot_listener_preserves_stack_and_discards_broadcast",
      "crates/horizon-mods/tests/server_player_misc.rs::trap_discards_outputs_and_stops_only_that_mod",
+     "crates/horizon-mods/tests/server_player_misc.rs::a_flood_gains_nothing_and_leaves_the_mod_running",
      "crates/horizon-mods/tests/server_player_misc.rs::denied_and_legacy_mods_load_without_callbacks",
      "crates/horizon-mods/tests/server_player_misc.rs::missing_server_player_misc_capability_is_refused_at_load",
      "crates/horizon-mods/tests/server_player_misc.rs::denied_component_with_export_stays_silent_and_running"

@@ -42,6 +42,24 @@ pub(super) fn allowance(budget: &mut (Option<u64>, usize), tick: u64, limit: usi
     budget.1 += 1;
     true
 }
+/// Callbacks so far this tick, by callback and player: one player's flood
+/// spends only that player's own allowance.
+pub(super) type PlayerBudget = (Option<u64>, HashMap<(&'static str, String), usize>);
+pub(super) fn player_allowance(
+    budget: &mut PlayerBudget,
+    callback: &'static str,
+    player: &str,
+    tick: u64,
+    limit: usize,
+) -> bool {
+    if budget.0 != Some(tick) {
+        budget.0 = Some(tick);
+        budget.1.clear();
+    }
+    let used = budget.1.entry((callback, player.to_owned())).or_default();
+    *used += 1;
+    *used <= limit
+}
 impl server_hooks::Host for State {
     fn watch_machines(&mut self, ids: Vec<String>) -> Result<(), String> {
         super::validate_watches(&ids)?;

@@ -226,3 +226,28 @@ fn denied_component_with_export_stays_silent_and_running() {
     assert_eq!(mods.entries()[0].status, Status::Running);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_flood_gains_nothing_and_leaves_the_mod_running() {
+    let mut mods = load("flood");
+    for _ in 0..256 {
+        assert!(!mods.custom_click_action("Steve", "use", "minecraft:stick"));
+        assert!(!mods.respawn_position("Steve", "minecraft:overworld", POS, "bed"));
+        assert_eq!(mods.item_attribute_modifier("Steve", "minecraft:max_health", 1.0), 3.0);
+        assert!(!mods.phantom_spawn("Steve", POS, 3));
+    }
+    messages(&mut mods);
+    assert!(mods.custom_click_action("Steve", "use", "minecraft:stick"));
+    assert!(mods.respawn_position("Steve", "minecraft:overworld", POS, "bed"));
+    assert_eq!(mods.item_attribute_modifier("Steve", "minecraft:max_health", 1.0), 0.0);
+    assert_eq!(mods.item_attribute_modifier("Steve", "minecraft:attack_speed", -2.0), -2.0);
+    assert!(!mods.phantom_spawn("Steve", POS, 3), "the world's doing: skipped");
+    assert!(messages(&mut mods).is_empty());
+    // Other callbacks and other players are as before.
+    assert_eq!(mods.xp_change("Steve", 5, "command"), 10);
+    assert!(!mods.custom_click_action("Alex", "use", "minecraft:stick"));
+    assert!(mods.custom_click_action("Alex", "attack", "minecraft:stick"));
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    mods.set_snapshot(horizon_mods::Snapshot { tick: 1, ..Default::default() });
+    assert!(!mods.custom_click_action("Steve", "use", "minecraft:stick"));
+}

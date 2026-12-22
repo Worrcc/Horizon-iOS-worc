@@ -2624,6 +2624,10 @@ without the capability receive no calls and keep running.
   `false` to drop it.
 
 A boolean result of `true` vetoes an action. The first veto wins in load
-order. Each mod gets 256 callbacks per tick across this interface and the
-usual event work limit per call. A trap or limit violation stops that
-listener, discards its pending outputs and lets later mods run.
+order. Each mod gets 256 calls of each callback per player per tick and the
+usual event work limit per call. Past the 256 the mod keeps running and a flood
+of packets gains nothing: `permissions-changed`, `custom-click-action` and
+`respawn-position` refuse, `xp-change` gives no experience, attribute modifiers
+give no bonus and `enchantment-level` gives 0. The other callbacks are skipped.
+A trap or work limit violation stops that listener, discards its pending outputs
+and lets later mods run.
