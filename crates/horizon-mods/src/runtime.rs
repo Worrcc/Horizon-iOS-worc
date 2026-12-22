@@ -1863,6 +1863,8 @@ struct State {
     canvas: canvas_host::CanvasState,
     client_world: client_world_host::ClientWorldSlot,
     entity_calls: crate::client_queries::EntityCallBudget,
+    /// `client-world.changes` chunks a call past `CHANGES_MAX` held back.
+    changes_backlog: client_world_host::ChangesBacklog,
 }
 
 /// The installed mods and the engine running them. `Mods::default()` is
@@ -2596,6 +2598,7 @@ impl Mods {
             canvas,
             client_world,
             entity_calls: Default::default(),
+            changes_backlog: Default::default(),
         };
         let mut store = Store::new(engine, state);
         store.limiter(|s| &mut s.limits);
@@ -7112,6 +7115,7 @@ mod entity_tests {
             canvas: canvas_host::CanvasState::new(Default::default()),
             client_world: Default::default(),
             entity_calls: Default::default(),
+            changes_backlog: Default::default(),
         }
     }
 

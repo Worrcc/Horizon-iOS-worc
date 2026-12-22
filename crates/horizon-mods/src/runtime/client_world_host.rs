@@ -20,6 +20,18 @@ pub const CHANGES_MAX: usize = 4096;
 /// `columns`' `tops` for a column with no block.
 pub const NO_TOP: i16 = i16::MIN;
 
+/// What a `changes` call had to drop past [`CHANGES_MAX`], kept so the next
+/// call reports the remainder instead of losing it: the window it was
+/// captured in and the chunks not yet reported.
+#[derive(Default)]
+pub(super) struct ChangesBacklog {
+    /// The `since` of the call that held these back.
+    since: u64,
+    /// The counter that call returned.
+    counter: u64,
+    chunks: Vec<(i32, i32)>,
+}
+
 /// `block-table.state-flags` bits.
 pub mod state_flags {
     pub const AIR: u16 = 1;
@@ -208,20 +220,36 @@ impl client_world::Host for State {
     }
     fn changes(&mut self, since: u64, radius: u32) -> (u64, Vec<(i32, i32)>) {
         let Some(p) = self.snapshot.player.as_ref() else {
+            self.changes_backlog = ChangesBacklog::default();
             return (since, Vec::new());
         };
         let center = ((p.x.floor() as i32) >> 4, (p.z.floor() as i32) >> 4);
         let radius = radius.min(CHANGES_RADIUS) as i32;
         let Some((now, mut chunks)) = self.with_view(|v| v.changes(since)) else {
+            self.changes_backlog = ChangesBacklog::default();
             return (since, Vec::new());
         };
+        // A previous call past `CHANGES_MAX` held chunks back: report them
+        // now, unless the mod rewound before that call (the view then
+        // repeats them) or skipped past its counter (they are stale).
+        let backlog = std::mem::take(&mut self.changes_backlog);
+        if since >= backlog.since && since <= backlog.counter {
+            chunks.extend(backlog.chunks);
+        }
         let distance = |&(x, z): &(i32, i32)| (x - center.0).abs().max((z - center.1).abs());
         chunks.retain(|c| distance(c) <= radius);
         chunks.sort_by_key(|c| {
             let (dx, dz) = (c.0 - center.0, c.1 - center.1);
             (dx * dx + dz * dz, c.1, c.0)
         });
-        chunks.truncate(CHANGES_MAX);
+        chunks.dedup();
+        if chunks.len() > CHANGES_MAX {
+            self.changes_backlog = ChangesBacklog {
+                since,
+                counter: now,
+                chunks: chunks.split_off(CHANGES_MAX),
+            };
+        }
         (now, chunks)
     }
     fn light(&mut self, x: i32, y: i32, z: i32) -> Option<u8> {
@@ -338,5 +366,79 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// 65×65 = 4225 changed chunks, every one within `CHANGES_RADIUS` of the
+    /// player at (0, 0): more than one call may report.
+    struct FarView;
+
+    impl ClientWorldView for FarView {
+        fn dimension(&self) -> Option<ClientDimension> {
+            None
+        }
+        fn block_table(&mut self) -> BlockTable {
+            no_table()
+        }
+        fn texture(&mut self, _name: &str) -> Option<ClientTexture> {
+            None
+        }
+        fn columns(
+            &mut self,
+            _chunk: (i32, i32),
+            _layer: ColumnLayer,
+            _depth: u8,
+        ) -> Option<ChunkColumns> {
+            None
+        }
+        fn light(&self, _x: i32, _y: i32, _z: i32) -> Option<u8> {
+            None
+        }
+        fn biome(&self, _x: i32, _y: i32, _z: i32) -> Option<String> {
+            None
+        }
+        fn changes(&mut self, since: u64) -> (u64, Vec<(i32, i32)>) {
+            if since >= 1 {
+                return (1, Vec::new());
+            }
+            (
+                1,
+                (-32..=32)
+                    .flat_map(|x| (-32..=32).map(move |z| (x, z)))
+                    .collect(),
+            )
+        }
+    }
+
+    #[test]
+    fn changes_reports_every_chunk_across_calls_past_the_cap() {
+        let mut state = super::super::entity_tests::state();
+        state.snapshot = Arc::new(super::super::Snapshot {
+            player: Some(super::super::Player {
+                x: 0.0,
+                y: 64.0,
+                z: 0.0,
+                yaw: 0.0,
+                pitch: 0.0,
+                health: 20.0,
+                food: 20,
+                dimension: "minecraft:overworld".into(),
+            }),
+            ..Default::default()
+        });
+        *state
+            .client_world
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(FarView));
+        use client_world::Host;
+        let (now, first) = state.changes(0, CHANGES_RADIUS);
+        assert_eq!(now, 1);
+        assert_eq!(first.len(), CHANGES_MAX);
+        let (now, second) = state.changes(now, CHANGES_RADIUS);
+        assert_eq!(now, 1);
+        let mut all: std::collections::HashSet<(i32, i32)> = first.iter().copied().collect();
+        let before = all.len();
+        all.extend(second.iter().copied());
+        assert_eq!(all.len(), before + second.len(), "no chunk reported twice");
+        assert_eq!(all.len(), 65 * 65, "all 4225 chunks reported across calls");
     }
 }

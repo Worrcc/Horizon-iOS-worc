@@ -82,6 +82,9 @@ pub struct ContainerButton {
     pub lit: bool,
     pub tooltip: String,
 }
+/// Most live reads (state, slot details, title) a hook may make: each waits
+/// for the game thread, so a guest loop cannot stall the frame.
+pub const CONTAINER_READS: usize = 256;
 #[derive(Default)]
 pub(super) struct ContainerData {
     pub buttons: Vec<ContainerButton>,
@@ -89,6 +92,8 @@ pub(super) struct ContainerData {
     pub latch: Arc<AtomicBool>,
     pub bridge: Bridge,
     pub(super) actions: usize,
+    /// Live reads this hook has made, against [`CONTAINER_READS`].
+    pub(super) reads: usize,
 }
 impl Drop for ContainerData {
     fn drop(&mut self) {
@@ -104,6 +109,7 @@ impl ContainerData {
             buttons: Vec::new(),
             latch,
             actions: 0,
+            reads: 0,
         }
     }
     fn request(&mut self, request: ContainerRequest) -> ContainerReply {
@@ -112,11 +118,17 @@ impl ContainerData {
             request,
             ContainerRequest::State | ContainerRequest::SlotDetails(_) | ContainerRequest::Title
         );
-        if self.actions >= 256 && mutation {
-            return None;
-        }
         if mutation {
+            if self.actions >= 256 {
+                return None;
+            }
             self.actions += 1;
+        } else {
+            // Refuse, never stop the mod: reads also wait on the game thread.
+            if self.reads >= CONTAINER_READS {
+                return None;
+            }
+            self.reads += 1;
         }
         let bridge = self.bridge.lock().ok()?.clone()?;
         let (reply, answer) = mpsc::sync_channel(0);
@@ -125,6 +137,7 @@ impl ContainerData {
     }
     pub fn reset_budget(&mut self) {
         self.actions = 0;
+        self.reads = 0;
     }
 }
 
@@ -408,5 +421,56 @@ impl Mods {
             }
         }
         vetoed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `ContainerData` whose bridge a worker thread answers, as the game
+    /// would: every read rendezvous completes.
+    fn answered() -> ContainerData {
+        let (tx, requests) = mpsc::channel::<Message>();
+        let bridge: Bridge = Arc::new(Mutex::new(Some(tx)));
+        std::thread::spawn(move || {
+            while let Ok((_, reply)) = requests.recv() {
+                if reply
+                    .send(Some(ContainerResponse::Title("t".into())))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        ContainerData::new(bridge, &ContainerShift::default())
+    }
+
+    #[test]
+    fn live_reads_are_budgeted_per_hook_call_and_refuse_without_stopping() {
+        let mut data = answered();
+        for _ in 0..CONTAINER_READS {
+            assert!(
+                data.request(ContainerRequest::Title).is_some(),
+                "reads within the budget are answered"
+            );
+        }
+        // The read past the budget is refused; the mod keeps running.
+        assert!(
+            data.request(ContainerRequest::Title).is_none(),
+            "a read past the budget is refused"
+        );
+        // Mutations keep their own budget: the click is still serviced.
+        assert!(
+            data.request(ContainerRequest::Click {
+                slot: 0,
+                button: 0,
+                shift: false
+            })
+            .is_some()
+        );
+        // A new hook call starts a fresh budget.
+        data.reset_budget();
+        assert!(data.request(ContainerRequest::Title).is_some());
     }
 }
