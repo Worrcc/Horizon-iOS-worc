@@ -1,5 +1,5 @@
 //! API 57: the `http` import linked for every client mod. A mod asks for a
-//! GET of a host it listed in `http-hosts`; one worker thread (concurrency 1)
+//! GET of a host it listed in `http-hosts`; a small worker pool
 //! fetches it, and the result returns to the mod through `http-events.response`
 //! on its own event thread, from [`Mods::deliver_http`].
 use super::*;
@@ -32,6 +32,9 @@ const WINDOW: Duration = Duration::from_secs(3600);
 const MINUTE: Duration = Duration::from_secs(60);
 const RATE_PER_MINUTE: usize = 10;
 const MAX_PENDING: usize = 8;
+/// Shared workers. Each mod runs one request at a time (its wire budget is
+/// checked before each fetch), so a stalled host delays only its own mod.
+const HTTP_WORKERS: usize = 4;
 /// Cached responses kept per mod, oldest out first.
 const CACHE_ENTRIES: usize = 16;
 /// Cached body bytes per mod.
@@ -141,6 +144,7 @@ struct Job {
     accept_gzip: bool,
     cancel: Arc<AtomicBool>,
     budget: Arc<Budget>,
+    busy: Arc<AtomicBool>,
     reply: Sender<Done>,
 }
 
@@ -194,54 +198,97 @@ struct Done {
     outcome: Result<Vec<u8>, HttpError>,
 }
 
-static WORKER: OnceLock<Sender<Job>> = OnceLock::new();
+#[derive(Default)]
+struct Queue {
+    jobs: Mutex<std::collections::VecDeque<Job>>,
+    ready: std::sync::Condvar,
+}
 
-/// One thread for every mod: concurrency 1.
-fn worker() -> &'static Sender<Job> {
+impl Queue {
+    fn lock(&self) -> std::sync::MutexGuard<'_, std::collections::VecDeque<Job>> {
+        self.jobs.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn push(&self, job: Job) {
+        self.lock().push_back(job);
+        self.ready.notify_one();
+    }
+
+    /// The oldest job whose mod has no request running.
+    fn take(&self) -> Job {
+        let mut jobs = self.lock();
+        loop {
+            if let Some(i) = jobs.iter().position(|j| !j.busy.load(Ordering::SeqCst))
+                && let Some(job) = jobs.remove(i)
+            {
+                job.busy.store(true, Ordering::SeqCst);
+                return job;
+            }
+            jobs = self.ready.wait(jobs).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    fn release(&self, busy: &AtomicBool) {
+        // Under the lock, so a waiting worker cannot miss the wake-up.
+        let _jobs = self.lock();
+        busy.store(false, Ordering::SeqCst);
+        self.ready.notify_all();
+    }
+}
+
+static WORKER: OnceLock<Arc<Queue>> = OnceLock::new();
+
+fn worker() -> &'static Queue {
     WORKER.get_or_init(|| {
-        let (tx, rx) = mpsc::channel::<Job>();
-        std::thread::Builder::new()
-            .name("horizon-http".into())
-            .spawn(move || {
-                for job in rx {
-                    if job.cancel.load(Ordering::SeqCst) {
-                        continue;
+        let queue = Arc::new(Queue::default());
+        for n in 0..HTTP_WORKERS {
+            let queue = queue.clone();
+            std::thread::Builder::new()
+                .name(format!("horizon-http-{n}"))
+                .spawn(move || {
+                    loop {
+                        let job = queue.take();
+                        if job.cancel.load(Ordering::SeqCst) {
+                            queue.release(&job.busy);
+                            continue;
+                        }
+                        let outcome = if job.budget.used(Instant::now()) >= WIRE_BUDGET {
+                            Err(HttpError::BudgetExhausted)
+                        } else {
+                            // A panicking fetcher must not kill the worker pool.
+                            let allowance = WIRE_BUDGET - job.budget.used(Instant::now());
+                            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                fetch_request(
+                                    &job.url,
+                                    &job.cancel,
+                                    &job.method,
+                                    &job.headers,
+                                    job.body.as_deref(),
+                                    allowance,
+                                    &job.allow,
+                                    job.redirects,
+                                    job.max_redirects,
+                                    job.tls.as_ref(),
+                                    job.accept_gzip,
+                                )
+                            }))
+                            .unwrap_or_else(|_| Fetched::failed(HttpError::Offline));
+                            job.budget.charge(Instant::now(), r.wire);
+                            r.body
+                        };
+                        queue.release(&job.busy);
+                        let _ = job.reply.send(Done {
+                            id: job.id,
+                            url: job.url,
+                            max_age: job.max_age,
+                            cached: false,
+                            outcome,
+                        });
                     }
-                    let outcome = if job.budget.used(Instant::now()) >= WIRE_BUDGET {
-                        Err(HttpError::BudgetExhausted)
-                    } else {
-                        // A panicking fetcher must not kill the one worker for every mod.
-                        let allowance = WIRE_BUDGET - job.budget.used(Instant::now());
-                        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            fetch_request(
-                                &job.url,
-                                &job.cancel,
-                                &job.method,
-                                &job.headers,
-                                job.body.as_deref(),
-                                allowance,
-                                &job.allow,
-                                job.redirects,
-                                job.max_redirects,
-                                job.tls.as_ref(),
-                                job.accept_gzip,
-                            )
-                        }))
-                        .unwrap_or_else(|_| Fetched::failed(HttpError::Offline));
-                        job.budget.charge(Instant::now(), r.wire);
-                        r.body
-                    };
-                    let _ = job.reply.send(Done {
-                        id: job.id,
-                        url: job.url,
-                        max_age: job.max_age,
-                        cached: false,
-                        outcome,
-                    });
-                }
-            })
-            .expect("spawn the http worker");
-        tx
+                })
+                .expect("spawn an http worker");
+        }
+        queue
     })
 }
 
@@ -279,6 +326,7 @@ fn fetch_request(
     let mut url = url.to_owned();
     let mut method = method.to_owned();
     let mut headers = headers.to_vec();
+    let mut tls = tls;
     let mut body = body.map(<[u8]>::to_vec);
     let mut visited = HashSet::new();
     visited.insert(url.clone());
@@ -417,12 +465,8 @@ fn fetch_request(
                 });
             }
             if old_host != new_host {
-                headers.retain(|(name, _)| {
-                    !matches!(
-                        name.to_ascii_lowercase().as_str(),
-                        "authorization" | "cookie" | "proxy-authorization"
-                    )
-                });
+                headers.clear();
+                tls = None;
             }
             url = next;
             hops += 1;
@@ -533,7 +577,7 @@ fn check_method(method: &str) -> Result<(), HttpError> {
 /// Content-Length must match the body, Accept-Encoding may only ask for gzip or
 /// identity, and framing/hop-by-hop headers are refused. Application headers
 /// such as Authorization, Cookie and User-Agent pass through; redirect handling
-/// strips credentials when the host changes.
+/// drops all mod-supplied headers when the host changes.
 fn validate_headers(
     url: &str,
     body: Option<&[u8]>,
@@ -909,6 +953,8 @@ pub(super) struct HttpState {
     streams: HashMap<u32, Vec<u8>>,
     chunked: std::collections::HashSet<u32>,
     stream_offsets: HashMap<u32, usize>,
+    /// Set while a worker runs one of this mod's requests.
+    busy: Arc<AtomicBool>,
 }
 
 impl Drop for HttpState {
@@ -935,6 +981,7 @@ impl HttpState {
             streams: HashMap::new(),
             chunked: std::collections::HashSet::new(),
             stream_offsets: HashMap::new(),
+            busy: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -1036,24 +1083,23 @@ impl HttpState {
         if self.rate.len() >= RATE_PER_MINUTE {
             return Err(HttpError::TooManyRequests);
         }
-        worker()
-            .send(Job {
-                id,
-                url: url.clone(),
-                method: options.method,
-                headers: headers.forward,
-                body: options.body,
-                max_age,
-                allow: self.allow.clone(),
-                redirects: options.redirects,
-                max_redirects: options.max_redirects.min(MAX_REDIRECTS),
-                tls,
-                accept_gzip: headers.accept_gzip,
-                cancel: cancel.clone(),
-                budget: self.budget.clone(),
-                reply: self.tx.clone(),
-            })
-            .map_err(|_| HttpError::Offline)?;
+        worker().push(Job {
+            id,
+            url: url.clone(),
+            method: options.method,
+            headers: headers.forward,
+            body: options.body,
+            max_age,
+            allow: self.allow.clone(),
+            redirects: options.redirects,
+            max_redirects: options.max_redirects.min(MAX_REDIRECTS),
+            tls,
+            accept_gzip: headers.accept_gzip,
+            cancel: cancel.clone(),
+            budget: self.budget.clone(),
+            busy: self.busy.clone(),
+            reply: self.tx.clone(),
+        });
         self.rate.push_back(now);
         self.pending.insert(id, cancel);
         Ok(id)
@@ -1061,12 +1107,15 @@ impl HttpState {
 
     /// Cancelling drops the id from pending; a result that arrives later is ignored.
     fn cancel(&mut self, id: u32) -> bool {
+        let mut found = self.streams.remove(&id).is_some();
+        found |= self.chunked.remove(&id);
+        found |= self.stream_offsets.remove(&id).is_some();
         match self.pending.remove(&id) {
             Some(flag) => {
                 flag.store(true, Ordering::SeqCst);
                 true
             }
-            None => false,
+            None => found,
         }
     }
 
@@ -1898,7 +1947,7 @@ mod tests {
     }
 
     #[test]
-    fn one_worker_means_one_fetch_at_a_time_across_mods() {
+    fn worker_pool_runs_other_mods_while_one_mod_is_stalled() {
         static NOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         static MAX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let _g = SEAM.lock().unwrap_or_else(|e| e.into_inner());
@@ -1911,13 +1960,13 @@ mod tests {
         }));
         let mut a = HttpState::new(allow());
         let mut b = HttpState::new(allow());
-        for n in 0..4 {
+        for n in 0..2 {
             a.request(&format!("https://example.com/a{n}"), 0).unwrap();
             b.request(&format!("https://example.com/b{n}"), 0).unwrap();
         }
-        assert_eq!(settle(&mut a).len(), 4);
-        assert_eq!(settle(&mut b).len(), 4);
-        assert_eq!(MAX.load(Ordering::SeqCst), 1);
+        assert_eq!(settle(&mut a).len(), 2);
+        assert_eq!(settle(&mut b).len(), 2);
+        assert!(MAX.load(Ordering::SeqCst) > 1);
         set_http_fetcher(None);
     }
 
@@ -1949,6 +1998,19 @@ mod tests {
             flag = st.pending[&9].clone();
         }
         assert!(flag.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn cancel_removes_completed_stream_state() {
+        let mut st = HttpState::new(allow());
+        st.streams.insert(7, b"body".to_vec());
+        st.chunked.insert(7);
+        st.stream_offsets.insert(7, 2);
+        assert!(st.cancel(7));
+        assert!(st.streams.is_empty());
+        assert!(st.chunked.is_empty());
+        assert!(st.stream_offsets.is_empty());
+        assert!(!st.cancel(7));
     }
 
     #[test]
@@ -2160,10 +2222,11 @@ mod tests {
                         .any(|(n, _)| n.eq_ignore_ascii_case(wanted))
                 };
                 Some(ok_body(&format!(
-                    "{}|{}|{}|{}",
+                    "{}|{}|{}|{}|{}",
                     req.method,
                     has("authorization"),
                     has("cookie"),
+                    has("x-api-key"),
                     req.body.is_some()
                 )))
             }
@@ -2264,6 +2327,7 @@ mod tests {
         let headers = vec![
             ("Authorization".to_owned(), "Bearer t".to_owned()),
             ("Cookie".to_owned(), "session=1".to_owned()),
+            ("X-Api-Key".to_owned(), "secret".to_owned()),
         ];
         let other = vec!["example.com".to_owned(), "other.com".to_owned()];
         let f = fetch_with_seam(
@@ -2276,7 +2340,7 @@ mod tests {
             5,
             WIRE_BUDGET,
         );
-        assert_eq!(f.body.unwrap(), b"GET|false|false|false");
+        assert_eq!(f.body.unwrap(), b"GET|false|false|false|false");
 
         set_http_request_fetcher(Some(unlisted_redirect));
         let f = fetch_with_seam(
