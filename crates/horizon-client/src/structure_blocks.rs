@@ -21,12 +21,11 @@ const CUSTOM_DATA: &str = "minecraft:custom_data";
 /// A generated chest's item, with its exploration map search kept in
 /// `minecraft:custom_data` (which vanilla loads as is).
 fn loot_item(s: &horizon_world::loot::LootStack) -> ItemStack {
-    let mut item = ItemStack {
-        item: Arc::from(s.item.as_str()),
-        count: s.count.max(0) as u32,
-        damage: s.damage.max(0) as u32,
-        extra: None,
-    };
+    let mut item = ItemStack::new(&s.item, s.count.max(0) as u32);
+    // A prototype's own damage stays unless the table sets one.
+    if s.damage > 0 {
+        item.damage = s.damage as u32;
+    }
     if let Some(map) = &s.exploration {
         let search = Tag::compound([
             ("destination", Tag::String(map.destination.as_str().into())),

@@ -8022,12 +8022,11 @@ fn to_loot(stack: &ItemStack) -> horizon_world::loot::LootStack {
 }
 /// A generated loot stack as a Horizon item stack.
 fn from_loot(stack: &horizon_world::loot::LootStack) -> ItemStack {
-    let mut item = ItemStack {
-        item: Arc::from(stack.item.as_str()),
-        count: stack.count.max(1) as u32,
-        damage: stack.damage.max(0) as u32,
-        extra: None,
-    };
+    let mut item = ItemStack::new(&stack.item, stack.count.max(1) as u32);
+    // A prototype's own damage stays unless the table sets one.
+    if stack.damage > 0 {
+        item.damage = stack.damage as u32;
+    }
     for (id, level) in &stack.enchantments {
         item.enchant(id, (*level).max(0) as u32);
     }

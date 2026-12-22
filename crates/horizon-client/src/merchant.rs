@@ -575,12 +575,14 @@ impl Trades {
         v.sort();
         v
     }
-    /// `VillagerProfession.getTrades(level)`.
+    /// `VillagerProfession.getTrades(level)`; a mod's profession has its trade
+    /// sets in the mod's namespace.
     pub fn set_for(profession: &str, level: i32) -> String {
-        format!(
-            "minecraft:{}/level_{level}",
-            profession.trim_start_matches("minecraft:")
-        )
+        if profession.contains(':') {
+            format!("{profession}/level_{level}")
+        } else {
+            format!("minecraft:{profession}/level_{level}")
+        }
     }
     fn trade_list(&self, spec: &Value) -> Vec<String> {
         match spec {

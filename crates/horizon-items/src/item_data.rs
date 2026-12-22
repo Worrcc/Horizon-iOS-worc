@@ -264,7 +264,12 @@ pub fn destroyed_container(stack: &mut ItemStack) -> Vec<ItemStack> {
 }
 
 impl ItemStack {
+    /// A stack of `item`, or of the item and components of the mod prototype
+    /// with that id (`prototypes`).
     pub fn new(item: &str, count: u32) -> Self {
+        if let Some(stack) = crate::prototypes::get(item) {
+            return Self { count, ..stack };
+        }
         Self {
             item: Arc::from(item),
             count,

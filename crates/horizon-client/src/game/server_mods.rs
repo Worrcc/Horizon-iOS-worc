@@ -163,8 +163,7 @@ impl Game<'_> {
     }
     pub(in crate::game) fn wasm_eta_travel(
         &mut self,
-        _host: &mut LanHost,
-        _conn: u32,
+        _host: Option<&mut LanHost>,
         _dimension: &str,
         _entity: i32,
         _kind: &str,
@@ -466,10 +465,13 @@ pub(super) mod run {
             }
             Ok(())
         }
+        fn check_new_stack(&self, item: &str, count: u32) -> Result<(), String> {
+            self.check_item_stack(&horizon_items::prototypes::item(item), count)
+        }
         fn check_give_stack(&self, item: &str, count: u32) -> Result<(), String> {
             let max = self
                 .items
-                .get(item)
+                .get(&*horizon_items::prototypes::item(item))
                 .ok_or_else(|| format!("unknown item {item}"))?;
             if *max == 0 || count > max.saturating_mul(100) {
                 return Err("give-item is at most 100 stacks per call".into());
@@ -1303,7 +1305,8 @@ pub(super) mod run {
             result
         }
         pub(in crate::game) fn wasm_wants_entity_tick_callbacks(&self) -> bool {
-            self.mods.mods.wants_entity_tick_callbacks()
+            let mods = &self.mods.mods;
+            mods.wants_entity_tick_pre_callbacks() || mods.wants_entity_tick_post_callbacks()
         }
         pub(in crate::game) fn wasm_eta_attack(
             &mut self,
@@ -1313,7 +1316,7 @@ pub(super) mod run {
             target_kind: &str,
             item: &str,
         ) -> bool {
-            if !self.hears_players() {
+            if !self.hears_players() || !self.mods.mods.wants_entity_attack_callbacks() {
                 return true;
             }
             let dimension = dimension.to_owned();
@@ -1325,21 +1328,20 @@ pub(super) mod run {
         }
         pub(in crate::game) fn wasm_eta_travel(
             &mut self,
-            host: &mut LanHost,
-            _conn: u32,
+            host: Option<&mut LanHost>,
             dimension: &str,
             entity: i32,
             kind: &str,
             to: &str,
             redirect: &mut Option<String>,
         ) -> bool {
-            if !self.hears_players() {
+            if !self.hears_players() || !self.mods.mods.wants_entity_travel_callbacks() {
                 return true;
             }
             let dimension = dimension.to_owned();
             let kind = kind.to_owned();
             let to = to.to_owned();
-            let decision = self.with_eta_mods(Some(host), |mods| {
+            let decision = self.with_eta_mods(host, |mods| {
                 mods.travel_to_dimension(&dimension, entity, &kind, &to)
             });
             match decision {
@@ -1357,7 +1359,7 @@ pub(super) mod run {
             entity: u32,
             kind: &str,
         ) -> bool {
-            if !self.hears_players() {
+            if !self.hears_players() || !self.mods.mods.wants_entity_tick_pre_callbacks() {
                 return true;
             }
             let dimension = dimension.to_owned();
@@ -1372,7 +1374,7 @@ pub(super) mod run {
             entity: u32,
             kind: &str,
         ) {
-            if !self.hears_players() {
+            if !self.hears_players() || !self.mods.mods.wants_entity_tick_post_callbacks() {
                 return;
             }
             let dimension = dimension.to_owned();
@@ -1388,7 +1390,7 @@ pub(super) mod run {
             pos: [f64; 3],
             reason: &str,
         ) -> bool {
-            if !self.hears_players() {
+            if !self.hears_players() || !self.mods.mods.wants_finalize_spawn_callbacks() {
                 return true;
             }
             let dimension = dimension.to_owned();
@@ -1405,7 +1407,7 @@ pub(super) mod run {
             pos: [f64; 3],
             reason: &str,
         ) -> bool {
-            if !self.hears_players() {
+            if !self.hears_players() || !self.mods.mods.wants_mob_spawn_callbacks() {
                 return true;
             }
             let dimension = dimension.to_owned();
@@ -1419,7 +1421,7 @@ pub(super) mod run {
             pos: [i32; 3],
             block: &str,
         ) -> bool {
-            if !self.hears_players() {
+            if !self.hears_players() || !self.mods.mods.wants_block_entity_tick_callbacks() {
                 return true;
             }
             let dimension = dimension.to_owned();
@@ -2095,12 +2097,49 @@ pub(super) mod run {
             snapshot
         }
 
+        /// API 99: hand the running mods' villager roles and item prototypes
+        /// to the villagers and to `ItemStack::new` when they changed.
+        fn sync_mod_roles_and_prototypes(&mut self) {
+            use horizon_client::mobs::villager_roles::{self, Role};
+            let Some((roles, prototypes)) = self.mods.mods.take_entity_registrations() else {
+                return;
+            };
+            villager_roles::set(
+                (roles.into_iter())
+                    .map(|r| Role {
+                        id: r.id,
+                        name: r.name,
+                        work_block: r.work_block,
+                        biome: r.biome,
+                    })
+                    .collect(),
+            );
+            let items = self.res.items();
+            let usable = prototypes.into_iter().filter_map(|p| {
+                let made = if items.get(&p.id).is_some() {
+                    Err("an item has that id".to_owned())
+                } else if items.get(&p.item).is_none() {
+                    Err(format!("unknown item {}", p.item))
+                } else {
+                    horizon_items::prototypes::decode(&p.item, p.components.as_deref())
+                };
+                match made {
+                    Ok(stack) => Some((p.id, stack)),
+                    Err(e) => {
+                        log::warn!("Horizon: mod {}'s item prototype {}: {e}", p.owner, p.id);
+                        None
+                    }
+                }
+            });
+            horizon_items::prototypes::set(usable.collect());
+        }
         /// Carries out server mods' orders to the mobs of the level in place, in order;
         /// those to mobs of another level wait for it, and those to mobs gone are dropped.
         /// API 50, once per server tick: hand the running mods' loot edits to
         /// the loot engines when they changed, and remove the modifiers of
         /// mods that stopped (or lost `entity-attributes`) from loaded mobs.
         pub(in crate::game) fn sync_mod_loot_and_attributes(&mut self) {
+            self.sync_mod_roles_and_prototypes();
             // API 64: each table's edits apply in the mods' set order, then by mod id.
             if let Some(edits) = self.mods.mods.take_ordered_loot_edits() {
                 let by_table: std::collections::HashMap<_, Vec<_>> = edits

@@ -220,7 +220,7 @@ impl Game<'_> {
 
     /// The guest's dimension change target, or None when a mod cancels it
     /// (`native_player_portal` and the API 99 travel callback, which may
-    /// redirect to one of the three dimensions).
+    /// redirect it: `travel_target`).
     fn server_player_portal_target(
         &mut self,
         host: &mut LanHost,
@@ -238,26 +238,39 @@ impl Game<'_> {
         if cancel {
             return None;
         }
+        self.travel_target(Some(host), entity, "minecraft:player", target)
+    }
+
+    /// Where the entity `entity` of type `kind`, about to go to `target`,
+    /// goes once the mods' travel callbacks have answered: None when one
+    /// cancels, another dimension when one redirects it there.
+    pub(super) fn travel_target(
+        &mut self,
+        host: Option<&mut LanHost>,
+        entity: i32,
+        kind: &str,
+        target: Dim,
+    ) -> Option<Dim> {
         let mut redirect = None;
-        let dimension = self.dim.id().to_owned();
         if !self.wasm_eta_travel(
             host,
-            conn,
-            &dimension,
+            self.dim.id(),
             entity,
-            "minecraft:player",
+            kind,
             target.id(),
             &mut redirect,
         ) {
             return None;
         }
-        let target = match redirect.as_deref() {
-            Some("minecraft:overworld") => Dim::Overworld,
-            Some("minecraft:the_nether") => Dim::Nether,
-            Some("minecraft:the_end") => Dim::End,
-            _ => target,
-        };
-        Some(target)
+        let nether = self.may_enter(Dim::Nether);
+        Some(redirect.map_or(target, |to| redirected(self.dim, target, &to, nether)))
+    }
+
+    /// The Nether portal plan of a player at `at` that a mod may have sent to
+    /// `target`; None for an End portal's trip, whose destination is fixed.
+    fn player_plan(&self, target: Dim, entry: BlockPos, at: Vec3) -> Option<Plan> {
+        let plan = self.plan_to(target, entry, at, WIDTH as f32, HEIGHT as f32, true);
+        (!plan.end && plan.dim == target).then_some(plan)
     }
 
     /// `Entity.handlePortal` for one player, whose portal state is in place.
@@ -300,7 +313,8 @@ impl Game<'_> {
                     let (uuid, name) = (g.uuid, g.name.clone());
                     self.native_player_clone(uuid, &name, false);
                 }
-                self.start_server_trip(host, conn, target, None);
+                let plan = self.player_plan(target, BlockPos::containing(at), at);
+                self.start_server_trip(host, conn, target, plan);
                 self.portals.player.cooldown = 10;
             }
             return;
@@ -334,7 +348,8 @@ impl Game<'_> {
                 else {
                     return;
                 };
-                self.start_server_trip(host, conn, target, None);
+                let plan = self.player_plan(target, BlockPos::containing(at), at);
+                self.start_server_trip(host, conn, target, plan);
             }
             // Entity.setAsInsidePortal while cooling down restarts the cooldown.
             self.portals.player.cooldown = 10;
@@ -364,7 +379,8 @@ impl Game<'_> {
                 };
                 if gateway_target != self.dim {
                     self.portals.player.cooldown = 10;
-                    self.start_server_trip(host, conn, gateway_target, None);
+                    let plan = self.player_plan(gateway_target, BlockPos::containing(at), at);
+                    self.start_server_trip(host, conn, gateway_target, plan);
                     return;
                 }
             }
@@ -401,9 +417,13 @@ impl Game<'_> {
             self.portals.player.process = None;
             return;
         };
-        let mut plan = plan;
-        plan.dim = target;
-        self.start_server_trip(host, conn, target, Some(plan));
+        // A redirect needs its own plan: scaled for, and arriving as in, `target`.
+        let plan = if target == plan.dim {
+            Some(plan)
+        } else {
+            self.player_plan(target, entry, at)
+        };
+        self.start_server_trip(host, conn, target, plan);
     }
 
     /// `Entity.handlePortal` of a vehicle server players ride, once through
@@ -412,7 +432,7 @@ impl Game<'_> {
     /// a rider never waits for its own portal delay.
     fn carry_riders_through_portals(&mut self, host: &mut LanHost) {
         for (vehicle, entry) in self.take_carrying(self.dim) {
-            let Some(plan) = self.vehicle_plan(vehicle, entry) else {
+            let Some(mut plan) = self.vehicle_plan(vehicle, entry, None) else {
                 continue;
             };
             if !self.may_enter(plan.dim) {
@@ -433,6 +453,33 @@ impl Game<'_> {
                     .iter()
                     .any(|c| !host.hub.guest(*c).is_some_and(|g| g.seen_credits))
             {
+                continue;
+            }
+            // The mods hear the vehicle, which may be redirected, then each
+            // rider: they stay together, so any of them can only stop them all.
+            let kind = self.portal_traveller(vehicle).map(|t| t.kind);
+            let Some(target) = self.travel_target(
+                Some(host),
+                vehicle as i32,
+                &kind.unwrap_or_default(),
+                plan.dim,
+            ) else {
+                continue;
+            };
+            if target != plan.dim {
+                let Some(redirected) = self.vehicle_plan(vehicle, entry, Some(target)) else {
+                    continue;
+                };
+                plan = redirected;
+            }
+            let stopped = riders.iter().any(|conn| {
+                let Some(id) = host.hub.guest(*conn).map(|g| g.entity_id) else {
+                    return false;
+                };
+                self.travel_target(Some(host), id, "minecraft:player", target)
+                    .is_none()
+            });
+            if stopped {
                 continue;
             }
             // An End portal's exit is found as a player's (its own respawn
@@ -995,10 +1042,35 @@ impl Game<'_> {
     }
 }
 
+/// The dimension a mod's redirect to the id `to` sends a traveller from `from`
+/// to `target`: `target` still when `to` is unknown, is the dimension it is
+/// in, or is the Nether while the `allow_entering_nether_using_portals` rule
+/// keeps it shut (`nether` false).
+fn redirected(from: Dim, target: Dim, to: &str, nether: bool) -> Dim {
+    [Dim::Overworld, Dim::Nether, Dim::End]
+        .into_iter()
+        .find(|d| d.id() == to)
+        .filter(|d| *d != from && (nether || *d != Dim::Nether))
+        .unwrap_or(target)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn a_redirect_obeys_the_nether_rule_and_falls_back_to_the_original_target() {
+        let (nether, end) = ("minecraft:the_nether", "minecraft:the_end");
+        let to = |from, target, to, open| redirected(from, target, to, open);
+        assert!(to(Dim::Overworld, Dim::End, nether, true) == Dim::Nether);
+        assert!(to(Dim::Overworld, Dim::End, nether, false) == Dim::End);
+        assert!(to(Dim::End, Dim::Overworld, nether, false) == Dim::Overworld);
+        assert!(to(Dim::Nether, Dim::Overworld, end, false) == Dim::End);
+        for id in ["minecraft:overworld", "other:place", ""] {
+            assert!(to(Dim::Overworld, Dim::Nether, id, true) == Dim::Nether);
+        }
+    }
 
     /// A minecart a player rides through a portal rolls on at the motion it
     /// crossed with, clamped to 0.4 along x and z (`PositionMoveRotation.of`

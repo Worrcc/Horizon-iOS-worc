@@ -26,6 +26,8 @@ struct Lists<T> {
     by_section: FxHashMap<(i32, i32, i32), Cached<T>>,
     /// Size above which lists of sections no longer resident are dropped.
     prune_at: usize,
+    /// The `at_epoch` the lists were made at.
+    epoch: u64,
 }
 const MIN_PRUNE: usize = 4096;
 impl<T> Default for PoiSections<T> {
@@ -34,13 +36,24 @@ impl<T> Default for PoiSections<T> {
             sections: Mutex::new(Lists {
                 by_section: FxHashMap::default(),
                 prune_at: MIN_PRUNE,
+                epoch: 0,
             }),
         }
     }
 }
 impl<T: Copy> PoiSections<T> {
+    /// Drops every list when `epoch` is not the one they were made at: `kind`
+    /// answers differently since.
+    pub fn at_epoch(&self, epoch: u64) {
+        let mut lists = self.sections.lock().unwrap_or_else(|e| e.into_inner());
+        if lists.epoch != epoch {
+            lists.epoch = epoch;
+            lists.by_section.clear();
+        }
+    }
     /// The POIs of `section`, whose block states `kind` classifies. `kind`
-    /// must give the same answer for a state on every call.
+    /// must give the same answer for a state on every call at one
+    /// [`Self::at_epoch`].
     pub fn get(
         &self,
         key: (i32, i32, i32),
@@ -82,7 +95,7 @@ impl<T: Copy> PoiSections<T> {
 /// The POI types villagers use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Poi {
-    /// A job site, by profession index.
+    /// A job site, by the code of a profession that works there.
     Job(u8),
     Home,
     Meeting,
@@ -141,6 +154,20 @@ mod tests {
         // An unused palette entry alone yields no POI.
         Arc::make_mut(&mut chunk).set(1, MIN_Y, 1, 2);
         assert!(index.get((0, 0, 0), &chunk.sections[0], kind).is_empty());
+    }
+
+    #[test]
+    fn a_new_epoch_classifies_the_blocks_again() {
+        let index = PoiSections::<u8>::default();
+        let mut chunk = Chunk::empty(0, 0);
+        chunk.set(0, MIN_Y, 0, 5);
+        let section = &chunk.sections[0];
+        assert!(index.get((0, 0, 0), section, |_| None).is_empty());
+        index.at_epoch(0);
+        assert!(index.get((0, 0, 0), section, |_| Some(1)).is_empty());
+        index.at_epoch(1);
+        let found = index.get((0, 0, 0), section, |v| (v == 5).then_some(1));
+        assert_eq!(&*found, &[(0, 1)]);
     }
 
     #[test]

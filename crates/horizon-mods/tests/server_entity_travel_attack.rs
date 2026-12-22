@@ -4,7 +4,8 @@
 //! legacy instantiation.
 #![cfg(all(feature = "runtime", feature = "pack"))]
 use horizon_mods::{
-    ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK, GameMode, Mods, Output, Package, Runs, ServerPlayer,
+    ENTITY_TICK_CALLS_PER_TICK, ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK,
+    ENTITY_TRAVEL_SPAWN_CALLS_PER_TICK, GameMode, Mods, Output, Package, Runs, ServerPlayer,
     Snapshot, Status, TravelDecision, manifest::componentize,
 };
 use std::{fs, path::PathBuf, sync::OnceLock};
@@ -506,4 +507,106 @@ fn capability_denied_refuses_load_and_legacy_mod_still_instantiates() {
             .iter()
             .any(|o| matches!(o, Output::Broadcast { text, .. } if text == "legacy ok"))
     );
+}
+
+/// The number of entities, spawns and trips is the world's: a mod that hears
+/// them all keeps running, and only misses those past the tick's budget.
+#[test]
+fn a_busy_world_skips_callbacks_past_the_budget_and_keeps_the_mod() {
+    let temp = Temp::new("busy");
+    let p = packages();
+    let mut mods = load(&temp, &[("normal", &p.normal)], 7);
+    // More than 129 entities, told before and after they tick.
+    for id in 0..1000 {
+        assert!(mods.entity_tick_pre("d", id, "k"));
+    }
+    for id in 0..1000 {
+        mods.entity_tick_post("d", id, "k");
+    }
+    assert_eq!(broadcasts(&mut mods).len(), 2000);
+    assert!(!mods.entity_tick_pre("d", 0, "minecraft:cancel"));
+
+    let cancelled = |mods: &mut Mods, family: &str| match family {
+        "tick" => !mods.entity_tick_pre("d", 0, "minecraft:cancel"),
+        "block" => !mods.block_entity_tick("d", [0; 3], "minecraft:cancel"),
+        "spawn" => !mods.mob_spawn("d", "minecraft:cancel", [0.; 3], "natural"),
+        _ => matches!(
+            mods.travel_to_dimension("d", 0, "minecraft:cancel", "t"),
+            TravelDecision::Cancel
+        ),
+    };
+    let limits = [
+        ("tick", ENTITY_TICK_CALLS_PER_TICK),
+        ("block", ENTITY_TICK_CALLS_PER_TICK),
+        ("spawn", ENTITY_TRAVEL_SPAWN_CALLS_PER_TICK),
+        ("travel", ENTITY_TRAVEL_SPAWN_CALLS_PER_TICK),
+    ];
+    next_tick(&mut mods, 8);
+    for (family, limit) in limits {
+        for _ in 0..limit {
+            assert!(cancelled(&mut mods, family), "{family} within the budget");
+        }
+        assert!(!cancelled(&mut mods, family), "{family} past the budget");
+        assert_eq!(broadcasts(&mut mods).len(), limit, "{family}");
+    }
+    assert!(!mods.attack_entity("d", None, 1, "minecraft:cancel", "i"));
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    next_tick(&mut mods, 9);
+    for (family, _) in limits {
+        assert!(cancelled(&mut mods, family), "{family} in the next tick");
+    }
+}
+
+#[test]
+fn registrations_are_handed_to_the_engine_once_per_change() {
+    let temp = Temp::new("take");
+    let p = packages();
+    let mut mods = load(&temp, &[("normal", &p.normal)], 10);
+    let (roles, prototypes) = mods.take_entity_registrations().unwrap();
+    assert_eq!((roles.len(), prototypes.len()), (1, 1));
+    assert!(mods.take_entity_registrations().is_none());
+    command(&mut mods, "register");
+    let (roles, prototypes) = mods.take_entity_registrations().unwrap();
+    assert_eq!((roles.len(), prototypes.len()), (2, 2));
+    assert!(mods.clear_entity_travel_attack_edits("server_entity_travel_attack_fixture"));
+    let (roles, prototypes) = mods.take_entity_registrations().unwrap();
+    assert!(roles.is_empty() && prototypes.is_empty());
+    assert!(mods.take_entity_registrations().is_none());
+}
+
+/// The game asks before it builds a snapshot for a callback.
+#[test]
+fn each_family_is_wanted_only_while_it_is_subscribed() {
+    let temp = Temp::new("wants");
+    let p = packages();
+    let mut mods = load(&temp, &[("normal", &p.normal)], 11);
+    let wants = |mods: &Mods| {
+        [
+            mods.wants_entity_attack_callbacks(),
+            mods.wants_entity_travel_callbacks(),
+            mods.wants_entity_tick_pre_callbacks(),
+            mods.wants_entity_tick_post_callbacks(),
+            mods.wants_finalize_spawn_callbacks(),
+            mods.wants_mob_spawn_callbacks(),
+            mods.wants_block_entity_tick_callbacks(),
+        ]
+    };
+    assert_eq!(wants(&mods), [true; 7]);
+    command(&mut mods, "none");
+    assert_eq!(wants(&mods), [false; 7]);
+    for (i, family) in [
+        "attack",
+        "travel",
+        "tick-pre",
+        "tick-post",
+        "finalize-spawn",
+        "mob-spawn",
+        "block-entity-tick",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        command(&mut mods, family);
+        assert_eq!(wants(&mods), std::array::from_fn(|k| k == i), "{family}");
+    }
 }

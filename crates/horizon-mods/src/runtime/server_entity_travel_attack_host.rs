@@ -16,8 +16,37 @@ pub use exports::horizon::mods::server_entity_travel_attack_events::{
 };
 use horizon::mods::server_entity_travel_attack as wit;
 
-/// Callbacks accepted per mod per tick across all entity travel/attack hooks.
+/// Attack callbacks accepted per mod per tick; one more stops the mod.
 pub const ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK: usize = 256;
+/// Travel and spawn callbacks accepted per mod per tick, each counted alone.
+/// The world, not a player, decides how many there are: the rest are skipped.
+pub const ENTITY_TRAVEL_SPAWN_CALLS_PER_TICK: usize = 1024;
+/// Entity tick (pre and post together) and block-entity tick callbacks
+/// accepted per mod per tick, each counted alone: the rest are skipped.
+pub const ENTITY_TICK_CALLS_PER_TICK: usize = 8192;
+
+/// The callbacks that share one per-tick budget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Budget {
+    Attack,
+    Travel,
+    Spawn,
+    EntityTick,
+    BlockEntityTick,
+}
+
+impl Budget {
+    fn limit(self) -> usize {
+        match self {
+            Self::Attack => ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK,
+            Self::Travel | Self::Spawn => ENTITY_TRAVEL_SPAWN_CALLS_PER_TICK,
+            Self::EntityTick | Self::BlockEntityTick => ENTITY_TICK_CALLS_PER_TICK,
+        }
+    }
+}
+
+/// One mod's calls so far this tick, by [`Budget`].
+pub(super) type EntityBudgets = [(Option<u64>, usize); 5];
 /// Most villager roles one mod may register.
 pub const ENTITY_TRAVEL_ATTACK_ROLES: usize = 64;
 /// Most item prototypes one mod may register.
@@ -60,6 +89,8 @@ pub struct ItemPrototypeInfo {
 pub(super) struct EntityTravelAttackRegistry {
     roles: BTreeMap<String, (String, VillagerRoleInfo)>,
     prototypes: BTreeMap<String, (String, ItemPrototypeInfo)>,
+    /// The engine has the registrations as they are now.
+    taken: bool,
 }
 
 pub(super) type EntityTravelAttackRegistrySlot = Arc<Mutex<EntityTravelAttackRegistry>>;
@@ -87,6 +118,7 @@ impl EntityTravelAttackRegistry {
             ));
         }
         self.roles.insert(role.id.clone(), (owner.to_owned(), role));
+        self.taken = false;
         Ok(())
     }
 
@@ -117,6 +149,7 @@ impl EntityTravelAttackRegistry {
         }
         self.prototypes
             .insert(prototype.id.clone(), (owner.to_owned(), prototype));
+        self.taken = false;
         Ok(())
     }
 
@@ -125,7 +158,9 @@ impl EntityTravelAttackRegistry {
         let prototypes = self.prototypes.len();
         self.roles.retain(|_, (o, _)| o != owner);
         self.prototypes.retain(|_, (o, _)| o != owner);
-        roles != self.roles.len() || prototypes != self.prototypes.len()
+        let removed = roles != self.roles.len() || prototypes != self.prototypes.len();
+        self.taken &= !removed;
+        removed
     }
 
     fn roles(&self) -> Vec<VillagerRoleInfo> {
@@ -264,6 +299,16 @@ impl Mods {
             .unwrap_or_default()
     }
 
+    /// The registered roles and prototypes for the engine to install: at the
+    /// first call, then only when a registration came or went.
+    pub fn take_entity_registrations(
+        &mut self,
+    ) -> Option<(Vec<VillagerRoleInfo>, Vec<ItemPrototypeInfo>)> {
+        let mut registry = self.entity_travel_attack_registry.lock().ok()?;
+        (!std::mem::replace(&mut registry.taken, true))
+            .then(|| (registry.roles(), registry.prototypes()))
+    }
+
     /// Remove every villager role and item prototype owned by `mod_id`.
     pub fn clear_entity_travel_attack_edits(&mut self, mod_id: &str) -> bool {
         self.entity_travel_attack_registry
@@ -287,12 +332,14 @@ impl Mods {
         })
     }
 
-    /// Whether any running mod wants entity tick pre or post callbacks.
-    pub fn wants_entity_tick_callbacks(&self) -> bool {
-        self.eta_subscribed(
-            |s| s.tick_pre || s.tick_post,
-            |m| m.eta_tick_pre.is_some() || m.eta_tick_post.is_some(),
-        )
+    /// Whether any running mod wants callbacks before entities tick.
+    pub fn wants_entity_tick_pre_callbacks(&self) -> bool {
+        self.eta_subscribed(|s| s.tick_pre, |m| m.eta_tick_pre.is_some())
+    }
+
+    /// Whether any running mod wants callbacks after entities ticked.
+    pub fn wants_entity_tick_post_callbacks(&self) -> bool {
+        self.eta_subscribed(|s| s.tick_post, |m| m.eta_tick_post.is_some())
     }
 
     /// Whether any running mod wants travel callbacks.
@@ -305,12 +352,14 @@ impl Mods {
         self.eta_subscribed(|s| s.attack, |m| m.eta_attack.is_some())
     }
 
-    /// Whether any running mod wants spawn veto callbacks.
-    pub fn wants_entity_spawn_callbacks(&self) -> bool {
-        self.eta_subscribed(
-            |s| s.finalize_spawn || s.mob_spawn,
-            |m| m.eta_finalize_spawn.is_some() || m.eta_mob_spawn.is_some(),
-        )
+    /// Whether any running mod wants finalize-spawn callbacks.
+    pub fn wants_finalize_spawn_callbacks(&self) -> bool {
+        self.eta_subscribed(|s| s.finalize_spawn, |m| m.eta_finalize_spawn.is_some())
+    }
+
+    /// Whether any running mod wants mob-spawn callbacks.
+    pub fn wants_mob_spawn_callbacks(&self) -> bool {
+        self.eta_subscribed(|s| s.mob_spawn, |m| m.eta_mob_spawn.is_some())
     }
 
     /// Whether any running mod wants custom block-entity tick callbacks.
@@ -345,17 +394,21 @@ impl Mods {
         self.out.extend(stopped);
     }
 
-    fn eta_budget_ok(&mut self, i: usize, output_start: usize) -> bool {
+    fn eta_budget_ok(&mut self, i: usize, budget: Budget, output_start: usize) -> bool {
         let tick = self.snapshot.tick;
         let allowance = self.entries[i].run.as_mut().is_some_and(|run| {
             channel_host::allowance(
-                &mut run.store.data_mut().entity_travel_attack_budget,
+                &mut run.store.data_mut().entity_travel_attack_budget[budget as usize],
                 tick,
-                ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK,
+                budget.limit(),
             )
         });
         if allowance {
             return true;
+        }
+        // Only attacks are a player's doing: a busy world is not the mod's fault.
+        if budget != Budget::Attack {
+            return false;
         }
         let _: Option<()> = self.call(i, FUEL_EVENT, |_| {
             Err(wasmtime::Error::msg(
@@ -370,7 +423,7 @@ impl Mods {
     pub fn clear_entity_travel_attack(&mut self) {
         for entry in &mut self.entries {
             if let Some(run) = entry.run.as_mut() {
-                run.store.data_mut().entity_travel_attack_budget = (None, 0);
+                run.store.data_mut().entity_travel_attack_budget = Default::default();
             }
         }
     }
@@ -380,6 +433,7 @@ impl Mods {
     /// returns None for that mod and continues with the next.
     fn eta_decision<T: Clone>(
         &mut self,
+        budget: Budget,
         select: impl Fn(&EntitySubscriptions) -> bool,
         has: impl Fn(&ServerCallbacks) -> bool,
         default: T,
@@ -393,7 +447,7 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.eta_budget_ok(i, output_start) {
+            if !self.eta_budget_ok(i, budget, output_start) {
                 continue;
             }
             let result = self.call(i, FUEL_EVENT, |run| {
@@ -414,6 +468,7 @@ impl Mods {
     /// Observe callback over every eligible mod in load order.
     fn eta_observe(
         &mut self,
+        budget: Budget,
         select: impl Fn(&EntitySubscriptions) -> bool,
         has: impl Fn(&ServerCallbacks) -> bool,
         mut observe: impl FnMut(&ServerCallbacks, &mut Store<State>) -> wasmtime::Result<()>,
@@ -426,7 +481,7 @@ impl Mods {
                 continue;
             }
             let output_start = self.out.len();
-            if !self.eta_budget_ok(i, output_start) {
+            if !self.eta_budget_ok(i, budget, output_start) {
                 continue;
             }
             let result = self.call(i, FUEL_EVENT, |run| {
@@ -452,6 +507,7 @@ impl Mods {
         item: &str,
     ) -> bool {
         let outcome = self.eta_decision(
+            Budget::Attack,
             |s| s.attack,
             |m| m.eta_attack.is_some(),
             EntityDecision::Allow,
@@ -486,6 +542,7 @@ impl Mods {
         to: &str,
     ) -> TravelDecision {
         self.eta_decision(
+            Budget::Travel,
             |s| s.travel,
             |m| m.eta_travel.is_some(),
             TravelDecision::Allow,
@@ -512,6 +569,7 @@ impl Mods {
     /// An entity is about to tick. Returns false when a mod cancelled it.
     pub fn entity_tick_pre(&mut self, dimension: &str, entity: i32, kind: &str) -> bool {
         let outcome = self.eta_decision(
+            Budget::EntityTick,
             |s| s.tick_pre,
             |m| m.eta_tick_pre.is_some(),
             EntityDecision::Allow,
@@ -530,6 +588,7 @@ impl Mods {
     /// Observe an entity after it ticked.
     pub fn entity_tick_post(&mut self, dimension: &str, entity: i32, kind: &str) {
         self.eta_observe(
+            Budget::EntityTick,
             |s| s.tick_post,
             |m| m.eta_tick_post.is_some(),
             |m, store| {
@@ -550,6 +609,7 @@ impl Mods {
         reason: &str,
     ) -> bool {
         let outcome = self.eta_decision(
+            Budget::Spawn,
             |s| s.finalize_spawn,
             |m| m.eta_finalize_spawn.is_some(),
             EntityDecision::Allow,
@@ -576,6 +636,7 @@ impl Mods {
     /// A mob is about to be added to the level. Returns false to refuse.
     pub fn mob_spawn(&mut self, dimension: &str, kind: &str, pos: [f64; 3], reason: &str) -> bool {
         let outcome = self.eta_decision(
+            Budget::Spawn,
             |s| s.mob_spawn,
             |m| m.eta_mob_spawn.is_some(),
             EntityDecision::Allow,
@@ -602,6 +663,7 @@ impl Mods {
     /// A mod-owned block entity is about to tick. Returns false to skip it.
     pub fn block_entity_tick(&mut self, dimension: &str, pos: [i32; 3], block: &str) -> bool {
         let outcome = self.eta_decision(
+            Budget::BlockEntityTick,
             |s| s.block_entity_tick,
             |m| m.eta_block_entity_tick.is_some(),
             EntityDecision::Allow,

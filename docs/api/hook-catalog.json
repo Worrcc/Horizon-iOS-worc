@@ -36,9 +36,9 @@
     "server-entity-travel-attack"
    ],
    "api_floor": 99,
-   "status": "partial",
-   "limitations": "Server-only experimental additive API (capability and experimental opt-in `server-entity-travel-attack`). Subscriptions default off; at most 256 callbacks per mod per server tick across all families; at most 64 villager roles and 256 item prototypes per mod; prototype component patches up to 4096 bytes. Reserved namespaces and malformed resource ids are refused. Callbacks run in load order; the first cancel or valid redirect stops later mods. A trap or budget overrun discards that mod's output, stops only that mod and fails open. Old server components keep instantiating.",
-   "residual": "Host runtime, registries, capability gate and behavioural tests cover all ten symbols. Engine dispatch is wired for attack, dynamic travel with cancel/redirect validation, entity tick pre/post, spawn finalize/mob-spawn vetoes and mod block-entity ticks. Registered custom villager roles stay in the host registry: no engine consumer yet, because villager profession is a u8 index into the fixed 15-entry `PROFESSIONS` table (`horizon-client/src/mobs/villager.rs`, `set_profession`, `gift_table`) with no custom id space. Shared item prototypes have no consumer either: no stack creation call site takes a registered prototype id or component patch bytes. `ItemStacks::create` (`horizon-world/src/item_stack_refs.rs`) takes an in-memory `Prototype` value and `ItemStack::new` (`horizon-items/src/item_data.rs`) takes only an item id and count.",
+   "status": "supported",
+   "limitations": "Server-only experimental additive API (capability and experimental opt-in `server-entity-travel-attack`). Subscriptions default off. Per mod per server tick: at most 256 attack callbacks (one more stops the mod); at most 1024 travel, 1024 spawn, 8192 entity tick and 8192 block-entity tick callbacks, past which the rest of the tick skips the callback. At most 64 villager roles and 256 item prototypes per mod; prototype component patches up to 4096 bytes of network NBT. Reserved namespaces and malformed resource ids are refused. Travel covers portals (players, mobs, items, projectiles, vehicles and their riders), not command teleports; a redirect obeys `allow_entering_nether_using_portals`. Clients see a custom villager role as an unemployed villager with the role's name as trading title; saves keep the role id. `/give` does not know prototype ids. Callbacks run in load order; the first cancel or valid redirect stops later mods. A trap discards that mod's output, stops only that mod and fails open. Old server components keep instantiating. The engine-path tests need prepared 26.3 resources (HORIZON_TEST_RESOURCES).",
+   "residual": "",
    "contract": "docs/api/mods-reference.md",
    "fixture": "fixtures/ports/server-entity-travel-attack",
    "test": {
@@ -48,7 +48,16 @@
      "crates/horizon-mods/tests/server_entity_travel_attack.rs::subscriptions_filter_families_and_first_cancel_short_circuits",
      "crates/horizon-mods/tests/server_entity_travel_attack.rs::trap_discards_outputs_stops_only_that_mod_and_fails_open",
      "crates/horizon-mods/tests/server_entity_travel_attack.rs::budget_overrun_stops_the_mod_and_fails_open",
-     "crates/horizon-mods/tests/server_entity_travel_attack.rs::capability_denied_refuses_load_and_legacy_mod_still_instantiates"
+     "crates/horizon-mods/tests/server_entity_travel_attack.rs::capability_denied_refuses_load_and_legacy_mod_still_instantiates",
+     "crates/horizon-mods/tests/server_entity_travel_attack.rs::a_busy_world_skips_callbacks_past_the_budget_and_keeps_the_mod",
+     "crates/horizon-mods/tests/server_entity_travel_attack.rs::registrations_are_handed_to_the_engine_once_per_change",
+     "crates/horizon-mods/tests/server_entity_travel_attack.rs::each_family_is_wanted_only_while_it_is_subscribed",
+     "crates/horizon-client/src/game/server_entity_travel99_tests.rs::a_registered_prototype_is_what_new_stacks_of_its_id_are",
+     "crates/horizon-client/src/game/server_entity_travel99_tests.rs::a_villager_takes_up_a_registered_role_and_keeps_it_without_the_mod",
+     "crates/horizon-client/src/game/server_entity_travel99_tests.rs::vetoes_stop_attacks_spawns_and_ticks",
+     "crates/horizon-client/src/game/server_entity_travel99_tests.rs::a_mod_block_entity_ticks_through_the_callback",
+     "crates/horizon-client/src/game/server_entity_travel99_tests.rs::entities_are_vetoed_and_redirected_at_portals",
+     "crates/horizon-client/src/game/server_entity_travel99_tests.rs::players_and_their_vehicles_are_vetoed_and_redirected_at_portals"
     ]
    }
   },

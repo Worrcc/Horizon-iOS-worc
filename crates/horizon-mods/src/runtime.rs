@@ -141,9 +141,9 @@ mod server_entity_travel_attack_host;
 mod server_player_items;
 use server_callbacks::ServerCallbacks as HorizonServerMod;
 pub use server_entity_travel_attack_host::{
-    ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK, ENTITY_TRAVEL_ATTACK_COMPONENTS,
-    ENTITY_TRAVEL_ATTACK_PROTOTYPES, ENTITY_TRAVEL_ATTACK_ROLES, EntitySubscriptions,
-    ItemPrototypeInfo, VillagerRoleInfo,
+    ENTITY_TICK_CALLS_PER_TICK, ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK,
+    ENTITY_TRAVEL_ATTACK_COMPONENTS, ENTITY_TRAVEL_ATTACK_PROTOTYPES, ENTITY_TRAVEL_ATTACK_ROLES,
+    ENTITY_TRAVEL_SPAWN_CALLS_PER_TICK, EntitySubscriptions, ItemPrototypeInfo, VillagerRoleInfo,
 };
 pub use server_entity_travel_attack_host::{EntityDecision, TravelDecision};
 type ServerEvents = HorizonServerMod;
@@ -1131,6 +1131,11 @@ pub trait WorldView: std::any::Any + Send {
             Err(format!("invalid item stack {item} x{count}"))
         }
     }
+    /// `check_item_stack` for a stack the game makes from its id alone, which
+    /// may also be a shared item prototype's.
+    fn check_new_stack(&self, item: &str, count: u32) -> Result<(), String> {
+        self.check_item_stack(item, count)
+    }
     /// The same per-call bound as players.give-item, including zero-count no-op.
     fn check_give_stack(&self, item: &str, count: u32) -> Result<(), String> {
         if count <= 6400 {
@@ -1621,7 +1626,7 @@ struct State {
     /// API 99: entity travel, attack, tick, spawn and block-entity hooks.
     entity_travel_attack_allowed: bool,
     entity_travel_attack_subscriptions: server_entity_travel_attack_host::EntitySubscriptions,
-    entity_travel_attack_budget: (Option<u64>, usize),
+    entity_travel_attack_budget: server_entity_travel_attack_host::EntityBudgets,
     entity_travel_attack_registry: server_entity_travel_attack_host::EntityTravelAttackRegistrySlot,
     server_block_ticks_allowed: bool,
     server_block_tick_watches: Vec<String>,
@@ -2378,7 +2383,7 @@ impl Mods {
                 && m.capabilities
                     .contains(&crate::Capability::ServerEntityTravelAttack),
             entity_travel_attack_subscriptions: Default::default(),
-            entity_travel_attack_budget: (None, 0),
+            entity_travel_attack_budget: Default::default(),
             entity_travel_attack_registry: self.entity_travel_attack_registry.clone(),
             server_block_ticks_allowed: m
                 .capabilities
@@ -4672,12 +4677,13 @@ impl mod_world::Host for State {
         let StorageLocation::Player(player) = self.storage_player(&player)? else {
             unreachable!()
         };
-        self.world
-            .lock()
-            .map_err(|_| "world unavailable")?
-            .as_ref()
-            .ok_or("world unavailable")?
-            .check_give_stack(&stack.item, stack.count)?;
+        {
+            let view = self.world.lock().map_err(|_| "world unavailable")?;
+            let view = view.as_ref().ok_or("world unavailable")?;
+            // It carries its own components: a prototype's id is no item here.
+            view.check_item_stack(&stack.item, 1)?;
+            view.check_give_stack(&stack.item, stack.count)?;
+        }
         self.out
             .push(Output::GiveItemWithComponents { player, stack });
         Ok(())
@@ -4844,7 +4850,7 @@ impl mod_world::Host for State {
         if !view.has_dimension(&dimension) {
             return Err(format!("no dimension {dimension}"));
         }
-        view.check_item_stack(&item, count)?;
+        view.check_new_stack(&item, count)?;
         let tick = self.snapshot.clock.as_ref().map(|c| c.game_time);
         if self.item_spawn_budget.0 != tick {
             self.item_spawn_budget = (tick, 0);
@@ -5065,7 +5071,7 @@ impl mod_world::Host for State {
             ));
         }
         for stack in slots.iter().flatten() {
-            view.check_item_stack(&stack.item, stack.count)?;
+            view.check_new_stack(&stack.item, stack.count)?;
         }
         self.out.push(Output::SetContainer {
             dimension,
@@ -6864,7 +6870,7 @@ mod entity_tests {
             living_budget: (None, 0),
             entity_travel_attack_allowed: false,
             entity_travel_attack_subscriptions: Default::default(),
-            entity_travel_attack_budget: (None, 0),
+            entity_travel_attack_budget: Default::default(),
             entity_travel_attack_registry: Default::default(),
             server_block_ticks_allowed: false,
             server_block_tick_watches: Vec::new(),

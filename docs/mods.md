@@ -2233,17 +2233,26 @@ server-entity-travel-attack`.
 `server-entity-travel-attack.subscribe(EntityConfig)` selects `attack`,
 `travel`, `tick-pre`, `tick-post`, `finalize-spawn`, `mob-spawn` and
 `block-entity-tick` independently, all off by default. Callbacks run in load
-order and share a budget of 256 calls per mod per server tick; the first
-cancel or valid redirect stops later mods. A trap or budget overrun discards
-that mod's output, stops only that mod and fails open.
+order; the first cancel or valid redirect stops later mods. A trap discards
+that mod's output, stops only that mod and fails open. Budgets per mod per
+server tick: 256 attack callbacks, one more of which stops the mod; and, since
+the world decides how many there are, 1024 travel, 1024 spawn, 8192 entity
+tick (pre and post together) and 8192 block-entity tick callbacks, past which
+the rest of that tick goes on without asking the mod.
 
 - `attack-entity(dimension, attacker, target, target-kind, item) -> decision`
   runs before a player's melee attack; `cancel` suppresses damage and
   knockback (alongside the existing Fabric before-attack hook).
 - `travel-to-dimension(dimension, entity-id, entity-kind, to) ->
-  travel-decision` runs before a dimension change; `allow`, `cancel` or
-  `redirect(id)`. Malformed redirect ids are ignored; the engine only accepts
-  the three known dimension ids.
+  travel-decision` runs before a player, mob, item, projectile or vehicle goes
+  through a portal; `allow`, `cancel` or `redirect(id)`. Malformed redirect
+  ids are ignored; the engine only accepts the three known dimension ids, not
+  the dimension the entity is in, and not the Nether while the
+  `allow_entering_nether_using_portals` rule is off. A redirected entity
+  arrives as if through that dimension's own portal: at the End's platform, or
+  at a Nether portal at the scaled position. A ridden vehicle is asked first,
+  then its riders, who go where it goes; any of them can cancel the trip.
+  Teleports by commands are not asked.
 - `entity-tick-pre(dimension, entity-id, entity-kind) -> decision` can stop
   one entity's tick; `entity-tick-post(...)` observes entities whose tick ran.
 - `finalize-spawn(dimension, entity-kind, pos, reason) -> decision` and
@@ -2260,18 +2269,35 @@ empty, prototype item resource ids and component patches up to 4096 bytes.
 Caps are 64 roles and 256 prototypes per mod; ids from different mods may not
 collide. Registrations are removed when their owning mod stops. A villager
 role carries id, name, work-block and biome; an item prototype carries id,
-item id and optional component bytes. The host exposes them to the engine
-through `Mods::villager_roles()` and `Mods::item_prototypes()`.
+item id and optional component bytes. The server installs what changed at the
+start of its next tick.
+
+- An unemployed villager takes a role up at its work block, before the vanilla
+  profession of that block if there is one. A role with a biome is only for
+  villagers of the type that biome gives; one without a work block is only set
+  through `VillagerData`. Its trades are the data pack trade sets
+  `<role id>/level_1` to `<role id>/level_5`; without them the villager shakes
+  its head. Saves hold the role id, so a villager keeps its role while the mod
+  is away. The network protocol has no custom professions: clients see an
+  unemployed villager, with the role's name as the trading title. A hero of
+  the village gets the unemployed villagers' gift.
+- `ItemStack::new` with a prototype's id makes the prototype's item with its
+  components, so `give-item`, `spawn-item`, container slots and loot can name
+  it. The components are a compound as network NBT bytes. The stack is an
+  ordinary one of the real item: neither saves nor packets see the prototype's
+  id. A patch that cannot be read, an unknown item or the id of a real item is
+  logged and leaves the prototype out. `/give` does not know prototype ids.
 
 The runtime fixtures `fixtures/ports/server-entity-travel-attack` and
 `fixtures/ports/server-entity-travel-attack-legacy` and
 `crates/horizon-mods/tests/server_entity_travel_attack.rs` cover all ten
 symbols, exact arguments and decisions, subscription filtering, redirect and
-cancel composition, capability denial, trap isolation, budget and legacy
-instantiation. The game dispatches attack, travel, entity ticks, spawn vetoes
-and mod block-entity ticks; custom villager roles and shared item prototypes
-are stored in the host registry but their engine consumer call sites remain
-unwired, so the catalog row stays `partial` with that residual.
+cancel composition, capability denial, trap isolation, budgets and legacy
+instantiation. The engine tests in
+`crates/horizon-client/src/game/server_entity_travel99_tests.rs` run the same
+fixture through the game's own attack, spawn, tick, portal, villager and item
+paths. They need prepared 26.3 resources in `HORIZON_TEST_RESOURCES` and run
+with `cargo test -p horizon-client --lib --features mods travel99 -- --include-ignored`.
 
 ## API level 78: entity AI
 

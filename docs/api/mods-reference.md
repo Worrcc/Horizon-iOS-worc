@@ -3432,7 +3432,7 @@ Select the event families delivered to this mod; all default false.
 
 ### record `villager-role`
 
-A villager role owned by the calling mod. Namespaced ids are validated; names are literal text up to 128 characters without controls.
+A villager profession owned by the calling mod. Namespaced ids are validated; names are literal text up to 128 characters without controls. An unemployed villager takes it up at a `work-block`, before a vanilla profession of that block; with a `biome`, only one of the villager type that biome gives. Its trades are the data pack trade sets `<id>/level_1` to `<id>/level_5`.
 
 | Field | Type | |
 | --- | --- | --- |
@@ -3443,7 +3443,7 @@ A villager role owned by the calling mod. Namespaced ids are validated; names ar
 
 ### record `item-prototype`
 
-A shared item prototype: an item id with an optional component patch.
+A shared item prototype: an item id with an optional component patch, a compound as network NBT bytes. The game makes that item wherever it makes a new stack from the prototype's id (`give-item`, `spawn-item`, container slots, loot). A patch it cannot read, an unknown item or the id of a real item is logged and leaves the prototype out.
 
 | Field | Type | |
 | --- | --- | --- |
@@ -3461,7 +3461,7 @@ A shared item prototype: an item id with an optional component patch.
 
 Access: exported by the mod: the game calls it.
 
-API 99 server entity travel and attack callbacks. Delivery is selected by `server-entity-travel-attack.subscribe`; callbacks run in load order at most 256 times per mod per tick. The first cancel or valid redirect stops later callbacks; a trap, fuel overrun or budget overrun limits only that mod, discards its outputs and fails open.
+API 99 server entity travel and attack callbacks. Delivery is selected by `server-entity-travel-attack.subscribe`; callbacks run in load order. Per mod per tick there are at most 256 attack callbacks (one more stops the mod), and 1024 travel, 1024 spawn, 8192 entity tick and 8192 block-entity tick ones, past which the rest of the tick goes on without the callback. The first cancel or valid redirect stops later callbacks; a trap or fuel overrun stops only that mod, discards its outputs and fails open.
 
 ### enum `decision`
 
@@ -3485,7 +3485,7 @@ Allow, cancel or redirect travel to another dimension id; unknown or malformed r
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `attack-entity` | `func(dimension: string, attacker: option<s32>, target: s32, target-kind: string, item: string) -> decision` | An entity is about to attack `target`; cancel skips the attack. The attacker is none when the engine has no entity id for it. `item` is the held item id, or minecraft:air when empty. |
-| `travel-to-dimension` | `func(dimension: string, entity-id: s32, entity-kind: string, to: string) -> travel-decision` | An entity is about to travel to dimension `to`; cancel stops it and redirect replaces the destination dimension id. |
+| `travel-to-dimension` | `func(dimension: string, entity-id: s32, entity-kind: string, to: string) -> travel-decision` | An entity (a player, mob, item, projectile, vehicle...) is about to go through a portal to dimension `to`; cancel stops it and redirect replaces the destination dimension id. A redirect to the dimension it is in, or to the Nether while `allow_entering_nether_using_portals` is off, allows the original travel. A ridden vehicle is asked first, then its riders, who go where it goes: any of them can cancel the trip. An End gateway within the End is asked for players only. Commands' teleports are not asked. |
 | `entity-tick-pre` | `func(dimension: string, entity-id: s32, entity-kind: string) -> decision` | An entity is about to tick in its family; cancel skips this tick and its matching post callback. |
 | `entity-tick-post` | `func(dimension: string, entity-id: s32, entity-kind: string)` | The entity ticked in its family after its pre callback allowed it. |
 | `finalize-spawn` | `func(dimension: string, entity-kind: string, pos: tuple<f64, f64, f64>, reason: string) -> decision` | A mob is about to be finalized as it spawns; cancel refuses the spawn. |

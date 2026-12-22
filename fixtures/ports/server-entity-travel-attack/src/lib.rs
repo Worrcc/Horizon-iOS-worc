@@ -6,7 +6,24 @@ use horizon_mod_sdk::{
     },
 };
 
+use std::sync::Mutex;
+
 struct Fixture;
+
+/// What the engine tests ask of the callbacks: a family to veto and a
+/// dimension to redirect travel to, and the lines heard since `log`.
+static VETO: Mutex<String> = Mutex::new(String::new());
+static REDIRECT: Mutex<String> = Mutex::new(String::new());
+static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn vetoed(family: &str) -> bool {
+    *VETO.lock().unwrap() == family
+}
+
+fn heard(line: String) {
+    players::broadcast(&line);
+    LOG.lock().unwrap().push(line);
+}
 
 fn config(
     attack: bool,
@@ -61,9 +78,44 @@ impl ServerMod for Fixture {
         if name != "eta" {
             return Ok(None);
         }
+        let text = args.text();
+        if let Some(family) = text.trim().strip_prefix("veto:") {
+            *VETO.lock().unwrap() = family.into();
+            return Ok(Some("ok".into()));
+        }
+        if let Some(dimension) = text.trim().strip_prefix("redirect:") {
+            *REDIRECT.lock().unwrap() = dimension.into();
+            return Ok(Some("ok".into()));
+        }
+        match text.trim() {
+            "log" => {
+                let lines = std::mem::take(&mut *LOG.lock().unwrap());
+                return Ok(Some(lines.join("|")));
+            }
+            // A role at a block no vanilla villager works at, and a prototype
+            // whose patch is a real one: `{"minecraft:damage": 7}`.
+            "register" => {
+                server_entity_travel_attack::register_villager_role(&VillagerRole {
+                    id: "server_entity_travel_attack_fixture:archer".into(),
+                    name: "Fixture Archer".into(),
+                    work_block: "minecraft:target".into(),
+                    biome: String::new(),
+                })?;
+                let mut patch = vec![10, 3, 0, 16];
+                patch.extend(b"minecraft:damage");
+                patch.extend([0, 0, 0, 7, 0]);
+                server_entity_travel_attack::register_item_prototype(&ItemPrototype {
+                    id: "server_entity_travel_attack_fixture:worn_pick".into(),
+                    item: "minecraft:diamond_pickaxe".into(),
+                    components: Some(patch),
+                })?;
+                return Ok(Some("ok".into()));
+            }
+            _ => {}
+        }
         let all = config(true, true, true, true, true, true, true);
         let none = config(false, false, false, false, false, false, false);
-        let selected = match args.text().trim() {
+        let selected = match text.trim() {
             "none" => none,
             "all" => all,
             "attack" => config(true, false, false, false, false, false, false),
@@ -90,13 +142,13 @@ impl Guest for Fixture {
     ) -> Decision {
         trap();
         let attacker = attacker.map_or_else(|| "-".to_owned(), |id| id.to_string());
-        players::broadcast(&format!(
+        heard(format!(
             "eta attack {dimension} {attacker} {target} {target_kind} {item}"
         ));
         if target_kind == "minecraft:trap" {
             core::arch::wasm32::unreachable();
         }
-        if target_kind == "minecraft:cancel" {
+        if target_kind == "minecraft:cancel" || vetoed("attack") {
             Decision::Cancel
         } else {
             Decision::Allow
@@ -110,13 +162,16 @@ impl Guest for Fixture {
         to: String,
     ) -> TravelDecision {
         trap();
-        players::broadcast(&format!(
+        heard(format!(
             "eta travel {dimension} {entity_id} {entity_kind} {to}"
         ));
         if entity_kind == "minecraft:trap" {
             core::arch::wasm32::unreachable();
         }
+        let redirect = REDIRECT.lock().unwrap().clone();
         match entity_kind.as_str() {
+            _ if vetoed("travel") => TravelDecision::Cancel,
+            _ if !redirect.is_empty() => TravelDecision::Redirect(redirect),
             "minecraft:cancel" => TravelDecision::Cancel,
             "minecraft:redirect" => TravelDecision::Redirect("minecraft:the_end".into()),
             "minecraft:badredirect" => TravelDecision::Redirect("bad:../path".into()),
@@ -126,13 +181,13 @@ impl Guest for Fixture {
 
     fn entity_tick_pre(dimension: String, entity_id: i32, entity_kind: String) -> Decision {
         trap();
-        players::broadcast(&format!(
+        heard(format!(
             "eta tick-pre {dimension} {entity_id} {entity_kind}"
         ));
         if entity_kind == "minecraft:trap" {
             core::arch::wasm32::unreachable();
         }
-        if entity_kind == "minecraft:cancel" {
+        if entity_kind == "minecraft:cancel" || vetoed("tick-pre") {
             Decision::Cancel
         } else {
             Decision::Allow
@@ -141,7 +196,7 @@ impl Guest for Fixture {
 
     fn entity_tick_post(dimension: String, entity_id: i32, entity_kind: String) {
         trap();
-        players::broadcast(&format!(
+        heard(format!(
             "eta tick-post {dimension} {entity_id} {entity_kind}"
         ));
         if entity_kind == "minecraft:trap" {
@@ -156,14 +211,14 @@ impl Guest for Fixture {
         reason: String,
     ) -> Decision {
         trap();
-        players::broadcast(&format!(
+        heard(format!(
             "eta finalize-spawn {dimension} {entity_kind} {},{},{} {reason}",
             pos.0, pos.1, pos.2
         ));
         if reason == "trap" || entity_kind == "minecraft:trap" {
             core::arch::wasm32::unreachable();
         }
-        if entity_kind == "minecraft:cancel" {
+        if entity_kind == "minecraft:cancel" || vetoed("finalize-spawn") {
             Decision::Cancel
         } else {
             Decision::Allow
@@ -177,14 +232,14 @@ impl Guest for Fixture {
         reason: String,
     ) -> Decision {
         trap();
-        players::broadcast(&format!(
+        heard(format!(
             "eta mob-spawn {dimension} {entity_kind} {},{},{} {reason}",
             pos.0, pos.1, pos.2
         ));
         if reason == "trap" || entity_kind == "minecraft:trap" {
             core::arch::wasm32::unreachable();
         }
-        if entity_kind == "minecraft:cancel" {
+        if entity_kind == "minecraft:cancel" || vetoed("mob-spawn") {
             Decision::Cancel
         } else {
             Decision::Allow
@@ -193,13 +248,13 @@ impl Guest for Fixture {
 
     fn block_entity_tick(dimension: String, x: i32, y: i32, z: i32, block: String) -> Decision {
         trap();
-        players::broadcast(&format!(
+        heard(format!(
             "eta block-entity-tick {dimension} {x} {y} {z} {block}"
         ));
         if block == "minecraft:trap" {
             core::arch::wasm32::unreachable();
         }
-        if block == "minecraft:cancel" {
+        if block == "minecraft:cancel" || vetoed("block-entity-tick") {
             Decision::Cancel
         } else {
             Decision::Allow
