@@ -7,10 +7,26 @@ wasmtime::component::bindgen!({
     world: "client-world-events-host",
 });
 
+/// The resident columns, and what each subscriber has been told about them.
 #[derive(Default)]
-pub(super) struct SeenChunks {
+pub(super) struct ChunkFeeds {
     dimension: String,
-    chunks: HashSet<(i32, i32)>,
+    resident: HashSet<(i32, i32)>,
+    /// A subscriber joined: the next diff reports every resident column.
+    backlog: bool,
+    /// One per mod entry, by index (entries are never reordered).
+    seen: Vec<HashSet<(i32, i32)>>,
+}
+
+impl ChunkFeeds {
+    /// Entry `index` now subscribes and has seen no column.
+    pub(super) fn subscribe(&mut self, index: usize) {
+        if self.seen.len() <= index {
+            self.seen.resize_with(index + 1, HashSet::new);
+        }
+        self.seen[index].clear();
+        self.backlog = true;
+    }
 }
 
 macro_rules! dispatch {
@@ -63,24 +79,25 @@ impl Mods {
         resident: impl Iterator<Item = (i32, i32)> + Clone,
     ) -> (Vec<(i32, i32)>, Vec<(i32, i32)>) {
         if !self.wants_client_world_events() {
-            self.seen_chunks = SeenChunks::default();
+            self.chunk_feeds = ChunkFeeds::default();
             return Default::default();
         }
-        let seen = &mut self.seen_chunks;
+        let feeds = &mut self.chunk_feeds;
         let mut unloaded = Vec::new();
-        if seen.dimension != dimension {
-            unloaded.extend(seen.chunks.drain());
-            dimension.clone_into(&mut seen.dimension);
+        if feeds.dimension != dimension {
+            unloaded.extend(feeds.resident.drain());
+            dimension.clone_into(&mut feeds.dimension);
         }
         let mut count = 0;
         let loaded: Vec<_> = resident
             .clone()
             .inspect(|_| count += 1)
-            .filter(|c| seen.chunks.insert(*c))
+            .filter(|c| feeds.resident.insert(*c) || feeds.backlog)
             .collect();
-        if seen.chunks.len() > count {
+        feeds.backlog = false;
+        if feeds.resident.len() > count {
             let now: HashSet<_> = resident.collect();
-            seen.chunks.retain(|c| {
+            feeds.resident.retain(|c| {
                 let keep = now.contains(c);
                 if !keep {
                     unloaded.push(*c);
@@ -91,13 +108,46 @@ impl Mods {
         (loaded, unloaded)
     }
 
-    /// Unloads before loads, one call each.
+    /// Unloads before loads, one call each. A subscriber is told of a load
+    /// once, so a late one gets the backlog without replaying the others.
     pub fn client_chunks(&mut self, loaded: &[(i32, i32)], unloaded: &[(i32, i32)]) {
-        if !unloaded.is_empty() {
-            dispatch!(self, call_chunk_unload(unloaded) => () => {});
+        for i in 0..self.entries.len() {
+            let Some(seen) = self.chunk_feeds.seen.get_mut(i) else {
+                continue;
+            };
+            let gone: Vec<_> = unloaded.iter().copied().filter(|c| seen.remove(c)).collect();
+            let new: Vec<_> = loaded.iter().copied().filter(|c| seen.insert(*c)).collect();
+            if !gone.is_empty() {
+                self.chunk_call(i, |events, store| events.call_chunk_unload(store, &gone));
+            }
+            if !new.is_empty() {
+                self.chunk_call(i, |events, store| events.call_chunk_load(store, &new));
+            }
         }
-        if !loaded.is_empty() {
-            dispatch!(self, call_chunk_load(loaded) => () => {});
+    }
+
+    fn chunk_call(
+        &mut self,
+        i: usize,
+        call: impl FnOnce(
+            &exports::horizon::mods::client_world_events::Guest,
+            &mut Store<State>,
+        ) -> wasmtime::Result<()>,
+    ) {
+        if self.entries[i]
+            .run
+            .as_ref()
+            .is_some_and(|r| r.client_world_events.is_some())
+        {
+            let _ = self.call(i, FUEL_FRAME, |run| {
+                call(
+                    run.client_world_events
+                        .as_ref()
+                        .unwrap()
+                        .horizon_mods_client_world_events(),
+                    &mut run.store,
+                )
+            });
         }
     }
 }

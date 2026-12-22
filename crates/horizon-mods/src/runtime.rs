@@ -1688,8 +1688,8 @@ struct State {
 /// the state with none: no engine, and every hook a no-op.
 #[derive(Default)]
 pub struct Mods {
-    /// API 102: what `chunk-load` has reported, and in which dimension.
-    seen_chunks: client_world_events_host::SeenChunks,
+    /// API 102: the resident columns and what each subscriber has been told.
+    chunk_feeds: client_world_events_host::ChunkFeeds,
     engine_cache: Option<Arc<engine::Cache>>,
     container_bridge: container_host::Bridge,
     machine_bridge: machines::Bridge,
@@ -2463,9 +2463,10 @@ impl Mods {
         } else {
             None
         };
-        // A new subscriber has seen no column: report every resident one again.
+        // A new subscriber has seen no column: it gets the resident backlog.
+        // The subscribers already running keep their record and are not replayed.
         if client_world_events.is_some() {
-            self.seen_chunks = Default::default();
+            self.chunk_feeds.subscribe(self.entries.len());
         }
         let render_events = if !server
             && m.capabilities

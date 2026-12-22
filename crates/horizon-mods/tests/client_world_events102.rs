@@ -168,6 +168,8 @@ fn a_mod_started_mid_world_is_told_the_resident_columns() {
     let changes = |mods: &mut Mods| mods.client_chunk_changes("o", resident.into_iter()).0;
     assert_eq!(changes(&mut mods), resident);
     assert!(changes(&mut mods).is_empty());
+    mods.client_chunks(&resident, &[]);
+    assert_eq!(chat(&mut mods), ["load [(0, 0)]"]);
     let dir = std::env::temp_dir().join(format!("horizon-world102-late-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let manifest = include_str!("../../../fixtures/ports/client-world-events/horizon-mod.toml")
@@ -183,4 +185,7 @@ fn a_mod_started_mid_world_is_told_the_resident_columns() {
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(mods.entries()[1].status, Status::Running);
     assert_eq!(changes(&mut mods), resident);
+    mods.client_chunks(&resident, &[]);
+    // One load, for the late mod: the first is not replayed.
+    assert_eq!(chat(&mut mods), ["load [(0, 0)]"]);
 }
