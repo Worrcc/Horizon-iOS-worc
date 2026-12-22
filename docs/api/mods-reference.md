@@ -50,6 +50,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-player-items` | [`server-player-items`](#server-player-items) | observe trades, enchanting and waking, adjust anvil costs and refuse item, sleep or spawn changes |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
 | `server-world-events` | [`server-world-events`](#server-world-events) | observe rule changes, veto world and entity actions, and change notes and wake times |
+| `server-extra-events` | [`server-extra-events`](#server-extra-events) | subscribe to additional server gameplay and lifecycle events |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains |
 | `entity-ai` | [`entity-ai`](#entity-ai) | add its own creatures and run their AI goals on the server |
 | `registries-edit` | [`registries-edit`](#registries-edit) | add its own registry ids and change tag membership at runtime |
@@ -133,6 +134,13 @@ API 68: additive server state callbacks.
 - Imports (what the game offers): `server-world-events`
 - Exports (what the mod provides): `server-world-hooks`
 
+## World `server-extra-events-host`
+
+API 101 extra server events.
+
+- Imports (what the game offers): `server-extra-events`
+- Exports (what the mod provides): `server-extra-event-hooks`
+
 ## World `server-use-host`
 
 API 68 additive raw server-use callbacks; legacy components remain unchanged.
@@ -196,6 +204,13 @@ API 68 optional state callbacks; legacy server components keep using `horizon-se
 
 - Imports (what the game offers): `server-world-events`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-world-hooks`, `server-events`, `net-events`, `server-reload-events`
+
+## World `server-extra-events-mod`
+
+API 101 optional server events; earlier server worlds remain instantiable.
+
+- Imports (what the game offers): `server-extra-events`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-extra-event-hooks`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-use-mod`
 
@@ -3255,6 +3270,43 @@ Synchronous server decisions. Positions are xyz, entity ids are runtime ids. Exp
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `on-event` | `func(dimension: string, event: world-event) -> decision` | First valid veto or replacement wins. Rule changes are observations. Replace only the proposed pitch (0..24) or wake time (at least now). A trap discards outputs and lets the next subscriber decide. |
+
+## `server-extra-events`
+
+Access: capability `server-extra-events`.
+
+API 101 server events that no other interface carries.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(enabled: bool)` | Turns the extra events on or off; they start off. |
+
+## `server-extra-event-hooks`
+
+Access: exported by the mod: the game calls it.
+
+API 101 callbacks of server-extra-events.
+
+### variant `extra-event`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `swap-hands` | `tuple<string, string>` | Player uuid and name, before the hands swap. Cancel keeps them. |
+| `difficulty-changed` | `tuple<string, string>` | Old and new difficulty names. An observation. |
+| `experience-drop` | `tuple<s32, string, s32>` | Entity id, entity type and experience of a mob death. Replace changes the amount, cancel drops none. |
+| `fluid-flow` | `tuple<tuple<s32, s32, s32>, string, s32, s32>` | Position, fluid, old and new level. Cancel keeps the old level. |
+
+### variant `extra-decision`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `cancel` |  |  |
+| `replace` | `s32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `on-event` | `func(dimension: string, event: extra-event) -> extra-decision` | Decides one event. A trap discards all outputs and vanilla continues. |
 
 ## `server-use`
 

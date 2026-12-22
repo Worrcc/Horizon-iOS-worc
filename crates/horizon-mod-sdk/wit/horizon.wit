@@ -3083,6 +3083,30 @@ interface server-world-hooks {
     on-event: func(dimension: string, event: world-event) -> decision;
 }
 
+/// API 101 server events that no other interface carries.
+interface server-extra-events {
+    /// Turns the extra events on or off; they start off.
+    subscribe: func(enabled: bool);
+}
+
+/// API 101 callbacks of server-extra-events.
+interface server-extra-event-hooks {
+    variant extra-event {
+        /// Player uuid and name, before the hands swap. Cancel keeps them.
+        swap-hands(tuple<string, string>),
+        /// Old and new difficulty names. An observation.
+        difficulty-changed(tuple<string, string>),
+        /// Entity id, entity type and experience of a mob death.
+        /// Replace changes the amount, cancel drops none.
+        experience-drop(tuple<s32, string, s32>),
+        /// Position, fluid, old and new level. Cancel keeps the old level.
+        fluid-flow(tuple<tuple<s32, s32, s32>, string, s32, s32>),
+    }
+    variant extra-decision { allow, cancel, replace(s32) }
+    /// Decides one event. A trap discards all outputs and vanilla continues.
+    on-event: func(dimension: string, event: extra-event) -> extra-decision;
+}
+
 /// API 68 raw server actions; cancellation stops only the current action.
 interface server-use {
     record use-context { hand: u8, sneaking: bool, hit: option<tuple<f64, f64, f64>>, face: s32 }
@@ -4212,6 +4236,12 @@ world server-world-events-host {
     export server-world-hooks;
 }
 
+/// API 101 extra server events.
+world server-extra-events-host {
+    import server-extra-events;
+    export server-extra-event-hooks;
+}
+
 /// API 68 additive raw server-use callbacks; legacy components remain unchanged.
 world server-use-host {
     import server-use;
@@ -4750,7 +4780,15 @@ world server-world-events-mod {
     export server-world-hooks;
 }
 
+/// API 101 optional server events; earlier server worlds remain instantiable.
+world server-extra-events-mod {
+    include horizon-server-mod;
+    import server-extra-events;
+    export server-extra-event-hooks;
+}
+
 /// API 68 opt-in server action hooks, separate from the legacy server world.
+
 world server-use-mod {
     include horizon-server-mod;
     import server-use;

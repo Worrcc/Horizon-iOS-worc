@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 91,
+ "reviewed_api_level": 101,
  "rows": [
   {
    "id": "server-player-items",
@@ -1910,6 +1910,46 @@
      "crates/horizon-mods/tests/server_world_events.rs::world_event_import_requires_capability",
      "crates/horizon-mods/tests/server_world_events.rs::old_server_without_world_hooks_still_runs",
      "crates/horizon-world/src/level/tests.rs::world_event_vetoes_preserve_crops_notes_and_piston_bases"
+    ]
+   }
+  },
+  {
+   "id": "server-extra-events",
+   "group": "server",
+   "family": "Server events no other row carries: hand swap, difficulty change, mob death experience, fluid flow",
+   "java": [
+    "NeoForge LivingSwapItemsEvent.Hands",
+    "NeoForge DifficultyChangeEvent",
+    "NeoForge LivingExperienceDropEvent"
+   ],
+   "symbols": [
+    "server-extra-events.subscribe",
+    "server-extra-event-hooks.on-event"
+   ],
+   "side": "server",
+   "phase": "before action and after difficulty changes",
+   "powers": [
+    "observe",
+    "cancel",
+    "modify"
+   ],
+   "gates": [
+    "server-extra-events"
+   ],
+   "api_floor": 101,
+   "status": "partial",
+   "limitations": "Experimental server subscription, at most 256 events per tick. Hand swap covers the swap key of the host and LAN guests. Difficulty is observed for command, test and management changes. Experience covers mob deaths. Fluid flow covers level changes of flowing fluid, not spreading into new blocks.",
+   "residual": "Not offered by this row: living destroy block, get projectile, XP orb targeting, continue sleeping (sleep finished time is in server-world-events), chunk data load/save, tags updated, elytra allow and custom flight, dimension and level lifecycle, after-kill combat, mob effect allow/apply/remove, chat decoration (filtering is in the commands and chat row), fuel values, item click behaviour and pick item. Entity tracking and chunk load observations belong to server-lifecycle and server-chunks. Experience from blocks, breeding, fishing and furnaces is not reported, nor is a difficulty change from the options screen.",
+   "contract": "docs/mods.md#api-level-101-server-extra-events",
+   "fixture": "fixtures/ports/server-extra-events",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_extra_events.rs::extra_events_deliver_payloads_and_apply_only_valid_decisions",
+     "crates/horizon-mods/tests/server_extra_events.rs::extra_event_budget_recovers_next_tick",
+     "crates/horizon-mods/tests/server_extra_events.rs::extra_event_trap_discards_broadcast_and_stops_guest",
+     "crates/horizon-mods/tests/server_extra_events.rs::extra_event_import_requires_capability",
+     "crates/horizon-mods/tests/server_extra_events.rs::old_server_without_extra_hooks_still_runs"
     ]
    }
   }

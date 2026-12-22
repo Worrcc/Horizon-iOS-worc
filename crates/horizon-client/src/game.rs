@@ -1311,7 +1311,7 @@ impl LevelAccess for GameLevel<'_> {
         !canceled
     }
     fn allow_fluid_level_change(
-        &self,
+        &mut self,
         pos: BlockPos,
         fluid: &'static str,
         from: i32,
@@ -1320,6 +1320,10 @@ impl LevelAccess for GameLevel<'_> {
         let mut cancel = false;
         if self.native_authoritative {
             self.native_fluid_level_change(self.dimension, pos, fluid, from, to, &mut cancel);
+        }
+        #[cfg(feature = "mods")]
+        {
+            cancel = cancel || !self.wasm_flow_allowed(pos, fluid, from, to);
         }
         !cancel
     }
@@ -17537,6 +17541,9 @@ impl Game<'_> {
             KeyCode::KeyF if self.screen == Screen::Playing => {
                 // handleKeybinds: the number keys select before key.swapOffhand.
                 self.select_queued_hotbar();
+                if !self.wasm_own_swap_allowed() {
+                    return Ok(());
+                }
                 // handlePlayerAction SWAP_ITEM_WITH_OFFHAND: setItemInHand for
                 // the off hand, then the main hand.
                 std::mem::swap(&mut self.offhand, &mut self.inventory[self.selected]);

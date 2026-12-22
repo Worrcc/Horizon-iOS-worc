@@ -371,6 +371,17 @@ pub mod server_world_events {
     pub use horizon::mods::server_world_events::subscribe;
 }
 
+/// API 101 extra server events. Call `subscribe(true)` in server init.
+pub mod server_extra_events {
+    wit_bindgen::generate!({
+        path: "wit", world: "server-extra-events-host", pub_export_macro: true,
+        export_macro_name: "__export_extra_events",
+        default_bindings_module: "horizon_mod_sdk::server_extra_events",
+    });
+    pub use exports::horizon::mods::server_extra_event_hooks::{ExtraDecision, ExtraEvent, Guest};
+    pub use horizon::mods::server_extra_events::subscribe;
+}
+
 /// API 68 server block-tick imports and callbacks, isolated from legacy server worlds.
 pub mod server_block_ticks_api {
     wit_bindgen::generate!({
@@ -1503,6 +1514,15 @@ pub mod server {
     /// The server's calls into a mod. Only the hooks [`Registration`] asks
     /// for are called; the others may stay as their defaults.
     pub trait ServerMod: Sized + 'static {
+        /// API 101. Requires the experimental server-extra-events capability and subscription.
+        fn extra_event(
+            &mut self,
+            _dimension: &str,
+            _event: crate::server_extra_events::ExtraEvent,
+        ) -> crate::server_extra_events::ExtraDecision {
+            crate::server_extra_events::ExtraDecision::Allow
+        }
+
         /// API 89. Requires the experimental server-world-events capability and subscription.
         fn world_event(
             &mut self,
@@ -2845,7 +2865,11 @@ macro_rules! export_server_mod {
         #[cfg(target_arch = "wasm32")]
         $crate::server_world_events::__export_world_events!($export);
     };
-    ($t:ty $(, $events:ident)?) => {
+    (@events extra_events, $export:ident) => {
+        #[cfg(target_arch = "wasm32")]
+        $crate::server_extra_events::__export_extra_events!($export);
+    };
+    ($t:ty $(, $events:ident)*) => {
         const _: () = {
             use ::std::cell::RefCell;
             use $crate::server::{Args, ArgumentValue, BlockPos, Player, Registration, ServerMod};
@@ -2897,7 +2921,17 @@ macro_rules! export_server_mod {
                     result
                 }
             }
-            $($crate::export_server_mod!(@events $events, Export);)?
+            impl $crate::server_extra_events::Guest for Export {
+                fn on_event(
+                    dimension: String,
+                    event: $crate::server_extra_events::ExtraEvent,
+                ) -> $crate::server_extra_events::ExtraDecision {
+                    let mut result = $crate::server_extra_events::ExtraDecision::Allow;
+                    with(|m| result = m.extra_event(&dimension, event));
+                    result
+                }
+            }
+            $($crate::export_server_mod!(@events $events, Export);)*
             #[cfg(target_arch = "wasm32")]
             $crate::server::__export_horizon_server_mod!(Export);
             #[cfg(target_arch = "wasm32")]
