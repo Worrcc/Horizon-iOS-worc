@@ -4945,9 +4945,8 @@ impl ParticleEngine {
                 },
             };
             let Some(r) = rect else { continue };
-            let layer = self.group(p).map_or(layer, |(_, g)| {
-                g.blend != horizon_mods::ParticleBlend::Opaque
-            });
+            let blend = self.group(p).map(|(_, g)| g.blend);
+            let layer = blend.map_or(layer, |blend| blend != horizon_mods::ParticleBlend::Opaque);
             let (center, size) = culled_geometry.unwrap_or_else(|| {
                 let a = f64::from(partial);
                 let pos = DVec3::new(
@@ -5053,6 +5052,10 @@ impl ParticleEngine {
                         uv,
                         layer: if layer {
                             crate::gfx::TRANSLUCENT_PARTICLE_OVERLAY
+                        } else {
+                            0
+                        } | if blend == Some(horizon_mods::ParticleBlend::Additive) {
+                            crate::gfx::OIT_ENTITY
                         } else {
                             0
                         } | u32::from(hdr_tier(p.ty)) << 16,
@@ -5827,6 +5830,32 @@ mod tests {
                 .iter()
                 .all(|v| v.layer & crate::gfx::TRANSLUCENT_PARTICLE_OVERLAY != 0)
         );
+    }
+
+    #[test]
+    fn additive_mod_particle_uses_additive_entity_pipeline() {
+        use horizon_mods::{ModRenderRegistry, ParticleBlend, ParticleGroup};
+        let mut engine = ParticleEngine::new(Path::new(""), &HashMap::new(), &HashSet::new());
+        engine.rects.push(Some(Rect { u0: 0., v0: 0., u1: 1., v1: 1., w: 16, h: 16 }));
+        engine.set_sprites.push(vec![0]);
+        engine.mod_sets.insert("demo:spark".into(), (0, None));
+        let mut registry = ModRenderRegistry::new(vec!["demo".into()]);
+        registry.register_particle_group("sparks".into(), ParticleGroup {
+            sprite_set: "demo:spark".into(), max: 1, blend: ParticleBlend::Additive,
+        }).unwrap();
+        let mut snapshot = Default::default();
+        registry.snapshot_into("demo", &mut snapshot);
+        engine.register_groups(&snapshot);
+        let mut particle = engine.make(&ParticleOptions::named("demo:spark"), [0.; 3], [0.; 3], 7).unwrap();
+        engine.pending.push(particle);
+        let registry = empty_particle_registry();
+        let collision = empty_particle_collision(&registry);
+        let (world, facts) = empty_particle_world();
+        engine.tick(&ParticleLevel { world: &world, facts: &facts, collision: &collision, player: None });
+        let mut vertices = Vec::new();
+        engine.render(DVec3::ZERO, 0.0, 0.0, 0.0, &|_| 0, &mut vertices);
+        assert_eq!(vertices.len(), 4);
+        assert!(vertices.iter().all(|v| v.layer & crate::gfx::OIT_ENTITY != 0));
     }
 
     #[test]
