@@ -216,7 +216,8 @@ impl State {
         })();
         let plans = self
             .out
-            .drain(start..)
+            .drain_from(start)
+            .into_iter()
             .filter_map(|o| match o {
                 Output::ItemTransfer(p) => Some(p),
                 _ => None,

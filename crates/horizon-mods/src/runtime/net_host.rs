@@ -16,7 +16,9 @@ fn name_ok(name: &str) -> bool {
 #[derive(Default)]
 pub(super) struct ProviderPool {
     runs: HashMap<String, (usize, Running)>,
-    failed: Vec<(usize, String)>,
+    /// Providers that trapped under `net.call-mod`; their stopped run is kept
+    /// until `restore_providers` puts it back through [`Mods::stop_entry`].
+    failed: Vec<(usize, Running, String)>,
 }
 pub(super) type Providers = Arc<Mutex<ProviderPool>>;
 
@@ -33,23 +35,23 @@ impl Mods {
         }
     }
     pub(super) fn restore_providers(&mut self) {
-        let mut pool = self.net_calls.lock().unwrap();
-        for (_, (i, run)) in pool.runs.drain() {
+        let (runs, failed) = {
+            let mut pool = self.net_calls.lock().unwrap();
+            let runs: Vec<_> = pool.runs.drain().map(|(_, run)| run).collect();
+            let failed: Vec<_> = pool.failed.drain(..).collect();
+            (runs, failed)
+        };
+        for (i, run) in runs {
             self.entries[i].run = Some(run);
         }
-        for (i, error) in pool.failed.drain(..) {
-            let entry = &mut self.entries[i];
-            let m = entry.manifest.as_ref().unwrap();
-            self.lookup
-                .lock()
-                .unwrap()
-                .retain(|_, (owner, _)| owner != &m.id);
-            self.out.push(Output::Stopped {
-                name: m.name.clone(),
-                reason: error.clone(),
-            });
-            entry.status = Status::Failed(error);
-            self.generation += 1;
+        for (i, run, error) in failed {
+            // The failed provider's run was taken out of its entry by
+            // `lend_providers`; put it back so the one stop path can clean up
+            // its outputs, attachments, wearables, lookup and edits.
+            if self.entries[i].run.is_none() {
+                self.entries[i].run = Some(run);
+            }
+            self.stop_entry(i, error);
         }
     }
 }
@@ -94,6 +96,7 @@ impl net::Host for State {
             .lock()
             .map_err(|_| "fluid reservations unavailable")?
             .clone();
+        let inventory_before = capture_inventory_snapshot(&self.inventories);
         let result = if let Some(f) = callback {
             if !channel_host::allowance(
                 &mut run.store.data_mut().incoming_budget,
@@ -135,6 +138,7 @@ impl net::Host for State {
                         .fluid_ledger
                         .lock()
                         .map_err(|_| "fluid reservations unavailable")? = fluids_before;
+                    restore_inventory_snapshot(&self.inventories, inventory_before);
                 }
                 self.net_calls
                     .lock()
@@ -152,12 +156,13 @@ impl net::Host for State {
                     .fluid_ledger
                     .lock()
                     .map_err(|_| "fluid reservations unavailable")? = fluids_before;
+                restore_inventory_snapshot(&self.inventories, inventory_before);
                 let error = reason(&error);
                 self.net_calls
                     .lock()
                     .map_err(|_| "providers unavailable")?
                     .failed
-                    .push((i, error.clone()));
+                    .push((i, run, error.clone()));
                 Err(error)
             }
         }

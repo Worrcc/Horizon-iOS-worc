@@ -4,7 +4,124 @@ use horizon_client::{
     items::ItemStack,
     mod_players::{Inventories, Inventory},
 };
-use std::{collections::HashMap, sync::Arc};
+use horizon_mods::{
+    EquipmentSlots, ItemFilter, MachineStack, PlayerInventories,
+};
+use std::{any::Any, collections::HashMap, sync::Arc};
+
+/// One lent [`Inventories`] with a checkpoint of the players' mutable state,
+/// so a call that traps can be rolled back before the loan is returned.
+pub(super) struct RollbackInventories(Inventories);
+
+struct SavedInventory {
+    main: Vec<Option<ItemStack>>,
+    armor: [Option<ItemStack>; 4],
+    offhand: Option<ItemStack>,
+    selected: usize,
+    creative: bool,
+    changed: bool,
+    drops: Vec<ItemStack>,
+}
+struct InventorySnapshot {
+    players: HashMap<String, SavedInventory>,
+}
+impl PlayerInventories for RollbackInventories {
+    fn equipment(&self, player: &str) -> Option<EquipmentSlots> {
+        PlayerInventories::equipment(&self.0, player)
+    }
+    fn take_item(&mut self, player: &str, item: &str, count: u32) -> Result<u32, String> {
+        PlayerInventories::take_item(&mut self.0, player, item, count)
+    }
+    fn clear_items(
+        &mut self,
+        player: &str,
+        filter: &ItemFilter,
+        mod_id: &str,
+        max: u32,
+    ) -> Result<u32, String> {
+        PlayerInventories::clear_items(&mut self.0, player, filter, mod_id, max)
+    }
+    fn give_item(&mut self, player: &str, item: &str, count: u32) -> Result<(), String> {
+        PlayerInventories::give_item(&mut self.0, player, item, count)
+    }
+    fn give_item_with_data(
+        &mut self,
+        player: &str,
+        item: &str,
+        count: u32,
+        mod_id: &str,
+        data: Option<&str>,
+    ) -> Result<(), String> {
+        PlayerInventories::give_item_with_data(&mut self.0, player, item, count, mod_id, data)
+    }
+    fn give_item_with_components(
+        &mut self,
+        player: &str,
+        stack: MachineStack,
+    ) -> Result<(), String> {
+        PlayerInventories::give_item_with_components(&mut self.0, player, stack)
+    }
+    fn wearable_item_allowed(&self, item: &str, tags: &[String]) -> Result<bool, String> {
+        PlayerInventories::wearable_item_allowed(&self.0, item, tags)
+    }
+    fn take_wearable_stack(
+        &mut self,
+        player: &str,
+        item: &str,
+        count: u32,
+    ) -> Result<Option<MachineStack>, String> {
+        PlayerInventories::take_wearable_stack(&mut self.0, player, item, count)
+    }
+    fn give_wearable_stack(
+        &mut self,
+        player: &str,
+        stack: MachineStack,
+    ) -> Result<(), String> {
+        PlayerInventories::give_wearable_stack(&mut self.0, player, stack)
+    }
+    fn snapshot(&self) -> Option<Box<dyn Any + Send>> {
+        let players = self
+            .0
+            .players
+            .iter()
+            .map(|(id, inv)| {
+                (
+                    id.clone(),
+                    SavedInventory {
+                        main: inv.main.clone(),
+                        armor: inv.armor.clone(),
+                        offhand: inv.offhand.clone(),
+                        selected: inv.selected,
+                        creative: inv.creative,
+                        changed: inv.changed,
+                        drops: inv.drops.clone(),
+                    },
+                )
+            })
+            .collect();
+        Some(Box::new(InventorySnapshot { players }))
+    }
+    fn restore(&mut self, snapshot: Box<dyn Any + Send>) {
+        let Ok(snapshot) = snapshot.downcast::<InventorySnapshot>() else {
+            return;
+        };
+        let snapshot = *snapshot;
+        self.0
+            .players
+            .retain(|id, _| snapshot.players.contains_key(id));
+        for (id, saved) in snapshot.players {
+            if let Some(inv) = self.0.players.get_mut(&id) {
+                inv.main = saved.main;
+                inv.armor = saved.armor;
+                inv.offhand = saved.offhand;
+                inv.selected = saved.selected;
+                inv.creative = saved.creative;
+                inv.changed = saved.changed;
+                inv.drops = saved.drops;
+            }
+        }
+    }
+}
 
 pub(super) struct ItemDrop {
     dimension: String,
@@ -66,20 +183,23 @@ impl Game<'_> {
                 );
             }
         }
-        self.mods.mods.lend_inventories(Box::new(Inventories {
-            items,
-            item_tags,
-            players,
-        }));
+        self.mods
+            .mods
+            .lend_inventories(Box::new(RollbackInventories(Inventories {
+                items,
+                item_tags,
+                players,
+            })));
     }
     pub(super) fn return_mod_inventories(&mut self, host: Option<&mut LanHost>) {
         let Some(loan) = self.mods.mods.take_inventories() else {
             return;
         };
         let loan: Box<dyn std::any::Any> = loan;
-        let Ok(mut loan) = loan.downcast::<Inventories>() else {
+        let Ok(loan) = loan.downcast::<RollbackInventories>() else {
             return;
         };
+        let mut loan = loan.0;
         if self.options.execution_role.is_client()
             && self.remote.is_none()
             && self.player.is_some()
@@ -280,5 +400,37 @@ impl Game<'_> {
             self.refresh_local_wearables_ui();
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rollback_inventories_restores_a_trapped_calls_mutations() {
+        let mut inventories = RollbackInventories(Inventories {
+            items: Arc::new([("minecraft:beef".to_string(), 64)].into()),
+            item_tags: Default::default(),
+            players: [(
+                "alice".to_string(),
+                Inventory {
+                    main: vec![Some(ItemStack::new("minecraft:beef", 3)), None],
+                    selected: 0,
+                    ..Default::default()
+                },
+            )]
+            .into(),
+        });
+        let snapshot = inventories.snapshot().expect("a checkpoint");
+        assert_eq!(
+            inventories
+                .take_item("alice", "minecraft:beef", 2)
+                .unwrap(),
+            2
+        );
+        assert_eq!(inventories.0.players["alice"].main[0].as_ref().unwrap().count, 1);
+        inventories.restore(snapshot);
+        assert_eq!(inventories.0.players["alice"].main[0].as_ref().unwrap().count, 3);
     }
 }

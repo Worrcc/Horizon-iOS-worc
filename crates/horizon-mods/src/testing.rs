@@ -68,6 +68,17 @@ impl crate::PlayerInventories for InventoryFixture {
             .ok_or("fixture inventory count overflow")?;
         Ok(())
     }
+    fn snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        let counts = self.counts.lock().ok()?.clone();
+        Some(Box::new(counts))
+    }
+    fn restore(&mut self, snapshot: Box<dyn std::any::Any + Send>) {
+        if let Ok(snapshot) = snapshot.downcast()
+            && let Ok(mut counts) = self.counts.lock()
+        {
+            *counts = *snapshot;
+        }
+    }
 }
 
 /// One mod in the sandbox, driven by a test.

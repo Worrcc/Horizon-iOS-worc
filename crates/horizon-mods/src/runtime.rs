@@ -347,6 +347,21 @@ pub use client_world_host::{
 
 /// A mod's linear memory cap.
 const MEMORY: usize = 64 << 20;
+/// Element cap per table, and cap on each store's tables and memories. Generous
+/// for real component mods (one or a few core instances), bounded against a
+/// component that only allocates tables or extra memories.
+const TABLE_ELEMENTS: usize = 100_000;
+const TABLES: usize = 16;
+const MEMORIES: usize = 16;
+fn store_limits() -> StoreLimits {
+    StoreLimitsBuilder::new()
+        .memory_size(MEMORY)
+        .table_elements(TABLE_ELEMENTS)
+        .instances(16)
+        .tables(TABLES)
+        .memories(MEMORIES)
+        .build()
+}
 /// Work units per call (1,000,000 = 1 ms with epochs; instructions with fuel): a bound on
 /// runaway loops, far above the hooks' time budgets.
 const FUEL_INIT: u64 = 2_000_000_000;
@@ -439,6 +454,40 @@ impl Outbox {
         for output in other.list.drain(..) {
             self.push(output);
         }
+        other.bytes = 0;
+    }
+    /// Moves every queued output to `out`, releasing its accounted bytes.
+    fn append_to(&mut self, out: &mut Vec<Output>) {
+        out.append(&mut self.list);
+        self.bytes = 0;
+    }
+    /// Removes every queued output and releases its accounted bytes.
+    fn clear(&mut self) {
+        self.list.clear();
+        self.bytes = 0;
+    }
+    fn release(&mut self, bytes: usize) {
+        self.bytes = self.bytes.saturating_sub(bytes);
+        if self.list.is_empty() {
+            self.bytes = 0;
+        }
+    }
+    /// Removes and returns everything from `start` on, releasing its bytes.
+    fn drain_from(&mut self, start: usize) -> Vec<Output> {
+        self.split_off(start)
+    }
+    /// Removes the last queued output, releasing its accounted bytes.
+    fn pop(&mut self) -> Option<Output> {
+        let output = self.list.pop()?;
+        self.release(output_bytes(&output));
+        Some(output)
+    }
+    /// Accounting counterpart of `Vec::split_off`.
+    fn split_off(&mut self, at: usize) -> Vec<Output> {
+        let removed = self.list.split_off(at);
+        let bytes: usize = removed.iter().map(output_bytes).sum();
+        self.release(bytes);
+        removed
     }
     fn check(&self) -> wasmtime::Result<()> {
         if self.bytes > OUTPUT_BUDGET {
@@ -475,6 +524,50 @@ fn output_bytes(output: &Output) -> usize {
                 count.0
             }
         }
+}
+
+/// Per-call state that a trapped call must leave as it found it: the shared
+/// energy/fluid reservation ledgers and the lent player inventories.
+struct CallCheckpoints {
+    energy: Option<EnergyReservations>,
+    fluids: Option<fluids_host::Reservations>,
+    inventories: Option<Box<dyn std::any::Any + Send>>,
+}
+fn capture_inventory_snapshot(slot: &InventoriesSlot) -> Option<Box<dyn std::any::Any + Send>> {
+    slot.lock().ok()?.as_ref()?.snapshot()
+}
+fn restore_inventory_snapshot(
+    slot: &InventoriesSlot,
+    snapshot: Option<Box<dyn std::any::Any + Send>>,
+) {
+    if let Some(snapshot) = snapshot
+        && let Ok(mut slot) = slot.lock()
+        && let Some(inventories) = slot.as_mut()
+    {
+        inventories.restore(snapshot);
+    }
+}
+impl CallCheckpoints {
+    fn capture(mods: &Mods) -> Self {
+        Self {
+            energy: mods.energy_ledger.lock().ok().map(|ledger| ledger.clone()),
+            fluids: mods.fluid_ledger.lock().ok().map(|ledger| ledger.clone()),
+            inventories: capture_inventory_snapshot(&mods.inventories),
+        }
+    }
+    fn rollback(self, mods: &mut Mods) {
+        if let Some(energy) = self.energy
+            && let Ok(mut ledger) = mods.energy_ledger.lock()
+        {
+            *ledger = energy;
+        }
+        if let Some(fluids) = self.fluids
+            && let Ok(mut ledger) = mods.fluid_ledger.lock()
+        {
+            *ledger = fluids;
+        }
+        restore_inventory_snapshot(&mods.inventories, self.inventories);
+    }
 }
 
 /// Resource names accepted by entity orders, shared across ticks until resources reload.
@@ -1287,6 +1380,13 @@ pub trait PlayerInventories: std::any::Any + Send {
     fn give_wearable_stack(&mut self, _player: &str, _stack: MachineStack) -> Result<(), String> {
         Err("wearables unavailable".into())
     }
+    /// A copy of the lent inventories' mutable state, restored if the call
+    /// traps (`players.take-item`/`give-item`/`clear-items` mutate in place).
+    fn snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        None
+    }
+    /// Restores a [`PlayerInventories::snapshot`] after a trapped call.
+    fn restore(&mut self, _snapshot: Box<dyn std::any::Any + Send>) {}
 }
 type InventoriesSlot = Arc<Mutex<Option<Box<dyn PlayerInventories>>>>;
 
@@ -2244,8 +2344,7 @@ impl Mods {
                                     Status::Running
                                 }
                                 Err(e) => {
-                                    mods.clear_registry_edits(&package.manifest.id);
-                                    mods.clear_worldgen_edits(&package.manifest.id);
+                                    mods.clear_mod_edits(&package.manifest.id);
                                     Status::Failed(e)
                                 }
                             };
@@ -2491,10 +2590,7 @@ impl Mods {
                 self.machine_bridge.clone(),
                 self.menu_leases.clone(),
             ),
-            limits: StoreLimitsBuilder::new()
-                .memory_size(MEMORY)
-                .instances(16)
-                .build(),
+            limits: store_limits(),
             world,
             inventories,
             canvas,
@@ -2641,7 +2737,7 @@ impl Mods {
             }
         }
         self.generation += 1;
-        self.out.append(&mut store.data_mut().out);
+        store.data_mut().out.append_to(&mut self.out);
         Ok(Some(Running {
             store,
             ui,
@@ -2800,133 +2896,112 @@ impl Mods {
         f: impl FnOnce(&mut Running) -> wasmtime::Result<R>,
     ) -> Option<R> {
         let providers = self.entries[i].run.as_ref()?.calls_mods;
+        let checkpoints = CallCheckpoints::capture(self);
         if providers {
             self.lend_providers(i);
         }
-        let entry = &mut self.entries[i];
-        let run = entry.run.as_mut()?;
-        run.store.data_mut().snapshot = self.snapshot.clone();
-        run.store.data_mut().storage_budget = STORAGE_WRITE_BUDGET;
-        run.store.data_mut().container.reset_budget();
-        run.store.data_mut().client_fx.overrun = false;
-        run.store.data_mut().wearables_overrun = false;
-        run.store.data_mut().screen_calls = 0;
-        run.store.data_mut().active_action = None;
-        // Epoch grants use wall time directly; Fuel grants use the measured
-        // instruction rate. Other hooks share their hard work allowance.
-        let budget = run.store.data().call_budget.mode;
-        let canvas = &mut run.store.data_mut().canvas;
-        let soft = if self.framing && budget == LimitMode::Epoch {
-            u64::from(canvas.budget.granted) * 1000
-        } else if self.framing {
-            canvas.budget.allowance(fuel)
-        } else {
-            fuel
-        };
-        canvas.work = canvas_host::Work {
-            start: fuel,
-            soft,
-            ..canvas_host::Work::default()
-        };
-        let started = Instant::now();
-        let result = budget.start(&mut run.store, fuel).and_then(|()| {
-            let value = f(run)?;
-            if run.store.data().client_fx.overrun {
-                return Err(wasmtime::Error::msg("client-fx budget exceeded"));
-            }
-            if run.store.data().wearables_overrun {
-                return Err(wasmtime::Error::msg("wearables budget exceeded"));
-            }
-            Ok(value)
-        });
-        let took = started.elapsed();
-        entry.last_fuel = if result.as_ref().err().is_some_and(|e| {
-            matches!(
-                e.downcast_ref::<Trap>(),
-                Some(Trap::OutOfFuel | Trap::Interrupt)
-            )
-        }) {
-            fuel
-        } else {
-            fuel.saturating_sub(budget.remaining(&run.store))
-        };
-        // An average over about the last 64 calls.
-        entry.cost = (entry.cost * 63 + took) / 64;
-        if self.framing && result.is_ok() && budget == LimitMode::Fuel {
-            let used = fuel.saturating_sub(budget.remaining(&run.store));
+        let outcome: Result<R, String> = {
+            let entry = &mut self.entries[i];
+            let run = entry.run.as_mut()?;
+            run.store.data_mut().snapshot = self.snapshot.clone();
+            run.store.data_mut().storage_budget = STORAGE_WRITE_BUDGET;
+            run.store.data_mut().container.reset_budget();
+            run.store.data_mut().client_fx.overrun = false;
+            run.store.data_mut().wearables_overrun = false;
+            run.store.data_mut().screen_calls = 0;
+            run.store.data_mut().active_action = None;
+            // Epoch grants use wall time directly; Fuel grants use the measured
+            // instruction rate. Other hooks share their hard work allowance.
+            let budget = run.store.data().call_budget.mode;
             let canvas = &mut run.store.data_mut().canvas;
-            let own = took.saturating_sub(canvas.work.host_time);
-            canvas.budget.observe(used, own);
-        }
-        if let Some(window) = canvas_host::frame_times_window() {
-            let data = run.store.data_mut();
-            let (times, hooks) = if self.framing {
-                (&mut data.canvas.times, "frame")
+            let soft = if self.framing && budget == LimitMode::Epoch {
+                u64::from(canvas.budget.granted) * 1000
+            } else if self.framing {
+                canvas.budget.allowance(fuel)
             } else {
-                (&mut data.canvas.other_times, "other hook")
+                fuel
             };
-            if let Some(line) = times.record(took, window) {
-                log::info!("Horizon: mod {}: {line} ({hooks})", data.id);
+            canvas.work = canvas_host::Work {
+                start: fuel,
+                soft,
+                ..canvas_host::Work::default()
+            };
+            let started = Instant::now();
+            let result = budget.start(&mut run.store, fuel).and_then(|()| {
+                let value = f(run)?;
+                if run.store.data().client_fx.overrun {
+                    return Err(wasmtime::Error::msg("client-fx budget exceeded"));
+                }
+                if run.store.data().wearables_overrun {
+                    return Err(wasmtime::Error::msg("wearables budget exceeded"));
+                }
+                Ok(value)
+            });
+            let took = started.elapsed();
+            entry.last_fuel = if result.as_ref().err().is_some_and(|e| {
+                matches!(
+                    e.downcast_ref::<Trap>(),
+                    Some(Trap::OutOfFuel | Trap::Interrupt)
+                )
+            }) {
+                fuel
+            } else {
+                fuel.saturating_sub(budget.remaining(&run.store))
+            };
+            // An average over about the last 64 calls.
+            entry.cost = (entry.cost * 63 + took) / 64;
+            if self.framing && result.is_ok() && budget == LimitMode::Fuel {
+                let used = fuel.saturating_sub(budget.remaining(&run.store));
+                let canvas = &mut run.store.data_mut().canvas;
+                let own = took.saturating_sub(canvas.work.host_time);
+                canvas.budget.observe(used, own);
             }
-        }
-        let data = run.store.data_mut();
+            if let Some(window) = canvas_host::frame_times_window() {
+                let data = run.store.data_mut();
+                let (times, hooks) = if self.framing {
+                    (&mut data.canvas.times, "frame")
+                } else {
+                    (&mut data.canvas.other_times, "other hook")
+                };
+                if let Some(line) = times.record(took, window) {
+                    log::info!("Horizon: mod {}: {line} ({hooks})", data.id);
+                }
+            }
+            let data = run.store.data_mut();
 
-        let result = match result {
-            Ok(r) => {
-                self.out.append(&mut data.out);
-                if !data.shared_events.is_empty() {
-                    self.shared_events.append(&mut data.shared_events);
-                }
-                data.ui.drain(i, &mut self.out);
-                Some(r)
-            }
-            Err(e) => {
-                // A stopped mod's outputs are discarded with it: nothing it
-                // did in the failing call takes effect (net_host's rule).
-                data.out.clear();
-                data.shared_events.clear();
-                data.ui.cancel();
-                data.server_block_tick_reschedules.clear();
-                let reason = reason(&e);
-                log::warn!("Horizon: mod {} stopped: {reason}", run.store.data().id);
-                log::warn!(
-                    "Horizon: mod {} stopped in the {} hook after {} work units",
-                    run.store.data().id,
-                    if self.framing { "frame" } else { "non-frame" },
-                    entry.last_fuel,
-                );
-                let name = run.store.data().name.clone();
-                let mod_id = run.store.data().id.clone();
-                self.out.push(Output::Stopped {
-                    name,
-                    reason: reason.clone(),
-                });
-                // Write the mod's shared entries out before its run (and so
-                // its data dir) is cleared: a stopped mod keeps its writes.
-                let mut dirs = HashMap::new();
-                dirs.insert(
-                    run.store.data().id.clone(),
-                    run.store.data().data_dir.clone(),
-                );
-                if let Ok(shared) = self.shared.lock() {
-                    shared.save(&dirs);
-                }
-                entry.status = Status::Failed(reason);
-                if let Some(run) = &mut entry.run {
-                    let stacks = wearables_host::clear_on_stop(run.store.data_mut());
-                    if !stacks.is_empty() {
-                        self.out.push(Output::WearablesCleared {
-                            mod_id: mod_id.clone(),
-                            stacks,
-                        });
+            match result {
+                Ok(r) => {
+                    data.out.append_to(&mut self.out);
+                    if !data.shared_events.is_empty() {
+                        self.shared_events.append(&mut data.shared_events);
                     }
+                    data.ui.drain(i, &mut self.out);
+                    Ok(r)
                 }
-                entry.run = None;
-                self.generation += 1;
-                // API 79/86: a stopped mod's runtime registry edits and
-                // worldgen registrations go with it.
-                self.clear_registry_edits(&mod_id);
-                self.clear_worldgen_edits(&mod_id);
+                Err(e) => {
+                    // A stopped mod's outputs are discarded with it: nothing it
+                    // did in the failing call takes effect (net_host's rule).
+                    data.out.clear();
+                    data.shared_events.clear();
+                    data.ui.cancel();
+                    data.server_block_tick_reschedules.clear();
+                    let reason = reason(&e);
+                    log::warn!("Horizon: mod {} stopped: {reason}", data.id);
+                    log::warn!(
+                        "Horizon: mod {} stopped in the {} hook after {} work units",
+                        data.id,
+                        if self.framing { "frame" } else { "non-frame" },
+                        entry.last_fuel,
+                    );
+                    Err(reason)
+                }
+            }
+        };
+        let result = match outcome {
+            Ok(r) => Some(r),
+            Err(reason) => {
+                checkpoints.rollback(self);
+                self.stop_entry(i, reason);
                 None
             }
         };
@@ -2934,6 +3009,74 @@ impl Mods {
             self.restore_providers();
         }
         result
+    }
+
+    /// Clears a mod owner's runtime edits and registered lookup providers.
+    fn clear_mod_edits(&mut self, mod_id: &str) {
+        // API 79/86: a stopped mod's runtime registry edits, worldgen
+        // registrations and lookup providers go with it.
+        self.clear_registry_edits(mod_id);
+        self.clear_worldgen_edits(mod_id);
+        if let Ok(mut lookup) = self.lookup.lock() {
+            lookup.retain(|_, (owner, _)| owner != mod_id);
+        }
+    }
+
+    /// The one clean-up path for stopping mod `i`: discard its in-flight
+    /// outputs, save its own and shared attachments, return its worn items,
+    /// clear its lookup entries and registry/worldgen edits, and mark it
+    /// failed. Used by a trapping call and by a provider trapping in
+    /// `net.call-mod`.
+    fn stop_entry(&mut self, i: usize, reason: String) {
+        let Some(entry) = self.entries.get(i) else {
+            return;
+        };
+        let (fallback_id, fallback_name) = entry
+            .manifest
+            .as_ref()
+            .map(|m| (m.id.clone(), m.name.clone()))
+            .unwrap_or_else(|| ("?".into(), "?".into()));
+        let mut mod_id = fallback_id;
+        let mut name = fallback_name;
+        let mut data_dir = None;
+        let mut stacks = Vec::new();
+        if let Some(run) = self.entries[i].run.as_mut() {
+            let data = run.store.data_mut();
+            data.out.clear();
+            data.shared_events.clear();
+            data.ui.cancel();
+            data.server_block_tick_reschedules.clear();
+            name = data.name.clone();
+            mod_id = data.id.clone();
+            data_dir = Some(data.data_dir.clone());
+            stacks = wearables_host::clear_on_stop(data);
+            // A stopped mod keeps its attachment writes.
+            data.attachments
+                .save(&AttachmentStore::path(&data.data_dir));
+        }
+        if let Some(dir) = &data_dir {
+            let mut dirs = HashMap::new();
+            dirs.insert(mod_id.clone(), dir.clone());
+            if let Ok(shared) = self.shared.lock() {
+                shared.save(&dirs);
+            }
+        }
+        if let Some(entry) = self.entries.get_mut(i) {
+            entry.status = Status::Failed(reason.clone());
+            entry.run = None;
+        }
+        self.out.push(Output::Stopped {
+            name,
+            reason,
+        });
+        if !stacks.is_empty() {
+            self.out.push(Output::WearablesCleared {
+                mod_id: mod_id.clone(),
+                stacks,
+            });
+        }
+        self.generation += 1;
+        self.clear_mod_edits(&mod_id);
     }
 
     /// A game tick.
@@ -3685,8 +3828,7 @@ impl Mods {
             self.save_attachments();
             self.entries[i].run = None;
             if let Some(id) = &old_id {
-                self.clear_registry_edits(id);
-                self.clear_worldgen_edits(id);
+                self.clear_mod_edits(id);
             }
             let path = self.entries[i].path.clone();
             let started = Package::read(&path).and_then(|p| {
@@ -3709,8 +3851,7 @@ impl Mods {
                 }
                 Err(e) => {
                     log::warn!("Horizon: mod {id} did not reload: {e}");
-                    self.clear_registry_edits(&id);
-                    self.clear_worldgen_edits(&id);
+                    self.clear_mod_edits(&id);
                     self.entries[i].status = Status::Failed(e);
                 }
             }
@@ -6972,6 +7113,149 @@ mod entity_tests {
             client_world: Default::default(),
             entity_calls: Default::default(),
         }
+    }
+
+    #[test]
+    fn store_limits_bound_tables_memories_and_table_elements() {
+        use wasmtime::ResourceLimiter;
+        let mut limits = store_limits();
+        assert_eq!(limits.instances(), 16);
+        assert_eq!(limits.tables(), TABLES);
+        assert_eq!(limits.memories(), MEMORIES);
+        assert!(limits.memory_growing(0, MEMORY, None).unwrap());
+        assert!(!limits.memory_growing(0, MEMORY + 65536, None).unwrap());
+        assert!(limits.table_growing(0, TABLE_ELEMENTS, None).unwrap());
+        assert!(!limits.table_growing(0, TABLE_ELEMENTS + 1, None).unwrap());
+    }
+
+    #[test]
+    fn outbox_releases_accounted_bytes_on_removal() {
+        let big = || Output::Channel {
+            mod_id: "m".into(),
+            player: None,
+            name: "n".into(),
+            data: vec![0; OUTPUT_BUDGET / 2 + 1024],
+        };
+        // clear
+        let mut out = Outbox::default();
+        out.push(big());
+        out.clear();
+        assert!(out.is_empty());
+        out.push(big());
+        assert_eq!(out.len(), 1);
+        assert!(out.check().is_ok());
+        // pop
+        let mut out = Outbox::default();
+        out.push(big());
+        assert!(out.pop().is_some());
+        out.push(big());
+        assert_eq!(out.len(), 1);
+        assert!(out.check().is_ok());
+        // drain_from
+        let mut out = Outbox::default();
+        out.push(big());
+        assert_eq!(out.drain_from(0).len(), 1);
+        out.push(big());
+        assert_eq!(out.len(), 1);
+        assert!(out.check().is_ok());
+        // append_to
+        let mut out = Outbox::default();
+        out.push(big());
+        let mut dest = Vec::new();
+        out.append_to(&mut dest);
+        assert_eq!(dest.len(), 1);
+        out.push(big());
+        assert_eq!(out.len(), 1);
+        assert!(out.check().is_ok());
+        // absorb releases the other outbox's bytes too
+        let mut from = Outbox::default();
+        let mut into = Outbox::default();
+        from.push(big());
+        into.absorb(&mut from);
+        assert!(from.is_empty());
+        from.push(big());
+        assert_eq!(from.len(), 1);
+        assert!(from.check().is_ok());
+    }
+
+    #[test]
+    fn call_checkpoints_roll_back_energy_and_inventories() {
+        struct Counted(u32);
+        impl PlayerInventories for Counted {
+            fn take_item(&mut self, _: &str, _: &str, count: u32) -> Result<u32, String> {
+                let taken = count.min(self.0);
+                self.0 -= taken;
+                Ok(taken)
+            }
+            fn give_item(&mut self, _: &str, _: &str, count: u32) -> Result<(), String> {
+                self.0 += count;
+                Ok(())
+            }
+            fn snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+                Some(Box::new(self.0))
+            }
+            fn restore(&mut self, snapshot: Box<dyn std::any::Any + Send>) {
+                if let Ok(count) = snapshot.downcast::<u32>() {
+                    self.0 = *count;
+                }
+            }
+        }
+        let mut mods = Mods::default();
+        *mods.inventories.lock().unwrap() = Some(Box::new(Counted(5)));
+        let key = ("minecraft:overworld".to_string(), 0, 64, 0);
+        mods.energy_ledger.lock().unwrap().tick = 7;
+        mods.energy_ledger
+            .lock()
+            .unwrap()
+            .deltas
+            .insert(key.clone(), 4);
+        let checkpoints = CallCheckpoints::capture(&mods);
+        // What the trapping call changed.
+        mods.energy_ledger.lock().unwrap().deltas.insert(key.clone(), 99);
+        mods.inventories
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .give_item("alice", "minecraft:beef", 3)
+            .unwrap();
+        checkpoints.rollback(&mut mods);
+        assert_eq!(mods.energy_ledger.lock().unwrap().deltas.get(&key), Some(&4));
+        let mut snapshot = mods.inventories.lock().unwrap();
+        let inventories = snapshot.as_mut().unwrap();
+        assert_eq!(inventories.take_item("alice", "minecraft:beef", 99).unwrap(), 5);
+    }
+
+    #[test]
+    fn stop_entry_clears_lookup_and_marks_failed() {
+        let manifest =
+            Manifest::parse("id='m'\nname='M'\nversion='1'\napi='0.3'\nside='server'\n")
+                .unwrap();
+        let mut mods = Mods::default();
+        mods.entries.push(Entry {
+            path: PathBuf::from("m.hmod"),
+            manifest: Some(manifest),
+            status: Status::Running,
+            cost: Duration::ZERO,
+            last_fuel: 0,
+            run: None,
+            modified: None,
+        });
+        let key = ("block".to_string(), "minecraft:chest".to_string(), "a:b".to_string());
+        mods.lookup
+            .lock()
+            .unwrap()
+            .insert(key.clone(), ("m".to_string(), "chest".to_string()));
+        mods.stop_entry(0, "boom".into());
+        assert!(mods.lookup.lock().unwrap().get(&key).is_none());
+        assert_eq!(mods.entries[0].status, Status::Failed("boom".into()));
+        assert_eq!(
+            mods.out,
+            [Output::Stopped {
+                name: "M".into(),
+                reason: "boom".into()
+            }]
+        );
     }
 
     #[test]

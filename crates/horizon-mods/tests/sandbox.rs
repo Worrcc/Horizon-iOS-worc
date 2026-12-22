@@ -5451,3 +5451,47 @@ mod anim54;
 
 #[path = "config/mod.rs"]
 mod config;
+
+
+#[test]
+fn a_trapped_mod_keeps_its_saved_attachments() {
+    let dir = mods_dir().join("stop_cleanup");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("api20.hmod");
+    std::fs::copy(
+        mods_dir().join("horizon_mods_test_api20_server_guest.hmod"),
+        &path,
+    )
+    .unwrap();
+    let mut mods = Mods::load(std::slice::from_ref(&path), |_| true, |_| false);
+    let p = alex();
+    mods.set_snapshot(Snapshot {
+        tick: 1,
+        players: vec![p.clone()],
+        ..Default::default()
+    });
+    assert!(mods.server_command(&p, "interop41 attach set"));
+    assert!(mods.server_command(&p, "container_veto on"));
+    mods.drain();
+    mods.container_server_click_veto("trap", 4, 2, 0, 0);
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+    // The trap path saved the stopped mod's own attachment store.
+    drop(mods);
+    let mut fresh = Mods::load(std::slice::from_ref(&path), |_| true, |_| false);
+    fresh.set_snapshot(Snapshot {
+        tick: 1,
+        players: vec![p.clone()],
+        ..Default::default()
+    });
+    fresh.drain();
+    assert!(fresh.server_command(&p, "interop41 attach get"));
+    let out = fresh.drain();
+    assert!(
+        out.iter().any(
+            |o| matches!(o, Output::Tell { text, .. } if text == "attach get [[1, 2, 3]]")
+        ),
+        "{out:?}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
