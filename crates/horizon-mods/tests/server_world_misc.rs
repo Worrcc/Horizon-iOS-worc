@@ -8,6 +8,11 @@ use std::{fs, path::Path, process::Command, sync::OnceLock};
 
 const DIM: &str = "minecraft:the_end";
 
+fn unique() -> usize {
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 fn build(name: &str) -> Vec<u8> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let target = std::env::var_os("CARGO_TARGET_DIR")
@@ -58,7 +63,11 @@ fn load(name: &str, denied: bool) -> Mods {
     } else {
         manifest.to_owned()
     };
-    let dir = std::env::temp_dir().join(format!("horizon-world96-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "horizon-world96-{}-{name}-{}",
+        std::process::id(),
+        unique()
+    ));
     fs::create_dir(&dir).unwrap();
     let path = dir.join("test.hmod");
     fs::write(&path, Package::write(&manifest, &component).unwrap()).unwrap();
@@ -137,6 +146,39 @@ fn misc_events_deliver_context_and_validate_decisions() {
 fn world_misc_budget_recovers_next_tick() {
     let mut mods = load("budget", false);
     for _ in 0..256 {
+        assert!(matches!(
+            mods.world_misc(0, DIM, AlterGround(((1, 2, 3), "minecraft:dirt".into()))),
+            D::Cancel
+        ));
+    }
+    assert!(matches!(
+        mods.world_misc(0, DIM, AlterGround(((1, 2, 3), "minecraft:dirt".into()))),
+        D::Allow
+    ));
+    assert!(matches!(
+        mods.world_misc(1, DIM, AlterGround(((1, 2, 3), "minecraft:dirt".into()))),
+        D::Cancel
+    ));
+}
+
+#[test]
+fn noisy_events_cannot_exhaust_the_veto_budget() {
+    let mut mods = load("budget", false);
+    // 256 observations fill the observation budget at tick 0.
+    for _ in 0..256 {
+        assert!(matches!(
+            mods.world_misc(0, DIM, ChunkWatch((1, 2, 3))),
+            D::Allow
+        ));
+    }
+    // A veto still reaches the mod: the budgets are separate. Under one
+    // shared budget this call was silently allowed instead.
+    assert!(matches!(
+        mods.world_misc(0, DIM, AlterGround(((1, 2, 3), "minecraft:dirt".into()))),
+        D::Cancel
+    ));
+    // ...and the veto budget has its own 256 per tick.
+    for _ in 0..255 {
         assert!(matches!(
             mods.world_misc(0, DIM, AlterGround(((1, 2, 3), "minecraft:dirt".into()))),
             D::Cancel

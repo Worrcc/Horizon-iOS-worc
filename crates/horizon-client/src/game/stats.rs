@@ -208,8 +208,18 @@ impl Game<'_> {
     /// such as `used`) and `key`, unless a native mod cancels the award.
     pub(super) fn award_stat(&mut self, ty: &str, key: &str, n: i32) {
         #[cfg(feature = "mods")]
-        let n = if self.mods.mods.wants_world_misc() {
-            let player = self.lan_acting_entity.unwrap_or_default() as i32;
+        let n = if self
+            .mods
+            .mods
+            .wants_world_misc_families(horizon_mods::MiscFamilies::STATS)
+        {
+            // The stat belongs to the player being counted; outside any
+            // player's turn there is no id, and 0 is a real runtime id, so
+            // report -1 for "no player".
+            let player = match self.lan_acting_entity {
+                Some(id) => id as i32,
+                None => self.player.as_ref().map_or(-1, |p| p.entity_id),
+            };
             match self.wasm_world_misc(horizon_mods::MiscEvent::StatAward((
                 player,
                 format!("minecraft:{ty}"),

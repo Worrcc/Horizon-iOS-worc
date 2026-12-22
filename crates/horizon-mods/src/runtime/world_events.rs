@@ -1,25 +1,184 @@
 //! API 60: optional server events, sharing behaviour opt-ins, fuel and family budgets.
 use super::*;
 
+/// Which `server-world-misc` event families a mod subscribed to.
+/// `subscribe` sets them wholesale today; the mask keeps the families apart
+/// so each can be gated and reported on its own.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct MiscFamilies {
+    pub chunks: bool,
+    pub game_events: bool,
+    pub sounds: bool,
+    pub loot: bool,
+    pub stats: bool,
+    pub knockback: bool,
+    pub fluid_sources: bool,
+    pub ground: bool,
+    pub growth: bool,
+}
+
+impl MiscFamilies {
+    pub const ALL: Self = Self {
+        chunks: true,
+        game_events: true,
+        sounds: true,
+        loot: true,
+        stats: true,
+        knockback: true,
+        fluid_sources: true,
+        ground: true,
+        growth: true,
+    };
+    pub const STATS: Self = Self {
+        chunks: false,
+        game_events: false,
+        sounds: false,
+        loot: false,
+        stats: true,
+        knockback: false,
+        fluid_sources: false,
+        ground: false,
+        growth: false,
+    };
+    pub const KNOCKBACK: Self = Self {
+        chunks: false,
+        game_events: false,
+        sounds: false,
+        loot: false,
+        stats: false,
+        knockback: true,
+        fluid_sources: false,
+        ground: false,
+        growth: false,
+    };
+    pub const LOOT: Self = Self {
+        chunks: false,
+        game_events: false,
+        sounds: false,
+        loot: true,
+        stats: false,
+        knockback: false,
+        fluid_sources: false,
+        ground: false,
+        growth: false,
+    };
+    pub const fn any(self) -> bool {
+        self.chunks
+            || self.game_events
+            || self.sounds
+            || self.loot
+            || self.stats
+            || self.knockback
+            || self.fluid_sources
+            || self.ground
+            || self.growth
+    }
+    pub const fn contains(self, other: Self) -> bool {
+        (self.chunks || !other.chunks)
+            && (self.game_events || !other.game_events)
+            && (self.sounds || !other.sounds)
+            && (self.loot || !other.loot)
+            && (self.stats || !other.stats)
+            && (self.knockback || !other.knockback)
+            && (self.fluid_sources || !other.fluid_sources)
+            && (self.ground || !other.ground)
+            && (self.growth || !other.growth)
+    }
+}
+
+impl MiscEvent {
+    /// The family this event belongs to.
+    pub fn family(&self) -> MiscFamilies {
+        match self {
+            MiscEvent::ChunkWatch(_)
+            | MiscEvent::ChunkUnwatch(_)
+            | MiscEvent::ChunkTicketLevel(_) => MiscFamilies {
+                chunks: true,
+                ..Default::default()
+            },
+            MiscEvent::VanillaGameEvent(_) => MiscFamilies {
+                game_events: true,
+                ..Default::default()
+            },
+            MiscEvent::LevelSoundPlay(_) => MiscFamilies {
+                sounds: true,
+                ..Default::default()
+            },
+            MiscEvent::LootTableContext(_) => MiscFamilies {
+                loot: true,
+                ..Default::default()
+            },
+            MiscEvent::StatAward(_) => MiscFamilies {
+                stats: true,
+                ..Default::default()
+            },
+            MiscEvent::ExplosionKnockback(_) => MiscFamilies {
+                knockback: true,
+                ..Default::default()
+            },
+            MiscEvent::CreateFluidSource(_) => MiscFamilies {
+                fluid_sources: true,
+                ..Default::default()
+            },
+            MiscEvent::AlterGround(_) => MiscFamilies {
+                ground: true,
+                ..Default::default()
+            },
+            MiscEvent::BlockGrowFeature(_) => MiscFamilies {
+                growth: true,
+                ..Default::default()
+            },
+        }
+    }
+    /// Whether decisions on this event never take effect, so it shares the
+    /// observation budget rather than the veto budget.
+    pub fn is_observation(&self) -> bool {
+        matches!(
+            self,
+            MiscEvent::ChunkWatch(_)
+                | MiscEvent::ChunkUnwatch(_)
+                | MiscEvent::ChunkTicketLevel(_)
+                | MiscEvent::VanillaGameEvent(_)
+                | MiscEvent::LevelSoundPlay(_)
+                | MiscEvent::LootTableContext(_)
+        )
+    }
+}
+
 impl misc_bindings::horizon::mods::server_world_misc::Host for State {
     fn subscribe(&mut self, enabled: bool) {
         if let Some(active) = &mut self.world_misc_enabled {
             *active = enabled;
+            self.world_misc_families = if enabled {
+                MiscFamilies::ALL
+            } else {
+                MiscFamilies::default()
+            };
         }
     }
 }
 
 impl Mods {
     pub fn wants_world_misc(&self) -> bool {
-        self.entries
-            .iter()
-            .filter_map(|e| e.run.as_ref())
-            .any(|r| r.store.data().world_misc_enabled == Some(true))
+        self.entries.iter().filter_map(|e| e.run.as_ref()).any(|r| {
+            r.store.data().world_misc_enabled == Some(true)
+                && r.store.data().world_misc_families.any()
+        })
+    }
+
+    /// Whether any loaded mod subscribed to all of `wanted`.
+    pub fn wants_world_misc_families(&self, wanted: MiscFamilies) -> bool {
+        self.entries.iter().filter_map(|e| e.run.as_ref()).any(|r| {
+            r.store.data().world_misc_enabled == Some(true)
+                && r.store.data().world_misc_families.contains(wanted)
+        })
     }
 
     pub fn world_misc(&mut self, tick: u64, dimension: &str, event: MiscEvent) -> MiscDecision {
         use MiscDecision::*;
         use MiscEvent::*;
+        let family = event.family();
+        let observation = event.is_observation();
         for i in 0..self.entries.len() {
             let Some(run) = self.entries[i].run.as_mut() else {
                 continue;
@@ -31,9 +190,19 @@ impl Mods {
                 continue;
             };
             let state = run.store.data_mut();
-            if state.world_misc_enabled != Some(true)
-                || !channel_host::allowance(&mut state.world_misc_budget, tick, 256)
+            if state.world_misc_enabled != Some(true) || !state.world_misc_families.contains(family)
             {
+                continue;
+            }
+            // Observations (chunk watches, tickets, game events, sounds and
+            // loot contexts) and vetoes are budgeted apart: noisy events
+            // never silence a veto, on either side.
+            let budget = if observation {
+                &mut state.world_misc_budget
+            } else {
+                &mut state.world_misc_veto_budget
+            };
+            if !channel_host::allowance(budget, tick, 256) {
                 continue;
             }
             self.set_event_tick(tick);

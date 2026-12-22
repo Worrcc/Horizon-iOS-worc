@@ -72,10 +72,15 @@ impl Game<'_> {
         velocity: &mut [f64; 3],
     ) {
         #[cfg(feature = "mods")]
-        if self.mods.mods.wants_world_misc()
+        if self
+            .mods
+            .mods
+            .wants_world_misc_families(horizon_mods::MiscFamilies::KNOCKBACK)
             && matches!(
                 self.wasm_world_misc(horizon_mods::MiscEvent::ExplosionKnockback((
-                    entity.or(self.lan_acting_entity).unwrap_or_default() as i32,
+                    // -1, not 0: with no acting player 0 would be a real
+                    // runtime id the mod cannot tell from a target.
+                    entity.or(self.lan_acting_entity).map_or(-1, |id| id as i32),
                     center.into(),
                     (*velocity).into(),
                 ))),
@@ -361,7 +366,12 @@ impl Game<'_> {
         drops: &mut Vec<horizon_client::items::ItemStack>,
     ) {
         #[cfg(feature = "mods")]
-        if !context.table.is_empty() && self.mods.mods.wants_world_misc() {
+        if !context.table.is_empty()
+            && self
+                .mods
+                .mods
+                .wants_world_misc_families(horizon_mods::MiscFamilies::LOOT)
+        {
             self.wasm_world_misc(horizon_mods::MiscEvent::LootTableContext((
                 context.table.into(),
                 context.origin.into(),

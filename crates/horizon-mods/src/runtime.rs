@@ -80,6 +80,7 @@ mod misc_bindings {
 pub use misc_bindings::exports::horizon::mods::server_world_misc_hooks::{
     Decision as MiscDecision, MiscEvent,
 };
+pub use world_events::MiscFamilies;
 mod server_world_bindings {
     wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-world-events-host" });
 }
@@ -1613,6 +1614,11 @@ struct State {
     world_events_budget: (Option<u64>, usize),
     world_misc_enabled: Option<bool>,
     world_misc_budget: (Option<u64>, usize),
+    /// Observations and vetoes are budgeted apart, so chunk watches, game
+    /// events and per-tick statistics cannot silence the vetoes.
+    world_misc_veto_budget: (Option<u64>, usize),
+    /// Which `server-world-misc` families this mod subscribed to.
+    world_misc_families: world_events::MiscFamilies,
     server_use_subscriptions: (bool, bool, bool),
     server_use_budget: (Option<u64>, usize),
     /// API 88: living-entity combat subscriptions, capability gate and budget.
@@ -2366,6 +2372,8 @@ impl Mods {
                 && m.capabilities.contains(&crate::Capability::ServerWorldMisc))
             .then_some(false),
             world_misc_budget: (None, 0),
+            world_misc_veto_budget: (None, 0),
+            world_misc_families: Default::default(),
             server_use_subscriptions: (false, false, false),
             server_use_budget: (None, 0),
             living_allowed: server && m.capabilities.contains(&crate::Capability::Living),
@@ -6844,6 +6852,8 @@ mod entity_tests {
             world_events_enabled: None,
             world_misc_enabled: None,
             world_misc_budget: (None, 0),
+            world_misc_veto_budget: (None, 0),
+            world_misc_families: Default::default(),
             world_events_budget: (None, 0),
             server_use_subscriptions: (false, false, false),
             server_use_budget: (None, 0),
