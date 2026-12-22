@@ -1,6 +1,6 @@
 //! Real SDK components through the registry scanner, manifest and server runtime.
 #![cfg(all(feature = "runtime", feature = "pack"))]
-use horizon_mods::{Mods, Output, Package, Runs, Status, api_level, manifest::componentize};
+use horizon_mods::{Mods, Output, Package, Runs, Snapshot, Status, api_level, manifest::componentize};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -57,7 +57,12 @@ fn load(test: &str) -> Mods {
     let symbols = api_level::imports(wasm).unwrap();
     let level = api_level::needed(symbols.iter().map(String::as_str)).0;
     assert_eq!(level == 95, test != "legacy");
-    let dir = std::env::temp_dir().join(format!("mob-lifecycle-{test}-{}", std::process::id()));
+    static LOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "mob-lifecycle-{test}-{}-{}",
+        std::process::id(),
+        LOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     fs::create_dir(&dir).unwrap();
     let path = dir.join("fixture.hmod");
     fs::write(&path, Package::write(&manifest, wasm).unwrap()).unwrap();
@@ -170,6 +175,28 @@ fn village_siege_custom_spawners_griefing_invulnerability_and_item_expire() {
     assert_eq!(mods.item_expire(18, "minecraft:stone", 2, 0), Some(100));
     assert_eq!(mods.item_expire(18, "minecraft:stone", 2, 32766), None);
     assert_eq!(mods.item_expire(18, "minecraft:dirt", 2, 0), None);
+}
+
+#[test]
+fn budget_overrun_skips_calls_but_never_stops_the_mod() {
+    let mut mods = load("world");
+    // Mob-griefing is asked per block: fill its budget (256 calls per tick).
+    for _ in 0..256 {
+        assert!(mods.mob_griefing(16, "minecraft:zombie", POS, "break"));
+    }
+    // The next ask is skipped and answers the default instead of stopping the mod.
+    assert!(!mods.mob_griefing(16, "minecraft:zombie", POS, "break"));
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    // Other kinds keep their own budget, so a veto still reaches the mod.
+    assert!(mods.despawn(7, "minecraft:cow"));
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    // A new tick refills every budget.
+    mods.set_snapshot(Snapshot {
+        tick: 1,
+        ..Snapshot::default()
+    });
+    assert!(mods.mob_griefing(16, "minecraft:zombie", POS, "break"));
+    assert_eq!(mods.entries()[0].status, Status::Running);
 }
 
 #[test]

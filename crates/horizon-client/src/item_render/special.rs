@@ -352,9 +352,6 @@ pub(super) fn extents(renderer: &ItemRenderer, model: &SpecialModel) -> Vec<Vec3
         SpecialKind::ShulkerBox { openness, .. } => add("shulker_box", &shulker_pose(*openness)),
         SpecialKind::Shield => add("shield", &none),
         SpecialKind::Trident => add("trident", &none),
-        // Forward compatibility with kinds added by newer asset crates.
-        #[allow(unreachable_patterns)]
-        _ => {}
     }
     out
 }
@@ -657,9 +654,6 @@ pub(super) fn submit(
         // `EndCubeSpecialRenderer` draws the end portal/gateway effect; no
         // bundled item uses it.
         SpecialKind::EndCube { .. } => {}
-        // Forward compatibility with kinds added by newer asset crates.
-        #[allow(unreachable_patterns)]
-        _ => {}
     }
 }
 
