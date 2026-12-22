@@ -2632,6 +2632,7 @@ interface energy {
     /// endpoints are rechecked on apply and either both change or neither.
     /// Both stores must exist and have capacity; the destination cannot
     /// overflow. An unknown or unloaded store makes the whole transfer fail.
+    /// Both stores must be in the same dimension.
     transfer-energy: func(%from-dimension: string, %from: energy-pos, %to-dimension: string, %to: energy-pos, amount: u64) -> result<u64, string>;
 }
 

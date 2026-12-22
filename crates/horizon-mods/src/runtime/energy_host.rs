@@ -37,6 +37,7 @@ impl energy::Host for State {
             EnergyKind::Capacity,
             capacity,
             None,
+            vec![],
         )
     }
 
@@ -57,7 +58,7 @@ impl energy::Host for State {
             return Ok(0);
         }
         let current = self.saved_energy(&dimension, &pos)?;
-        self.reserve(&dimension, (pos.x, pos.y, pos.z), queued as i64);
+        let reserved = vec![(dimension.clone(), (pos.x, pos.y, pos.z), queued as i64)];
         self.queue_energy(
             dimension,
             pos,
@@ -66,6 +67,7 @@ impl energy::Host for State {
             EnergyKind::Insert,
             queued,
             None,
+            reserved,
         )?;
         Ok(queued)
     }
@@ -87,7 +89,7 @@ impl energy::Host for State {
             return Ok(0);
         }
         let current = self.saved_energy(&dimension, &pos)?;
-        self.reserve(&dimension, (pos.x, pos.y, pos.z), -(queued as i64));
+        let reserved = vec![(dimension.clone(), (pos.x, pos.y, pos.z), -(queued as i64))];
         self.queue_energy(
             dimension,
             pos,
@@ -96,6 +98,7 @@ impl energy::Host for State {
             EnergyKind::Extract,
             queued,
             None,
+            reserved,
         )?;
         Ok(queued)
     }
@@ -116,6 +119,9 @@ impl energy::Host for State {
         if from_dimension == to_dimension && from.x == to.x && from.y == to.y && from.z == to.z {
             return Err("cannot transfer energy to the same store".into());
         }
+        if from_dimension != to_dimension {
+            return Err("energy transfer requires stores in one dimension".into());
+        }
         let (source, source_capacity) = self.projected_with_capacity(&from_dimension, &from, -1)?;
         let (target, target_capacity) = self.projected_with_capacity(&to_dimension, &to, -1)?;
         if source_capacity == 0 || target_capacity == 0 {
@@ -128,16 +134,19 @@ impl energy::Host for State {
             return Ok(0);
         }
         let before = self.saved_energy(&from_dimension, &from)?;
-        self.reserve(&from_dimension, (from.x, from.y, from.z), -(queued as i64));
-        self.reserve(&to_dimension, (to.x, to.y, to.z), queued as i64);
+        let reserved = vec![
+            (from_dimension.clone(), (from.x, from.y, from.z), -(queued as i64)),
+            (to_dimension.clone(), (to.x, to.y, to.z), queued as i64),
+        ];
         self.queue_energy(
-            from_dimension,
+            from_dimension.clone(),
             from,
             -1,
             before,
             EnergyKind::Transfer,
             queued,
             Some((to_dimension, (to.x, to.y, to.z))),
+            reserved,
         )?;
         Ok(queued)
     }
@@ -228,9 +237,13 @@ impl State {
         kind: EnergyKind,
         amount: u64,
         to: Option<(String, (i32, i32, i32))>,
+        reservations: Vec<(String, (i32, i32, i32), i64)>,
     ) -> Result<(), String> {
         if !channel_host::allowance(&mut self.energy_budget, self.snapshot.tick, 64) {
             return Err("at most 64 energy operations per mod per tick".into());
+        }
+        for (dimension, pos, delta) in reservations {
+            self.reserve(&dimension, pos, delta);
         }
         self.out.push(Output::EnergyChange(EnergyChange {
             mod_id: self.id.clone(),
@@ -259,5 +272,16 @@ mod tests {
             }
             assert!(!channel_host::allowance(&mut budget, tick, 64));
         }
+    }
+
+    #[test]
+    fn budget_refusal_precedes_energy_reservation() {
+        let mut budget = (Some(4), 64);
+        let ledger = Arc::new(Mutex::new(EnergyReservations::default()));
+        if channel_host::allowance(&mut budget, 4, 64) {
+            let mut state = ledger.lock().unwrap();
+            *state.deltas.entry(("overworld".into(), 1, 2, 3)).or_default() += 8;
+        }
+        assert!(ledger.lock().unwrap().deltas.is_empty());
     }
 }
