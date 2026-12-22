@@ -5168,9 +5168,9 @@ world client-fx-host {
 /// looted enchantments, enchantment levels and custom click actions. Mods
 /// declare `server-player-misc` in both `capabilities` and `experimental`,
 /// implement `server_player_misc::Guest` and export it alongside
-/// `export_server_mod!`. A boolean result of true vetoes the action. The first
-/// veto or valid edit wins in load order. A trap discards that listener's
-/// outputs and stops it. Strings are snapshots; no engine handle crosses.
+/// `export_server_mod!`. Modifiers compose in load order. The first veto
+/// wins. A trap discards that listener's outputs and stops it. Strings are
+/// snapshots. No engine handle crosses.
 interface server-player-misc {
     /// Before a player's permissions change. `before` is the permission level
     /// (0 none, 1 moderator, 2 game masters, 3 admin, 4 owners) and `after` is
@@ -5186,14 +5186,14 @@ interface server-player-misc {
     /// chest, legs, feet, body or saddle. True keeps the item.
     destroy-item: func(player: string, item: string, slot: string) -> bool;
     /// Before a fall is reduced by a flyable item (elytra, slow falling).
-    /// `distance` is the fall distance. Return a new distance to fall.
+    /// Return the input for normal reduction or a new finite, nonnegative distance.
     flyable-fall: func(player: string, distance: f64) -> f64;
     /// Before experience points are added. `amount` may be negative. Return
     /// a new amount; 0 gives nothing. `reason` is orb, command, advancement
     /// or other.
     xp-change: func(player: string, amount: s32, reason: string) -> s32;
     /// After a player's client information changes (locale, view distance,
-    /// chat visibility, main hand). Observe only; true keeps the answer.
+    /// chat visibility, main hand). Observe only. The result is ignored.
     client-information-updated: func(player: string, locale: string, view-distance: s32, main-hand: string) -> bool;
     /// After the server negotiated packet schema versions with a player.
     /// Observe the version the player chose, or 0 when none.
@@ -5204,13 +5204,13 @@ interface server-player-misc {
     /// Before a player's respawn position changes to `pos` in `dimension`.
     /// True keeps the old position. `cause` names the source.
     respawn-position: func(player: string, dimension: string, pos: tuple<s32, s32, s32>, cause: string) -> bool;
-    /// After a brewing stand finished brewing `item` at `pos`. Observe only.
+    /// Once per converted bottle. The player name is always empty.
     brewed-potion: func(player: string, pos: tuple<s32, s32, s32>, item: string);
-    /// After a loot table enchanted `item` at `count` with `enchanted`.
+    /// After a loot table enchanted `item` at `count`. `enchanted` is "true".
     /// Return true to keep the loot; false drops the enchanted stack.
     enchanted-loot: func(player: string, item: string, count: u32, enchanted: string) -> bool;
     /// Before an enchantment level is applied to an item. Return the level
-    /// to apply (0 skips the enchantment).
+    /// to apply (0 skips the enchantment, values above 255 are ignored).
     enchantment-level: func(player: string, item: string, enchantment: string, level: u32) -> u32;
 }
 

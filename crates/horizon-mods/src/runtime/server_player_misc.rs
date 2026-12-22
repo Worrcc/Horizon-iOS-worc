@@ -118,6 +118,12 @@ impl Mods {
         })
     }
 
+    /// Keep the vanilla reduction unless a listener changed the incoming distance.
+    pub fn reduced_fall(&mut self, player: &str, distance: f64, vanilla: f64) -> f64 {
+        let edited = self.flyable_fall(player, distance);
+        if edited == distance { vanilla } else { edited }
+    }
+
     pub fn xp_change(&mut self, player: &str, amount: i32, reason: &str) -> i32 {
         self.player_misc_modify(amount, |_| true, |g, s, a| {
             g.call_xp_change(s, player, a, reason)
@@ -131,8 +137,9 @@ impl Mods {
         view_distance: i32,
         main_hand: &str,
     ) {
-        let _: bool = self.player_misc(|g, s| {
+        self.player_misc(|g, s| {
             g.call_client_information_updated(s, player, locale, view_distance, main_hand)
+                .map(|_| ())
         });
     }
 
@@ -165,7 +172,11 @@ impl Mods {
         count: u32,
         enchanted: &str,
     ) -> bool {
-        self.player_misc(|g, s| g.call_enchanted_loot(s, player, item, count, enchanted))
+        // This export returns keep, so only a successful false is a veto.
+        !self.player_misc(|g, s| {
+            g.call_enchanted_loot(s, player, item, count, enchanted)
+                .map(|keep| !keep)
+        })
     }
 
     pub fn enchantment_level(
@@ -175,7 +186,7 @@ impl Mods {
         enchantment: &str,
         level: u32,
     ) -> u32 {
-        self.player_misc_modify(level, |_| true, |g, s, l| {
+        self.player_misc_modify(level, |l| l <= 255, |g, s, l| {
             g.call_enchantment_level(s, player, item, enchantment, l)
         })
     }

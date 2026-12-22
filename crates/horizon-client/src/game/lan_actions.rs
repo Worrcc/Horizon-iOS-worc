@@ -1971,7 +1971,7 @@ impl Game<'_> {
 
     /// `ServerGamePacketListenerImpl.wasBlockPlacementAttempt`: a block item,
     /// or a bucket with something in it, that is not cooling down.
-    fn was_block_placement_attempt(&mut self, hand: Hand) -> bool {
+    pub(super) fn was_block_placement_attempt(&mut self, hand: Hand) -> bool {
         let Some(stack) = self.with_hand(hand, |g| g.held().cloned()) else {
             return false;
         };
@@ -3163,6 +3163,10 @@ impl Game<'_> {
         };
         let picked = self.as_guest(host, conn, |g| {
             let stack = stack(g)?;
+            #[cfg(feature = "mods")]
+            if g.mods.mods.custom_click_action(&name, "pick", &stack.item) {
+                return None;
+            }
             let infinite = g.creative;
             let mut cancel = false;
             g.native_player_pick_item(uuid, &name, from_entity, pos, entity_id, &mut cancel);
@@ -3521,6 +3525,10 @@ impl Game<'_> {
         };
         if let Some((kind, at)) = aimed
             && self.as_guest(host, conn, |g| {
+                #[cfg(feature = "mods")]
+                if g.veto_item_click("attack") {
+                    return true;
+                }
                 let mut canceled = false;
                 g.native_attack_entity(id, &kind, at, &mut canceled);
                 canceled
@@ -5024,7 +5032,16 @@ impl Game<'_> {
                     w.set_on_ground_with_movement(on_ground, false, movement)?;
                     let pos = w.legacy_on_position()?;
                     let state = w.block_state(pos)?;
-                    w.check_fall_damage(moved[1], on_ground, state, pos)?;
+                    #[cfg(feature = "mods")]
+                    let reduced = if w.player.status.slow_falling && w.player.fall_distance > 0.0
+                        && w.player.status.levitation.is_none()
+                        && let Some(name) = &game.lan_acting_name
+                    {
+                        game.mods.mods.reduced_fall(name, w.player.fall_distance, 0.0)
+                    } else { 0.0 };
+                    #[cfg(not(feature = "mods"))]
+                    let reduced = 0.0;
+                    w.check_fall_damage_with_reduction(moved[1], on_ground, state, pos, reduced)?;
                     w.check_movement_statistics(movement)
                 })();
                 if landed.is_err() {
@@ -5380,7 +5397,11 @@ impl Game<'_> {
             && fell > -0.5
             && m.fall_distance > 1.0
         {
-            m.fall_distance = 1.0;
+            #[cfg(feature = "mods")]
+            let distance = self.mods.mods.reduced_fall(&g.name, m.fall_distance, 1.0);
+            #[cfg(not(feature = "mods"))]
+            let distance = 1.0;
+            m.fall_distance = distance;
         }
         if self.guest_can_glide(host, conn) != Some(true) {
             if let Some(g) = host.hub.guest_mut(conn) {

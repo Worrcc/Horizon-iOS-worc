@@ -31,7 +31,45 @@ fn block_break_speed_factor(value: Option<f64>) -> f32 {
     value.map_or(1.0, |value| value as f32)
 }
 
+/// Adjust a fresh table result before it reaches a slot or a drop.
+#[cfg(feature = "mods")]
+pub(super) fn keep_enchanted_item(
+    mods: &mut horizon_mods::Mods,
+    name: &str,
+    stack: &mut ItemStack,
+    loot: bool,
+) -> bool {
+    if stack.crafting_enchantments().is_empty() || !mods.wants_player_misc() {
+        return true;
+    }
+    let mut levels = stack.crafting_enchantments().to_vec();
+    levels.retain_mut(|(id, level)| {
+        *level = mods.enchantment_level(name, &stack.item, id, *level);
+        *level != 0
+    });
+    if levels.is_empty() && !loot {
+        // An empty offer costs neither lapis nor levels.
+        return false;
+    }
+    stack.set_crafting_enchantments(levels);
+    if !stack.has_any_enchantments() {
+        if &*stack.item == "minecraft:enchanted_book" {
+            *stack = stack.transmute("minecraft:book", stack.count);
+        }
+        return true;
+    }
+    !loot || mods.enchanted_loot(name, &stack.item, stack.count, "true")
+}
+
 impl Game<'_> {
+    #[cfg(feature = "mods")]
+    pub(super) fn player_loot(&mut self, mut items: Vec<ItemStack>) -> Vec<ItemStack> {
+        if let Some(name) = &self.lan_acting_name {
+            items.retain_mut(|s| keep_enchanted_item(&mut self.mods.mods, name, s, true));
+        }
+        items
+    }
+
     /// `Player.getDestroySpeed` after the tool speed: mining efficiency, haste
     /// and mining fatigue.
     pub(super) fn modify_destroy_speed(&mut self, mut speed: f32) -> f32 {
@@ -517,14 +555,14 @@ impl Game<'_> {
             hits.push(1.0 + self.world.random.next_float() * 4.0);
             // ChangeItemDamage -> ItemStack.hurtAndBreak: unbreaking applies.
             let loss = self.wear(&stack, 2);
+            let max = self.res.items().get(&stack.item).map(|i| i.max_damage);
+            #[cfg(feature = "mods")]
+            if self.prevent_break(super::armor_slot(slot), &stack, loss, max.unwrap_or(0)) {
+                continue;
+            }
             if let Some(s) = self.armor[slot].as_mut() {
                 s.damage += loss;
-                if self
-                    .res
-                    .items()
-                    .get(&s.item)
-                    .is_some_and(|i| s.damage >= i.max_damage)
-                {
+                if max.is_some_and(|max| s.damage >= max) {
                     self.armor[slot] = None;
                     self.player_equipment_broke(super::armor_slot(slot), &stack);
                     self.apply_equipment();
@@ -817,6 +855,10 @@ impl Game<'_> {
             .get(&stack.item)
             .map_or(0, |info| info.max_damage);
         if max == 0 {
+            return;
+        }
+        #[cfg(feature = "mods")]
+        if self.prevent_break(super::armor_slot(3), &stack, loss, max) {
             return;
         }
         let Some(boots) = self.armor[3].as_mut() else {

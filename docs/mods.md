@@ -2614,10 +2614,12 @@ without the capability receive no calls and keep running.
   infinite answers are ignored. `flyable-fall` returns the fall distance to
   keep; negative or infinite answers are ignored. `xp-change` returns the
   experience amount to add (0 gives nothing) and `enchantment-level` returns
-  the level to apply (0 skips the enchantment). Modifiers compose in load
-  order.
+  the level to apply (0 skips the enchantment, values above 255 are ignored).
+  Return the input from `flyable-fall` for the normal reduction. Modifiers
+  compose in load order.
 - `client-information-updated`, `negotiation` and `brewed-potion` observe
-  client details, negotiated schema versions and finished brews.
+  client details, negotiated schema versions and finished brews
+  (`brewed-potion` fires per converted bottle with an empty player name).
   `enchanted-loot` returns `true` to keep an enchanted loot stack and
   `false` to drop it.
 

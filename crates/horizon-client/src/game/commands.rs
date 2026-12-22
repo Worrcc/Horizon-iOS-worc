@@ -186,16 +186,18 @@ impl Game<'_> {
 
     /// `PlayerXpEvent.XpChange` for a `Player.giveExperiencePoints` of `amount`
     /// points: the amount to give, or `None` when a mod cancelled it.
-    pub(super) fn xp_change(&mut self, amount: i32) -> Option<i32> {
-        if horizon_client::mod_api::mods().is_empty() {
-            return Some(amount);
-        }
+    pub(super) fn xp_change(&mut self, amount: i32, _reason: &str) -> Option<i32> {
         let (Some(player), Some(name)) = (self.lan_acting_uuid, self.lan_acting_name.clone())
         else {
             return Some(amount);
         };
         let (mut amount, mut cancel) = (amount, false);
         self.native_player_xp_change(player, &name, &mut amount, &mut cancel);
+        #[cfg(feature = "mods")]
+        if !cancel && self.mods.mods.wants_player_misc() {
+            amount = self.mods.mods.xp_change(&name, amount, _reason);
+            cancel = amount == 0;
+        }
         (!cancel).then_some(amount)
     }
 
@@ -3311,7 +3313,7 @@ impl Game<'_> {
                 // boundary and emits the level-change hook itself.
                 self.give_levels(amount);
                 return true;
-            } else if let Some(amount) = self.xp_change(amount) {
+            } else if let Some(amount) = self.xp_change(amount, "command") {
                 self.give_points(amount);
             }
         } else if levels {

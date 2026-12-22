@@ -942,13 +942,13 @@ fn http_chunks_use_a_new_optional_export_world() {
 }
 
 #[test]
-fn server_player_misc_is_partial_until_engine_call_sites_dispatch() {
+fn server_player_misc_is_supported_with_behavioral_coverage() {
     let c = catalog();
     let row = c.rows.iter().find(|r| r.id == "server-player-misc").unwrap();
     assert_eq!(row.api_floor, 97);
-    assert_eq!(row.status, "partial");
+    assert_eq!(row.status, "supported");
     assert_eq!(row.test.state, "verified");
-    assert!(!row.residual.is_empty());
+    assert!(row.residual.is_empty());
     for symbol in [
         "server-player-misc.permissions-changed",
         "server-player-misc.phantom-spawn",

@@ -9,7 +9,7 @@
 //! share.
 use super::{Arg, Context, Game, R, Target, err};
 use horizon_client::{
-    server::user_lists::{BanEntry, NameAndId, OpEntry, WhiteEntry},
+    server::user_lists::{BanEntry, NameAndId, WhiteEntry},
     text::Text,
 };
 use horizon_protocol::text::translatable;
@@ -147,11 +147,7 @@ impl Game<'_> {
                         let mut l = lists.lock().unwrap();
                         let level = l.op_level;
                         !l.ops.contains(player)
-                            && l.ops.add(OpEntry {
-                                user: player.clone(),
-                                level,
-                                bypasses_player_limit: false,
-                            })
+                            && self.change_operator(&mut l.ops, player, Some(level), None)
                     };
                     if added {
                         self.sync_ops(&lists);
@@ -167,7 +163,7 @@ impl Game<'_> {
                 for player in &players {
                     let removed = {
                         let mut l = lists.lock().unwrap();
-                        l.ops.contains(player) && l.ops.remove(player)
+                        l.ops.contains(player) && self.change_operator(&mut l.ops, player, None, None)
                     };
                     if removed {
                         self.sync_ops(&lists);

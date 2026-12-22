@@ -1946,9 +1946,9 @@
     "server-player-misc"
    ],
    "api_floor": 97,
-   "status": "partial",
-   "limitations": "Host API 97 is additive and capability-gated (capability and experimental opt-in server-player-misc). Veto and modifier callbacks compose in load order; the first veto wins. A trap or the 256 calls/tick budget stops only that mod and discards its queued outputs. Strings and coordinates are snapshots; no engine pointers, file or network access.",
-   "residual": "Engine call sites wired at API 97: respawn-position (native_player_spawn_point_set) and xp-change (native_player_xp_change, reason command). Missing engine call sites: permissions-changed, phantom-spawn, item-attribute-modifier, destroy-item (native_player_destroy_item is listen-only), flyable-fall (no dedicated call site), client-information-updated (LAN hub ClientInformation handling), negotiation, custom-click-action, brewed-potion (native_brewing_complete), enchanted-loot (loot table enchant_with_levels/enchant_randomly), enchantment-level. Host runtime, SDK binding, manifest capability and behavioural host tests exist for all 13 symbols; the row stays partial until the engine dispatches the remaining symbols.",
+   "status": "supported",
+   "limitations": "Snapshots only; no engine handles. API 97, capability and experimental opt-in server-player-misc. Vetoes stop in load order; modifiers compose in load order. A trap or the 256 calls/tick budget stops only that mod and discards its queued outputs. Destroy-item vetoes only equipped-item break paths; XP change covers command, orb and advancement grants; flyable-fall covers Slow Falling and elytra gliding reduction for the acting server player; brewed-potion always reports an empty player name; enchanted-loot and enchantment-level cover player-attributed results only. Client information and negotiation are server-side observations.",
+   "residual": "",
    "contract": "docs/mods.md#api-level-97-player-misc",
    "fixture": "fixtures/ports/server-player-misc",
    "test": {
@@ -1957,6 +1957,8 @@
      "crates/horizon-mods/tests/server_player_misc.rs::permissions_phantom_destroy_and_respawn_can_veto",
      "crates/horizon-mods/tests/server_player_misc.rs::modifiers_replace_values_and_ignore_invalid_answers",
      "crates/horizon-mods/tests/server_player_misc.rs::observations_deliver_payloads_in_order",
+     "crates/horizon-mods/tests/server_player_misc.rs::observers_fan_out_modifiers_compose_and_first_veto_stops_dispatch",
+     "crates/horizon-mods/tests/server_player_misc.rs::trapping_loot_listener_preserves_stack_and_discards_broadcast",
      "crates/horizon-mods/tests/server_player_misc.rs::trap_discards_outputs_and_stops_only_that_mod",
      "crates/horizon-mods/tests/server_player_misc.rs::denied_and_legacy_mods_load_without_callbacks",
      "crates/horizon-mods/tests/server_player_misc.rs::missing_server_player_misc_capability_is_refused_at_load",

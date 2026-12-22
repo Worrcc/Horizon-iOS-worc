@@ -10,7 +10,7 @@ use horizon_client::{
     gamerules::{self, Value as GameRuleValue},
     server::{
         profiles,
-        user_lists::{BanEntry, NameAndId, OpEntry, WhiteEntry},
+        user_lists::{BanEntry, NameAndId, WhiteEntry},
     },
     text::Text,
 };
@@ -684,9 +684,9 @@ impl Game<'_> {
                 }
             }
             "operators/remove" => {
-                for user in entries.iter().filter_map(|e| self.management_user(e)) {
+                for user in entries.iter().filter_map(|e| self.management_user(e)).collect::<Vec<_>>() {
                     rpc(format!("Deop '{}'", shown(&user)));
-                    lists.lock().unwrap().ops.remove(&user);
+                    self.change_operator(&mut lists.lock().unwrap().ops, &user, None, None);
                 }
                 self.sync_ops(&lists);
             }
@@ -707,9 +707,9 @@ impl Game<'_> {
                         bypass: Some(e.bypasses_player_limit),
                     })
                     .collect();
-                for op in current.iter().filter(|o| !wanted.contains(o)) {
+                for op in current.iter().filter(|o| !wanted.iter().any(|w| w.user.id == o.user.id)) {
                     rpc(format!("Deop '{}'", shown(&op.user)));
-                    lists.lock().unwrap().ops.remove(&op.user);
+                    self.change_operator(&mut lists.lock().unwrap().ops, &op.user, None, None);
                 }
                 for op in wanted.into_iter().filter(|o| !current.contains(o)) {
                     self.management_add_op(&rpc, state, op);
@@ -718,7 +718,12 @@ impl Game<'_> {
             }
             "operators/clear" => {
                 rpc("Clear operator list".into());
-                lists.lock().unwrap().ops.clear();
+                let mut l = lists.lock().unwrap();
+                let users: Vec<_> = l.ops.entries().iter().map(|e| e.user.clone()).collect();
+                for user in users {
+                    self.change_operator(&mut l.ops, &user, None, None);
+                }
+                drop(l);
                 self.sync_ops(&lists);
             }
             other => return json!({ "error": format!("unknown management method {other:?}") }),
@@ -763,16 +768,8 @@ impl Game<'_> {
     fn management_add_op(&mut self, rpc: &impl Fn(String), state: &ServerState, op: Op) {
         rpc(format!("Op '{}'", shown(&op.user)));
         let mut lists = state.lists.lock().unwrap();
-        let had = lists
-            .ops
-            .get(&op.user)
-            .is_some_and(|e| e.bypasses_player_limit);
-        let entry = OpEntry {
-            level: op.level.unwrap_or(lists.op_level),
-            bypasses_player_limit: op.bypass.unwrap_or(had),
-            user: op.user,
-        };
-        lists.ops.add(entry);
+        let level = op.level.unwrap_or(lists.op_level);
+        self.change_operator(&mut lists.ops, &op.user, Some(level), op.bypass);
         drop(lists);
         self.sync_ops(&state.lists);
     }

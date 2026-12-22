@@ -4921,7 +4921,7 @@ One category's mixer gain multiplier.
 
 Access: exported by the mod: the game calls it.
 
-API level 97, server-player-misc capability. Optional server callbacks for player permissions, phantom spawns, item attributes, destroyed items, flight, experience, client information, respawn positions, brewing, looted enchantments, enchantment levels and custom click actions. Mods declare `server-player-misc` in both `capabilities` and `experimental`, implement `server_player_misc::Guest` and export it alongside `export_server_mod!`. A boolean result of true vetoes the action. The first veto or valid edit wins in load order. A trap discards that listener's outputs and stops it. Strings are snapshots; no engine handle crosses.
+API level 97, server-player-misc capability. Optional server callbacks for player permissions, phantom spawns, item attributes, destroyed items, flight, experience, client information, respawn positions, brewing, looted enchantments, enchantment levels and custom click actions. Mods declare `server-player-misc` in both `capabilities` and `experimental`, implement `server_player_misc::Guest` and export it alongside `export_server_mod!`. Modifiers compose in load order. The first veto wins. A trap discards that listener's outputs and stops it. Strings are snapshots. No engine handle crosses.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
@@ -4929,12 +4929,12 @@ API level 97, server-player-misc capability. Optional server callbacks for playe
 | `phantom-spawn` | `func(player: string, pos: tuple<s32, s32, s32>, difficulty: u8) -> bool` | Before the phantom spawner tries to spawn phantoms near a player at `pos`. True refuses that tick's spawn attempt. |
 | `item-attribute-modifier` | `func(player: string, attribute: string, amount: f64) -> f64` | Before an item attribute modifier applies to a player's attribute. Return a new amount to replace it; the same value keeps it. |
 | `destroy-item` | `func(player: string, item: string, slot: string) -> bool` | Before a player's item breaks. `slot` is mainhand, offhand, head, chest, legs, feet, body or saddle. True keeps the item. |
-| `flyable-fall` | `func(player: string, distance: f64) -> f64` | Before a fall is reduced by a flyable item (elytra, slow falling). `distance` is the fall distance. Return a new distance to fall. |
+| `flyable-fall` | `func(player: string, distance: f64) -> f64` | Before a fall is reduced by a flyable item (elytra, slow falling). Return the input for normal reduction or a new finite, nonnegative distance. |
 | `xp-change` | `func(player: string, amount: s32, reason: string) -> s32` | Before experience points are added. `amount` may be negative. Return a new amount; 0 gives nothing. `reason` is orb, command, advancement or other. |
-| `client-information-updated` | `func(player: string, locale: string, view-distance: s32, main-hand: string) -> bool` | After a player's client information changes (locale, view distance, chat visibility, main hand). Observe only; true keeps the answer. |
+| `client-information-updated` | `func(player: string, locale: string, view-distance: s32, main-hand: string) -> bool` | After a player's client information changes (locale, view distance, chat visibility, main hand). Observe only. The result is ignored. |
 | `negotiation` | `func(player: string, schema-version: u32)` | After the server negotiated packet schema versions with a player. Observe the version the player chose, or 0 when none. |
 | `custom-click-action` | `func(player: string, action: string, item: string) -> bool` | Before a player's custom click action on an item. `action` names the click (use, attack, pick, place). True refuses the action. |
 | `respawn-position` | `func(player: string, dimension: string, pos: tuple<s32, s32, s32>, cause: string) -> bool` | Before a player's respawn position changes to `pos` in `dimension`. True keeps the old position. `cause` names the source. |
-| `brewed-potion` | `func(player: string, pos: tuple<s32, s32, s32>, item: string)` | After a brewing stand finished brewing `item` at `pos`. Observe only. |
-| `enchanted-loot` | `func(player: string, item: string, count: u32, enchanted: string) -> bool` | After a loot table enchanted `item` at `count` with `enchanted`. Return true to keep the loot; false drops the enchanted stack. |
-| `enchantment-level` | `func(player: string, item: string, enchantment: string, level: u32) -> u32` | Before an enchantment level is applied to an item. Return the level to apply (0 skips the enchantment). |
+| `brewed-potion` | `func(player: string, pos: tuple<s32, s32, s32>, item: string)` | Once per converted bottle. The player name is always empty. |
+| `enchanted-loot` | `func(player: string, item: string, count: u32, enchanted: string) -> bool` | After a loot table enchanted `item` at `count`. `enchanted` is "true". Return true to keep the loot; false drops the enchanted stack. |
+| `enchantment-level` | `func(player: string, item: string, enchantment: string, level: u32) -> u32` | Before an enchantment level is applied to an item. Return the level to apply (0 skips the enchantment, values above 255 are ignored). |

@@ -158,6 +158,13 @@ impl Game<'_> {
                 .items()
                 .get(&stack.item)
                 .map_or(0, |i| i.max_damage);
+            let hand = if slot == OFFHAND_SLOT {
+                horizon_world::player_inventory::EquipmentSlot::OffHand
+            } else {
+                horizon_world::player_inventory::EquipmentSlot::MainHand
+            };
+            #[cfg(feature = "mods")]
+            let loss = if self.prevent_break(hand, &stack, loss, max) { 0 } else { loss };
             let cell = self.stack_in_mut(slot);
             if let Some(s) = cell.as_mut()
                 && max > 0
@@ -168,11 +175,6 @@ impl Game<'_> {
                     *cell = None;
                     self.using = None;
                     // ItemStack.hurtAndBreak: onEquippedItemBroken for the hand it was used from.
-                    let hand = if slot == OFFHAND_SLOT {
-                        horizon_world::player_inventory::EquipmentSlot::OffHand
-                    } else {
-                        horizon_world::player_inventory::EquipmentSlot::MainHand
-                    };
                     self.player_equipment_broke(hand, &broken);
                     return;
                 }

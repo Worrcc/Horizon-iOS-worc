@@ -61,7 +61,14 @@ fn load(test: &str) -> Mods {
     fs::create_dir(&dir).unwrap();
     let path = dir.join("fixture.hmod");
     fs::write(&path, Package::write(&manifest, wasm).unwrap()).unwrap();
-    let mut mods = Mods::load_for(Runs::Server, &[path], |_| true, |_| false);
+    let mut paths = vec![path];
+    if test == "pair" {
+        let second = dir.join("second.hmod");
+        let manifest = manifest.replace("server_player_misc_fixture", "second_fixture");
+        fs::write(&second, Package::write(&manifest, wasm).unwrap()).unwrap();
+        paths.push(second);
+    }
+    let mut mods = Mods::load_for(Runs::Server, &paths, |_| true, |_| false);
     assert_eq!(mods.entries()[0].status, Status::Running);
     mods.drain();
     fs::remove_dir_all(dir).unwrap();
@@ -113,10 +120,13 @@ fn modifiers_replace_values_and_ignore_invalid_answers() {
     assert_eq!(mods.flyable_fall("Alex", 2.0), 2.0);
     // An infinite fall distance is rejected; the original stays.
     assert_eq!(mods.flyable_fall("trap", 4.0), 4.0);
+    assert_eq!(mods.reduced_fall("trap", 4.0, 1.0), 1.0);
+    assert_eq!(mods.reduced_fall("Alex", 10.0, 0.0), 7.0);
     assert_eq!(mods.xp_change("Alex", 5, "command"), 10);
     assert_eq!(mods.xp_change("Alex", 5, "orb"), 5);
     assert_eq!(mods.enchantment_level("Alex", "minecraft:sword", "minecraft:sharpness", 3), 4);
     assert_eq!(mods.enchantment_level("Alex", "minecraft:sword", "minecraft:sharpness", 4), 0);
+    assert_eq!(mods.enchantment_level("Alex", "minecraft:sword", "minecraft:sharpness", 255), 255);
 }
 
 #[test]
@@ -140,6 +150,24 @@ fn observations_deliver_payloads_in_order() {
 }
 
 #[test]
+fn observers_fan_out_modifiers_compose_and_first_veto_stops_dispatch() {
+    let mut mods = load("pair");
+    mods.client_information_updated("Alex", "fr_fr", 8, "left");
+    assert_eq!(messages(&mut mods), ["info Alex fr_fr 8 left"; 2]);
+    assert_eq!(mods.xp_change("Alex", 3, "command"), 12);
+    assert!(!mods.enchanted_loot("Alex", "minecraft:book", 1, "false"));
+    assert_eq!(messages(&mut mods), ["loot Alex minecraft:book 1 false"]);
+}
+
+#[test]
+fn trapping_loot_listener_preserves_stack_and_discards_broadcast() {
+    let mut mods = load("loot-trap");
+    assert!(mods.enchanted_loot("trap", "minecraft:bow", 1, "true"));
+    assert!(messages(&mut mods).is_empty());
+    assert!(matches!(mods.entries()[0].status, Status::Failed(_)));
+}
+
+#[test]
 fn trap_discards_outputs_and_stops_only_that_mod() {
     let mut mods = load("trap");
     assert_eq!(mods.xp_change("trap", 5, "command"), 5);
@@ -154,6 +182,7 @@ fn denied_and_legacy_mods_load_without_callbacks() {
         let mut mods = load(case);
         assert!(!mods.wants_player_misc());
         assert!(!mods.phantom_spawn("Alex", POS, 3));
+        assert!(mods.enchanted_loot("Alex", "minecraft:bow", 1, "false"));
         assert_eq!(mods.xp_change("Alex", 5, "command"), 5);
         assert!(messages(&mut mods).is_empty());
         assert_eq!(mods.entries()[0].status, Status::Running);

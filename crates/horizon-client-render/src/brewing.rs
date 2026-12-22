@@ -282,6 +282,8 @@ pub struct BrewTick {
     pub bottles: Option<[bool; 3]>,
     /// Level event 1035 (brew sound).
     pub brewed: bool,
+    /// Slots actually converted, excluding bottles with no matching recipe.
+    pub converted: [bool; 3],
     /// Remainders dropped at the stand.
     pub drops: Vec<ItemStack>,
 }
@@ -371,6 +373,7 @@ impl BrewingStand {
                 && let Some(r) = brewing.find(input, &ingredient)
             {
                 self.items[slot] = Some(r.output.clone());
+                out.converted[slot] = true;
             }
         }
         let remainder = items
@@ -457,7 +460,9 @@ mod tests {
         assert_eq!((stand.brew_time, stand.fuel), (400, 0));
         let mut brewed_at = 0;
         for t in 1..=400 {
-            if stand.tick(&brewing, &items, &providers).brewed {
+            let tick = stand.tick(&brewing, &items, &providers);
+            if tick.brewed {
+                assert_eq!(tick.converted, [true, false, false]);
                 brewed_at = t;
             }
         }

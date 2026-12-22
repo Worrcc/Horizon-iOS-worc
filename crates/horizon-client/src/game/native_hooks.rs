@@ -4747,13 +4747,6 @@ impl Game<'_> {
         cancel: &mut bool,
     ) {
         mod_api::dispatch_player_xp_change(self, mod_api::mods(), player, name, amount, cancel);
-        #[cfg(feature = "mods")]
-        if !*cancel {
-            *amount = self.mods.mods.xp_change(name, *amount, "command");
-            if *amount == 0 {
-                *cancel = true;
-            }
-        }
     }
     /// An item cooldown is about to start for a server player. `item` is the
     /// item id and `ticks` its duration. The player's state is not swapped in,

@@ -1876,7 +1876,16 @@ mod tests {
     #[test]
     fn worker_refuses_queued_jobs_once_the_budget_is_gone() {
         let _g = SEAM.lock().unwrap_or_else(|e| e.into_inner());
+        // Hold the worker until all four are queued, else it can spend the
+        // budget first and `request` itself refuses. Bounded so it cannot hang.
+        static QUEUED: AtomicBool = AtomicBool::new(false);
         set_http_fetcher(Some(|_| {
+            for _ in 0..5000 {
+                if QUEUED.load(Ordering::SeqCst) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
             Some(raw(200, false, vec![0; (WIRE_BUDGET / 2) as usize]))
         }));
         let mut st = HttpState::new(allow());
@@ -1884,6 +1893,7 @@ mod tests {
         for n in 0..4 {
             st.request(&format!("https://example.com/b{n}"), 0).unwrap();
         }
+        QUEUED.store(true, Ordering::SeqCst);
         let got = settle(&mut st);
         let ok = got
             .iter()

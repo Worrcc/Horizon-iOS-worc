@@ -43,6 +43,7 @@ impl server_player_misc::Guest for Fixture {
     }
     fn xp_change(player: String, amount: i32, reason: String) -> i32 {
         if player == "trap" {
+            players::broadcast("discard this before trapping");
             core::arch::wasm32::unreachable();
         }
         if reason == "command" { amount * 2 } else { amount }
@@ -54,7 +55,7 @@ impl server_player_misc::Guest for Fixture {
         main_hand: String,
     ) -> bool {
         players::broadcast(&format!("info {player} {locale} {view_distance} {main_hand}"));
-        false
+        true
     }
     fn negotiation(player: String, schema_version: u32) {
         players::broadcast(&format!("negotiated {player} {schema_version}"));
@@ -72,6 +73,9 @@ impl server_player_misc::Guest for Fixture {
     }
     fn enchanted_loot(player: String, item: String, count: u32, enchanted: String) -> bool {
         players::broadcast(&format!("loot {player} {item} {count} {enchanted}"));
+        if player == "trap" {
+            core::arch::wasm32::unreachable();
+        }
         player == "Alex" && enchanted == "true"
     }
     fn enchantment_level(player: String, item: String, enchantment: String, level: u32) -> u32 {

@@ -1468,6 +1468,31 @@ impl Game<'_> {
         }
     }
 
+    pub(in crate::game) fn change_operator(
+        &mut self,
+        ops: &mut OpList,
+        user: &NameAndId,
+        level: Option<i32>,
+        bypass: Option<bool>,
+    ) -> bool {
+        let old = ops.get(user);
+        #[cfg(feature = "mods")]
+        let before = old.map_or(0, |op| op.level);
+        #[cfg(feature = "mods")]
+        let after = level.unwrap_or(0);
+        #[cfg(feature = "mods")]
+        if before != after
+            && self.mods.mods.permissions_changed(&user.name, before as u8, after as u8)
+        {
+            return false;
+        }
+        let Some(level) = level else {
+            return ops.remove(user);
+        };
+        let bypasses_player_limit = bypass.unwrap_or_else(|| old.is_some_and(|e| e.bypasses_player_limit));
+        ops.add(OpEntry { user: user.clone(), level, bypasses_player_limit })
+    }
+
     /// Ops' permission levels for the hub (PlayerList.getProfilePermissions).
     pub(super) fn sync_ops(&mut self, lists: &Arc<Mutex<Lists>>) {
         let Some(host) = self.lan.as_mut() else {
@@ -1708,19 +1733,9 @@ impl Game<'_> {
                 let level = state.op_level;
                 let changed = {
                     let mut l = state.lists.lock().unwrap();
-                    if command == "op" {
-                        if l.ops.contains(&user) {
-                            false
-                        } else {
-                            l.ops.add(OpEntry {
-                                user: user.clone(),
-                                level,
-                                bypasses_player_limit: false,
-                            })
-                        }
-                    } else {
-                        l.ops.remove(&user)
-                    }
+                    let add = command == "op";
+                    add != l.ops.contains(&user)
+                        && self.change_operator(&mut l.ops, &user, add.then_some(level), None)
                 };
                 let key = match (command, changed) {
                     ("op", true) => "commands.op.success",
