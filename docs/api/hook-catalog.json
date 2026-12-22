@@ -1938,8 +1938,8 @@
    ],
    "api_floor": 101,
    "status": "partial",
-   "limitations": "Experimental server subscription, at most 256 events per tick. Hand swap covers the swap key of the host and LAN guests. Difficulty is observed for command, test and management changes. Experience covers mob deaths. Fluid flow covers level changes of flowing fluid, not spreading into new blocks.",
-   "residual": "Not offered by this row: living destroy block, get projectile, XP orb targeting, continue sleeping (sleep finished time is in server-world-events), chunk data load/save, tags updated, elytra allow and custom flight, dimension and level lifecycle, after-kill combat, mob effect allow/apply/remove, chat decoration (filtering is in the commands and chat row), fuel values, item click behaviour and pick item. Entity tracking and chunk load observations belong to server-lifecycle and server-chunks. Experience from blocks, breeding, fishing and furnaces is not reported, nor is a difficulty change from the options screen.",
+   "limitations": "Experimental server subscription, at most 256 events per tick. Hand swap covers the swap key of the host and LAN guests. Difficulty is observed for command, test and management changes. Experience covers mob deaths. Fluid flow covers level changes of flowing fluid, not spreading into new blocks. The engine test (ignored; needs HORIZON_TEST_RESOURCES and --features mods) drives the real difficulty and mob death paths, but calls the swap and fluid helpers directly: the swap key, the LAN guest swap and a fluid tick are compiled, not exercised.",
+   "residual": "Covered elsewhere: sleep finished time (server-world-events), can-sleep and wake-up (server-player-items), mob effect added and removed observations (server-living), dimension change (player-changed-dimension), saves (server-lifecycle), chunk load and unload (server-chunks), chat filtering (commands and chat row). Engine has a native-mod call site but no WASM event: get projectile, pick item, chat decoration, living death. Not offered and engine site not checked: living destroy block, XP orb targeting, per-tick continue sleeping, chunk data load/save, tags updated, elytra allow and custom flight, level load and unload, mob effect allow and apply veto, fuel values, item click behaviour. Experience from blocks, breeding, fishing and furnaces is not reported, nor is a difficulty change from the options screen.",
    "contract": "docs/mods.md#api-level-101-server-extra-events",
    "fixture": "fixtures/ports/server-extra-events",
    "test": {
@@ -1949,7 +1949,8 @@
      "crates/horizon-mods/tests/server_extra_events.rs::extra_event_budget_recovers_next_tick",
      "crates/horizon-mods/tests/server_extra_events.rs::extra_event_trap_discards_broadcast_and_stops_guest",
      "crates/horizon-mods/tests/server_extra_events.rs::extra_event_import_requires_capability",
-     "crates/horizon-mods/tests/server_extra_events.rs::old_server_without_extra_hooks_still_runs"
+     "crates/horizon-mods/tests/server_extra_events.rs::old_server_without_extra_hooks_still_runs",
+     "crates/horizon-client/src/game/extra101_tests.rs::extra101_engine_call_sites_apply_mod_decisions"
     ]
    }
   }
