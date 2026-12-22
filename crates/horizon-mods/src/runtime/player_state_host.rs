@@ -58,7 +58,23 @@ impl Mods {
     }
 
     veto!(game_type_change, call_game_type_change, previous: &str, current: &str);
-    veto!(pause_change, call_pause_change, paused: bool);
+    pub fn pause_change(&mut self, paused: bool) -> bool {
+        if self.pause_veto_cache == Some(paused) {
+            return true;
+        }
+        let vetoed = {
+            let mut vetoed = false;
+            dispatch!(self, call_pause_change(paused) => true => { vetoed = true; break; });
+            vetoed
+        };
+        self.pause_veto_cache = vetoed.then_some(paused);
+        vetoed
+    }
+
+    /// The game no longer asks to change pause state, so ask mods again next time.
+    pub fn pause_settled(&mut self) {
+        self.pause_veto_cache = None;
+    }
 
     pub fn resource_load_finished(&mut self) {
         dispatch!(self, call_resource_load_finished() => () => {});

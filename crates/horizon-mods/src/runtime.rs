@@ -1689,6 +1689,8 @@ struct State {
 /// the state with none: no engine, and every hook a no-op.
 #[derive(Default)]
 pub struct Mods {
+    /// Avoid dispatching the same vetoed pause transition on every frame.
+    pause_veto_cache: Option<bool>,
     engine_cache: Option<Arc<engine::Cache>>,
     container_bridge: container_host::Bridge,
     machine_bridge: machines::Bridge,

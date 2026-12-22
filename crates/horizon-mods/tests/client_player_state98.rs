@@ -100,6 +100,7 @@ fn player_state_events_modify_and_veto_in_load_order() {
     assert!(mods.game_type_change("survival", "spectator"));
     assert!(!mods.game_type_change("survival", "creative"));
     assert!(mods.pause_change(true));
+    assert!(mods.pause_change(true));
     assert!(!mods.pause_change(false));
     mods.resource_load_finished();
     mods.recipes_received(&["minecraft:smelting".into(), "mymod:crusher".into()]);

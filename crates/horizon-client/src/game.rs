@@ -19738,6 +19738,9 @@ impl Game<'_> {
                     let next_pause = {
                         #[cfg(feature = "mods")]
                         {
+                            if next_pause == self.pause {
+                                self.mods.mods.pause_settled();
+                            }
                             if next_pause != self.pause && self.mods.mods.pause_change(next_pause) {
                                 self.pause
                             } else {

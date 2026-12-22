@@ -49,7 +49,12 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         {
             paths = self.mods.mods.debug_subscription_flags(&paths);
-            paths.retain(|p| ENTRIES.iter().any(|e| e.path == p));
+            // A mod may add entries, but not ones reduced debug info hides.
+            paths.retain(|p| {
+                ENTRIES
+                    .iter()
+                    .any(|e| e.path == p && (e.reduced || !reduced))
+            });
             paths.sort_unstable();
             paths.dedup();
         }
