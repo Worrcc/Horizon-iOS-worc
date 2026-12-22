@@ -708,8 +708,8 @@ impl Game<'_> {
     /// save, and the proto chunks a neighbour's decoration already wrote to.
     // shortcut: the bundle is read on the server thread, move it to a worker if finders change often.
     pub(super) fn apply_worldgen_changes(&mut self) {
-        self.mods.registrations.worldgen_dirty = false;
         if self.world_root.as_os_str().is_empty() {
+            self.mods.registrations.worldgen_dirty = false;
             return;
         }
         let stack = self.server_pack_stack(&self.level.enabled_features);
@@ -721,6 +721,7 @@ impl Game<'_> {
                 .any(|e| e.is_running() && e.manifest.as_ref().is_some_and(|m| m.id == id))
         };
         if let Some(pack) = orphaned_pack(&self.worldgen_source.mod_packs, &mod_packs, runs) {
+            self.mods.registrations.worldgen_dirty = false;
             log::warn!(
                 "Horizon: world generation keeps {pack} until the world reopens: its mod stopped"
             );
@@ -734,10 +735,12 @@ impl Game<'_> {
         match worldgen_change(&self.worldgen_overrides, &overrides) {
             Ok(true) => {}
             Ok(false) => {
+                self.mods.registrations.worldgen_dirty = false;
                 self.worldgen_source.mod_packs = mod_packs;
                 return;
             }
             Err(why) => {
+                self.mods.registrations.worldgen_dirty = false;
                 log::warn!(
                     "Horizon: the pack finder change reaches world generation when the world \
                      reopens: {why}"
@@ -747,6 +750,7 @@ impl Game<'_> {
         }
         match self.swap_generators(&overrides) {
             Ok(()) => {
+                self.mods.registrations.worldgen_dirty = false;
                 log::info!("Horizon: new chunks generate with the changed pack finders");
                 self.worldgen_overrides = overrides;
                 self.worldgen_source.mod_packs = mod_packs;
@@ -755,10 +759,15 @@ impl Game<'_> {
                 // The worldgen ids commands complete.
                 self.sync_function_registries();
             }
-            Err(e) => log::warn!(
-                "Horizon: the pack finder change reaches world generation when the world \
-                 reopens: {e}"
-            ),
+            Err(e) => {
+                if e.to_string() != "chunks were still being generated" {
+                    self.mods.registrations.worldgen_dirty = false;
+                }
+                log::warn!(
+                    "Horizon: the pack finder change reaches world generation when the world \
+                     reopens: {e}"
+                );
+            }
         }
     }
 }

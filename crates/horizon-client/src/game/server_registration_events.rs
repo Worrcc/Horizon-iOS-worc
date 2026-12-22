@@ -33,6 +33,7 @@ pub(super) struct Registrations {
     pub(super) loot_params: Arc<HashMap<String, ContextKind>>,
     recipe_properties: HashMap<String, ValueKind>,
     pub(super) tables_dirty: bool,
+    pub(super) tables_reload_after: Option<std::time::Instant>,
     /// The pack finders changed: `Game::apply_worldgen_changes` is due.
     pub(super) worldgen_dirty: bool,
     pub(super) conversions: Arc<HashMap<String, String>>,
@@ -55,6 +56,14 @@ pub(super) struct Registrations {
 }
 
 impl Registrations {
+    pub(super) fn tables_reload_due(&self, now: std::time::Instant) -> bool {
+        self.tables_dirty && self.tables_reload_after.is_none_or(|after| now >= after)
+    }
+
+    pub(super) fn tables_reloaded(&mut self, now: std::time::Instant) {
+        self.tables_reload_after = Some(now + std::time::Duration::from_secs(1));
+    }
+
     pub(super) fn reset(&mut self, reg: &mut Registries) {
         for (registry, id) in &self.added_ids {
             if let Some(entry) = reg.by_registry.get_mut(*registry) {
@@ -76,6 +85,7 @@ impl Registrations {
         let recipes = std::mem::take(&mut self.recipe_properties);
         self.reset(reg);
         let mut tabs = Vec::new();
+        let mut claimed_targets = HashSet::new();
         let mut limits = PoiLimits::default();
         for entry in snapshot.entries {
             let Ok(mut data) = serde_json::from_str::<serde_json::Value>(&entry.data) else {
@@ -112,6 +122,12 @@ impl Registrations {
                     "minecraft:point_of_interest_type"
                 }
                 Kind::CauldronInteraction => {
+                    let target = format!("{}|{}", field("cauldron"), field("item"));
+                    if !target_allowed(&entry.owner, &field("cauldron"))
+                        || !claimed_targets.insert((Kind::CauldronInteraction, target))
+                    {
+                        continue;
+                    }
                     self.cauldrons
                         .entry(field("cauldron"))
                         .or_default()
@@ -119,6 +135,12 @@ impl Registrations {
                     continue;
                 }
                 Kind::SpawnPlacement => {
+                    let target = field("entity");
+                    if !target_allowed(&entry.owner, &target)
+                        || !claimed_targets.insert((Kind::SpawnPlacement, target.clone()))
+                    {
+                        continue;
+                    }
                     let heightmap = match data["heightmap"].as_str() {
                         Some("motion-blocking") => Heightmap::MotionBlocking,
                         Some("world-surface") => Heightmap::WorldSurface,
@@ -126,10 +148,16 @@ impl Registrations {
                         _ => continue,
                     };
                     self.placements
-                        .insert(field("entity"), (field("block"), heightmap));
+                        .insert(target, (field("block"), heightmap));
                     continue;
                 }
                 Kind::DefaultDataComponent => {
+                    let target = format!("{}|{}", field("item"), field("component"));
+                    if !target_allowed(&entry.owner, &field("item"))
+                        || !claimed_targets.insert((Kind::DefaultDataComponent, target))
+                    {
+                        continue;
+                    }
                     let Ok(value) = serde_json::from_str(&field("value")) else {
                         continue;
                     };
@@ -200,7 +228,10 @@ impl Registrations {
                     continue;
                 }
                 Kind::StructureConversion => {
-                    Arc::make_mut(&mut self.conversions).insert(field("source"), field("target"));
+                    let source = field("source");
+                    if target_allowed(&entry.owner, &source) && claimed_targets.insert((Kind::StructureConversion, source.clone())) {
+                        Arc::make_mut(&mut self.conversions).insert(source, field("target"));
+                    }
                     continue;
                 }
             };
@@ -381,6 +412,10 @@ impl Registrations {
     }
 }
 
+fn target_allowed(owner: &str, target: &str) -> bool {
+    target.split_once(':').is_none_or(|(namespace, _)| namespace == "minecraft" || namespace == owner)
+}
+
 /// A job-site profession index for a block that is not a vanilla job site:
 /// the last vanilla slot, so a registered POI for a new block still gives a
 /// villager a job (`Poi::Job`).
@@ -393,6 +428,30 @@ mod tests {
     use super::*;
     use horizon_mods::ServerRegistrationEntry;
     use serde_json::json;
+
+    #[test]
+    fn table_reload_budget_keeps_dirty_changes_pending_for_one_second() {
+        let now = std::time::Instant::now();
+        let mut registrations = Registrations { tables_dirty: true, ..Default::default() };
+        assert!(registrations.tables_reload_due(now));
+        registrations.tables_reloaded(now);
+        assert!(!registrations.tables_reload_due(now + std::time::Duration::from_millis(999)));
+        assert!(registrations.tables_reload_due(now + std::time::Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn registration_targets_reject_foreign_namespaces_and_keep_first_vanilla_target() {
+        assert!(!target_allowed("alpha", "beta:custom"));
+        assert!(target_allowed("alpha", "minecraft:cauldron"));
+        let mut live = Registrations::default();
+        let mut reg = Registries::default();
+        let mut first = entry(Kind::StructureConversion, "first", json!({"source":"minecraft:village_plains", "target":"alpha:target"}));
+        first.owner = "alpha".into();
+        let mut second = entry(Kind::StructureConversion, "second", json!({"source":"minecraft:village_plains", "target":"beta:target"}));
+        second.owner = "beta".into();
+        live.apply(ServerRegistrationSnapshot { entries: vec![first, second] }, &mut reg);
+        assert_eq!(live.conversions.get("minecraft:village_plains").map(String::as_str), Some("alpha:target"));
+    }
 
     fn entry(kind: Kind, id: &str, data: serde_json::Value) -> ServerRegistrationEntry {
         ServerRegistrationEntry {

@@ -541,8 +541,10 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         if server {
             // Coalesce guest changes outside dispatch, with the LAN hub back in place.
-            if self.mods.registrations.tables_dirty {
+            let now = Instant::now();
+            if self.mods.registrations.tables_reload_due(now) {
                 self.reload_world_tables();
+                self.mods.registrations.tables_reloaded(now);
             }
             if self.mods.registrations.worldgen_dirty {
                 self.apply_worldgen_changes();
