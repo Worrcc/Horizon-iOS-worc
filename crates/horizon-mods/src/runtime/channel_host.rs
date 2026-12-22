@@ -174,6 +174,55 @@ impl State {
         });
         Ok(())
     }
+    /// Send one broadcast to every online peer that negotiated this mod's
+    /// channel. It counts once against the send budget; peers that cannot
+    /// receive are skipped. The caller checks schema versions.
+    pub(super) fn channel_broadcast(&mut self, name: String, data: Vec<u8>) -> Result<(), String> {
+        if !name_ok(&name) {
+            return Err("channel name must be [a-z0-9_./-]{1,64}".into());
+        }
+        if data.len() > CHANNEL_DATA {
+            return Err("channel payload exceeds 65536 bytes".into());
+        }
+        if !allowance(
+            &mut self.channel_budget,
+            self.snapshot.tick,
+            CHANNEL_MESSAGES,
+        ) {
+            return Err("at most 32 channel messages per mod per tick".into());
+        }
+        let players = self
+            .snapshot
+            .players
+            .iter()
+            .map(|p| p.id.clone())
+            .collect::<Vec<_>>();
+        let listening = self.snapshot.channel_peers.get(&self.id);
+        if !players.is_empty()
+            && !players
+                .iter()
+                .any(|p| listening.is_some_and(|peers| peers.contains(p)))
+        {
+            return Err("peer has not negotiated this mod's channel".into());
+        }
+        for player in players {
+            if !self
+                .snapshot
+                .channel_peers
+                .get(&self.id)
+                .is_some_and(|peers| peers.iter().any(|p| p == &player))
+            {
+                continue;
+            }
+            self.out.push(Output::Channel {
+                mod_id: self.id.clone(),
+                player: Some(player),
+                name: name.clone(),
+                data: data.clone(),
+            });
+        }
+        Ok(())
+    }
 }
 impl channel::Host for State {
     fn send(&mut self, name: String, data: Vec<u8>) -> Result<(), String> {
@@ -319,14 +368,14 @@ impl Mods {
             Ok(())
         });
     }
-    /// Skip the world loan entirely when no opted-in callback has budget for this use.
-    pub fn wants_block_uses(&self, tick: u64, sneaking: bool, holding_item: bool) -> bool {
+    /// Skip the world loan entirely when no opted-in callback can answer this
+    /// use. An exhausted per-player budget still needs the call so it can be refused.
+    pub fn wants_block_uses(&self, _tick: u64, sneaking: bool, holding_item: bool) -> bool {
         self.entries.iter().any(|e| {
             e.run.as_ref().is_some_and(|r| {
                 let s = r.store.data();
                 s.uses.0
                     && (!sneaking || !holding_item || s.uses.1)
-                    && !(s.use_budget.0 == Some(tick) && s.use_budget.1 >= 32)
                     && matches!(&r.hooks, Hooks::Server(m, _) if m.used.is_some())
             })
         })
@@ -354,8 +403,14 @@ impl Mods {
             let Some(f) = m.used else {
                 continue;
             };
-            if !allowance(&mut r.store.data_mut().use_budget, self.snapshot.tick, 32) {
-                continue;
+            if !player_allowance(
+                &mut r.store.data_mut().use_budget,
+                "block-used",
+                &player.id,
+                self.snapshot.tick,
+                32,
+            ) {
+                return true;
             }
             if self.call(i, FUEL_EVENT, |r| {
                 r.store.data_mut().machines.anchor = Some((player.dimension.clone(), pos));
@@ -383,5 +438,40 @@ mod tests {
         ]));
         assert!(can_use_channel_transport(&[crate::Capability::Channel]));
         assert!(!can_use_channel_transport(&[]));
+    }
+
+    #[test]
+    fn block_use_budget_is_per_player_and_resets_each_tick() {
+        let mut s = super::super::entity_tests::state();
+        for _ in 0..32 {
+            assert!(player_allowance(
+                &mut s.use_budget,
+                "block-used",
+                "alice",
+                7,
+                32
+            ));
+        }
+        assert!(!player_allowance(
+            &mut s.use_budget,
+            "block-used",
+            "alice",
+            7,
+            32
+        ));
+        assert!(player_allowance(
+            &mut s.use_budget,
+            "block-used",
+            "bob",
+            7,
+            32
+        ));
+        assert!(player_allowance(
+            &mut s.use_budget,
+            "block-used",
+            "alice",
+            8,
+            32
+        ));
     }
 }

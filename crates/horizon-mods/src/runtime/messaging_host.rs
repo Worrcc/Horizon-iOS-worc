@@ -101,19 +101,21 @@ impl messaging::Host for State {
             return Err("payload does not match packet schema or exceeds 65536 bytes".into());
         }
         if self.server {
-            let players = self
+            // Only peers on the channel can receive, so only they can mismatch.
+            // With none, every player is checked and the mod gets the reason.
+            let mut peers = self
                 .snapshot
-                .players
-                .iter()
-                .map(|p| p.id.clone())
-                .collect::<Vec<_>>();
-            for player in &players {
-                self.require_schema_version(player)?;
+                .channel_peers
+                .get(&self.id)
+                .cloned()
+                .unwrap_or_default();
+            if peers.is_empty() {
+                peers = self.snapshot.players.iter().map(|p| p.id.clone()).collect();
             }
-            for player in players {
-                self.channel_send(Some(player), name.clone(), data.clone())?;
+            for peer in &peers {
+                self.require_schema_version(peer)?;
             }
-            return Ok(());
+            return self.channel_broadcast(name, data);
         }
         self.require_schema_version("")?;
         self.channel_send(None, name, data)
@@ -265,5 +267,86 @@ mod tests {
         assert!(action_name_ok("attack"));
         assert!(!action_name_ok("move"));
         assert!(!action_name_ok("chat"));
+    }
+
+    fn player(id: &str) -> crate::runtime::ServerPlayer {
+        crate::runtime::ServerPlayer {
+            id: id.into(),
+            name: id.into(),
+            dimension: "minecraft:overworld".into(),
+            x: 0.0,
+            y: 64.0,
+            z: 0.0,
+            game_mode: crate::runtime::GameMode::Survival,
+            health: 20.0,
+        }
+    }
+
+    #[test]
+    fn server_broadcast_skips_incapable_peers_and_counts_once_against_the_send_budget() {
+        let mut s = super::super::entity_tests::state();
+        s.server = true;
+        s.id = "chatty".into();
+        let mut players = vec![
+            player("alice"),
+            player("bob"),
+            player("carol"),
+            player("vanilla"),
+        ];
+        // bob and vanilla never negotiated the channel.
+        let mut peers = vec!["alice".to_string(), "carol".into()];
+        let mut versions = vec![
+            ("alice".to_string(), 1),
+            ("bob".into(), 1),
+            ("carol".into(), 1),
+            ("vanilla".into(), 1),
+        ];
+        for i in 0..36 {
+            let id = format!("p{i}");
+            players.push(player(&id));
+            peers.push(id.clone());
+            versions.push((id, 1));
+        }
+        s.snapshot = std::sync::Arc::new(crate::runtime::Snapshot {
+            tick: 1,
+            players,
+            channel_peers: [("chatty".to_string(), peers)].into(),
+            messaging_versions: [("chatty".to_string(), versions)].into(),
+            ..Default::default()
+        });
+        s.packet_schemas.insert(
+            "ping".into(),
+            PacketDef {
+                direction: messaging::Side::Server,
+                fields: vec![],
+            },
+        );
+        let receivers = |s: &mut State| {
+            s.out
+                .drain(..)
+                .filter_map(|o| match o {
+                    Output::Channel { player, .. } => player,
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        messaging::Host::send(&mut s, "ping".into(), vec![]).unwrap();
+        let got = receivers(&mut s);
+        assert_eq!(got.len(), 38, "alice, carol and p0..p35: {got:?}");
+        assert!(got.contains(&"alice".into()));
+        assert!(got.contains(&"carol".into()));
+        assert!(!got.contains(&"bob".into()));
+        assert!(!got.contains(&"vanilla".into()));
+        assert!(got.contains(&"p35".into()));
+        // 31 more broadcasts (32 total) each reach every capable peer.
+        for _ in 0..31 {
+            messaging::Host::send(&mut s, "ping".into(), vec![]).unwrap();
+            assert_eq!(receivers(&mut s).len(), 38);
+        }
+        assert!(
+            messaging::Host::send(&mut s, "ping".into(), vec![]).is_err(),
+            "a broadcast counts once, so the 33rd send is over budget"
+        );
+        assert!(receivers(&mut s).is_empty());
     }
 }

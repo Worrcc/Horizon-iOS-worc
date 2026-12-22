@@ -32,7 +32,7 @@ fn api29_break_place_filters_cancellation_and_independent_budgets() {
     for _ in 0..32 {
         assert!(m.block_breaking(&p, pos, "minecraft:obsidian"));
     }
-    assert!(!m.block_breaking(&p, pos, "minecraft:obsidian"));
+    assert!(m.block_breaking(&p, pos, "minecraft:obsidian"));
     assert_eq!(
         m.drain()
             .iter()
@@ -112,7 +112,7 @@ fn api29_interaction_preserves_context_and_has_its_own_filter_and_budget() {
             true
         ));
     }
-    assert!(!m.block_interacted(
+    assert!(m.block_interacted(
         &p,
         pos,
         "minecraft:lectern",
@@ -278,7 +278,7 @@ fn api29_item_hooks_match_items_and_cancel_independently_with_full_context() {
     for _ in 0..32 {
         assert!(m.item_used(&p, "minecraft:ender_pearl"));
     }
-    assert!(!m.item_used(&p, "minecraft:ender_pearl"));
+    assert!(m.item_used(&p, "minecraft:ender_pearl"));
     assert_eq!(
         m.drain()
             .iter()
@@ -307,8 +307,8 @@ fn api29_item_hooks_match_items_and_cancel_independently_with_full_context() {
         assert!(m.item_hit_entity(&p, "test:wand", "minecraft:cow", 42));
     }
     m.drain();
-    assert!(!m.item_used_on_block(&p, "test:wand", pos, "minecraft:stone", 1));
-    assert!(!m.item_hit_entity(&p, "test:wand", "minecraft:cow", 42));
+    assert!(m.item_used_on_block(&p, "test:wand", pos, "minecraft:stone", 1));
+    assert!(m.item_hit_entity(&p, "test:wand", "minecraft:cow", 42));
     m.item_use_finished(&p, "test:wand");
     assert!(m.drain().is_empty());
 }
@@ -336,12 +336,12 @@ fn api29_chat_and_pickup_flags_need_no_ids_and_fail_open_on_budget_or_bad_output
     for _ in 0..26 {
         assert_eq!(m.chat_sent_filter(&p, "cancel"), None);
     }
-    assert_eq!(m.chat_sent_filter(&p, "cancel").as_deref(), Some("cancel"));
+    assert_eq!(m.chat_sent_filter(&p, "cancel"), None);
     for _ in 0..31 {
         assert!(m.item_picked_up(&p, "minecraft:unwatched"));
     }
     m.drain();
-    assert!(!m.item_picked_up(&p, "minecraft:unwatched"));
+    assert!(m.item_picked_up(&p, "minecraft:unwatched"));
     assert!(m.drain().is_empty());
     m.set_snapshot(Snapshot {
         tick: 2,

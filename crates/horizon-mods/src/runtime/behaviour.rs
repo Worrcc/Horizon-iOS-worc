@@ -1,4 +1,5 @@
-//! API 29 opt-in behaviour callbacks. Missing exports and exhausted budgets allow.
+//! API 29 opt-in behaviour callbacks. Missing exports allow; exhausted protection-veto
+//! budgets refuse, and noisy-event budgets skip.
 use super::*;
 use std::cell::{Cell, RefCell};
 
@@ -32,7 +33,7 @@ pub(super) struct Behaviour {
     pub blocks: Vec<String>,
     pub all_blocks: bool,
     pub items: Vec<String>,
-    budgets: RefCell<[(Option<u64>, usize); 28]>,
+    budgets: RefCell<channel_host::PlayerBudget>,
     warned: Cell<u32>,
     bad_chat_warned: Cell<bool>,
     observations: RefCell<Vec<BlockObservation>>,
@@ -101,6 +102,53 @@ pub enum BehaviourFamily {
     CommandDispatch,
 }
 impl BehaviourFamily {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Breaking => "breaking",
+            Self::Placing => "placing",
+            Self::Interacted => "interacted",
+            Self::Neighbour => "neighbour",
+            Self::Random => "random",
+            Self::Scheduled => "scheduled",
+            Self::ItemOn => "item-on",
+            Self::ItemUse => "item-use",
+            Self::ItemHit => "item-hit",
+            Self::ItemFinish => "item-finish",
+            Self::Pickup => "pickup",
+            Self::ChatFilter => "chat-filter",
+            Self::PlayerDamage => "player-damage",
+            Self::CommandExecuting => "command-executing",
+            Self::CraftExecuting => "craft-executing",
+            Self::ItemDropped => "item-dropped",
+            Self::EntityDied => "entity-died",
+            Self::LoggingIn => "logging-in",
+            Self::DimensionChanged => "dimension-changed",
+            Self::ChunkLoaded => "chunk-loaded",
+            Self::ChunkUnloaded => "chunk-unloaded",
+            Self::EntitySpawned => "entity-spawned",
+            Self::EntityUntracked => "entity-untracked",
+            Self::LivingDamage => "living-damage",
+            Self::LivingDamaged => "living-damaged",
+            Self::EntityLoot => "entity-loot",
+            Self::SharedChanged => "shared-changed",
+            Self::CommandDispatch => "command-dispatch",
+        }
+    }
+    /// A veto protects a player action: past its allowance the action is refused.
+    fn protection_veto(self) -> bool {
+        matches!(
+            self,
+            Self::Breaking
+                | Self::Placing
+                | Self::Interacted
+                | Self::ItemOn
+                | Self::ItemUse
+                | Self::ItemHit
+                | Self::Pickup
+                | Self::ChatFilter
+                | Self::LoggingIn
+        )
+    }
     fn watches(self, b: &Behaviour, id: &str) -> bool {
         if matches!(self, Self::Breaking | Self::Placing | Self::Interacted) && b.all_blocks {
             return true;
@@ -244,7 +292,7 @@ impl Mods {
         state: &str,
         face: i32,
     ) -> bool {
-        self.behaviour_decision(BehaviourFamily::ItemOn, item, |r| {
+        self.behaviour_decision_for(&player.id, BehaviourFamily::ItemOn, item, |r| {
             if let Hooks::Server(m, _) = &r.hooks
                 && let Some(f) = m.item_used_on_block
             {
@@ -258,7 +306,7 @@ impl Mods {
         })
     }
     pub fn item_used(&mut self, player: &ServerPlayer, item: &str) -> bool {
-        self.behaviour_decision(BehaviourFamily::ItemUse, item, |r| {
+        self.behaviour_decision_for(&player.id, BehaviourFamily::ItemUse, item, |r| {
             if let Hooks::Server(m, _) = &r.hooks
                 && let Some(f) = m.item_used
             {
@@ -275,7 +323,7 @@ impl Mods {
         entity_kind: &str,
         entity_id: i32,
     ) -> bool {
-        self.behaviour_decision(BehaviourFamily::ItemHit, item, |r| {
+        self.behaviour_decision_for(&player.id, BehaviourFamily::ItemHit, item, |r| {
             if let Hooks::Server(m, _) = &r.hooks
                 && let Some(f) = m.item_hit_entity
             {
@@ -289,7 +337,7 @@ impl Mods {
         })
     }
     pub fn item_use_finished(&mut self, player: &ServerPlayer, item: &str) {
-        let _ = self.behaviour_decision(BehaviourFamily::ItemFinish, item, |r| {
+        let _ = self.behaviour_decision_for(&player.id, BehaviourFamily::ItemFinish, item, |r| {
             if let Hooks::Server(m, _) = &r.hooks
                 && let Some(f) = m.item_use_finished
             {
@@ -299,7 +347,7 @@ impl Mods {
         });
     }
     pub fn item_picked_up(&mut self, p: &ServerPlayer, item: &str) -> bool {
-        self.behaviour_decision(BehaviourFamily::Pickup, "", |r| {
+        self.behaviour_decision_for(&p.id, BehaviourFamily::Pickup, "", |r| {
             if let Hooks::Server(m, _) = &r.hooks
                 && let Some(f) = m.pickup
             {
@@ -324,10 +372,16 @@ impl Mods {
             };
             let s = r.store.data();
             let b = &s.behaviour;
-            if !b.config.chat_sent_filter
-                || !b.allowance(BehaviourFamily::ChatFilter, self.snapshot.tick, &s.id)
-            {
+            if !b.config.chat_sent_filter {
                 continue;
+            }
+            if !b.allowance(
+                BehaviourFamily::ChatFilter,
+                self.snapshot.tick,
+                &s.id,
+                &p.id,
+            ) {
+                return None;
             }
             let result = self.call(i, FUEL_EVENT, |r| {
                 let (v,) = f.call(&mut r.store, (p.clone(), text.clone()))?;
@@ -368,7 +422,7 @@ impl Mods {
         item: &str,
         sneaking: bool,
     ) -> bool {
-        self.behaviour_decision(BehaviourFamily::Interacted, state, |r| {
+        self.behaviour_decision_for(&p.id, BehaviourFamily::Interacted, state, |r| {
             if let Hooks::Server(m, _) = &r.hooks
                 && let Some(f) = m.interacted
             {
@@ -397,7 +451,7 @@ impl Mods {
     }
     /// True means cancel. Trap/timeout uses the normal hook fuel and stops that mod.
     pub fn block_breaking(&mut self, p: &ServerPlayer, pos: BlockPos, state: &str) -> bool {
-        self.behaviour_decision(BehaviourFamily::Breaking, state, |r| {
+        self.behaviour_decision_for(&p.id, BehaviourFamily::Breaking, state, |r| {
             if let Hooks::Server(m, _) = &r.hooks
                 && let Some(f) = m.breaking
             {
@@ -414,7 +468,7 @@ impl Mods {
         state: &str,
         item: &str,
     ) -> bool {
-        self.behaviour_decision(BehaviourFamily::Placing, state, |r| {
+        self.behaviour_decision_for(&p.id, BehaviourFamily::Placing, state, |r| {
             if let Hooks::Server(m, _) = &r.hooks
                 && let Some(f) = m.placing
             {
@@ -426,6 +480,15 @@ impl Mods {
     }
     pub(super) fn behaviour_decision(
         &mut self,
+        family: BehaviourFamily,
+        id: &str,
+        call: impl FnMut(&mut Running) -> wasmtime::Result<bool>,
+    ) -> bool {
+        self.behaviour_decision_for("", family, id, call)
+    }
+    pub(super) fn behaviour_decision_for(
+        &mut self,
+        player: &str,
         family: BehaviourFamily,
         id: &str,
         mut call: impl FnMut(&mut Running) -> wasmtime::Result<bool>,
@@ -441,7 +504,10 @@ impl Mods {
             if !family.enabled(b) || !family.watches(b, id) {
                 continue;
             }
-            if !b.allowance(family, self.snapshot.tick, &r.store.data().id) {
+            if !b.allowance(family, self.snapshot.tick, &r.store.data().id, player) {
+                if family.protection_veto() {
+                    return true;
+                }
                 continue;
             }
             let output_start = self.out.len();
@@ -489,14 +555,28 @@ mod tests {
 }
 
 impl Behaviour {
-    fn allowance(&self, family: BehaviourFamily, tick: u64, id: &str) -> bool {
-        let n = family as usize;
-        if channel_host::allowance(&mut self.budgets.borrow_mut()[n], tick, 32) {
+    fn allowance(&self, family: BehaviourFamily, tick: u64, id: &str, player: &str) -> bool {
+        let allowed = channel_host::player_allowance(
+            &mut self.budgets.borrow_mut(),
+            family.key(),
+            player,
+            tick,
+            32,
+        );
+        if allowed {
             return true;
         }
-        let bit = 1 << n;
+        let bit = 1u32 << (family as usize);
         if self.warned.get() & bit == 0 {
-            log::warn!("Horizon: mod {id} behaviour family {n} exceeded 32 calls/tick; allowing");
+            log::warn!(
+                "Horizon: mod {id} behaviour family {} exceeded 32 calls/tick for player {player}; {}",
+                family.key(),
+                if family.protection_veto() {
+                    "refusing"
+                } else {
+                    "skipping"
+                }
+            );
             self.warned.set(self.warned.get() | bit);
         }
         false
@@ -600,7 +680,7 @@ impl Mods {
             }
             let s = r.store.data();
             let b = &s.behaviour;
-            if family.enabled(b) && watches(&b.blocks, state) && b.allowance(family, tick, &s.id) {
+            if family.enabled(b) && watches(&b.blocks, state) && b.allowance(family, tick, &s.id, "") {
                 let mut queue = b.observations.borrow_mut();
                 // At most two families * 32; old observations never accumulate.
                 if queue.len() < 64 {
@@ -664,7 +744,7 @@ impl Mods {
                     }
                     if b.config.block_scheduled_tick
                         && watches(&b.blocks, &t.state)
-                        && b.allowance(BehaviourFamily::Scheduled, self.snapshot.tick, &s.id)
+                        && b.allowance(BehaviourFamily::Scheduled, self.snapshot.tick, &s.id, "")
                     {
                         events.push(BlockObservation {
                             family: BehaviourFamily::Scheduled,
@@ -724,6 +804,35 @@ pub fn valid_chat_replacement(text: &str) -> bool {
 mod validator_tests {
     use super::*;
     #[test]
+    fn protection_veto_budget_is_per_player_and_separate_per_family() {
+        let b = Behaviour::default();
+        for _ in 0..32 {
+            assert!(b.allowance(BehaviourFamily::Breaking, 1, "m", "alice"));
+        }
+        assert!(!b.allowance(BehaviourFamily::Breaking, 1, "m", "alice"));
+        assert!(b.allowance(BehaviourFamily::Breaking, 1, "m", "bob"));
+        assert!(b.allowance(BehaviourFamily::Placing, 1, "m", "alice"));
+        assert!(b.allowance(BehaviourFamily::Interacted, 1, "m", "alice"));
+        assert!(b.allowance(BehaviourFamily::ItemUse, 1, "m", "alice"));
+        assert!(b.allowance(BehaviourFamily::Breaking, 2, "m", "alice"));
+        for veto in [
+            BehaviourFamily::Breaking,
+            BehaviourFamily::Placing,
+            BehaviourFamily::Interacted,
+            BehaviourFamily::ItemOn,
+            BehaviourFamily::ItemUse,
+            BehaviourFamily::ItemHit,
+            BehaviourFamily::Pickup,
+            BehaviourFamily::ChatFilter,
+            BehaviourFamily::LoggingIn,
+        ] {
+            assert!(veto.protection_veto());
+        }
+        assert!(!BehaviourFamily::Neighbour.protection_veto());
+        assert!(!BehaviourFamily::Scheduled.protection_veto());
+    }
+
+    #[test]
     fn schedule_bounds_and_unicode_chat_are_checked_before_use() {
         let p = BlockChangePos { x: 0, y: 64, z: 0 };
         for delay in [1, 72000] {
@@ -749,7 +858,7 @@ impl Mods {
                 let b = &mut r.store.data_mut().behaviour;
                 b.scheduled.get_mut().clear();
                 b.observations.get_mut().clear();
-                *b.budgets.get_mut() = [(None, 0); 28];
+                *b.budgets.get_mut() = Default::default();
             }
         }
     }

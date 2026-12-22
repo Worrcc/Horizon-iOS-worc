@@ -122,7 +122,7 @@ impl Mods {
     /// First explicit deny wins. Invalid reasons retain the veto with a translation key.
     pub fn player_logging_in(&mut self, name: &str, address: &str) -> Option<String> {
         let mut denied = None;
-        self.behaviour_decision(BehaviourFamily::LoggingIn, "", |r| {
+        let refused = self.behaviour_decision(BehaviourFamily::LoggingIn, "", |r| {
             if let Hooks::Server(m, _) = &r.hooks
                 && let Some(f) = m.player_logging_in
             {
@@ -143,7 +143,8 @@ impl Mods {
             }
             Ok(false)
         });
-        denied
+        // Past the allowance a mod is not asked, so the login is refused.
+        denied.or(refused.then(String::new))
     }
     #[allow(clippy::too_many_arguments)]
     pub fn player_changed_dimension(

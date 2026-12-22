@@ -3617,7 +3617,7 @@ API 65: `cancel` keeps the command from running at all; `reply` answers the sour
 | --- | --- | --- |
 | `shared-changed` | `func(target: attachment-target, key: string, writer: string)` | API 63: a shared-attachment entry under an `<api>:` prefix this mod watches changed. Own writes are not echoed back. Opt in with `server-hooks.watch-shared` (at most 16 prefixes); at most 32 calls/mod/tick, bounded fuel, delivered in write order; a trap stops only this mod. |
 | `craft-executing` | `func(player: player, recipe: string, grid: list<option<death-stack>>) -> decision` | API 64: a player is about to take a crafting grid's result slot (the crafting table, the inventory's 2x2 grid, or a recipe-book click with "craft once"). `recipe` is the id the server matched; `grid` is that grid's input in slot order, 9 for a table and 4 for the inventory, one entry per grid slot. Opt in with event-config's `craft-executing` flag, which this Horizon leaves off for packages built before it. Load order, at most 32 calls/mod/tick, bounded fuel, missing exports silent; a trap stops only its mod. `cancel` leaves the grid, the result and the cursor as they were: the player takes nothing. |
-| `player-logging-in` | `func(name: string, address: string) -> login-decision` | API 60: optional, world capability and set-world-hooks opt-in. Load order; first deny wins. Reasons must be nonempty, <=256 chars, without controls. Missing exports, exhausted budgets and traps allow; a trap stops only its mod. |
+| `player-logging-in` | `func(name: string, address: string) -> login-decision` | API 60: optional, world capability and set-world-hooks opt-in. Load order; first deny wins. Reasons must be nonempty, <=256 chars, without controls. Missing exports and traps allow; past 32 calls a tick the login is refused. A trap stops only its mod. |
 | `player-changed-dimension` | `func(player: player, from: string, to: string, at: death-point)` | API 60: after arrival, not respawn within the same dimension. |
 | `chunk-loaded` | `func(dimension: string, chunk: chunk-coord, generated: bool)` | API 60: actual server chunk admission, before saved entities; not a client send. |
 | `chunk-unloaded` | `func(dimension: string, chunk: chunk-coord)` | API 60: server eviction/idle closure, before unloaded block entities are persisted and dropped. Pending block ticks are discarded. |
@@ -3643,7 +3643,7 @@ API 65: `cancel` keeps the command from running at all; `reply` answers the sour
 | `chat` | `func(player: player, text: string)` | A chat message a player sent, as plain text. |
 | `command` | `func(player: player, name: string, args: string, values: list<tuple<string, argument-value>>) -> result<option<string>, string>` | `/name args` typed by `player`: ok(some(text)) is their feedback, err(text) their error in red. `values` holds each argument given, by name, in order (an optional one left out isn't there); a line that doesn't parse never reaches the mod: the player gets vanilla's error. |
 | `block-broken` | `func(player: player, pos: block-pos, state: string)` | A player broke the block at `pos` in their dimension: `state` is what was there, as `minecraft:oak_log[axis=y]`. |
-| `block-used` | `func(player: player, pos: block-pos, state: string, sneaking: bool) -> bool` | API level 28: main-hand block use before vanilla/placement. True consumes it. Opt in through server-hooks.set-block-uses; at most 32 calls/mod/tick. |
+| `block-used` | `func(player: player, pos: block-pos, state: string, sneaking: bool) -> bool` | API level 28: main-hand block use before vanilla/placement. True consumes it. Opt in through server-hooks.set-block-uses; at most 32 calls/mod/player/tick, past which the use is consumed (refused). |
 | `channel-message` | `func(player: player, name: string, data: list<u8>)` | API level 28: channel capability, only this mod id's messages (32/tick). |
 | `player-damage` | `func(player: player, attacker: option<s32>, amount: f32, damage-type: string) -> damage-decision` | API 48: before player damage. Attacker is a server entity id, if known. Opt in via event-config; 32 calls/mod/tick, bounded fuel, failures allow. |
 | `command-executing` | `func(player: option<player>, text: string) -> command-decision` | API 48: before command dispatch, without the slash. None means a non-player source. |
@@ -3693,7 +3693,7 @@ API 40: which lifecycle callbacks a server mod wants. All default false; disable
 
 ### record `behaviour-config`
 
-API 29: all flags default false. Each family has 32 calls/mod/server tick.
+API 29: all flags default false. Each family has 32 calls/mod/player/server tick; past it block, item, pickup, chat and login vetoes refuse.
 
 | Field | Type | |
 | --- | --- | --- |

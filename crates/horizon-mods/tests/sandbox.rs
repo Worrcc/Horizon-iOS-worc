@@ -4262,7 +4262,7 @@ fn api28_storage_reservations_and_block_use_cross_the_sandbox() {
     for _ in 0..30 {
         assert!(mods.block_used(&p, pos, "test:terminal", false, false));
     }
-    assert!(!mods.block_used(&p, pos, "test:terminal", false, false));
+    assert!(mods.block_used(&p, pos, "test:terminal", false, false));
     assert_eq!(
         mods.drain()
             .iter()

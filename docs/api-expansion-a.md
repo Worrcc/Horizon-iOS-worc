@@ -22,8 +22,8 @@ only flags, without id filters. Turning on behaviour callbacks does not enable
 the old level-28 block-used callback, and does not require registration.on_blocks.
 A mod with no matching enabled export receives no calls or world loans.
 
-Each individual family gets at most **32 calls per mod per server tick**, shared
-across players and dimensions. Neighbour/random observations reserve that budget
+Each individual family gets at most **32 calls per mod per player per server
+tick**, shared across dimensions; a protection veto past it refuses the action. Neighbour/random observations reserve that budget
 before enqueueing, keeping queues bounded to 64 events per mod. Scheduled
 notifications share their own 32-call family budget; due notifications beyond it
 are discarded. Budgets reset on the next tick. Exhaustion logs once per family

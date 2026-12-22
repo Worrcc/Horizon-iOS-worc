@@ -1732,9 +1732,11 @@ The SDK adds `ServerMod` methods with allow/no-op defaults:
 | `item-picked-up` | Cancellable native ground pickup; opt-in flag without ids. |
 | `chat-sent-filter` | Allow, cancel or replace (max 256 chat characters); opt-in flag without ids. Replacements preserve the signed body and use unsigned display content. |
 
-Each family has **32 calls per mod per server tick**, across all players and
-dimensions, with the normal hook fuel limit. Over-budget, trapped and timed-out
-guests allow actions; failures log once and faulty guests stop. With no matching
+Each family has **32 calls per mod per player per server tick**, across all
+dimensions, with the normal hook fuel limit. Past the limit the block, item,
+pickup and chat vetoes refuse the action (login too) and other events are
+skipped. Trapped and timed-out guests allow actions; failures log once and
+faulty guests stop. With no matching
 opt-in/export there are no guest calls. Block and inventory prediction is
 corrected through the server's existing acknowledgement/update paths.
 

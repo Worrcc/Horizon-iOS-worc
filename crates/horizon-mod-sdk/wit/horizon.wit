@@ -3237,7 +3237,8 @@ interface server-events {
     craft-executing: func(player: player, recipe: string, grid: list<option<death-stack>>) -> decision;
     /// API 60: optional, world capability and set-world-hooks opt-in. Load order;
     /// first deny wins. Reasons must be nonempty, <=256 chars, without controls.
-    /// Missing exports, exhausted budgets and traps allow; a trap stops only its mod.
+    /// Missing exports and traps allow; past 32 calls a tick the login is refused.
+    /// A trap stops only its mod.
     player-logging-in: func(name: string, address: string) -> login-decision;
     /// API 60: after arrival, not respawn within the same dimension.
     player-changed-dimension: func(player: player, %from: string, to: string, at: death-point);
@@ -3385,7 +3386,8 @@ interface server-events {
     /// was there, as `minecraft:oak_log[axis=y]`.
     block-broken: func(player: player, pos: block-pos, state: string);
     /// API level 28: main-hand block use before vanilla/placement. True consumes it.
-    /// Opt in through server-hooks.set-block-uses; at most 32 calls/mod/tick.
+    /// Opt in through server-hooks.set-block-uses; at most 32 calls/mod/player/tick,
+    /// past which the use is consumed (refused).
     block-used: func(player: player, pos: block-pos, state: string, sneaking: bool) -> bool;
     /// API level 28: channel capability, only this mod id's messages (32/tick).
     channel-message: func(player: player, name: string, data: list<u8>);
@@ -3504,7 +3506,8 @@ interface server-hooks {
     /// Disabled initially. Sneaking with a nonempty main hand bypasses the hook
     /// unless including-sneaking-item is true. May be set during init.
     set-block-uses: func(enabled: bool, including-sneaking-item: bool);
-    /// API 29: all flags default false. Each family has 32 calls/mod/server tick.
+    /// API 29: all flags default false. Each family has 32 calls/mod/player/server
+    /// tick; past it block, item, pickup, chat and login vetoes refuse.
     record behaviour-config {
         block-breaking: bool,
         block-placing: bool,
