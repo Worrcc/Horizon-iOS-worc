@@ -923,6 +923,23 @@ pub(super) mod run {
                 mods.advancement_added(&player, advancement, &criteria)
             })
         }
+        // Natural spawning, patrols and loot borrow the game while the simulation runs.
+        pub(in crate::game) fn begin_mob_lifecycle(
+            &mut self,
+        ) -> Option<horizon_client::server_damage::Scope> {
+            use horizon_client::server_damage;
+            (server_damage::available()
+                && self.hears_players()
+                && self.mods.mods.wants_mob_lifecycle())
+            .then(|| {
+                self.mods.mods.set_event_tick(self.ticks);
+                server_damage::enter(
+                    std::mem::take(&mut self.mods.mods),
+                    self.dim.id().into(),
+                    None,
+                )
+            })
+        }
 
         pub(in crate::game) fn begin_player_damage(
             &mut self,
@@ -931,7 +948,8 @@ pub(super) mod run {
             use horizon_mods::BehaviourFamily as F;
             if !damage::available()
                 || !self.hears_players()
-                || !(self.mods.mods.wants_living(|c| *c != Default::default())
+                || !(self.mods.mods.wants_mob_lifecycle()
+                    || self.mods.mods.wants_living(|c| *c != Default::default())
                     || [F::PlayerDamage, F::LivingDamage, F::LivingDamaged]
                         .iter()
                         .any(|f| self.mods.mods.wants_behaviour(*f, "")))

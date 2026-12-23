@@ -670,6 +670,10 @@ impl Game<'_> {
     fn tame_mount(&mut self, mob: u32) {
         let owner = self.acting_player_uuid();
         if let Some(m) = self.mobs.iter_mut().find(|m| m.id == mob) {
+            if !self.mods.tame_allowed(self.ticks, owner, m, "") {
+                m.extra.tame = false;
+                return;
+            }
             m.extra.owner = Some(owner);
             m.persistent = true;
             // AbstractHorse.tameWithName: entity event 7, spawnTamingParticles(true).

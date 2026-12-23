@@ -1103,6 +1103,8 @@ pub fn spawn_category_for_position<L: NaturalLevel, R: RandomSource>(
         // The group's entry, its type and where it was picked.
         let mut current: Option<(SpawnEntry, Option<MobType>, [i32; 3])> = None;
         let mut group_index = 0u32;
+        #[cfg(feature = "mods")]
+        let mut limit = None;
         let mut max = (random.next_float() * 4.0).ceil() as i32;
         let mut ll = 0;
         while ll < max {
@@ -1166,6 +1168,20 @@ pub fn spawn_category_for_position<L: NaturalLevel, R: RandomSource>(
             {
                 continue;
             }
+            let maximum = max_cluster_size(species);
+            #[cfg(feature = "mods")]
+            let replacement = *limit.get_or_insert_with(|| {
+                crate::server_damage::living(|mods, _| {
+                    mods.spawn_cluster_size(&entry.entity, [x, y, z], maximum)
+                })
+                .flatten()
+            });
+            #[cfg(feature = "mods")]
+            if replacement.is_some_and(|size| cluster >= size) {
+                break;
+            }
+            #[cfg(feature = "mods")]
+            let maximum = replacement.unwrap_or(maximum);
             let request = SpawnRequest {
                 entity: &entry.entity,
                 species,
@@ -1186,7 +1202,7 @@ pub fn spawn_category_for_position<L: NaturalLevel, R: RandomSource>(
                 [xx, f64::from(y), zz],
                 yaw,
             ));
-            if cluster >= max_cluster_size(species) {
+            if cluster >= maximum {
                 return;
             }
             // TropicalFish.isMaxGroupSizeReached.

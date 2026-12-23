@@ -139,6 +139,7 @@ pub use server_bindings::{
 };
 type ClientEvents = bindings::exports::horizon::mods::events::Guest;
 mod server_callbacks;
+mod server_mob_lifecycle;
 mod server_player_items;
 use server_callbacks::ServerCallbacks as HorizonServerMod;
 type ServerEvents = HorizonServerMod;
@@ -1802,6 +1803,11 @@ struct State {
     server_use_allowed: bool,
     world_events_enabled: Option<bool>,
     world_events_budget: (Option<u64>, usize),
+    /// API 95: one per-tick call counter per server-mob-lifecycle kind except
+    /// mob-griefing, which keeps `ServerCallbacks::mob_lifecycle_budget` (it is
+    /// the per-block event that shared budget was sized for). A kind over its
+    /// budget skips that mod's call; it never stops the mod.
+    mob_lifecycle_budgets: [(Option<u64>, usize); server_mob_lifecycle::MOB_LIFECYCLE_KINDS],
     server_use_subscriptions: (bool, bool, bool),
     server_use_budget: channel_host::PlayerBudget,
     /// API 88: living-entity combat subscriptions, capability gate and budget.
@@ -2563,6 +2569,7 @@ impl Mods {
                     .contains(&crate::Capability::ServerWorldEvents))
             .then_some(false),
             world_events_budget: (None, 0),
+            mob_lifecycle_budgets: [(None, 0); server_mob_lifecycle::MOB_LIFECYCLE_KINDS],
             server_use_subscriptions: (false, false, false),
             server_use_budget: Default::default(),
             living_allowed: server && m.capabilities.contains(&crate::Capability::Living),
@@ -2737,6 +2744,12 @@ impl Mods {
             {
                 exports.player_items =
                     server_player_items::ServerPlayerItemsHost::new(&mut store, &instance).ok();
+            }
+            if m.capabilities
+                .contains(&crate::Capability::ServerMobLifecycle)
+            {
+                exports.mob_lifecycle =
+                    server_mob_lifecycle::ServerMobLifecycleHost::new(&mut store, &instance).ok();
             }
             let r = exports
                 .horizon_mods_server_events()
@@ -7104,6 +7117,7 @@ mod entity_tests {
             server_use_allowed: false,
             world_events_enabled: None,
             world_events_budget: (None, 0),
+            mob_lifecycle_budgets: [(None, 0); server_mob_lifecycle::MOB_LIFECYCLE_KINDS],
             server_use_subscriptions: (false, false, false),
             server_use_budget: Default::default(),
             living_allowed: false,

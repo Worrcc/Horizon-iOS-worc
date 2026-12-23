@@ -216,7 +216,10 @@ impl Goal for BreakDoor {
             });
             self.last_break_progress = progress;
         }
-        if self.break_time == DOOR_BREAK_TIME && self.valid_difficulty(cx.w) {
+        if self.break_time == DOOR_BREAK_TIME
+            && self.valid_difficulty(cx.w)
+            && m.griefing_allowed(door, "break")
+        {
             cx.events.push(MobEvent::BreakDoor {
                 mob: m.id,
                 pos: door,

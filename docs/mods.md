@@ -2849,3 +2849,58 @@ next mesh upload. Both budgets round down to complete primitives.
 `crates/horizon-mods/tests/client_render_pipeline94.rs` cover the callbacks,
 modifier composition, vetoes, clamping, trap output discard, capability denial
 and a legacy component without the export.
+
+## API level 95 mob lifecycle
+
+Add `server-mob-lifecycle` to both `capabilities` and `experimental` in a
+server manifest. Enable the SDK feature `server-mob-lifecycle-mod`, implement
+`horizon_mod_sdk::server_mob_lifecycle::Guest` and export it with
+`server_mob_lifecycle::export!(Fixture)` alongside `export_server_mod!(Fixture)`.
+See the [fixture](../fixtures/ports/server-mob-lifecycle/src/lib.rs) and the
+[WIT signatures](api/mods-reference.md#server-mob-lifecycle). The interface
+receives copied entity ids, kinds, item ids and positions; it grants no world
+handle, filesystem or network access. Older components and mods without the
+capability receive no calls.
+
+- `conversion` can veto a mob conversion; `split` can replace a slime or magma
+  cube child count with 0 through 64 (0 spawns none).
+- `despawn` can keep a mob from despawning; `spawn-cluster-size` can replace a
+  spawn cluster count with 0 through 64; `baby-spawn` can cancel a bred baby.
+- `animal-tame` can cancel taming; `enderman-anger` can cancel an enderman
+  becoming angry at a player.
+- `armor-hurt` can replace armor damage with 0 through 10000;
+  `equipment-drop-chance` can replace a drop chance with a finite value from
+  0 through 2.
+- `village-siege` can stop a siege; `custom-spawners` can replace a custom
+  spawner count with 0 through 64.
+- `mob-griefing` can deny a block-changing mob action;
+  `invulnerability-check` can make a mob invulnerable to a hit; `item-expire`
+  can replace an item's extra life with 0 through 32766 ticks.
+
+A boolean result of `true` vetoes the action (or marks the mob invulnerable).
+The first veto or valid replacement wins in load order; invalid replacements
+pass through. Each mod gets 256 callbacks per server tick across this
+interface and the usual per-call work limit. A trap or limit violation stops
+that listener, discards its pending outputs and lets later mods run.
+
+### Server decision points
+
+- Despawn runs only when the peaceful or distance checks would remove a loaded
+  mob, including outside entity-ticking chunks. Natural spawning asks once per
+  group at its first viable position. The replacement caps the running cluster
+  total. Zero skips the group. Biome selection and population caps still apply.
+- Taming runs on successful rolls for wolves, cats, parrots, nautiluses and
+  ridden mounts. A veto leaves food consumed. Mounts pass an empty item id.
+  Endermen ask before targeting a staring player. Players are identified by
+  hyphenated UUID, or an empty string for breeding without a player.
+- Armor wear runs before durability loss for player armor and mob body armor.
+  Death loot offers each equipped stack's chance after attacker modifiers.
+  Values above 1 preserve the item. Zero suppresses that slot.
+- Custom spawners offer group counts for patrols, village sieges, cats,
+  wandering traders and phantoms. A siege veto ends the attempt for the night.
+  The hook cannot install new spawner code.
+- Griefing actions use `break`, `place` or `explode`. A veto prevents the block
+  change. For explosions with a known mob source, it protects blocks and
+  prevents fire while leaving entity damage intact. Item pickups use separate
+  rules. Invulnerability runs before server damage callbacks, after vanilla
+  guards. A veto skips the hit.

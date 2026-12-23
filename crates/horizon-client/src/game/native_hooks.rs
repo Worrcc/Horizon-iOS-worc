@@ -5877,6 +5877,11 @@ impl Game<'_> {
             count,
             cancel,
         );
+        if !*cancel {
+            *count = self
+                .mods
+                .split_count(self.ticks, parent, kind, size, child_size, *count);
+        }
     }
 
     /// Two animals bred and a baby is about to be made (NeoForge's
@@ -5907,6 +5912,11 @@ impl Game<'_> {
             kind,
             cancel,
         );
+        if !*cancel {
+            *cancel = self
+                .mods
+                .cancel_baby(self.ticks, parent, partner, player, kind);
+        }
     }
 
     /// The overworld clock is about to jump, from sleep or `/time`. Set
@@ -5998,6 +6008,11 @@ impl Game<'_> {
             attempted_pos,
             canceled,
         );
+        if !*canceled {
+            *canceled = self
+                .mods
+                .cancel_siege(self.ticks, dimension, player, attempted_pos);
+        }
     }
 
     /// A raid wave has been spawned at `pos`; `wave` is its one-based wave
@@ -6206,6 +6221,11 @@ impl Game<'_> {
             outcome,
             cancel,
         );
+        if !*cancel {
+            *cancel = self
+                .mods
+                .cancel_conversion(self.ticks, entity, kind, outcome);
+        }
     }
 
     /// A mob converted into another type (NeoForge's
@@ -7655,6 +7675,7 @@ impl Game<'_> {
         extra_life: &mut i32,
     ) {
         mod_api::dispatch_item_expire(self, mod_api::mods(), entity, stack, extra_life);
+        *extra_life = self.mods.item_life(self.ticks, entity, stack, *extra_life);
     }
     /// A player took a crafting grid's result (`ResultSlot.onTake`, NeoForge's
     /// `PlayerEvent.ItemCraftedEvent`): `player` is the player's uuid, `recipe`

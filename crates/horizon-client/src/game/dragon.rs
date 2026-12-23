@@ -2481,7 +2481,16 @@ impl Game<'_> {
                         if self.res.facts().is_air(state) || transparent.contains(&**name) {
                             continue;
                         }
-                        if griefing && !immune.contains(&**name) {
+                        if griefing
+                            && !immune.contains(&**name)
+                            && self.mods.griefing_allowed(
+                                self.ticks,
+                                d.id,
+                                "minecraft:ender_dragon",
+                                [x, y, z],
+                                "break",
+                            )
+                        {
                             removed.push([x, y, z]);
                         } else {
                             in_wall = true;

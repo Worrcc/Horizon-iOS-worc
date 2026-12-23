@@ -611,6 +611,9 @@ impl Game<'_> {
         let Some(max) = wearable(self, &body, fire, name) else {
             return;
         };
+        let amount = self
+            .mods
+            .armor_damage(self.ticks, id, &m.kind.id, "body", &body.item, amount);
         let loss = self.durability_loss(&body, amount);
         if loss == 0 {
             return;
@@ -1732,8 +1735,12 @@ impl Game<'_> {
         };
         // LootContextParams.ORIGIN of a death: the mob's position.
         let place = self.loot_place_at([m.position.x, m.position.y, m.position.z], None);
+        #[cfg(feature = "mods")]
+        let scope = self.begin_mob_lifecycle();
         let (items, skulls) =
             place.run(|| drops::die(m, &death, &mut self.rand_sequences, &mut self.world.random));
+        #[cfg(feature = "mods")]
+        self.end_player_damage(scope);
         if skulls && let Some(Who::Mob(id)) = m.last_damage.and_then(|(d, _)| d.attacker) {
             // Creeper.droppedSkulls: one head per charged explosion.
             self.combat.charged_exploders.retain(|c| *c != id);
@@ -5460,6 +5467,8 @@ impl Game<'_> {
                             .res
                             .facts()
                             .is_air(self.world.block(fire[0], fire[1], fire[2]))
+                        && !matches!(p.owner, Some(Who::Mob(id)) if self.mobs.iter().find(|m| m.id == id)
+                            .is_some_and(|m| !self.mods.griefing_allowed(self.ticks, id, &m.kind.id, fire, "place")))
                     {
                         let at = BlockPos::new(fire[0], fire[1], fire[2]);
                         let state =
@@ -6244,7 +6253,8 @@ impl Game<'_> {
                     && !horizon_client::mobs::tame::angry(m) =>
             {
                 consume = true;
-                let tamed = m.random.next_int_bound(3).unwrap_or(1) == 0;
+                let tamed = m.random.next_int_bound(3).unwrap_or(1) == 0
+                    && self.mods.tame_allowed(self.ticks, acting, m, &item);
                 if tamed {
                     horizon_client::mobs::tame::set_tame(m, true);
                     m.extra.owner = Some(acting);
@@ -6342,7 +6352,8 @@ impl Game<'_> {
             Species::Cat if !m.extra.tame && is_food => {
                 consume = true;
                 m.persistent = true;
-                let tamed = m.random.next_int_bound(3).unwrap_or(1) == 0;
+                let tamed = m.random.next_int_bound(3).unwrap_or(1) == 0
+                    && self.mods.tame_allowed(self.ticks, acting, m, &item);
                 if tamed {
                     m.extra.tame = true;
                     m.extra.owner = Some(acting);
@@ -6436,7 +6447,8 @@ impl Game<'_> {
                     let pitch = 1.0 + (m.random.next_float() - m.random.next_float()) * 0.2;
                     eat = Some(("entity.parrot.eat", 1.0, pitch));
                 }
-                let tamed = m.random.next_int_bound(10).unwrap_or(1) == 0;
+                let tamed = m.random.next_int_bound(10).unwrap_or(1) == 0
+                    && self.mods.tame_allowed(self.ticks, acting, m, &item);
                 if tamed {
                     m.extra.tame = true;
                     m.extra.owner = Some(acting);

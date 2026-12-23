@@ -39,6 +39,10 @@ impl Game<'_> {
             && self.with_level(|b, level, ticks| {
                 b.can_survive(level, ticks, BlockPos::new(pos[0], pos[1], pos[2]), rose)
             })
+            && let Some(Who::Mob(id)) = m.ai.last_hurt_by
+            && self
+                .mods
+                .griefing_allowed(self.ticks, id, "minecraft:wither", pos, "place")
         {
             let _ = self.level_set(pos, rose);
             return;

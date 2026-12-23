@@ -39,6 +39,182 @@ impl super::GameLevel<'_> {
     }
 }
 
+#[cfg(feature = "mods")]
+fn lifecycle_player(uuid: u128) -> String {
+    if uuid == 0 {
+        String::new()
+    } else {
+        super::server_mods::run::uuid_string(uuid)
+    }
+}
+
+impl super::mods::ModsState {
+    #[cfg(feature = "mods")]
+    fn lifecycle<R: Default>(
+        &mut self,
+        tick: u64,
+        call: impl FnOnce(&mut horizon_mods::Mods) -> R,
+    ) -> R {
+        use super::server_mod_events::damage;
+        if !self.server {
+            return R::default();
+        }
+        if !damage::available() {
+            return damage::living(|mods, _| call(mods)).unwrap_or_default();
+        }
+        if !self.mods.wants_mob_lifecycle() {
+            return R::default();
+        }
+        self.mods.set_event_tick(tick);
+        call(&mut self.mods)
+    }
+
+    pub(super) fn cancel_conversion(
+        &mut self,
+        tick: u64,
+        id: u32,
+        kind: &str,
+        outcome: &str,
+    ) -> bool {
+        #[cfg(feature = "mods")]
+        return self.lifecycle(tick, |mods| mods.conversion(id, kind, outcome));
+        #[cfg(not(feature = "mods"))]
+        false
+    }
+
+    pub(super) fn split_count(
+        &mut self,
+        tick: u64,
+        parent: u32,
+        kind: &str,
+        size: i32,
+        child: i32,
+        count: u32,
+    ) -> u32 {
+        #[cfg(feature = "mods")]
+        return self
+            .lifecycle(tick, |mods| mods.split(parent, kind, size, child, count))
+            .unwrap_or(count);
+        #[cfg(not(feature = "mods"))]
+        count
+    }
+
+    pub(super) fn cancel_baby(
+        &mut self,
+        tick: u64,
+        parent: u32,
+        partner: u32,
+        player: u128,
+        kind: &str,
+    ) -> bool {
+        #[cfg(feature = "mods")]
+        return self.lifecycle(tick, |mods| {
+            mods.baby_spawn(parent, partner, &lifecycle_player(player), kind)
+        });
+        #[cfg(not(feature = "mods"))]
+        false
+    }
+
+    pub(super) fn cancel_siege(
+        &mut self,
+        tick: u64,
+        dimension: &str,
+        player: u128,
+        pos: [f64; 3],
+    ) -> bool {
+        #[cfg(feature = "mods")]
+        return self.lifecycle(tick, |mods| {
+            mods.village_siege(dimension, &lifecycle_player(player), pos)
+        });
+        #[cfg(not(feature = "mods"))]
+        false
+    }
+
+    pub(super) fn item_life(
+        &mut self,
+        tick: u64,
+        entity: u32,
+        stack: &horizon_client::items::ItemStack,
+        life: i32,
+    ) -> i32 {
+        #[cfg(feature = "mods")]
+        return self
+            .lifecycle(tick, |mods| {
+                mods.item_expire(entity, &stack.item, stack.count.max(1) as u32, life)
+            })
+            .unwrap_or(life);
+        #[cfg(not(feature = "mods"))]
+        life
+    }
+
+    pub(super) fn griefing_allowed(
+        &mut self,
+        tick: u64,
+        id: u32,
+        kind: &str,
+        pos: [i32; 3],
+        action: &str,
+    ) -> bool {
+        #[cfg(feature = "mods")]
+        return !self.lifecycle(tick, |mods| mods.mob_griefing(id, kind, pos, action));
+        #[cfg(not(feature = "mods"))]
+        true
+    }
+
+    pub(super) fn tame_allowed(
+        &mut self,
+        tick: u64,
+        player: [i32; 4],
+        mob: &horizon_client::mobs::Mob,
+        item: &str,
+    ) -> bool {
+        #[cfg(feature = "mods")]
+        return !self.lifecycle(tick, |mods| {
+            mods.animal_tame(
+                &horizon_client::save::uuid_text(player),
+                mob.id,
+                &mob.kind.id,
+                item,
+            )
+        });
+        #[cfg(not(feature = "mods"))]
+        true
+    }
+
+    pub(super) fn armor_damage(
+        &mut self,
+        tick: u64,
+        entity: u32,
+        kind: &str,
+        slot: &str,
+        item: &str,
+        amount: u32,
+    ) -> u32 {
+        #[cfg(feature = "mods")]
+        if let Some(n) = self.lifecycle(tick, |mods| {
+            mods.armor_hurt(entity, kind, slot, item, amount.min(i32::MAX as u32) as i32)
+        }) {
+            return n as u32;
+        }
+        amount
+    }
+
+    pub(super) fn spawner_count(
+        &mut self,
+        tick: u64,
+        kind: &str,
+        pos: [i32; 3],
+        count: i32,
+    ) -> i32 {
+        #[cfg(feature = "mods")]
+        return self
+            .lifecycle(tick, |mods| mods.custom_spawners(kind, pos, count))
+            .unwrap_or(count);
+        #[cfg(not(feature = "mods"))]
+        count
+    }
+}
+
 impl Game<'_> {
     pub(super) fn wasm_rule_changed(
         &mut self,
@@ -386,7 +562,8 @@ pub(super) fn damage_call<R>(
         use horizon_mods::BehaviourFamily as F;
         if damage::available()
             && state.server
-            && (state.mods.wants_living(|c| *c != Default::default())
+            && (state.mods.wants_mob_lifecycle()
+                || state.mods.wants_living(|c| *c != Default::default())
                 || [F::LivingDamage, F::LivingDamaged]
                     .iter()
                     .any(|f| state.mods.wants_behaviour(*f, "")))

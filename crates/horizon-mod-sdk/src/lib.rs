@@ -2400,6 +2400,21 @@ pub mod server_player_items {
     pub use exports::horizon::mods::server_player_items::Guest;
 }
 
+/// API 95. Implement [`server_mob_lifecycle::Guest`] and call
+/// `server_mob_lifecycle::export!(MyHooks)` alongside [`export_server_mod!`].
+#[cfg(feature = "server-mob-lifecycle-mod")]
+pub mod server_mob_lifecycle {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "server-mob-lifecycle-host",
+        pub_export_macro: true,
+        export_macro_name: "export_mob_lifecycle",
+        default_bindings_module: "horizon_mod_sdk::server_mob_lifecycle",
+    });
+    pub use export_mob_lifecycle as export;
+    pub use exports::horizon::mods::server_mob_lifecycle::Guest;
+}
+
 /// API 68 server-use imports and callback types (`server-use-host` bindings).
 /// Capability `server-use` is required for the `server-use` import.
 pub mod server_use_api {

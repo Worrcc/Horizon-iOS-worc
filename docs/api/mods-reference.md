@@ -48,6 +48,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-use` | [`server-use`](#server-use) | hear use, interaction and attack actions, and refuse use or attack |
 | `living` | [`living-hooks`](#living-hooks) | hear knockback, falls, healing, drowning, shields, totems, equipment, mob effects, criticals, sweeps, arrows, projectiles and target changes, and refuse or rewrite them |
 | `server-player-items` | [`server-player-items`](#server-player-items) | observe trades, enchanting and waking, adjust anvil costs and refuse item, sleep or spawn changes |
+| `server-mob-lifecycle` | [`server-mob-lifecycle`](#server-mob-lifecycle) | observe and change mob conversion, splitting, spawning, despawn, taming, anger, armor, equipment, sieges, griefing, invulnerability and item expiry |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
 | `server-world-events` | [`server-world-events`](#server-world-events) | observe rule changes, veto world and entity actions, and change notes and wake times |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains |
@@ -162,6 +163,11 @@ The game's side of capability `server-registration-events` (imports only).
 - Imports (what the game offers): `server-registration-events`
 - Exports (what the mod provides): none
 
+## World `server-mob-lifecycle-host`
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `server-mob-lifecycle`
+
 ## World `server-block-ticks-host`
 
 API 68 additive server block tick callbacks.
@@ -201,6 +207,11 @@ A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs whe
 
 - Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-player-items`, `server-events`, `net-events`, `server-reload-events`
+
+## World `server-mob-lifecycle-mod`
+
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-mob-lifecycle`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-state-mod`
 
@@ -4884,6 +4895,29 @@ API 92, experimental. Requires capability and experimental opt-in `server-regist
 | `register-block-entity-block` | `func(block: block-entity-block) -> result<u32, string>` | Register or replace a block-entity-type block entry; returns the mod's total entry count. |
 | `unregister` | `func(kind: registration-kind, id: string) -> result<bool, string>` | Remove one of the mod's own entries; false when it was absent. |
 | `clear` | `func() -> result<u32, string>` | Remove all of the mod's entries and return how many were removed. |
+
+## `server-mob-lifecycle`
+
+Access: exported by the mod: the game calls it.
+
+API 95, server-mob-lifecycle capability. Entity ids, kinds, item ids and positions are snapshots; no world handle, filesystem or network access is granted. Boolean results veto the proposed action unless documented otherwise. The first veto or valid replacement wins in load order. A trap discards that listener's outputs and lets later mods run.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `conversion` | `func(entity: u32, source: string, target: string) -> bool` | A mob is about to convert into `target`; true keeps it as it is. |
+| `split` | `func(entity: u32, kind: string, size: s32, child-size: s32, count: u32) -> option<u32>` | A slime or magma cube is about to split into `count` children. None keeps it; Some(0..=64) replaces the count. |
+| `despawn` | `func(entity: u32, kind: string) -> bool` | A mob is about to despawn; true keeps it. |
+| `spawn-cluster-size` | `func(kind: string, pos: tuple<s32, s32, s32>, proposed: u32) -> option<u32>` | A spawn cluster is being sized; Some(0..=64) replaces the proposed count. |
+| `baby-spawn` | `func(parent: u32, partner: u32, player: string, kind: string) -> bool` | Two animals are about to make a baby; true cancels the baby. |
+| `animal-tame` | `func(player: string, entity: u32, kind: string, item: string) -> bool` | A player is about to tame a mob with `item`; true cancels the taming. |
+| `enderman-anger` | `func(entity: u32, player: string) -> bool` | An enderman is about to become angry at `player`; true cancels the anger. |
+| `armor-hurt` | `func(entity: u32, kind: string, slot: string, item: string, damage: s32) -> option<s32>` | Armor is about to take `damage`; Some(0..=10000) replaces the damage. |
+| `equipment-drop-chance` | `func(entity: u32, kind: string, slot: string, item: string, chance: f32) -> option<f32>` | A mob's equipment drop `chance` (0..=2) is being decided; Some(0..=2) replaces it. |
+| `village-siege` | `func(dimension: string, player: string, pos: tuple<f64, f64, f64>) -> bool` | A village siege found a spawn position; true stops the siege. |
+| `custom-spawners` | `func(kind: string, pos: tuple<s32, s32, s32>, count: s32) -> option<s32>` | A custom spawner is choosing how many mobs to spawn; Some(0..=64) replaces the count. |
+| `mob-griefing` | `func(entity: u32, kind: string, pos: tuple<s32, s32, s32>, action: string) -> bool` | A mob's `action` at `pos` would change blocks; true denies the griefing. |
+| `invulnerability-check` | `func(entity: u32, kind: string, source: string, amount: f32) -> bool` | A mob is about to take `amount` damage from `source`; true treats it as invulnerable. |
+| `item-expire` | `func(entity: u32, item: string, count: u32, extra-life: s32) -> option<s32>` | A dropped item reached its lifetime; Some(0..=32766) replaces the extra life in ticks. |
 
 ## `bossbars`
 

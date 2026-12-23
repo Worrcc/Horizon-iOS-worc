@@ -447,7 +447,11 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
                             .block_tags
                             .get("minecraft:wither_immune")
                             .is_some_and(|t| t.contains(name));
-                        if name != "minecraft:air" && !name.ends_with("_air") && !immune {
+                        if name != "minecraft:air"
+                            && !name.ends_with("_air")
+                            && !immune
+                            && m.griefing_allowed([x, y, z], "break")
+                        {
                             events.push(MobEvent::BreakBlock {
                                 pos: [x, y, z],
                                 drop: true,

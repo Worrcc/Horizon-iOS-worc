@@ -521,14 +521,23 @@ pub fn die(
         for slot in SLOTS {
             let stack = slot_item(m, slot);
             let mut chance = drop_chance(m, slot);
-            if chance == 0.0 {
-                continue;
-            }
             let preserve = chance > 1.0;
-            if living_attacker {
+            if living_attacker && chance != 0.0 {
                 chance = d.loot.equipment_drop_chance(&damage_params, chance);
             }
             let Some(mut stack) = stack else { continue };
+            #[cfg(feature = "mods")]
+            let preserve = if let Some(Some(value)) = crate::server_damage::living(|mods, _| {
+                mods.equipment_drop_chance(m.id, &m.kind.id, slot, &stack.item, chance)
+            }) {
+                chance = value;
+                value > 1.0
+            } else {
+                preserve
+            };
+            if chance == 0.0 {
+                continue;
+            }
             if d.loot.prevents_equipment_drop(&stack) || !(killed_by_player || preserve) {
                 continue;
             }

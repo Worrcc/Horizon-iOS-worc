@@ -3399,6 +3399,16 @@ impl Mob {
             || self.removed
             || (self.invulnerable_flag && !source.kind.bypasses_invulnerability())
     }
+
+    #[cfg_attr(not(feature = "mods"), allow(unused_variables))]
+    fn griefing_allowed(&self, pos: [i32; 3], action: &str) -> bool {
+        #[cfg(feature = "mods")]
+        return crate::server_damage::living(|mods, _| {
+            mods.mob_griefing(self.id, &self.kind.id, pos, action)
+        }) != Some(true);
+        #[cfg(not(feature = "mods"))]
+        true
+    }
     /// `LivingEntity.hurtServer`'s partial mob adapter, with health reductions inline.
     /// `damage` by a source with a weapon: `armor_effectiveness` runs the
     /// weapon's armor-effectiveness enchantments (breach) over the armor fraction.

@@ -442,6 +442,9 @@ impl Game<'_> {
         }
         let difficulty_id = self.difficulty_id();
         let group = phantom_group_size(&mut self.world.random, difficulty_id);
+        let group = self
+            .mods
+            .spawner_count(self.ticks, "minecraft:phantom", at, group);
         for _ in 0..group {
             let _ = self.spawn_mob(
                 "minecraft:phantom",
