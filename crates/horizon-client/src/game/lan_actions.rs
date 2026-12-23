@@ -4360,7 +4360,7 @@ impl Game<'_> {
     fn guest_die(&mut self, host: &mut LanHost, gi: usize, conn: u32) {
         if host.hub.guests[gi].health <= 0.0
             && !host.hub.guests[gi].dead
-            && !horizon_client::mod_api::mods().is_empty()
+            && (!horizon_client::mod_api::mods().is_empty() || self.hears_wasm_mods())
         {
             // LivingDeathEvent: a canceled death keeps the player at 1 health.
             let (damage_type, attacker) =
@@ -4374,13 +4374,30 @@ impl Game<'_> {
                 };
             let (damage_type, entity) = (damage_type.to_owned(), host.hub.guests[gi].entity_id);
             let mut cancel = false;
-            self.native_living_death(
-                entity as u32,
-                "minecraft:player",
-                &damage_type,
-                attacker,
-                &mut cancel,
-            );
+            if !horizon_client::mod_api::mods().is_empty() {
+                self.native_living_death(
+                    entity as u32,
+                    "minecraft:player",
+                    &damage_type,
+                    attacker,
+                    &mut cancel,
+                );
+            }
+            #[cfg(feature = "mods")]
+            {
+                let uuid = super::server_mods::run::uuid_string(host.hub.guests[gi].uuid);
+                let victim = super::server_living_extra::player_actor(entity, uuid);
+                cancel = cancel || self.wasm_death_canceled(victim.clone(), &damage_type, attacker);
+                if !cancel {
+                    let guests: Vec<_> = host
+                        .hub
+                        .guests
+                        .iter()
+                        .map(|g| (g.entity_id, g.uuid))
+                        .collect();
+                    self.wasm_killed_other(attacker, &guests, victim, &damage_type);
+                }
+            }
             if cancel {
                 host.hub.guests[gi].health = 1.0;
                 return;
@@ -5171,12 +5188,16 @@ impl Game<'_> {
             return;
         };
         if jumps > 0
-            && !horizon_client::mod_api::mods().is_empty()
-            && let Some((uuid, name)) = host.hub.guest(conn).map(|g| (g.uuid, g.name.clone()))
+            && (!horizon_client::mod_api::mods().is_empty() || self.hears_wasm_mods())
+            && let Some((uuid, name, entity)) = host
+                .hub
+                .guest(conn)
+                .map(|g| (g.uuid, g.name.clone(), g.entity_id))
         {
             self.as_guest(host, conn, |game| {
                 for _ in 0..jumps {
                     game.native_player_jump(uuid, &name);
+                    game.wasm_player_jump(entity, uuid);
                 }
             });
         }

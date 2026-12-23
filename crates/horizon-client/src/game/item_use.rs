@@ -26,6 +26,7 @@ impl Game<'_> {
         let (mut duration, mut canceled) = (own, false);
         let hand = self.hand;
         self.native_living_entity_use_item_start(&stack, None, hand, &mut duration, &mut canceled);
+        self.wasm_item_use_event(0, &stack, &mut duration, &mut canceled);
         let Some(ticks_set) = start_of(own, duration, canceled) else {
             return false;
         };
@@ -141,6 +142,7 @@ impl Game<'_> {
         let (mut remaining, mut canceled) = (before, false);
         let hand = self.used_hand().unwrap_or(self.hand);
         self.native_living_entity_use_item_tick(stack, None, hand, &mut remaining, &mut canceled);
+        self.wasm_item_use_event(1, stack, &mut remaining, &mut canceled);
         let (left, set) = tick_left(before, remaining, canceled, self.use_ticks_set);
         self.use_ticks_set = set;
         self.use_duration = duration_leaving(ticks, left);
@@ -167,9 +169,10 @@ impl Game<'_> {
     /// `stack` used `ticks`: false when a mod skips its `releaseUsing`.
     pub(super) fn use_item_stopped(&mut self, stack: &ItemStack, ticks: u32) -> bool {
         let mut canceled = false;
-        let remaining = ticks_left(self.use_duration, ticks);
+        let mut remaining = ticks_left(self.use_duration, ticks);
         let hand = self.hand;
         self.native_living_entity_use_item_stop(stack, None, hand, remaining, &mut canceled);
+        self.wasm_item_use_event(2, stack, &mut remaining, &mut canceled);
         !canceled
     }
     /// A mod's `Item.releaseUsing` of `stack` used `ticks`: when it says it

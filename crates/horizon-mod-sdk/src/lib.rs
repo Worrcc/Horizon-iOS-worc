@@ -420,6 +420,19 @@ pub mod server_extra_events {
     pub use horizon::mods::server_extra_events::subscribe;
 }
 
+/// API 105 living entity events. Call `subscribe(true)` in server init.
+pub mod server_living_extra {
+    wit_bindgen::generate!({
+        path: "wit", world: "server-living-extra-host", pub_export_macro: true,
+        export_macro_name: "__export_living_extra",
+        default_bindings_module: "horizon_mod_sdk::server_living_extra",
+    });
+    pub use exports::horizon::mods::server_living_extra_hooks::{
+        Actor, Guest, LivingExtraDecision, LivingExtraEvent, Stack,
+    };
+    pub use horizon::mods::server_living_extra::subscribe;
+}
+
 /// API 68 server block-tick imports and callbacks, isolated from legacy server worlds.
 pub mod server_block_ticks_api {
     wit_bindgen::generate!({
@@ -1631,6 +1644,15 @@ pub mod server {
             _event: crate::server_extra_events::ExtraEvent,
         ) -> crate::server_extra_events::ExtraDecision {
             crate::server_extra_events::ExtraDecision::Allow
+        }
+
+        /// API 105. Requires the experimental server-living-extra capability and subscription.
+        fn living_extra(
+            &mut self,
+            _dimension: &str,
+            _event: crate::server_living_extra::LivingExtraEvent,
+        ) -> crate::server_living_extra::LivingExtraDecision {
+            crate::server_living_extra::LivingExtraDecision::Allow
         }
 
         /// API 89. Requires the experimental server-world-events capability and subscription.
@@ -3037,6 +3059,10 @@ macro_rules! export_server_mod {
         #[cfg(target_arch = "wasm32")]
         $crate::server_extra_events::__export_extra_events!($export);
     };
+    (@events living_extra, $export:ident) => {
+        #[cfg(target_arch = "wasm32")]
+        $crate::server_living_extra::__export_living_extra!($export);
+    };
     ($t:ty $(, $events:ident)*) => {
         const _: () = {
             use ::std::cell::RefCell;
@@ -3106,6 +3132,16 @@ macro_rules! export_server_mod {
                 ) -> $crate::server_extra_events::ExtraDecision {
                     let mut result = $crate::server_extra_events::ExtraDecision::Allow;
                     with(|m| result = m.extra_event(&dimension, event));
+                    result
+                }
+            }
+            impl $crate::server_living_extra::Guest for Export {
+                fn on_event(
+                    dimension: String,
+                    event: $crate::server_living_extra::LivingExtraEvent,
+                ) -> $crate::server_living_extra::LivingExtraDecision {
+                    let mut result = $crate::server_living_extra::LivingExtraDecision::Allow;
+                    with(|m| result = m.living_extra(&dimension, event));
                     result
                 }
             }

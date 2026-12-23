@@ -1110,6 +1110,10 @@ impl Game<'_> {
         self.apply_effect_status();
     }
     pub(super) fn insert_player_effect(&mut self, effect: EffectInstance) -> bool {
+        !self.wasm_effect_refused(effect.id, effect.duration, effect.amplifier)
+            && self.put_player_effect(effect)
+    }
+    fn put_player_effect(&mut self, effect: EffectInstance) -> bool {
         let id = effect.id;
         let new = self.potions.effects.get(id).is_none();
         let changed = self.potions.effects.add(effect);
@@ -1154,7 +1158,11 @@ impl Game<'_> {
         let id = effect.id;
         let amp = effect.amplifier;
         let new = self.potions.effects.get(id).is_none();
-        let changed = self.insert_player_effect(effect);
+        // Refused: nothing changes, hearts and notifications included.
+        if self.wasm_effect_refused(id, effect.duration, amp) {
+            return false;
+        }
+        let changed = self.put_player_effect(effect);
         self.apply_effect_status();
         if id == "absorption"
             && let Some(p) = self.player.as_mut()
@@ -1176,7 +1184,14 @@ impl Game<'_> {
         amplifier: i32,
         new: bool,
     ) {
-        if self.remote.is_none() && brewing::is_mod_effect(effect) {
+        // A mob that refused the new effect got nothing to tell of.
+        let refused = new
+            && entity.is_some_and(|id| {
+                self.mobs
+                    .iter()
+                    .any(|m| m.id as i32 == id && !m.has_effect(effect))
+            });
+        if !refused && self.remote.is_none() && brewing::is_mod_effect(effect) {
             if new {
                 self.native_on_effect_added(effect, entity, amplifier);
             }

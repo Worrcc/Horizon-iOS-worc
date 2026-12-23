@@ -3098,3 +3098,18 @@ Client mods with `client-extras` in both `capabilities` and `experimental` impor
 
 Bad ids and limits come back as errors. A trap, stop or reload removes everything the mod registered.
 
+## API level 105 living entity events
+
+List `server-living-extra` in both `capabilities` and `experimental` on a server mod, call `subscribe(true)` in init, export the callback (`export_server_mod!(Mod, living_extra)`). See the [fixture](../fixtures/ports/server-living-extra/src/lib.rs).
+
+| Event | Decision |
+| --- | --- |
+| `jump` | observation |
+| `get-projectile` | `projectile(stack)` replaces the ammunition (not taken from the inventory), `cancel` finds none |
+| `use-start`, `use-tick` | `duration(ticks)` sets the duration or the ticks left, `cancel` refuses or stops the use |
+| `use-stop` | `cancel` skips the item's release |
+| `killed-other` | observation |
+| `effect-applicable` | `cancel` keeps the effect off |
+| `death` | `cancel` keeps the entity alive at 1 health |
+
+The first `cancel` wins; replacements chain in load order. A trap discards that call's outputs and stops only that mod. Budgets per mod and tick are per player (64 per class) and shared by all mobs (256); each event has its own. Past them a player's use start, use stop and ammunition search are refused and everything else is skipped. Coverage gaps are listed in the `server-living-extra` row of the [hook catalog](api/hook-catalog.md).

@@ -1,0 +1,7 @@
+id = "living_extra_fixture"
+name = "Living extra fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-living-extra"]
+experimental = ["players", "server-living-extra"]

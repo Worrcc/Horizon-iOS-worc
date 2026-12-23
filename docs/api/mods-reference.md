@@ -54,6 +54,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-world-events` | [`server-world-events`](#server-world-events) | observe rule changes, veto world and entity actions, and change notes and wake times |
 | `server-world-misc` | [`server-world-misc`](#server-world-misc) | observe chunks and loot, change statistic awards and veto level events, sounds, blast pushes and growth |
 | `server-extra-events` | [`server-extra-events`](#server-extra-events) | subscribe to additional server gameplay and lifecycle events |
+| `server-living-extra` | [`server-living-extra`](#server-living-extra) | follow jumps, item use and kills, change ammunition, and stop effects and deaths |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains |
 | `entity-ai` | [`entity-ai`](#entity-ai) | add its own creatures and run their AI goals on the server |
 | `registries-edit` | [`registries-edit`](#registries-edit) | add its own registry ids and change tag membership at runtime |
@@ -185,6 +186,13 @@ API 101 extra server events.
 - Imports (what the game offers): `server-extra-events`
 - Exports (what the mod provides): `server-extra-event-hooks`
 
+## World `server-living-extra-host`
+
+API 105 living entity events.
+
+- Imports (what the game offers): `server-living-extra`
+- Exports (what the mod provides): `server-living-extra-hooks`
+
 ## World `server-use-host`
 
 API 68 additive raw server-use callbacks; legacy components remain unchanged.
@@ -291,6 +299,13 @@ API 101 optional server events; earlier server worlds remain instantiable.
 
 - Imports (what the game offers): `server-extra-events`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-extra-event-hooks`, `server-events`, `net-events`, `server-reload-events`
+
+## World `server-living-extra-mod`
+
+API 105 optional living entity events; earlier server worlds remain instantiable.
+
+- Imports (what the game offers): `server-living-extra`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-living-extra-hooks`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-use-mod`
 
@@ -3785,6 +3800,64 @@ API 101 callbacks of server-extra-events.
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `on-event` | `func(dimension: string, event: extra-event) -> extra-decision` | Decides one event. A trap discards all outputs and vanilla continues. |
+
+## `server-living-extra`
+
+Access: capability `server-living-extra`.
+
+API 105, experimental. Requires server capability `server-living-extra`.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(enabled: bool)` | Turns the living entity events on or off; they start off. |
+
+## `server-living-extra-hooks`
+
+Access: exported by the mod: the game calls it.
+
+API 105 callbacks of server-living-extra.
+
+### record `actor`
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `s32` |  |
+| `kind` | `string` |  |
+| `player` | `option<string>` |  |
+
+### record `stack`
+
+| Field | Type | |
+| --- | --- | --- |
+| `item` | `string` |  |
+| `count` | `u32` |  |
+| `components` | `option<list<u8>>` |  |
+
+### variant `living-extra-event`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `jump` | `actor` | A living entity jumped from the ground. An observation. |
+| `get-projectile` | `tuple<actor, stack, option<stack>>` | Shooter, weapon, vanilla ammunition. Replace with `projectile`, cancel finds none. |
+| `use-start` | `tuple<actor, stack, s32>` | Item and use duration. Replace with `duration`, cancel refuses the use. |
+| `use-tick` | `tuple<actor, stack, s32>` | Item and ticks left. Replace with `duration`, cancel stops the use. |
+| `use-stop` | `tuple<actor, stack, s32>` | Item and ticks left as it is let go. Cancel skips its release. |
+| `killed-other` | `tuple<actor, actor, string>` | Killer, victim, damage type. An observation. |
+| `effect-applicable` | `tuple<actor, string, s32, s32>` | Effect id, ticks and amplifier. Cancel keeps it off. |
+| `death` | `tuple<actor, string, s32>` | Damage type and attacker entity id (0 none). Cancel keeps it alive. |
+
+### variant `living-extra-decision`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `cancel` |  |  |
+| `duration` | `s32` |  |
+| `projectile` | `stack` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `on-event` | `func(dimension: string, event: living-extra-event) -> living-extra-decision` | Decides one event. A trap discards all outputs and vanilla continues. |
 
 ## `server-use`
 

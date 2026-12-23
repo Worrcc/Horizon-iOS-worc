@@ -707,6 +707,7 @@ pub(super) fn damage_call<R>(
         if damage::available()
             && state.server
             && (state.mods.wants_mob_lifecycle()
+                || state.mods.wants_living_extra()
                 || state.mods.wants_living(|c| *c != Default::default())
                 || [F::LivingDamage, F::LivingDamaged]
                     .iter()

@@ -92,6 +92,12 @@ mod server_world_bindings {
 mod server_extra_bindings {
     wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-extra-events-host" });
 }
+mod living_extra_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-living-extra-host" });
+}
+pub use living_extra_bindings::exports::horizon::mods::server_living_extra_hooks::{
+    Actor as LivingActor, LivingExtraDecision, LivingExtraEvent, Stack as LivingStack,
+};
 pub use server_extra_bindings::exports::horizon::mods::server_extra_event_hooks::{
     ExtraDecision, ExtraEvent,
 };
@@ -237,6 +243,7 @@ mod messaging_host;
 pub use messaging_ext_host::MessagingVersions;
 mod net_host;
 mod player_world;
+mod server_living_extra;
 mod state_host;
 mod extra_events;
 mod world_events;
@@ -1857,6 +1864,10 @@ struct State {
     /// API 101: `None` without the capability, else whether subscribed.
     extra_events_enabled: Option<bool>,
     extra_events_budget: [(Option<u64>, usize); 4],
+    /// API 105: `None` without the capability, else whether subscribed.
+    living_extra_enabled: Option<bool>,
+    /// Per player, noisy events and vetoes apart; mobs share the "" player.
+    living_extra_budget: channel_host::PlayerBudget,
     server_use_subscriptions: (bool, bool, bool),
     server_use_budget: channel_host::PlayerBudget,
     /// API 88: living-entity combat subscriptions, capability gate and budget.
@@ -2646,6 +2657,11 @@ impl Mods {
                     .contains(&crate::Capability::ServerExtraEvents))
             .then_some(false),
             extra_events_budget: [(None, 0); 4],
+            living_extra_enabled: (server
+                && m.capabilities
+                    .contains(&crate::Capability::ServerLivingExtra))
+            .then_some(false),
+            living_extra_budget: Default::default(),
             server_use_subscriptions: (false, false, false),
             server_use_budget: Default::default(),
             living_allowed: server && m.capabilities.contains(&crate::Capability::Living),
@@ -4071,6 +4087,9 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
         &mut linker, |s| s,
     ).map_err(|e| e.to_string())?;
     server_extra_bindings::horizon::mods::server_extra_events::add_to_linker::<State, HasSelf<State>>(
+        &mut linker, |s| s,
+    ).map_err(|e| e.to_string())?;
+    living_extra_bindings::horizon::mods::server_living_extra::add_to_linker::<State, HasSelf<State>>(
         &mut linker, |s| s,
     ).map_err(|e| e.to_string())?;
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
@@ -7271,6 +7290,8 @@ mod entity_tests {
             mob_lifecycle_budgets: [(None, 0); server_mob_lifecycle::MOB_LIFECYCLE_KINDS],
             extra_events_enabled: None,
             extra_events_budget: [(None, 0); 4],
+            living_extra_enabled: None,
+            living_extra_budget: Default::default(),
             server_use_subscriptions: (false, false, false),
             server_use_budget: Default::default(),
             living_allowed: false,
