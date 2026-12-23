@@ -29,6 +29,7 @@ mod registry_edit_host;
 mod client_render_pipeline_host;
 mod render_events_host;
 mod render_stages_host;
+mod sound_engine_host;
 mod tooltip_host;
 pub use http_host::{
     Fetcher, HttpRequest, RawResponse, RequestFetcher, set_http_fetcher, set_http_request_fetcher,
@@ -1483,6 +1484,7 @@ struct Running {
     render_pipeline: Option<client_render_pipeline_host::RenderPipelineHost>,
     /// API 98: the mod's optional `client-player-state` export.
     player_state: Option<player_state_host::PlayerStateHost>,
+    sound_engine: Option<sound_engine_host::SoundEngineHost>,
     /// API 57: the mod's `http-events.response` export.
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
@@ -1732,6 +1734,7 @@ struct State {
     screen_calls: u32,
     /// API 66: the mod's subscribed HUD stages, dirty flags and layers.
     hud: hud_host::HudState,
+    sound_bindings: Option<Vec<(String, String)>>,
     /// API 85: capability `client-render-stages`'s gate and engine-stage layers.
     client_render_stages_allowed: bool,
     render_stages: render_stages_host::RenderStagesState,
@@ -2539,6 +2542,7 @@ impl Mods {
             screens_allowed: m.capabilities.contains(&crate::Capability::Screens),
             screen_calls: 0,
             hud: Default::default(),
+            sound_bindings: None,
             tooltip_hook: false,
             http: http_host::HttpState::new(m.http_hosts.clone()),
             shapes: Vec::new(),
@@ -2746,6 +2750,14 @@ impl Mods {
         } else {
             None
         };
+        let sound_engine = if !server
+            && m.capabilities
+                .contains(&crate::Capability::ClientSoundEngine)
+        {
+            sound_engine_host::SoundEngineHost::new(&mut store, &instance).ok()
+        } else {
+            None
+        };
         let render_stages = if !server
             && m.capabilities
                 .contains(&crate::Capability::ClientRenderStages)
@@ -2879,6 +2891,7 @@ impl Mods {
             render_events,
             render_pipeline,
             player_state,
+            sound_engine,
             http,
             tooltip,
             lifecycle,
@@ -4077,6 +4090,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
         .map_err(|e| e.to_string())?;
     hud_host::client_hud::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)
         .map_err(|e| e.to_string())?;
+    sound_engine_host::horizon::mods::client_sound_engine::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
+    .map_err(|e| e.to_string())?;
     render_stages_host::add_to_linker(&mut linker)?;
 
     audio_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
@@ -7141,6 +7159,7 @@ mod entity_tests {
             render_stages: Default::default(),
             screen_calls: 0,
             hud: Default::default(),
+            sound_bindings: None,
             tooltip_hook: false,
             http: http_host::HttpState::new(Vec::new()),
             shapes: Vec::new(),

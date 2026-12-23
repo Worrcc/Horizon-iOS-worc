@@ -223,6 +223,7 @@ pub struct CapturedSound {
 pub struct Audio {
     _stream: Option<Stream>,
     device_name: String,
+    device_restarted: bool,
     pub engine: SoundEngine,
     backend: MixerBackend,
     /// Record `Heard` sounds (the subtitle overlay is listening).
@@ -952,6 +953,7 @@ impl Audio {
         Self {
             _stream: stream,
             device_name: target_device.to_owned(),
+            device_restarted: false,
             engine,
             backend: MixerBackend {
                 mixer,
@@ -1030,6 +1032,7 @@ impl Audio {
             return Ok(());
         }
         self._stream = Some(Self::open_named(self.backend.mixer.clone(), name)?);
+        self.device_restarted = true;
         self.device_name = name.to_owned();
         self.backend.live = true;
         self.engine.loaded = true;
@@ -1039,6 +1042,10 @@ impl Audio {
     pub fn set_device(&mut self, name: &str) -> Result<()> {
         self.device_name = name.to_owned();
         Ok(())
+    }
+    /// Both manual selection and automatic recovery reopen through set_device.
+    pub fn take_device_restart(&mut self) -> bool {
+        std::mem::take(&mut self.device_restarted)
     }
     #[cfg(feature = "audio")]
     fn open(mixer: Arc<Mutex<Mixer>>) -> Result<Stream> {
@@ -1111,6 +1118,7 @@ impl Audio {
         Self {
             _stream: None,
             device_name: self.device_name.clone(),
+            device_restarted: false,
             engine,
             backend: MixerBackend {
                 mixer: self.backend.mixer.clone(),
@@ -1693,7 +1701,7 @@ mod tests {
     #[test]
     fn an_ambient_layer_loops_on_the_ambient_source_and_stops_when_released() {
         let root = std::env::temp_dir().join(format!("horizon-ambient-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("assets/mymod/sounds")).unwrap();
+        std::fs::create_dir_all(root.join("assets/mymod/sounds/wind")).unwrap();
         std::fs::write(
             root.join("assets/mymod/sounds.json"),
             br#"{"wind":{"sounds":["mymod:wind/loop"]}}"#,

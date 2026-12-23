@@ -1033,7 +1033,7 @@ impl Game<'_> {
         self.clear_mod_ambient(None);
         self.clear_mod_mixer(None);
         let particle_sets = self.mod_particle_sets();
-        let sound_events = Arc::new(self.audio.engine.registry.names().cloned().collect());
+        let sound_events = Arc::new(self.audio.engine.registry.pack_names().cloned().collect());
         self.mods.mods.set_snapshot(Snapshot {
             particle_sets,
             sound_events,
@@ -1046,6 +1046,7 @@ impl Game<'_> {
         self.refresh_mod_registries();
         self.mods.mods.bind_worldgen_world(&self.world_root.clone());
         self.mods.mods.load_into(runs, &paths, on, reserved_command);
+        self.mod_sound_engine_load(false);
         self.audio.engine.intercept_starts = self.mods.mods.wants_render_events();
         self.return_mod_displays();
         self.return_client_world();
@@ -1687,6 +1688,7 @@ impl Game<'_> {
         self.return_client_world();
         self.forget_client_world();
         if reloaded {
+            self.mod_sound_engine_load(true);
             let chosen = &self.settings.mods;
             self.mods.mods.set_bindings(|id| chosen.keys_of(id));
             self.list_mods();
@@ -1741,7 +1743,18 @@ impl Game<'_> {
         self.upload_mod_canvas();
         self.show_mod_output();
     }
+    pub(super) fn mod_sound_engine_load(&mut self, reload: bool) {
+        let registry = &mut self.audio.engine.registry;
+        let bindings = self
+            .mods
+            .mods
+            .sound_engine_load(reload, registry.pack_names());
+        registry.set_mod_bindings(bindings);
+    }
     pub(super) fn flush_mod_sounds(&mut self) {
+        if self.audio.take_device_restart() {
+            self.mod_sound_engine_load(true);
+        }
         self.audio
             .flush_starts(|event, volume, pitch| self.mods.mods.sound_play(event, volume, pitch));
     }
@@ -1869,6 +1882,7 @@ impl Game<'_> {
                     continue;
                 }
                 Output::Stopped { name, reason } => {
+                    self.mod_sound_engine_load(true);
                     // Its screen goes with it: the entry's run is gone, so
                     // `mod_ui_view` finds no widgets and the screen closes.
                     self.list_mods();

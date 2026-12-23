@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 99,
+ "reviewed_api_level": 100,
  "rows": [
   {
    "id": "client-player-state",
@@ -469,6 +469,44 @@
      "crates/horizon-mods/tests/client_render_events91.rs::trap_discards_chat_and_keeps_original_factor",
      "crates/horizon-mods/tests/client_render_events91.rs::denied_and_legacy_guests_load_without_callbacks",
      "crates/horizon-client-render/src/sound_engine.rs::intercepted_sounds_start_and_notify_only_when_allowed"
+    ]
+   }
+  },
+  {
+   "id": "client-sound-engine",
+   "group": "client",
+   "family": "Sound engine load, reload and sound event bindings",
+   "java": [
+    "NeoForge SoundEngineLoad"
+   ],
+   "symbols": [
+    "client-sound-engine-events.load",
+    "client-sound-engine.bind"
+   ],
+   "side": "client",
+   "phase": "load / reload",
+   "powers": [
+    "observe",
+    "modify"
+   ],
+   "gates": [
+    "client-sound-engine"
+   ],
+   "api_floor": 100,
+   "status": "supported",
+   "limitations": "Direct playback uses loaded pack events. Up to 64 bindings per mod per load. No device handles, arbitrary files, network access or restart veto.",
+   "residual": "",
+   "contract": "docs/api/mods-reference.md#client-sound-engine",
+   "fixture": "fixtures/ports/client-sound-engine",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/client_sound_engine100.rs::load_registers_and_reload_swaps_current_pack_events",
+     "crates/horizon-mods/tests/client_sound_engine100.rs::bindings_are_bounded_per_load",
+     "crates/horizon-mods/tests/client_sound_engine100.rs::trap_discards_bindings_and_chat",
+     "crates/horizon-mods/tests/client_sound_engine100.rs::binding_import_requires_capability",
+     "crates/horizon-mods/tests/client_sound_engine100.rs::old_render_guest_keeps_its_floor_and_callbacks",
+     "crates/horizon-client-render/src/sound_events.rs::bindings_register_swap_and_reset_without_chaining"
     ]
    }
   },

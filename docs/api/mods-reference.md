@@ -65,6 +65,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `client-render-pipeline` | [`client-render-pipeline`](#client-render-pipeline) | hear render-pipeline setup, viewport, debug, preview, geometry, reload, command and hand render events |
 | `client-player-state` | [`client-player-state`](#client-player-state) | hear and adjust your client player state: hearts, game mode, pause, resources, recipes, debug flags, camera distance, effect tooltips, spectator shaders, toasts and music |
 | `server-entity-travel-attack` | [`server-entity-travel-attack`](#server-entity-travel-attack) | hear entity attack, dimension travel, tick and spawn events, refuse them, and register its own villager roles, item prototypes and block-entity ticks |
+| `client-sound-engine` | [`client-sound-engine`](#client-sound-engine) | register or replace sounds when your game's sound engine loads or restarts |
 
 ## World `hud-host`
 
@@ -86,6 +87,13 @@ Optional client presentation exports, separate from the original client world.
 
 - Imports (what the game offers): none
 - Exports (what the mod provides): `client-render-events`
+
+## World `sound-engine-host`
+
+Optional sound engine hooks, separate from the original client world.
+
+- Imports (what the game offers): `client-sound-engine`
+- Exports (what the mod provides): `client-sound-engine-events`
 
 ## World `player-state-host`
 
@@ -1346,6 +1354,26 @@ A bounded item icon decoration: shape, RGB colour, offset in GUI pixels (-16..16
 | `register-item-model-property` | `func(name: string, property: item-model-property) -> result<u32, string>` | Register a conditional/select item model property. Returns its id, 1 and up. |
 | `register-item-decoration` | `func(name: string, decoration: item-decoration) -> result<u32, string>` | Register an item icon decoration. Returns its id, 1 and up. |
 | `clear` | `func() -> result<u32, string>` | Remove every registration this mod owns and return how many were removed. |
+
+## `client-sound-engine`
+
+Access: capability `client-sound-engine`.
+
+API level 100, experimental. Declare `client-sound-engine` in both `capabilities` and `experimental`. Use event IDs from loaded resources, including your pack's sounds.json. No paths, device handles or file access.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `bind` | `func(event: string, source: string) -> bool` | Register or replace an event for direct playback during `client-sound-engine-events.load`. The source always refers to the original pack event, so two bindings can swap sounds. Returns false outside the callback, for invalid namespaced IDs (256 bytes maximum), unknown sources or after 64 accepted bindings per mod per load. The last successful binding in mod order wins. |
+
+## `client-sound-engine-events`
+
+Access: exported by the mod: the game calls it.
+
+Optional client callback for the `client-sound-engine` capability.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `load` | `func(reload: bool)` | False when client mods start, true on resource reload, successful audio device restart or dev mod reload. Rebuild bindings each time. A trap discards the failing call's bindings and other outputs. |
 
 ## `client-player-state`
 

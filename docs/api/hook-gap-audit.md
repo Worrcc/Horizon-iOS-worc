@@ -43,6 +43,7 @@ stacks named by a prototype's id are made from it. Travel covers portals, not co
 ## Covered (catalog rows)
 - [Server world misc](../mods.md#api-level-96-server-world-misc) covers ChunkWatch and unwatch, ChunkTicketLevelUpdated, VanillaGameEvent, StatAward, PlayLevelSound, explosion knockback, CreateFluidSource, AlterGround, BlockGrowFeature and loot drop context. Registration of custom loot context parameters remains separate.
 - [Entity travel, attack and roles](../mods.md#api-level-99-entity-travel-attack-ticks-spawns-and-roles) (level 99, partial row): NeoForge AttackEntityEvent alongside Fabric before-attack, EntityTravelToDimensionEvent with cancel/redirect, EntityTickEvent pre/post, FinalizeSpawn and MobSpawn vetoes, and mod block-entity tickers have engine dispatch and behavioral test coverage; registered custom villager roles and item prototypes still lack engine consumers (`horizon-client/src/mobs/villager.rs` profession lookup and item-stack creation).
+- [Client sound engine](mods-reference.md#client-sound-engine) (API 100) covers NeoForge SoundEngineLoad on startup, pack reload and audio device restart.
 - [Server living events](../mods.md#api-level-88-living-entity-combat-events) cover LivingKnockBack, LivingFall, LivingHeal, LivingBreathe/Drown, LivingShieldBlock, LivingUseTotem, LivingEquipmentChange, LivingChangeTarget, MobEffectEvent, CriticalHit, SweepAttack, ArrowNock/Loose and ProjectileImpact.
 - Server player items (level 90): AnvilUpdate, AnvilCraft.Pre, Grindstone preparation, PlayerEnchantItem, TradeWithVillager, ItemFished, PlayerSetSpawn, PlayerWakeUp, CanPlayerSleep, PlayerSwitchHotbarSlot, ItemStackedOnOther. See [timing and limitations](../mods.md#api-level-90-player-items-and-sleep).
 - Server player misc (API 97, partial): PermissionsChanged, PlayerSpawnPhantoms, ItemAttributeModifier, PlayerDestroyItem, flyable falls, PlayerXpEvent (xp-change), ClientInformationUpdated, PlayerNegotiation, custom click actions, RespawnPosition, PotionBrew, EnchantedLoot and EnchantmentLevel now have host callbacks in `server-player-misc`; engine call sites exist only for respawn-position and command xp-change. See [API level 97 player misc](../mods.md#api-level-97-player-misc).
@@ -57,7 +58,7 @@ BlockDropsEvent (entity-loot/loot edits), EntityAttributeModification (entity-at
 
 ## Gaps (no Horizon hook)
 - Registration includes RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders, creative-tab contents, default data components and block-entity-type blocks in the partial level-92 `server-registration-events` API. Fabric/Neo datagen runs at build time and stays out of scope.
-- Client rendering: SoundEngineLoad and the API 93 exceptions above.
+- Client rendering: the API 93 exceptions above.
 
 ## Original estimates at API level 87
 Neo 240 listed classes: roughly 60 covered, 10 approx, 125 gap, rest base/abstract classes or build-time. These are estimates from a hand classification, not a generated diff.

@@ -243,9 +243,11 @@ pub enum Capability {
     /// API 99: server entity travel, attack, tick and spawn hooks, with custom
     /// villager roles and shared item prototypes.
     ServerEntityTravelAttack,
+    /// Client sound engine loads and event bindings (API 100).
+    ClientSoundEngine,
 }
 impl Capability {
-    pub const ALL: [Capability; 58] = [
+    pub const ALL: [Capability; 59] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -304,6 +306,7 @@ impl Capability {
         Capability::ClientRenderPipeline,
         Capability::ClientPlayerState,
         Capability::ServerEntityTravelAttack,
+        Capability::ClientSoundEngine,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -412,6 +415,7 @@ impl Capability {
             Capability::ClientRenderPipeline => "client-render-pipeline",
             Capability::ClientPlayerState => "client-player-state",
             Capability::ServerEntityTravelAttack => "server-entity-travel-attack",
+            Capability::ClientSoundEngine => "client-sound-engine",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -469,6 +473,7 @@ impl Capability {
                 | Capability::ClientRenderPipeline
                 | Capability::ClientPlayerState
                 | Capability::ServerEntityTravelAttack
+                | Capability::ClientSoundEngine
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -587,6 +592,9 @@ impl Capability {
             }
             Capability::ServerEntityTravelAttack => {
                 "hear entity attack, dimension travel, tick and spawn events, refuse them, and register its own villager roles, item prototypes and block-entity ticks"
+            }
+            Capability::ClientSoundEngine => {
+                "register or replace sounds when your game's sound engine loads or restarts"
             }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
@@ -746,6 +754,7 @@ impl fmt::Display for Capability {
             Capability::ClientRenderPipeline => "client-render-pipeline",
             Capability::ClientPlayerState => "client-player-state",
             Capability::ServerEntityTravelAttack => "server-entity-travel-attack",
+            Capability::ClientSoundEngine => "client-sound-engine",
         };
         f.write_str(name)
     }
