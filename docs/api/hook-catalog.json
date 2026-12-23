@@ -1,7 +1,58 @@
 {
  "schema": 1,
- "reviewed_api_level": 97,
+ "reviewed_api_level": 98,
  "rows": [
+  {
+   "id": "client-player-state",
+   "group": "client",
+   "family": "Client player state and presentation changes",
+   "java": [
+    "NeoForge client player heart type, game type and pause changes",
+    "NeoForge resource load completion and recipes received",
+    "NeoForge debug subscription flags, detached camera distance and effect tooltips",
+    "NeoForge spectator shaders, client toasts and music selection",
+    "Fabric client player state, resource reload, recipe and presentation callbacks"
+   ],
+   "symbols": [
+    "client-player-state.heart-type",
+    "client-player-state.game-type-change",
+    "client-player-state.pause-change",
+    "client-player-state.resource-load-finished",
+    "client-player-state.recipes-received",
+    "client-player-state.debug-subscription-flags",
+    "client-player-state.detached-camera-distance",
+    "client-player-state.effect-tooltips",
+    "client-player-state.spectator-shaders",
+    "client-player-state.toast",
+    "client-player-state.music-select"
+   ],
+   "side": "client",
+   "phase": "observe / modify / intercept",
+   "powers": [
+    "observe",
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "client-player-state"
+   ],
+   "api_floor": 98,
+   "status": "supported",
+   "limitations": "Experimental client export. All 11 callbacks are dispatched in load order with bounded, validated modifications: heart types, game type changes, pause changes, resource load completion, recipes received, debug overlay flags, detached camera distance, effect tooltip lines, spectator shaders, toasts and music selection. A trap discards that call's outputs and stops only the failing mod. No raw engine pointers, files or network handles cross.",
+   "residual": "",
+   "contract": "docs/api/mods-reference.md#client-player-state",
+   "fixture": "fixtures/ports/client-player-state",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/client_player_state98.rs::player_state_events_modify_and_veto_in_load_order",
+     "crates/horizon-mods/tests/client_player_state98.rs::trap_discards_output_and_keeps_original_distance",
+     "crates/horizon-mods/tests/client_player_state98.rs::denied_and_legacy_guests_load_without_callbacks",
+     "crates/horizon-mods/src/api_level.rs::api98_client_player_state_has_an_additive_level",
+     "crates/horizon-mods/src/manifest.rs::client_player_state_is_an_experimental_client_capability"
+    ]
+   }
+  },
   {
    "id": "server-player-items",
    "group": "server",

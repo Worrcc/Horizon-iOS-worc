@@ -24,6 +24,7 @@ mod http_host;
 mod hud_host;
 mod lifecycle_host;
 mod registration_host;
+mod player_state_host;
 mod registry_edit_host;
 mod client_render_pipeline_host;
 mod render_events_host;
@@ -1468,6 +1469,8 @@ struct Running {
     render_events: Option<render_events_host::RenderEventsHost>,
     /// API 94: the mod's optional `client-render-pipeline` callbacks.
     render_pipeline: Option<client_render_pipeline_host::RenderPipelineHost>,
+    /// API 98: the mod's optional `client-player-state` export.
+    player_state: Option<player_state_host::PlayerStateHost>,
     /// API 57: the mod's `http-events.response` export.
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
@@ -1910,6 +1913,8 @@ struct State {
 /// the state with none: no engine, and every hook a no-op.
 #[derive(Default)]
 pub struct Mods {
+    /// Avoid dispatching the same vetoed pause transition on every frame.
+    pause_veto_cache: Option<bool>,
     engine_cache: Option<Arc<engine::Cache>>,
     container_bridge: container_host::Bridge,
     machine_bridge: machines::Bridge,
@@ -2704,6 +2709,14 @@ impl Mods {
         } else {
             None
         };
+        let player_state = if !server
+            && m.capabilities
+                .contains(&crate::Capability::ClientPlayerState)
+        {
+            player_state_host::PlayerStateHost::new(&mut store, &instance).ok()
+        } else {
+            None
+        };
         let render_stages = if !server
             && m.capabilities
                 .contains(&crate::Capability::ClientRenderStages)
@@ -2830,6 +2843,7 @@ impl Mods {
             render_stages,
             render_events,
             render_pipeline,
+            player_state,
             http,
             tooltip,
             lifecycle,

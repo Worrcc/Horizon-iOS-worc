@@ -28,6 +28,16 @@ impl Game<'_> {
                 track.sound = event;
             }
         }
+        #[cfg(feature = "mods")]
+        if let Some(track) = music.as_mut()
+            && let Some(event) = self.mods.mods.player_state_music_select(&track.sound)
+        {
+            if event.is_empty() {
+                music = None;
+            } else if self.audio.engine.registry.contains(&event) {
+                track.sound = event;
+            }
+        }
         let mut layers = Vec::new();
         self.native_music_layers(&mut layers);
         self.music_layers.tick(&layers, &mut self.audio);

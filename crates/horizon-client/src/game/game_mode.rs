@@ -12,6 +12,14 @@ pub(super) fn mode_id_of(mode: GameMode) -> i32 {
         GameMode::Spectator => 3,
     }
 }
+pub(super) fn mode_name(mode: GameMode) -> &'static str {
+    match mode {
+        GameMode::Survival => "survival",
+        GameMode::Creative => "creative",
+        GameMode::Adventure => "adventure",
+        GameMode::Spectator => "spectator",
+    }
+}
 pub(super) fn mode_from_id(id: i32) -> GameMode {
     match id {
         1 => GameMode::Creative,
@@ -28,6 +36,10 @@ pub(super) fn mode_from_id(id: i32) -> GameMode {
 pub(super) fn loads_chunks(spectators_generate_chunks: bool, spectator: bool) -> bool {
     !spectator || spectators_generate_chunks
 }
+
+fn mode_change_veto_allowed(can_veto: bool, changed: bool) -> bool {
+    can_veto && changed
+}
 impl Game<'_> {
     pub(super) fn spectator(&self) -> bool {
         self.mode == GameMode::Spectator
@@ -40,12 +52,30 @@ impl Game<'_> {
         mode_id_of(self.mode)
     }
     pub(super) fn set_mode_id(&mut self, id: i32) {
-        self.set_mode(mode_from_id(id));
+        self.set_mode_from_server(mode_from_id(id));
     }
     /// `ServerPlayer.setGameMode` and `GameType.updatePlayerAbilities`.
     pub(super) fn set_mode(&mut self, mode: GameMode) {
+        self.set_mode_inner(mode, true);
+    }
+    /// Server game-mode packets are authoritative and cannot be vetoed locally.
+    pub(super) fn set_mode_from_server(&mut self, mode: GameMode) {
+        self.set_mode_inner(mode, false);
+    }
+    fn set_mode_inner(&mut self, mode: GameMode, can_veto: bool) {
+        #[cfg(not(feature = "mods"))]
+        let _ = can_veto;
         let was_spectator = self.spectator();
         let changed = mode != self.mode;
+        #[cfg(feature = "mods")]
+        if mode_change_veto_allowed(can_veto, changed)
+            && self
+                .mods
+                .mods
+                .game_type_change(mode_name(self.mode), mode_name(mode))
+        {
+            return;
+        }
         // MultiPlayerGameMode.setLocalMode: the mode it leaves.
         if changed {
             self.previous_mode = Some(self.mode);
@@ -221,7 +251,14 @@ impl Game<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::loads_chunks;
+    use super::{loads_chunks, mode_change_veto_allowed};
+
+    #[test]
+    fn only_local_mode_changes_can_be_vetoed() {
+        assert!(mode_change_veto_allowed(true, true));
+        assert!(!mode_change_veto_allowed(false, true));
+        assert!(!mode_change_veto_allowed(true, false));
+    }
 
     /// `ChunkMap.skipPlayer`: only a spectator with `spectators_generate_chunks`
     /// off stops loading chunks around itself.

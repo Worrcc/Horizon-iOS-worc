@@ -63,6 +63,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-registration-events` | [`server-registration-events`](#server-registration-events) | register bounded server registration-time entries for game tests, loot context parameters, recipe properties, cauldron interactions, spawn placements, POI types, structure conversions, creative tabs, pack finders, default data components and block-entity-type blocks |
 | `client-render-registry` | [`client-render-registry`](#client-render-registry) | stage declarative client render registrations |
 | `client-render-pipeline` | [`client-render-pipeline`](#client-render-pipeline) | hear render-pipeline setup, viewport, debug, preview, geometry, reload, command and hand render events |
+| `client-player-state` | [`client-player-state`](#client-player-state) | hear and adjust your client player state: hearts, game mode, pause, resources, recipes, debug flags, camera distance, effect tooltips, spectator shaders, toasts and music |
 
 ## World `hud-host`
 
@@ -84,6 +85,13 @@ Optional client presentation exports, separate from the original client world.
 
 - Imports (what the game offers): none
 - Exports (what the mod provides): `client-render-events`
+
+## World `player-state-host`
+
+Optional client player-state exports, separate from the original client world.
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `client-player-state`
 
 ## World `render-pipeline-host`
 
@@ -1323,6 +1331,26 @@ A bounded item icon decoration: shape, RGB colour, offset in GUI pixels (-16..16
 | `register-item-model-property` | `func(name: string, property: item-model-property) -> result<u32, string>` | Register a conditional/select item model property. Returns its id, 1 and up. |
 | `register-item-decoration` | `func(name: string, decoration: item-decoration) -> result<u32, string>` | Register an item icon decoration. Returns its id, 1 and up. |
 | `clear` | `func() -> result<u32, string>` | Remove every registration this mod owns and return how many were removed. |
+
+## `client-player-state`
+
+Access: exported by the mod: the game calls it.
+
+API level 98, experimental. Optional client player-state callbacks for mods declaring `client-player-state` in both `capabilities` and `experimental`. Implement `client_player_state::Guest` and use `client_player_state::export!(MyHooks)` alongside `export_mod!`. Modifiers compose in load order; invalid replacements are discarded. A trap discards the failing call's outputs and stops that mod. No raw engine pointers, files or network handles cross.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `heart-type` | `func(kind: string, hardcore: bool) -> string` | Replace the local player's heart type: `normal`, `poisoned`, `withered` or `frozen`. Any other value keeps the current type. |
+| `game-type-change` | `func(previous: string, current: string) -> bool` | Before the local player's game type changes between `survival`, `creative`, `adventure` and `spectator`. True vetoes the change. |
+| `pause-change` | `func(paused: bool) -> bool` | Before the local game pauses or unpauses. True vetoes the change. |
+| `resource-load-finished` | `func()` | After a client resource pack reload has been applied. |
+| `recipes-received` | `func(recipe-types: list<string>)` | After the server's recipe types reach this client. |
+| `debug-subscription-flags` | `func(names: list<string>) -> list<string>` | Replace the active debug overlay flags with known entry names, deduplicated; at most 64 names of 64 `[a-z0-9_]` characters. |
+| `detached-camera-distance` | `func(partial: f32, mirrored: bool, distance: f64) -> f64` | Replace the detached camera's maximum distance before collision rays; finite values from 0 to 1024 blocks are accepted. |
+| `effect-tooltips` | `func(effect: string, amplifier: u32, lines: list<string>) -> list<string>` | Extra tooltip lines for a status effect with its amplifier: at most 16 lines, each at most 256 characters without control characters. |
+| `spectator-shaders` | `func(kind: string) -> option<string>` | Select the spectator screen shader for a spectated entity kind. None keeps the current shader, an empty string clears it and a loaded namespaced post-effect ID replaces it. |
+| `toast` | `func(kind: string, id: string) -> bool` | Before a new client toast enters the queue. True vetoes it. |
+| `music-select` | `func(event: string) -> option<string>` | Select situational music. None keeps the current choice, an empty string silences it and a loaded namespaced sound event ID replaces it. |
 
 ## `client-render-pipeline`
 

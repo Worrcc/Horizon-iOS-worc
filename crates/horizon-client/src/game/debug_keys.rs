@@ -285,7 +285,7 @@ impl Game<'_> {
     }
     /// `Gui.extractRenderState`'s debug overlay, over everything the frame
     /// drew (menus too); the debug options screen draws it under itself.
-    pub(super) fn draw_debug_overlay(&self, batch: &mut HudBatch, size: [u32; 2]) {
+    pub(super) fn draw_debug_overlay(&mut self, batch: &mut HudBatch, size: [u32; 2]) {
         if self.screen != Screen::DebugOptions {
             self.draw_debug_overlay_under(batch, size);
         }
@@ -293,7 +293,7 @@ impl Game<'_> {
     /// `DebugScreenOverlay.extractRenderState`: the enabled entries' lines
     /// (`debug-profile.json`), at the debug GUI scale, and the charts while
     /// the overlay is open. F1 hides it unless a screen is open.
-    pub(super) fn draw_debug_overlay_under(&self, batch: &mut HudBatch, size: [u32; 2]) {
+    pub(super) fn draw_debug_overlay_under(&mut self, batch: &mut HudBatch, size: [u32; 2]) {
         let screen_open = self.screen != Screen::Playing;
         let reduced = self.reduced_debug_info();
         if self.title.is_some()

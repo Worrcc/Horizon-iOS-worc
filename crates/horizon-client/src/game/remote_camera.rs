@@ -84,10 +84,27 @@ impl Game<'_> {
     /// `GameRenderer.checkEntityPostEffect` for the camera entity, or for none
     /// (`first_person` false: the third-person view clears it).
     pub(super) fn check_entity_post_effect(&mut self, first_person: bool) {
-        self.spectated_post_effect = self
-            .camera_mob()
-            .filter(|_| first_person)
-            .and_then(|m| entity_post_effect(&m.kind.id));
+        let kind = if first_person {
+            self.camera_mob().map(|m| m.kind.id.clone())
+        } else {
+            None
+        };
+        let vanilla = kind
+            .as_deref()
+            .and_then(entity_post_effect)
+            .map(str::to_owned);
+        #[cfg(feature = "mods")]
+        let chosen = match kind.as_deref() {
+            Some(kind) => match self.mods.mods.spectator_shaders(kind) {
+                Some(id) if id.is_empty() => None,
+                Some(id) => Some(id),
+                None => vanilla,
+            },
+            None => vanilla,
+        };
+        #[cfg(not(feature = "mods"))]
+        let chosen = vanilla;
+        self.spectated_post_effect = chosen;
     }
     /// The entity a server attached the view to, when it is not the player.
     pub(super) fn remote_camera_id(&self) -> Option<u32> {

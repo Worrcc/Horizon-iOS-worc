@@ -3080,7 +3080,7 @@ struct Game<'a> {
     /// (`ClientboundPostEffectsPacket`), in order.
     post_effects: Vec<String>,
     /// `GameRenderer.spectatedEntityPostEffect` (`checkEntityPostEffect`).
-    spectated_post_effect: Option<&'static str>,
+    spectated_post_effect: Option<String>,
     /// `LocalPlayer.experienceDisplayStartTick`: (last progress, seen a change, tick).
     experience_display: (f32, bool, u64),
     boats: horizon_client::join_seq::JoinList<boats::Boat>,
@@ -9418,7 +9418,7 @@ impl Game<'_> {
                 && let Some(p) = &mut self.player
             {
                 let effects = &self.potions.effects;
-                let kind = if effects.get("poison").is_some() {
+                let mut kind = if effects.get("poison").is_some() {
                     hud_layout::HeartKind::Poisoned
                 } else if effects.get("wither").is_some() {
                     hud_layout::HeartKind::Withered
@@ -9427,6 +9427,27 @@ impl Game<'_> {
                 } else {
                     hud_layout::HeartKind::Normal
                 };
+                #[cfg(feature = "mods")]
+                {
+                    let name = match kind {
+                        hud_layout::HeartKind::Normal => "normal",
+                        hud_layout::HeartKind::Poisoned => "poisoned",
+                        hud_layout::HeartKind::Withered => "withered",
+                        hud_layout::HeartKind::Frozen => "frozen",
+                    };
+                    kind = match self
+                        .mods
+                        .mods
+                        .heart_type(name, self.level.hardcore)
+                        .as_str()
+                    {
+                        "normal" => hud_layout::HeartKind::Normal,
+                        "poisoned" => hud_layout::HeartKind::Poisoned,
+                        "withered" => hud_layout::HeartKind::Withered,
+                        "frozen" => hud_layout::HeartKind::Frozen,
+                        _ => kind,
+                    };
+                }
                 // Hud.extractAirBubbles: `isEyeInFluidMatching`, so the eyes are below
                 // the surface, not merely in the water block.
                 let under_water = p.is_eye_in_fluid(horizon_client::motion::WATER);
@@ -17505,7 +17526,7 @@ impl Game<'_> {
         }
         std::iter::once("minecraft:end_of_frame".to_owned())
             .chain(self.post_effects.iter().cloned())
-            .chain(self.spectated_post_effect.map(str::to_owned))
+            .chain(self.spectated_post_effect.clone())
             .collect()
     }
     /// `Screen.extractBlurredBackground` over the panorama or the world and
@@ -19937,7 +19958,25 @@ impl Game<'_> {
                         r.gpu_times.clear();
                     }
                     self.limit_frame();
-                    self.pause = self.pauses_game();
+                    let next_pause = self.pauses_game();
+                    let next_pause = {
+                        #[cfg(feature = "mods")]
+                        {
+                            if next_pause == self.pause {
+                                self.mods.mods.pause_settled();
+                            }
+                            if next_pause != self.pause && self.mods.mods.pause_change(next_pause) {
+                                self.pause
+                            } else {
+                                next_pause
+                            }
+                        }
+                        #[cfg(not(feature = "mods"))]
+                        {
+                            next_pause
+                        }
+                    };
+                    self.pause = next_pause;
                     if let Some(server) = &self.integrated {
                         server.set_paused(self.pause);
                         server.set_distances(

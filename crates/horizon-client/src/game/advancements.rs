@@ -2076,6 +2076,10 @@ impl Game<'_> {
         if !cancel {
             cancel = self.mods.mods.toast(kind, id);
         }
+        #[cfg(feature = "mods")]
+        if !cancel {
+            cancel = self.mods.mods.player_state_toast(kind, id);
+        }
         !cancel
     }
     /// The `AdvancementToast` or `RecipeToast` at `index` in its slot at `y`.
