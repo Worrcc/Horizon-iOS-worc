@@ -86,6 +86,7 @@ Horizon has none. What carries over is the data and assets inside a jar ([modpac
 | `client-render-stages` | `client-render-stages` | API level 85, client mods: subscribe to named engine render stages (`sky`, `terrain`, `entities`, `world`, `hand`, `camera`) for dirty-stage `client-render-stages-events.frame` callbacks, keep world-space shape layers per stage (lines, box outlines, filled boxes, beams and text, drawn in the world pass at that stage) and camera-pass layers (fills, quads, sprites, items and text over the world and hand, under the HUD), with per-stage and per-mod layer/shape budgets. **Experimental:** `experimental = ["client-render-stages"]` |
 | `client-render-pipeline` | `client-render-pipeline` | API level 94, client mods. [Render pipeline callbacks](#api-level-94-client-render-pipeline-callbacks) for frame setup, viewport, debug renderers, previews, custom geometry, main target, section uploads, reloads, commands and first-person hands. **Experimental:** `experimental = ["client-render-pipeline"]` |
 | `client-extras` | `client-extras` | API level 103, client mods: F3 debug screen entries and the backdrop of the loading screen into a dimension. **Experimental:** `experimental = ["client-extras"]` |
+| `server-world-extra` | `server-world-extra` | API level 106, server mods: explosion start, fluid block placement, portal spawn, level load and unload, potential spawns and potion brew pre. **Experimental:** `experimental = ["server-world-extra"]` |
 | `client-fx` | `client-fx` | API level 76 and 84, client mods: `register-particle`, `spawn-particle`: the mod's own particle kinds on loaded sprite sets of its pack; `register-sound`, `play-sound`, `set-ambient`: its own `sounds.json` events and one looping ambient layer; API 84 `register-particle-renderer`: host-owned particle rendering (bounded velocity, gravity, friction, lifetime, size/alpha curves, animation and full-bright light) applied by the game's engine with no guest code per particle; `set-mixer`: per-category sound gain multipliers 0..2 over the player's volume options (empty list clears; first running mod in load order wins). **Experimental:** `experimental = ["client-fx"]` |
 | `http` | `http` | API level 57, 67 and 82, client mods: `get(url, max-age-seconds)` fetches a page from a host the manifest lists in `http-hosts` (up to 16 public DNS names), answered through `http-events.response`. API 67 `fetch(request, max-age-seconds)` adds bounded GET/POST/PUT and streams successful bodies through `http-chunk-events.chunk`; `read(id, offset, len)` reads a slice inside the callback. API 82 `send(request, max-age-seconds)` adds arbitrary HTTP token methods (except CONNECT), up to 64 validated headers (Host/Content-Length/Accept-Encoding checked, hop-by-hop refused, Authorization/Cookie/User-Agent sent), bounded redirects that stay on declared HTTPS hosts and strip credentials across hosts, and host-controlled rustls options (extra DER roots, client certificate/key and minimum TLS version; verification cannot be disabled). Experimental: `experimental = ["http"]`. A changed `http-hosts` list turns the mod off until the player turns it on again (see below). |
 | `input` | `input` | `claim-items(ids)`: the use button on those items is the mod's (`use-start`, `use-stop` with the ticks held; the game doesn't place, eat or swing); `register-key(name, label, key)`: up to 16 keys (`key.keyboard.r`), heard while playing as `key-down` / `key-up` (the game's own mapping on that key still runs; a screen opening lets held keys up), mouse buttons as `key.mouse.4`. The player rebinds them on the mod's page in Options > Mods, where the game lists them first as Key Binds rows (click, then press a key or mouse button; Esc binds none), even for a mod without `ui`; the choice is kept in `horizon-mods.txt` (`key.<mod>.<name>:key.keyboard.z`) and wins over `register-key`'s default; `claim-wheel(on)`: the wheel's steps become `wheel` events and the hotbar doesn't move (the one input a mod takes from the game; a mod's keys never do); `held()`; `mapping(name)`: a movement or click mapping's key label and whether it is held; `clicks-per-second()`; `poll()` returns the events, at most 256 kept. API level 27: `set-aim-assist(config)` enables controller/touch aim assistance; `look-device()` reports the last look device (below). API level 55: `held-details()` returns the full main-hand stack, tooltip and components. **Experimental:** `experimental = ["input"]` |
@@ -3098,3 +3099,25 @@ Client mods with `client-extras` in both `capabilities` and `experimental` impor
 
 Bad ids and limits come back as errors. A trap, stop or reload removes everything the mod registered.
 
+## API level 106: world and block events
+
+List `server-world-extra` in both `capabilities` and `experimental` on a server mod.
+Use `horizon_mod_sdk::export_server_mod!(MyMod, extra_world_events)`, call
+`server_world_extra::subscribe(true)` in `init` and implement
+`ServerMod::world_extra_event(&mut self, dimension: &str, event: ExtraEvent) -> ExtraDecision`.
+See the [fixture](../fixtures/ports/server-world-extra/src/lib.rs).
+
+| Event | When | Decisions |
+|---|---|---|
+| `explosion-start` | before an explosion or wind burst does anything | cancel |
+| `fluid-place-block` | lava and water make stone, cobblestone, obsidian or basalt, or lava lights a fire | cancel (the old state stays), replace-block |
+| `portal-spawn` | a fire is about to light an empty portal frame | cancel |
+| `level-load`, `level-unload` | a server's level opens or closes | observation |
+| `potential-spawns` | natural spawning looks up what may spawn at a position | cancel (nothing spawns), replace-spawns |
+| `potion-brew-pre` | a brewing stand is about to finish | cancel (the brew is abandoned and starts again) |
+
+Mods hear events in load order. A cancel wins at once; a replacement is what later mods see.
+A replacement naming an unknown id, or a spawn list over 256 entries or with a weight
+outside 1..=1000000 or `min > max` or `max > 1000`, changes nothing. Each mod hears 256
+events of each kind per player and tick: past that vetoable events are refused and
+potential spawns and level events are skipped. The mod keeps running.

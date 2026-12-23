@@ -3021,6 +3021,26 @@ impl Game<'_> {
         let fuel_item = was_unfueled
             .then(|| b.items[4].as_ref().map(|s| s.item.clone()))
             .flatten();
+        #[cfg(feature = "mods")]
+        if b.brews_next(&world_stations!(self).brewing) {
+            let name = |s: &Option<horizon_client::items::ItemStack>| {
+                s.as_ref().map_or_else(String::new, |s| s.item.to_string())
+            };
+            let bottles = b.items[..3].iter().map(name).collect();
+            let ingredient = name(&b.items[3]);
+            if !self.wasm_brew_allowed(pos, bottles, ingredient) {
+                // NeoForge's cancelled `doBrew`: the finished brew time is
+                // spent, nothing converts, a later tick starts over.
+                if let Some(BlockEntity::Brewing(b)) = self.world.block_entities.get_mut(&pos) {
+                    b.brew_time = 0;
+                }
+                self.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
+                return Ok(());
+            }
+        }
+        let Some(BlockEntity::Brewing(b)) = self.world.block_entities.get_mut(&pos) else {
+            return Ok(());
+        };
         let out = b.tick(
             &world_stations!(self).brewing,
             world_items!(self),

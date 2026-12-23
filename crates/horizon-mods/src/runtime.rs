@@ -95,8 +95,15 @@ mod server_extra_bindings {
 pub use server_extra_bindings::exports::horizon::mods::server_extra_event_hooks::{
     ExtraDecision, ExtraEvent,
 };
+mod server_world_extra_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-world-extra-host" });
+}
 pub use server_world_bindings::exports::horizon::mods::server_world_hooks::{
     Decision as WorldDecision, WorldEvent,
+};
+pub use server_world_extra_bindings::exports::horizon::mods::server_world_extra_hooks::{
+    ExtraDecision as WorldExtraDecision, ExtraEvent as WorldExtraEvent,
+    SpawnEntry as WorldSpawnEntry,
 };
 /// Capability `ui`'s world beyond `horizon-mod` (docs/mods.md): a second
 /// world, so mods built before it (no `ui-events` export) still instantiate
@@ -237,6 +244,7 @@ mod messaging_host;
 pub use messaging_ext_host::MessagingVersions;
 mod net_host;
 mod player_world;
+mod server_world_extra;
 mod state_host;
 mod extra_events;
 mod world_events;
@@ -1857,6 +1865,9 @@ struct State {
     /// API 101: `None` without the capability, else whether subscribed.
     extra_events_enabled: Option<bool>,
     extra_events_budget: [(Option<u64>, usize); 4],
+    /// API 106: `None` without the capability, else whether subscribed.
+    world_extra_enabled: Option<bool>,
+    world_extra_budget: channel_host::PlayerBudget,
     server_use_subscriptions: (bool, bool, bool),
     server_use_budget: channel_host::PlayerBudget,
     /// API 88: living-entity combat subscriptions, capability gate and budget.
@@ -2646,6 +2657,11 @@ impl Mods {
                     .contains(&crate::Capability::ServerExtraEvents))
             .then_some(false),
             extra_events_budget: [(None, 0); 4],
+            world_extra_enabled: (server
+                && m.capabilities
+                    .contains(&crate::Capability::ServerWorldExtra))
+            .then_some(false),
+            world_extra_budget: Default::default(),
             server_use_subscriptions: (false, false, false),
             server_use_budget: Default::default(),
             living_allowed: server && m.capabilities.contains(&crate::Capability::Living),
@@ -4073,6 +4089,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     server_extra_bindings::horizon::mods::server_extra_events::add_to_linker::<State, HasSelf<State>>(
         &mut linker, |s| s,
     ).map_err(|e| e.to_string())?;
+    server_world_extra_bindings::horizon::mods::server_world_extra::add_to_linker::<
+        State,
+        HasSelf<State>,
+    >(&mut linker, |s| s)
+    .map_err(|e| e.to_string())?;
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     lifecycle_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
@@ -7271,6 +7292,8 @@ mod entity_tests {
             mob_lifecycle_budgets: [(None, 0); server_mob_lifecycle::MOB_LIFECYCLE_KINDS],
             extra_events_enabled: None,
             extra_events_budget: [(None, 0); 4],
+            world_extra_enabled: None,
+            world_extra_budget: Default::default(),
             server_use_subscriptions: (false, false, false),
             server_use_budget: Default::default(),
             living_allowed: false,

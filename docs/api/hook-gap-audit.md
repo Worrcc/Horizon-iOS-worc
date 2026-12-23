@@ -76,3 +76,7 @@ Neo 240 listed classes: roughly 60 covered, 10 approx, 125 gap, rest base/abstra
 ## API level 101 server extra events
 
 `server-extra-events` (partial) offers hand swap, difficulty change, mob death experience and fluid level change. Its residual in the hook catalog names the families still without an API.
+
+## API level 106 world and block events
+
+`server-world-extra` (partial) offers explosion start, fluid block placement, portal spawn, level load and unload, potential spawns and potion brew pre. Its residual in the hook catalog names what is not offered.

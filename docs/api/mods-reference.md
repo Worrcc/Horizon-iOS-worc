@@ -54,6 +54,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-world-events` | [`server-world-events`](#server-world-events) | observe rule changes, veto world and entity actions, and change notes and wake times |
 | `server-world-misc` | [`server-world-misc`](#server-world-misc) | observe chunks and loot, change statistic awards and veto level events, sounds, blast pushes and growth |
 | `server-extra-events` | [`server-extra-events`](#server-extra-events) | subscribe to additional server gameplay and lifecycle events |
+| `server-world-extra` | [`server-world-extra`](#server-world-extra) | observe and veto explosions, fluid block placement, portal spawns, potential spawns and brewing pre-completion, and observe level loads and unloads |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains |
 | `entity-ai` | [`entity-ai`](#entity-ai) | add its own creatures and run their AI goals on the server |
 | `registries-edit` | [`registries-edit`](#registries-edit) | add its own registry ids and change tag membership at runtime |
@@ -539,6 +540,20 @@ The game's side of capability `client-extras` (imports only).
 
 - Imports (what the game offers): `client-extras`
 - Exports (what the mod provides): none
+
+## World `server-world-extra-host`
+
+The game's side of capability `server-world-extra`.
+
+- Imports (what the game offers): `server-world-extra`
+- Exports (what the mod provides): `server-world-extra-hooks`
+
+## World `server-world-extra-mod`
+
+API 106 opt-in server world and block hooks for SDK mods; earlier server worlds remain instantiable.
+
+- Imports (what the game offers): `server-world-extra`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-world-extra-hooks`, `server-events`, `net-events`, `server-reload-events`
 
 ## `log`
 
@@ -5738,3 +5753,60 @@ What the loading screen into a dimension draws behind its progress.
 | --- | --- | --- |
 | `set-debug-entry` | `func(id: string, lines: list<string>, reduced: bool) -> result<_, string>` | Set or replace the F3 lines of entry `id` (`namespace:path`, the mod's own namespace); no lines removes it. At most 8 entries of 8 lines of 160 characters. `reduced` keeps it shown under reduced debug info. |
 | `set-transition-backdrop` | `func(dimension: string, backdrop: option<backdrop>) -> result<_, string>` | Set the backdrop of the loading screen into `dimension`; none removes this mod's. At most 16 dimensions. The first mod in load order wins. |
+
+## `server-world-extra`
+
+Access: capability `server-world-extra`.
+
+API 106, experimental. Requires server capability `server-world-extra` (`capabilities` and `experimental` on a server mod). Subscribes to world and block events: explosion start, fluid block placement, portal spawn, level load and unload, potential spawns and potion brewing pre-completion.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(enabled: bool)` | Enable or disable delivery for this mod; events start off. |
+
+## `server-world-extra-hooks`
+
+Access: exported by the mod: the game calls it.
+
+API 106 callbacks of server-world-extra.
+
+### record `spawn-entry`
+
+A mob spawn entry: entity id and vanilla weight and count range.
+
+| Field | Type | |
+| --- | --- | --- |
+| `entity` | `string` | Entity type resource id. |
+| `weight` | `u32` | Relative selection weight, 1..=1000000. |
+| `min` | `u32` | Smallest count of a group, at most max. |
+| `max` | `u32` | Largest count of a group, 0..=1000. |
+| `constant` | `bool` | True when the count is constant instead of sampled. |
+
+### variant `extra-event`
+
+Server world and block events. Payloads are bounded snapshots.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `explosion-start` | `tuple<tuple<f64, f64, f64>, f32>` | Explosion center and radius, before any effect. Cancel stops the whole explosion. |
+| `fluid-place-block` | `tuple<tuple<s32, s32, s32>, tuple<s32, s32, s32>, string, string>` | Position, fluid position, new block id and old block id when a fluid turns into or places a block (lava and water giving stone, obsidian, cobblestone or basalt, or lava lighting fire, where the fluid position is the lava and the position is the fire). Cancel keeps the old state; replace-block places another valid block id. |
+| `portal-spawn` | `tuple<string, tuple<s32, s32, s32>>` | Dimension and position of a nether portal frame about to be lit. Cancel prevents the portal blocks. |
+| `level-load` | `string` | A level loaded, by dimension id. Observation only. |
+| `level-unload` | `string` | A level unloaded, by dimension id. Observation only. |
+| `potential-spawns` | `tuple<string, tuple<s32, s32, s32>, list<spawn-entry>>` | Spawn category, position and candidate entries. Cancel spawns nothing; replace-spawns replaces the list with at most 256 entries. |
+| `potion-brew-pre` | `tuple<tuple<s32, s32, s32>, list<string>, string>` | Position, bottle item ids (empty string for an empty slot) and the ingredient id when a brewing stand is about to finish. Cancel abandons this brew: nothing is converted or consumed, and the stand starts a new brew (using fuel) on a later tick. Items cannot be edited. |
+
+### variant `extra-decision`
+
+Decision for one world event.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  | Let vanilla continue. |
+| `cancel` |  | Stop the action, or ignore an observation. |
+| `replace-block` | `string` | FluidPlaceBlock only: place this valid block id instead. |
+| `replace-spawns` | `list<spawn-entry>` | PotentialSpawns only: use this list instead (at most 256 entries). |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `on-event` | `func(dimension: string, event: extra-event) -> extra-decision` | Decides one event. A trap discards all outputs and vanilla continues. Level load and unload are observations. Mods hear events in load order; a cancel wins at once, and a replacement is what later mods see. Each mod hears 256 events of each kind, per player and tick: past that vetoable events are refused (cancelled) and potential-spawns and level events are skipped. |

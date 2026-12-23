@@ -346,6 +346,22 @@ pub trait LevelAccess {
     ) -> bool {
         true
     }
+    /// A fluid at `from` is about to turn `pos` from `old` into `new`
+    /// (`FluidPlaceBlockEvent`): the state to place, or `None` to keep `old`.
+    fn fluid_place_block(
+        &mut self,
+        _pos: BlockPos,
+        _from: BlockPos,
+        new: BlockStateId,
+        _old: BlockStateId,
+    ) -> Option<BlockStateId> {
+        Some(new)
+    }
+    /// A fire is about to light the empty portal frame around `pos`
+    /// (`BlockEvent.PortalSpawnEvent`).
+    fn allow_portal_spawn(&mut self, _pos: BlockPos) -> bool {
+        true
+    }
     fn allow_block_ignite(&self, _pos: BlockPos, _cause: &'static str) -> bool {
         true
     }

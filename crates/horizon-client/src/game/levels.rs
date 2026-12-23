@@ -858,6 +858,15 @@ impl Game<'_> {
         }
         self.levels.heard_open.push(dim);
         self.native_level_load(dim.id());
+        self.wasm_level_event(dim.id(), true);
+    }
+
+    /// `level-load` again for levels that opened before the Wasm mods
+    /// started (single player's server opens its first level first).
+    pub(super) fn wasm_replay_level_loads(&mut self) {
+        for dim in self.levels.heard_open.clone() {
+            self.wasm_level_event(dim.id(), true);
+        }
     }
 
     /// The mods hear `dim`'s level close (`LevelEvent.Unload`), once for
@@ -868,6 +877,7 @@ impl Game<'_> {
         };
         self.levels.heard_open.remove(i);
         self.native_level_unload(dim.id());
+        self.wasm_level_event(dim.id(), false);
     }
 
     /// Every level still open closes with the server, however it ends

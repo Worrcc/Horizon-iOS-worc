@@ -464,6 +464,9 @@ impl Game<'_> {
             });
             return Ok(());
         }
+        if !self.wasm_explosion_start(center, radius) {
+            return Ok(());
+        }
         // ServerExplosion.explode: the blast is heard first.
         let ctx = horizon_client::sculk::Context::default();
         self.post_game_event("minecraft:explode", center, ctx);

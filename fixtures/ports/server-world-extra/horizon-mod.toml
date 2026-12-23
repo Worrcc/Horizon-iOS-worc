@@ -1,0 +1,7 @@
+id = "world_extra_fixture"
+name = "World extra fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-world-extra"]
+experimental = ["players", "server-world-extra"]

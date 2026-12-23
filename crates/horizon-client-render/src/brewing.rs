@@ -353,6 +353,10 @@ impl BrewingStand {
         }
         out
     }
+    /// Whether the next `tick` finishes a brew (`doBrew`).
+    pub fn brews_next(&self, brewing: &Brewing) -> bool {
+        self.brew_time == 1 && self.brewable(brewing)
+    }
     pub fn idle(&self) -> bool {
         let bottles = [
             self.items[0].is_some(),

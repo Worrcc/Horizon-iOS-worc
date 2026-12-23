@@ -453,6 +453,10 @@ impl SpawnLevel for GameLevel<'_, '_> {
 }
 impl NaturalLevel for GameLevel<'_, '_> {
     fn spawn_hooks(&self) -> bool {
+        #[cfg(feature = "mods")]
+        if horizon_client::server_damage::living(|mods, _| mods.wants_world_extra()) == Some(true) {
+            return true;
+        }
         !horizon_client::mod_api::mods().is_empty()
     }
     fn potential_spawns(&self, category: Category, pos: [i32; 3], entries: &mut Vec<SpawnEntry>) {
@@ -466,6 +470,10 @@ impl NaturalLevel for GameLevel<'_, '_> {
         );
         if canceled {
             entries.clear();
+        }
+        #[cfg(feature = "mods")]
+        if !canceled {
+            self.wasm_potential_spawns(category.name(), pos, entries);
         }
     }
     fn min_y(&self) -> i32 {
@@ -625,6 +633,51 @@ impl horizon_client::mobs::spawner::SpawnerLevel for GameLevel<'_, '_> {
         mobs + pending
     }
 }
+#[cfg(feature = "mods")]
+impl GameLevel<'_, '_> {
+    /// API 106 `potential-spawns`, from the runtime the spawn scope holds.
+    fn wasm_potential_spawns(&self, category: &str, pos: [i32; 3], entries: &mut Vec<SpawnEntry>) {
+        use horizon_mods::{WorldExtraDecision, WorldExtraEvent, WorldSpawnEntry};
+        let game = self.game;
+        let decision = horizon_client::server_damage::living(|mods, _| {
+            if !mods.wants_world_extra() {
+                return WorldExtraDecision::Allow;
+            }
+            let list = entries
+                .iter()
+                .take(256)
+                .map(|e| WorldSpawnEntry {
+                    entity: e.entity.clone(),
+                    weight: e.weight,
+                    min: e.min,
+                    max: e.max,
+                    constant: e.constant,
+                })
+                .collect();
+            let event =
+                WorldExtraEvent::PotentialSpawns((category.into(), (pos[0], pos[1], pos[2]), list));
+            mods.world_extra_event(game.ticks, game.dim.id(), "", event, &|id| {
+                game.res.mob_types().get(id).is_some()
+            })
+        });
+        match decision {
+            Some(WorldExtraDecision::Cancel) => entries.clear(),
+            Some(WorldExtraDecision::ReplaceSpawns(list)) => {
+                *entries = list
+                    .into_iter()
+                    .map(|e| SpawnEntry {
+                        entity: e.entity,
+                        weight: e.weight,
+                        min: e.min,
+                        max: e.max,
+                        constant: e.constant,
+                    })
+                    .collect();
+            }
+            _ => {}
+        }
+    }
+}
 /// Every entity type with a spawn cost in some biome, each once.
 fn spawn_cost_types(biomes: &horizon_client::biome::Biomes) -> Vec<&str> {
     let mut types: Vec<&str> = Vec::new();
@@ -779,6 +832,9 @@ impl<'a> Game<'a> {
         let last_state;
         #[cfg(feature = "mods")]
         let scope = self.begin_mob_lifecycle();
+        // `None` when the lifecycle scope above already lent the runtime.
+        #[cfg(feature = "mods")]
+        let spawn_scope = self.begin_spawn_scope();
         {
             let level = self.natural_level();
             let counted: Vec<Counted> = self
@@ -840,7 +896,7 @@ impl<'a> Game<'a> {
             }
         }
         #[cfg(feature = "mods")]
-        self.end_player_damage(scope);
+        self.end_player_damage(spawn_scope.or(scope));
         self.world.random = random;
         // ServerChunkCache.lastSpawnState, for the debug overlay.
         self.spawn_counts.insert(self.dim, last_state);

@@ -1329,6 +1329,20 @@ impl LevelAccess for GameLevel<'_> {
         }
         !cancel
     }
+    #[cfg(feature = "mods")]
+    fn fluid_place_block(
+        &mut self,
+        pos: BlockPos,
+        from: BlockPos,
+        new: BlockStateId,
+        old: BlockStateId,
+    ) -> Option<BlockStateId> {
+        self.wasm_fluid_place(pos, from, new, old)
+    }
+    #[cfg(feature = "mods")]
+    fn allow_portal_spawn(&mut self, pos: BlockPos) -> bool {
+        self.wasm_portal_allowed(pos)
+    }
     fn allow_block_ignite(&self, pos: BlockPos, cause: &'static str) -> bool {
         let mut cancel = false;
         if self.native_authoritative {
