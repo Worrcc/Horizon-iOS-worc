@@ -52,8 +52,9 @@ Level 100 adds [sound engine bindings](mods-reference.md#client-sound-engine) an
 Level 101 adds [server extra events](../mods.md#api-level-101-server-extra-events).
 Level 102 adds the optional [`client-world-events`](mods.md#api-level-102-client-world-events) export for hotbar scroll, window size and chunk loads.
 Level 103 adds the experimental client capability [`client-extras`](../mods.md#api-level-103-client-extras) for debug screen entries and dimension loading backdrops.
+Level 107 adds the optional [`client-view-events`](../mods.md#api-level-107-client-view-events) export for camera angles, fog, block outline, framed items and tooltips.
 A mod needs the highest level among its imported functions and its `server-player-items`,
-`server-mob-lifecycle`, `client-render-events`, `client-player-state` `server-entity-travel-attack-events` `client-sound-engine-events` and `client-world-events` callbacks. The registry counts these exports even when the component adds no imports.
+`server-mob-lifecycle`, `client-render-events`, `client-player-state` `server-entity-travel-attack-events` `client-sound-engine-events` `client-world-events` and `client-view-events` callbacks. The registry counts these exports even when the component adds no imports.
 The level is read from the file,
 never declared:
 

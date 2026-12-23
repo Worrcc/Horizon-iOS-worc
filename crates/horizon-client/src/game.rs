@@ -88,6 +88,9 @@ mod chat;
 mod chat_filter;
 mod chiseled_bookshelf;
 mod client_ambient;
+mod client_view;
+#[cfg(all(test, feature = "mods"))]
+mod client_view107_tests;
 mod clipboard;
 mod code_of_conduct;
 mod combat;
@@ -3080,6 +3083,8 @@ struct Game<'a> {
     /// The yaw and pitch a native mod's camera drew the last frame from (`native_camera_pose`),
     /// none when it drew from vanilla's.
     posed_rotation: Option<(f32, f32)>,
+    /// API 107: the roll in degrees, `Some` while mods turn the camera.
+    mod_camera_roll: Option<f32>,
     /// `LocalPlayer.postEffects`: the chains the server has the screen run
     /// (`ClientboundPostEffectsPacket`), in order.
     post_effects: Vec<String>,
@@ -3732,6 +3737,27 @@ impl Game<'_> {
             }
         }
         Some(b)
+    }
+    /// The block whose selection outline draws this frame.
+    /// GameRenderer.shouldRenderBlockOutline: not with the HUD hidden (F1), and only for a
+    /// player who may build. Adventure players only get one with a CAN_BREAK or
+    /// CAN_PLACE_ON item matching the block, and spectators with a menu block; Horizon
+    /// does not open menus for spectators, so those never show it. An open
+    /// screen does not hide it: vanilla checks the HUD and the game mode, not the screen.
+    fn outline_hit(&mut self, alpha: f32) -> Option<Hit> {
+        let adventure = self.mode == horizon_client::command::args::GameMode::Adventure;
+        if self.ui.hide_gui || !(self.may_build() || adventure) {
+            return None;
+        }
+        let hit = self.pick().filter(|h| {
+            self.may_build()
+                || !self.block_action_restricted(h.pos)
+                || self.can_place_on_in_adventure(h.pos)
+        })?;
+        let state = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let mut canceled = false;
+        self.native_block_highlight(hit.pos, state, alpha, &mut canceled);
+        (!canceled && !self.mod_hides_block_outline(hit.pos)).then_some(hit)
     }
     /// A block's outline boxes in world space (`getShape` plus the random offset).
     fn outline_boxes(&self, pos: [i32; 3]) -> Vec<[f64; 6]> {
@@ -16010,13 +16036,20 @@ impl Game<'_> {
     }
     /// Vanilla tooltip: dark box with a purple gradient border, laid out and
     /// drawn like an item tooltip (4 px of padding on every side).
-    fn tooltip(&self, batch: &mut HudBatch, text: &str, x: f32, y: f32) {
-        let atlas = &self.gui.atlas;
+    fn tooltip(&mut self, batch: &mut HudBatch, text: &str, x: f32, y: f32) {
+        if self.mod_hides_tooltip(None, x, y) {
+            return;
+        }
         let lines = vec![(horizon_client::text::Text::literal(text), u32::MAX)];
-        let (x, y, w, h) =
-            Self::tooltip_geometry(atlas, &lines, (x, y), (batch.width, batch.height), [0.0; 2]);
+        let (x, y, w, h) = Self::tooltip_geometry(
+            &self.gui.atlas,
+            &lines,
+            (x, y),
+            (batch.width, batch.height),
+            [0.0; 2],
+        );
         self.tooltip_box(batch, None, x, y, w, h);
-        Self::tooltip_text(batch, atlas, &lines, x, y);
+        Self::tooltip_text(batch, &self.gui.atlas, &lines, x, y);
     }
     /// `CreativeModeInventoryScreen.getTooltipFromContainerItem`: the lines
     /// that follow the item's name, none for a category tab's own grid slots
@@ -16219,19 +16252,16 @@ impl Game<'_> {
         }
         let effect_tip = self.draw_inventory_effects(batch, (ox, oy), Creative::WIDTH as i32);
         self.draw_creative_pages(batch, ox, oy);
-        for t in tabs.iter().filter(|t| self.creative_screen.on_page(t)) {
+        for t in tabs.iter() {
             let (tx, ty) = Creative::tab_position(t);
-            if self.cursor.0 >= ox + tx
+            if self.creative_screen.on_page(t)
+                && self.cursor.0 >= ox + tx
                 && self.cursor.0 < ox + tx + 26.0
                 && self.cursor.1 >= oy + ty
                 && self.cursor.1 < oy + ty + 32.0
             {
-                self.tooltip(
-                    batch,
-                    &self.creative_tab_title(t),
-                    self.cursor.0,
-                    self.cursor.1,
-                );
+                let title = self.creative_tab_title(t);
+                self.tooltip(batch, &title, self.cursor.0, self.cursor.1);
             }
         }
         self.draw_carried(batch);
@@ -16879,7 +16909,9 @@ impl Game<'_> {
         // (`Camera.setup` reads the camera entity), so it is kept too.
         let spectating = self.camera_mob().is_some();
         self.posed_rotation = view
-            .filter(|posed| spectating || Some(*posed) != vanilla)
+            .filter(|posed| {
+                spectating || self.mod_camera_roll.is_some() || Some(*posed) != vanilla
+            })
             .map(|(_, yaw, pitch)| (yaw, pitch));
         let eye = view.map(|_| {
             (
@@ -17030,63 +17062,48 @@ impl Game<'_> {
         // CAN_PLACE_ON item matching the block, and spectators with a menu block; Horizon
         // does not open menus for spectators, so those never show it. An open
         // screen does not hide it: vanilla checks the HUD and the game mode, not the screen.
-        let adventure = self.mode == horizon_client::command::args::GameMode::Adventure;
-        let outline = if !self.ui.hide_gui && (self.may_build() || adventure) {
-            self.pick()
-                .filter(|h| {
-                    self.may_build()
-                        || !self.block_action_restricted(h.pos)
-                        || self.can_place_on_in_adventure(h.pos)
-                })
-                .filter(|h| {
-                    let state = self.world.block(h.pos[0], h.pos[1], h.pos[2]);
-                    let mut canceled = false;
-                    self.native_block_highlight(h.pos, state, alpha as f32, &mut canceled);
-                    !canceled
-                })
-                .map(|h| {
-                    let state = self.world.block(h.pos[0], h.pos[1], h.pos[2]);
-                    let f = self.res.facts().get(state);
-                    outline_after_terrain = self
-                        .pack
-                        .render
-                        .model_catalog
-                        .collect(state, BlockPos::new(h.pos[0], h.pos[1], h.pos[2]))
-                        .is_ok_and(|models| {
-                            models
-                                .iter()
-                                .any(|(_, model)| model.faces.iter().any(|f| f.translucent))
-                        });
-                    let o = if f.outline_offset {
-                        self.pack
-                            .context
-                            .tables
-                            .offset(state, h.pos[0], h.pos[2])
-                            .unwrap_or([0.0; 3])
-                    } else {
-                        [0.0; 3]
-                    };
-                    let p = h.pos.map(f64::from);
-                    if let Some(b) = self.context_outline(h.pos, state) {
-                        return horizon_client::blocks::cube_edges()
+        let outline: Vec<_> = self
+            .outline_hit(alpha as f32)
+            .map(|h| {
+                let state = self.world.block(h.pos[0], h.pos[1], h.pos[2]);
+                let f = self.res.facts().get(state);
+                outline_after_terrain = self
+                    .pack
+                    .render
+                    .model_catalog
+                    .collect(state, BlockPos::new(h.pos[0], h.pos[1], h.pos[2]))
+                    .is_ok_and(|models| {
+                        models
                             .iter()
-                            .map(|e| {
-                                std::array::from_fn(|i| {
-                                    let k = i % 3;
-                                    p[k] + b[k] + e[i] * (b[k + 3] - b[k])
-                                })
-                            })
-                            .collect();
-                    }
-                    f.outline_edges
+                            .any(|(_, model)| model.faces.iter().any(|f| f.translucent))
+                    });
+                let o = if f.outline_offset {
+                    self.pack
+                        .context
+                        .tables
+                        .offset(state, h.pos[0], h.pos[2])
+                        .unwrap_or([0.0; 3])
+                } else {
+                    [0.0; 3]
+                };
+                let p = h.pos.map(f64::from);
+                if let Some(b) = self.context_outline(h.pos, state) {
+                    return horizon_client::blocks::cube_edges()
                         .iter()
-                        .map(|e| std::array::from_fn(|i| p[i % 3] + o[i % 3] + e[i]))
-                        .collect()
-                })
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+                        .map(|e| {
+                            std::array::from_fn(|i| {
+                                let k = i % 3;
+                                p[k] + b[k] + e[i] * (b[k + 3] - b[k])
+                            })
+                        })
+                        .collect();
+                }
+                f.outline_edges
+                    .iter()
+                    .map(|e| std::array::from_fn(|i| p[i % 3] + o[i % 3] + e[i]))
+                    .collect()
+            })
+            .unwrap_or_default();
         let title = self.shows_panorama();
         let (yaw, pitch) = if title {
             // PanoramaRenderer: the title cube spins at 0.1 degrees per tick, pitched 10 degrees.
@@ -17113,7 +17130,9 @@ impl Game<'_> {
         let spin = if title {
             glam::Mat4::IDENTITY
         } else {
-            self.spinning_matrix(camera_alpha as f32)
+            // API 107: the mods' roll, applied right before the view matrix.
+            let roll = self.mod_camera_roll.unwrap_or(0.0).to_radians();
+            self.spinning_matrix(camera_alpha as f32) * glam::Mat4::from_rotation_z(roll)
         };
         let terrain_distance = self.terrain_distance();
         let distance = (terrain_distance * 16) as f32;
@@ -17275,6 +17294,7 @@ impl Game<'_> {
         let glowing = std::mem::take(self.glowing_vertices.get_mut());
         let shadow_only = std::mem::take(self.shadow_only_vertices.get_mut());
         let skin = std::mem::take(self.skin_frame.get_mut());
+        let fog = self.frame_fog(camera, &sky, biome, water_fog, &atmosphere);
         let frame = Frame {
             weather: &weather,
             weather_time: horizon_client::weather::Time::new(self.world.game_time, alpha as f32),
@@ -17329,7 +17349,7 @@ impl Game<'_> {
             environment_fog: (self.dim == Dim::Nether).then_some((sky.fog_start, sky.fog_end)),
             cave_culling,
             water_fog,
-            fog: Some(self.frame_fog(camera, &sky, biome, water_fog, &atmosphere)),
+            fog: Some(fog),
             dark_disc: self.dark_disc(camera),
             outline,
             outline_after_terrain,
@@ -20615,6 +20635,7 @@ impl<'a> Game<'a> {
             locator_camera: None,
             native_camera_frame: None,
             posed_rotation: None,
+            mod_camera_roll: None,
             post_effects: Vec::new(),
             spectated_post_effect: None,
             experience_display: Default::default(),

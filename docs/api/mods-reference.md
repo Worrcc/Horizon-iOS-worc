@@ -61,6 +61,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `screens` | [`screens`](#screens) | see the buttons and widgets of your open game screen, press them or close it |
 | `client-render-stages` | [`client-render-stages`](#client-render-stages) | draw in your game's world and camera render passes at engine stages |
 | `client-world-events` | [`client-world-events`](#client-world-events) | see which chunks are loaded and the window size, and change which hotbar slot the wheel selects |
+| `client-view-events` | [`client-view-events`](#client-view-events) | turn your camera, change fog and tooltips, and hide block outlines and framed items |
 | `client-render-events` | [`client-render-events`](#client-render-events) | change movement, camera and music, hide models and name tags, and block screenshots, toasts and sounds |
 | `server-registration-events` | [`server-registration-events`](#server-registration-events) | register bounded server registration-time entries for game tests, loot context parameters, recipe properties, cauldron interactions, spawn placements, POI types, structure conversions, creative tabs, pack finders, default data components and block-entity-type blocks |
 | `client-render-registry` | [`client-render-registry`](#client-render-registry) | stage declarative client render registrations |
@@ -539,6 +540,13 @@ The game's side of capability `client-extras` (imports only).
 
 - Imports (what the game offers): `client-extras`
 - Exports (what the mod provides): none
+
+## World `client-view-events-host`
+
+Optional client view callbacks, separate from the original client world.
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `client-view-events`
 
 ## `log`
 
@@ -5738,3 +5746,32 @@ What the loading screen into a dimension draws behind its progress.
 | --- | --- | --- |
 | `set-debug-entry` | `func(id: string, lines: list<string>, reduced: bool) -> result<_, string>` | Set or replace the F3 lines of entry `id` (`namespace:path`, the mod's own namespace); no lines removes it. At most 8 entries of 8 lines of 160 characters. `reduced` keeps it shown under reduced debug info. |
 | `set-transition-backdrop` | `func(dimension: string, backdrop: option<backdrop>) -> result<_, string>` | Set the backdrop of the loading screen into `dimension`; none removes this mod's. At most 16 dimensions. The first mod in load order wins. |
+
+## `client-view-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 107, experimental. Optional client view callbacks for mods declaring `client-view-events` in both `capabilities` and `experimental`. Implement `client_view_events::Guest` and use `client_view_events::export!(MyHooks)` alongside `export_mod!`. Values compose in load order; the first true from a cancellable callback ends it. A trap or an out-of-range answer keeps what the game had.
+
+### record `fog-planes`
+
+Fog distances in blocks, as the frame's fog uniforms take them.
+
+| Field | Type | |
+| --- | --- | --- |
+| `environmental-start` | `f32` |  |
+| `environmental-end` | `f32` |  |
+| `render-distance-start` | `f32` |  |
+| `render-distance-end` | `f32` |  |
+| `sky-end` | `f32` |  |
+| `cloud-end` | `f32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `camera-angles` | `func(partial: f32, yaw: f32, pitch: f32, roll: f32) -> tuple<f32, f32, f32>` | Once a frame, after the camera is placed: its yaw, pitch and roll in degrees. Only the picture and the sound listener turn, not the player. |
+| `fog-color` | `func(partial: f32, medium: string, red: f32, green: f32, blue: f32) -> tuple<f32, f32, f32>` | Once a frame: the fog's red, green and blue, each 0 to 1. `medium` is `water`, `lava`, `powder-snow` or `atmospheric`. |
+| `fog-distances` | `func(partial: f32, medium: string, planes: fog-planes) -> fog-planes` | Once a frame. Each end must stay past its start, the sky and cloud ends non-negative. |
+| `block-outline` | `func(x: s32, y: s32, z: s32, block: string) -> bool` | Before the selection outline of the block under the crosshair draws. True hides it. |
+| `item-in-frame` | `func(entity: u32, x: s32, y: s32, z: s32, item: string) -> bool` | Before a visible item frame draws the item or map it holds. True hides the contents, not the frame. The game asks about 256 frames a frame. |
+| `tooltip-pre` | `func(item: string, x: f32, y: f32) -> bool` | Before a tooltip is laid out beside `x`, `y` in GUI pixels. `item` is empty for a text tooltip. True hides it. |
+| `tooltip-color` | `func(item: string, background: u32, border-top: u32, border-bottom: u32) -> tuple<u32, u32, u32>` | The box's background, top border and bottom border as 0xAARRGGBB. |

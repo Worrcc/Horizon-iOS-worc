@@ -226,6 +226,8 @@ pub enum Capability {
     ClientRenderStages,
     /// Optional client chunk, hotbar scroll and window callbacks (API 102).
     ClientWorldEvents,
+    /// Optional client camera, fog, outline, item frame and tooltip callbacks (API 107).
+    ClientViewEvents,
     /// Optional client presentation and movement callbacks (API 91).
     ClientRenderEvents,
     /// API 92: registration-time entries for game tests, loot context params,
@@ -254,7 +256,7 @@ pub enum Capability {
     ClientExtras,
 }
 impl Capability {
-    pub const ALL: [Capability; 62] = [
+    pub const ALL: [Capability; 63] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -309,6 +311,7 @@ impl Capability {
         Capability::Screens,
         Capability::ClientRenderStages,
         Capability::ClientWorldEvents,
+        Capability::ClientViewEvents,
         Capability::ClientRenderEvents,
         Capability::ServerRegistrationEvents,
         Capability::ClientRenderRegistry,
@@ -422,6 +425,7 @@ impl Capability {
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
             Capability::ClientWorldEvents => "client-world-events",
+            Capability::ClientViewEvents => "client-view-events",
             Capability::ClientRenderEvents => "client-render-events",
             Capability::ServerRegistrationEvents => "server-registration-events",
             Capability::ClientRenderRegistry => "client-render-registry",
@@ -483,6 +487,7 @@ impl Capability {
                 | Capability::Screens
                 | Capability::ClientRenderStages
                 | Capability::ClientWorldEvents
+                | Capability::ClientViewEvents
                 | Capability::ClientRenderEvents
                 | Capability::ServerRegistrationEvents
                 | Capability::ClientRenderRegistry
@@ -593,6 +598,9 @@ impl Capability {
             }
             Capability::Screens => {
                 "see the buttons and widgets of your open game screen, press them or close it"
+            }
+            Capability::ClientViewEvents => {
+                "turn your camera, change fog and tooltips, and hide block outlines and framed items"
             }
             Capability::ClientWorldEvents => {
                 "see which chunks are loaded and the window size, and change which hotbar slot the wheel selects"
@@ -776,6 +784,7 @@ impl fmt::Display for Capability {
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
             Capability::ClientWorldEvents => "client-world-events",
+            Capability::ClientViewEvents => "client-view-events",
             Capability::ClientRenderEvents => "client-render-events",
             Capability::ServerRegistrationEvents => "server-registration-events",
             Capability::ClientRenderRegistry => "client-render-registry",

@@ -1204,7 +1204,7 @@ impl Game<'_> {
             None => {}
         }
     }
-    pub(super) fn draw_book(&self, batch: &mut HudBatch) {
+    pub(super) fn draw_book(&mut self, batch: &mut HudBatch) {
         let Some(book) = &self.book else { return };
         let atlas = &self.gui.atlas;
         let (w, h) = (batch.width, batch.height);

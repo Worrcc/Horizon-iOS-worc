@@ -493,6 +493,8 @@ impl Game<'_> {
         // ItemFrame.shouldRenderAtSqrDistance: 1024 blocks at a view scale
         // of 1.
         let range = 16.0 * 64.0 * self.view_scale();
+        #[cfg(feature = "mods")]
+        let mut asked = 0;
         for f in &self.item_frames {
             let entity_start = out.len();
             self.mark_entity(entity_start, f.kind());
@@ -611,6 +613,21 @@ impl Game<'_> {
                 self.native_render_item_in_frame(f.id, f.pos, stack, &mut canceled);
                 if canceled {
                     continue;
+                }
+                // API 107. Called on the field: `item_frames` is borrowed, and native
+                // hooks must still see the frames.
+                #[cfg(feature = "mods")]
+                if asked < super::client_view::FRAME_ITEMS_ASKED
+                    && self.mods.mods.wants_client_view()
+                {
+                    asked += 1;
+                    if self
+                        .mods
+                        .mods
+                        .item_in_frame_hidden(f.id, f.pos, &stack.item)
+                    {
+                        continue;
+                    }
                 }
             }
             if let Some(id) = map {

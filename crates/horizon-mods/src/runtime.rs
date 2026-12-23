@@ -28,6 +28,7 @@ mod player_state_host;
 mod registry_edit_host;
 mod client_render_pipeline_host;
 mod render_events_host;
+mod client_view;
 mod client_world_events_host;
 mod render_stages_host;
 mod sound_engine_host;
@@ -265,6 +266,7 @@ pub use screens_host::{
 
 pub use client_extras_host::TransitionBackdrop;
 pub use client_fx_host::{ClientFxParticleAnimation, ClientFxParticleStyle};
+pub use client_view::FogPlanes;
 
 pub use atmosphere_host::{AtmosphereEmitter, AtmosphereMix, AtmosphereScene, EyeMedium};
 /// Canvas-screen pointer actions (API level 18).
@@ -1496,6 +1498,7 @@ struct Running {
     player_state: Option<player_state_host::PlayerStateHost>,
     sound_engine: Option<sound_engine_host::SoundEngineHost>,
     client_world_events: Option<client_world_events_host::ClientWorldEventsHost>,
+    client_view: Option<client_view::ClientViewEventsHost>,
     /// API 57: the mod's `http-events.response` export.
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
@@ -2766,6 +2769,14 @@ impl Mods {
         } else {
             None
         };
+        let client_view = if !server
+            && m.capabilities
+                .contains(&crate::Capability::ClientViewEvents)
+        {
+            client_view::ClientViewEventsHost::new(&mut store, &instance).ok()
+        } else {
+            None
+        };
         // A new subscriber has seen no column: it gets the resident backlog.
         // The subscribers already running keep their record and are not replayed.
         if client_world_events.is_some() {
@@ -2930,6 +2941,7 @@ impl Mods {
             player_state,
             sound_engine,
             client_world_events,
+            client_view,
             http,
             tooltip,
             lifecycle,

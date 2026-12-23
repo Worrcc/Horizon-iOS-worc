@@ -260,12 +260,16 @@ impl Game<'_> {
                 (entity, self.player.as_ref()?.shift_key_down)
             }
         };
+        let mut entity = entity;
         let mut view = self.view;
         let kind = match self.camera_type {
             CameraType::FirstPerson => horizon_client::camera::CameraType::FirstPerson,
             CameraType::ThirdPersonBack => horizon_client::camera::CameraType::ThirdPersonBack,
             CameraType::ThirdPersonFront => horizon_client::camera::CameraType::ThirdPersonFront,
         };
+        // API 107. The hand keeps the player's own rotation (`eye_rotation`).
+        let own = [entity.view_y_rot(partial), entity.view_x_rot(partial)];
+        self.mod_camera_roll = self.mod_camera_angles(partial, &mut entity, kind.is_mirrored());
         let context = CollisionContext::for_entity(
             CollisionEntity {
                 identity: EntityIdentity(0),
@@ -328,6 +332,9 @@ impl Game<'_> {
                 (!hit.miss).then_some([hit.hit.location.x, hit.hit.location.y, hit.hit.location.z])
             },
         );
+        if self.mod_camera_roll.is_some() {
+            view.eye_rotation = own;
+        }
         self.view = view;
         Some((
             glam::DVec3::from_array(view.position),
