@@ -88,6 +88,12 @@ pub use world_events::MiscFamilies;
 mod server_world_bindings {
     wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-world-events-host" });
 }
+mod server_extra_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-extra-events-host" });
+}
+pub use server_extra_bindings::exports::horizon::mods::server_extra_event_hooks::{
+    ExtraDecision, ExtraEvent,
+};
 pub use server_world_bindings::exports::horizon::mods::server_world_hooks::{
     Decision as WorldDecision, WorldEvent,
 };
@@ -231,6 +237,7 @@ pub use messaging_ext_host::MessagingVersions;
 mod net_host;
 mod player_world;
 mod state_host;
+mod extra_events;
 mod world_events;
 mod worldgen_host;
 pub use behaviour::*;
@@ -1841,6 +1848,9 @@ struct State {
     world_misc_veto_budget: (Option<u64>, usize),
     /// Which `server-world-misc` families this mod subscribed to.
     world_misc_families: world_events::MiscFamilies,
+    /// API 101: `None` without the capability, else whether subscribed.
+    extra_events_enabled: Option<bool>,
+    extra_events_budget: [(Option<u64>, usize); 4],
     server_use_subscriptions: (bool, bool, bool),
     server_use_budget: channel_host::PlayerBudget,
     /// API 88: living-entity combat subscriptions, capability gate and budget.
@@ -2622,6 +2632,11 @@ impl Mods {
             world_misc_budget: (None, 0),
             world_misc_veto_budget: (None, 0),
             world_misc_families: Default::default(),
+            extra_events_enabled: (server
+                && m.capabilities
+                    .contains(&crate::Capability::ServerExtraEvents))
+            .then_some(false),
+            extra_events_budget: [(None, 0); 4],
             server_use_subscriptions: (false, false, false),
             server_use_budget: Default::default(),
             living_allowed: server && m.capabilities.contains(&crate::Capability::Living),
@@ -4030,6 +4045,9 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     .map_err(|e| e.to_string())?;
     server_entity_travel_attack_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     server_world_bindings::horizon::mods::server_world_events::add_to_linker::<State, HasSelf<State>>(
+        &mut linker, |s| s,
+    ).map_err(|e| e.to_string())?;
+    server_extra_bindings::horizon::mods::server_extra_events::add_to_linker::<State, HasSelf<State>>(
         &mut linker, |s| s,
     ).map_err(|e| e.to_string())?;
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
@@ -7226,6 +7244,8 @@ mod entity_tests {
             world_misc_families: Default::default(),
             world_events_budget: (None, 0),
             mob_lifecycle_budgets: [(None, 0); server_mob_lifecycle::MOB_LIFECYCLE_KINDS],
+            extra_events_enabled: None,
+            extra_events_budget: [(None, 0); 4],
             server_use_subscriptions: (false, false, false),
             server_use_budget: Default::default(),
             living_allowed: false,

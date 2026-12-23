@@ -2269,7 +2269,7 @@ impl Game<'_> {
                             .as_guest(host, conn, |g| {
                                 let mut cancel = false;
                                 g.native_player_swap_hands(uuid, &name, &mut cancel);
-                                cancel
+                                cancel || !g.wasm_swap_allowed(uuid, &name)
                             })
                             .unwrap_or(false);
                         if cancel {

@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 100,
+ "reviewed_api_level": 101,
  "rows": [
   {
    "id": "client-player-state",
@@ -2412,6 +2412,47 @@
      "crates/horizon-mods/tests/server_player_misc.rs::denied_and_legacy_mods_load_without_callbacks",
      "crates/horizon-mods/tests/server_player_misc.rs::missing_server_player_misc_capability_is_refused_at_load",
      "crates/horizon-mods/tests/server_player_misc.rs::denied_component_with_export_stays_silent_and_running"
+    ]
+   }
+  },
+  {
+   "id": "server-extra-events",
+   "group": "server",
+   "family": "Server events no other row carries: hand swap, difficulty change, mob death experience, fluid flow",
+   "java": [
+    "NeoForge LivingSwapItemsEvent.Hands",
+    "NeoForge DifficultyChangeEvent",
+    "NeoForge LivingExperienceDropEvent"
+   ],
+   "symbols": [
+    "server-extra-events.subscribe",
+    "server-extra-event-hooks.on-event"
+   ],
+   "side": "server",
+   "phase": "before action and after difficulty changes",
+   "powers": [
+    "observe",
+    "cancel",
+    "modify"
+   ],
+   "gates": [
+    "server-extra-events"
+   ],
+   "api_floor": 101,
+   "status": "partial",
+   "limitations": "Experimental server subscription, at most 256 events per tick. Hand swap covers the swap key of the host and LAN guests. Difficulty is observed for command, test and management changes. Experience covers mob deaths. Fluid flow covers level changes of flowing fluid, not spreading into new blocks. The engine test (ignored; needs HORIZON_TEST_RESOURCES and --features mods) drives the real difficulty and mob death paths, but calls the swap and fluid helpers directly: the swap key, the LAN guest swap and a fluid tick are compiled, not exercised.",
+   "residual": "Covered elsewhere: sleep finished time (server-world-events), can-sleep and wake-up (server-player-items), mob effect added and removed observations (server-living), dimension change (player-changed-dimension), saves (server-lifecycle), chunk load and unload (server-chunks), chat filtering (commands and chat row). Engine has a native-mod call site but no WASM event: get projectile, pick item, chat decoration, living death. Not offered and engine site not checked: living destroy block, XP orb targeting, per-tick continue sleeping, chunk data load/save, tags updated, elytra allow and custom flight, level load and unload, mob effect allow and apply veto, fuel values, item click behaviour. Experience from blocks, breeding, fishing and furnaces is not reported, nor is a difficulty change from the options screen.",
+   "contract": "docs/mods.md#api-level-101-server-extra-events",
+   "fixture": "fixtures/ports/server-extra-events",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_extra_events.rs::extra_events_deliver_payloads_and_apply_only_valid_decisions",
+     "crates/horizon-mods/tests/server_extra_events.rs::extra_event_budget_recovers_next_tick",
+     "crates/horizon-mods/tests/server_extra_events.rs::extra_event_trap_discards_broadcast_and_stops_guest",
+     "crates/horizon-mods/tests/server_extra_events.rs::extra_event_import_requires_capability",
+     "crates/horizon-mods/tests/server_extra_events.rs::old_server_without_extra_hooks_still_runs",
+     "crates/horizon-client/src/game/extra101_tests.rs::extra101_engine_call_sites_apply_mod_decisions"
     ]
    }
   }

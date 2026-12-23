@@ -49,6 +49,7 @@ Level 98 adds the optional [`client-player-state`](mods-reference.md#client-play
 Level 99 adds [entity travel, attack, ticks, spawns and roles](../mods.md#api-level-99-entity-travel-attack-ticks-spawns-and-roles): the experimental server `server-entity-travel-attack` capability with attack, travel, entity tick, spawn veto and block-entity tick callbacks plus mod-owned villager roles and shared item prototypes.
 Level 100 adds [sound engine bindings](mods-reference.md#client-sound-engine) and an optional
 [`client-sound-engine-events.load` callback](mods-reference.md#client-sound-engine-events) for client startup and restarts.
+Level 101 adds [server extra events](../mods.md#api-level-101-server-extra-events).
 A mod needs the highest level among its imported functions and its `server-player-items`,
 `server-mob-lifecycle`, `client-render-events`, `client-player-state` `server-entity-travel-attack-events` and `client-sound-engine-events` callbacks. The registry counts these exports even when the component adds no imports.
 The level is read from the file,

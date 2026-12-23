@@ -2702,6 +2702,22 @@ and dimension registries, `overrides.rs` checks the bundle layering, and
 `crates/horizon-client/src/game/world_loading.rs` checks the saved file merges
 into the engine's override bundles.
 
+## API level 101 server extra events
+
+List `server-extra-events` in both `capabilities` and `experimental` on a server mod.
+Use `horizon_mod_sdk::export_server_mod!(MyMod, extra_events)`, call
+`server_extra_events::subscribe(true)` in `init` and implement
+`ServerMod::extra_event(&mut self, dimension: &str, event: ExtraEvent) -> ExtraDecision`.
+See the [fixture](../fixtures/ports/server-extra-events/src/lib.rs). A mod hears at
+most 256 of these events a tick. A trap discards its outputs and vanilla continues.
+
+| Event | Timing and decision |
+|---|---|
+| `SwapHands` (uuid, name) | Before the swap key exchanges the hands, for the host and LAN guests. Cancel keeps them. |
+| `DifficultyChanged` (old, new) | After a command, test environment or management change. An observation. |
+| `ExperienceDrop` (entity id, type, amount) | Before a mob death spawns its orbs. Cancel drops none; `Replace(0..=32767)` changes the amount, later mods seeing it. Not asked for a death worth no experience or one a sculk catalyst takes. |
+| `FluidFlow` (position, fluid, from, to) | Before a flowing fluid changes level. Cancel keeps the old level. |
+
 ## API level 90 player items and sleep
 
 Add `server-player-items` to both `capabilities` and `experimental` in a

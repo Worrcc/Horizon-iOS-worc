@@ -3430,6 +3430,7 @@ impl Game<'_> {
         if from != i {
             let (from, to) = difficulty_names(from, i);
             self.native_difficulty_changed(from, to);
+            self.wasm_difficulty_changed(from, to);
         }
     }
     fn cmd_spawnpoint(&mut self, ctx: &Context) -> R<i32> {

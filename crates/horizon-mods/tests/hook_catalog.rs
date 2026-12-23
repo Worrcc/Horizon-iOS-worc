@@ -297,7 +297,7 @@ fn the_hook_catalog_is_well_formed() {
     assert!(c.reviewed_api_level <= LEVEL);
     assert!(
         EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n))
-            && EVENT_TYPES.len() == 30
+            && EVENT_TYPES.len() == 32
             && FUNCTIONS.len() > 100
     );
     let entities = c.rows.iter().find(|r| r.id == "server-entities").unwrap();
@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 100);
+    assert_eq!(c.reviewed_api_level, 101);
     assert_eq!(
-        LEVEL, 100,
+        LEVEL, 101,
         "API level moved: review the next batch's catalog scope"
     );
     let living = c.rows.iter().find(|r| r.id == "server-living").unwrap();
@@ -464,6 +464,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("shared-wearables", 87),
         ("server-living", 88),
         ("server-player-items", 90),
+        ("server-extra-events", 101),
         ("client-render-events", 91),
         ("server-registration-events", 92),
         ("client-render-pipeline", 94),

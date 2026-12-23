@@ -338,7 +338,7 @@ pub trait LevelAccess {
         true
     }
     fn allow_fluid_level_change(
-        &self,
+        &mut self,
         _pos: BlockPos,
         _fluid: &'static str,
         _from: i32,

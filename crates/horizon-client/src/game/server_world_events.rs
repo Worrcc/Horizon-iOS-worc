@@ -2,7 +2,7 @@
 //! API 60 adapters at the existing server lifecycle transitions.
 use super::Game;
 #[cfg(feature = "mods")]
-use horizon_mods::{WorldDecision, WorldEvent};
+use horizon_mods::{ExtraDecision, ExtraEvent, WorldDecision, WorldEvent};
 
 #[cfg(feature = "mods")]
 impl super::GameLevel<'_> {
@@ -27,6 +27,29 @@ impl super::GameLevel<'_> {
             self.behaviour_tick,
             super::server_mods::run::dimension_id(self.dimension),
             event,
+        )
+    }
+
+    /// API 101 `fluid-flow`: whether the level may change.
+    pub(super) fn wasm_flow_allowed(
+        &mut self,
+        pos: horizon_core::position::BlockPos,
+        fluid: &str,
+        from: i32,
+        to: i32,
+    ) -> bool {
+        if !self.native_authoritative || self.client_side || !self.behaviour_mods.wants_extra_events()
+        {
+            return true;
+        }
+        let event = ExtraEvent::FluidFlow(((pos.x, pos.y, pos.z), fluid.into(), from, to));
+        !matches!(
+            self.behaviour_mods.extra_event(
+                self.behaviour_tick,
+                super::server_mods::run::dimension_id(self.dimension),
+                event,
+            ),
+            ExtraDecision::Cancel
         )
     }
 
@@ -291,6 +314,62 @@ impl Game<'_> {
             return WorldDecision::Allow;
         }
         self.mods.mods.world_event(self.ticks, self.dim.id(), event)
+    }
+
+    /// API 101. Server only, as `wasm_world_event`.
+    #[cfg(feature = "mods")]
+    fn wasm_extra_event(&mut self, event: ExtraEvent) -> ExtraDecision {
+        if !self.mods.server || self.remote.is_some() || !self.mods.mods.wants_extra_events() {
+            return ExtraDecision::Allow;
+        }
+        self.mods.mods.extra_event(self.ticks, self.dim.id(), event)
+    }
+
+    /// Whether the player `uuid` may swap hands.
+    pub(super) fn wasm_swap_allowed(&mut self, uuid: u128, name: &str) -> bool {
+        #[cfg(feature = "mods")]
+        if matches!(
+            self.wasm_extra_event(ExtraEvent::SwapHands((
+                super::server_mods::run::uuid_string(uuid),
+                name.into()
+            ))),
+            ExtraDecision::Cancel
+        ) {
+            return false;
+        }
+        true
+    }
+
+    /// `wasm_swap_allowed` for the player at this keyboard.
+    pub(super) fn wasm_own_swap_allowed(&mut self) -> bool {
+        #[cfg(feature = "mods")]
+        {
+            let name = self.options.player_name();
+            let uuid = self
+                .level
+                .player_uuid
+                .map(horizon_client::lan::playerdata::ints_uuid)
+                .unwrap_or_else(|| horizon_protocol::crypto::offline_uuid(&name));
+            self.wasm_swap_allowed(uuid, &name)
+        }
+        #[cfg(not(feature = "mods"))]
+        true
+    }
+
+    pub(super) fn wasm_difficulty_changed(&mut self, from: &str, to: &str) {
+        #[cfg(feature = "mods")]
+        self.wasm_extra_event(ExtraEvent::DifficultyChanged((from.into(), to.into())));
+    }
+
+    /// The experience a mob death drops after mods, from vanilla's `amount`.
+    pub(super) fn wasm_experience_drop(&mut self, id: u32, kind: &str, amount: i32) -> i32 {
+        #[cfg(feature = "mods")]
+        match self.wasm_extra_event(ExtraEvent::ExperienceDrop((id as i32, kind.into(), amount))) {
+            ExtraDecision::Cancel => return 0,
+            ExtraDecision::Replace(n) => return n,
+            ExtraDecision::Allow => {}
+        }
+        amount
     }
 
     pub(super) fn wasm_teleport_allowed(

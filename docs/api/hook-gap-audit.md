@@ -67,3 +67,7 @@ Neo 240 listed classes: roughly 60 covered, 10 approx, 125 gap, rest base/abstra
 1. World: fluid source creation, feature growth and chunk watches.
 2. Player items: enchantment levels, brewing and item destruction.
 3. Client rendering still needs arm rendering, viewport events and API 93 draw selection outside GUI decorations.
+
+## API level 101 server extra events
+
+`server-extra-events` (partial) offers hand swap, difficulty change, mob death experience and fluid level change. Its residual in the hook catalog names the families still without an API.

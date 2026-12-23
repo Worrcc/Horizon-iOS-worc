@@ -1810,6 +1810,24 @@ impl Game<'_> {
             // next).
             self.spawn_item(item, pos, dispenser::new_item_motion(), 10);
         }
+        let xp: i32 = rest
+            .iter()
+            .map(|d| match d {
+                drops::Drop::Orb(v) => *v,
+                _ => 0,
+            })
+            .sum();
+        if xp > 0 && !consumed {
+            let mut amount = self.wasm_experience_drop(m.id, &kind, xp);
+            if amount != xp {
+                rest.retain(|d| !matches!(d, drops::Drop::Orb(_)));
+                while amount > 0 {
+                    let value = drops::orb_value(amount);
+                    amount -= value;
+                    rest.push(drops::Drop::Orb(value));
+                }
+            }
+        }
         for d in rest {
             match d {
                 drops::Drop::CarriedBlock(state) => {
@@ -8730,3 +8748,7 @@ mod dye_mix_tests {
         assert!(kept == orange || kept == cyan, "kept {kept}");
     }
 }
+
+#[cfg(all(test, feature = "mods"))]
+#[path = "extra101_tests.rs"]
+mod extra101_tests;
