@@ -964,6 +964,10 @@ impl Game<'_> {
     pub(super) fn sync_mods(&mut self) {}
     pub(super) fn tick_mods(&mut self) {}
     pub(super) fn mods_frame(&mut self, _elapsed: Duration) {}
+    pub(super) fn mod_window_resize(&mut self, _width: u32, _height: u32) {}
+    pub(super) fn mod_hotbar_scroll(&mut self, _current: usize, next: usize) -> usize {
+        next
+    }
     pub(super) fn mod_command(&mut self, _command: &str) -> bool {
         false
     }
@@ -1726,6 +1730,7 @@ impl Game<'_> {
             return;
         }
         self.mod_input_frame();
+        self.mod_chunk_events();
         let rate = self.mod_frame_rate();
         let Some(elapsed) = self.mods.frame_gate.step(elapsed, rate) else {
             self.upload_mod_canvas();
@@ -1750,6 +1755,34 @@ impl Game<'_> {
             .mods
             .sound_engine_load(reload, registry.pack_names());
         registry.set_mod_bindings(bindings);
+    }
+
+    /// API 102 `chunk-load` and `chunk-unload`.
+    fn mod_chunk_events(&mut self) {
+        let in_world = self.title.is_none();
+        let resident = self.world.chunks.keys().copied();
+        let (loaded, unloaded) = self
+            .mods
+            .mods
+            .client_chunk_changes(self.dim.id(), resident.filter(move |_| in_world));
+        if !loaded.is_empty() || !unloaded.is_empty() {
+            self.observe_mods(|mods| mods.client_chunks(&loaded, &unloaded));
+        }
+    }
+    /// API 102 `window-resize`.
+    pub(super) fn mod_window_resize(&mut self, width: u32, height: u32) {
+        if self.mods.mods.wants_client_world_events() {
+            self.observe_mods(|mods| mods.window_resize(width, height));
+        }
+    }
+    /// API 102 `hotbar-scroll`: the slot the wheel ends on.
+    pub(super) fn mod_hotbar_scroll(&mut self, current: usize, mut next: usize) -> usize {
+        if current != next && self.mods.mods.wants_client_world_events() {
+            self.observe_mods(|mods| {
+                next = mods.hotbar_scroll(current as u32, next as u32) as usize;
+            });
+        }
+        next
     }
     pub(super) fn flush_mod_sounds(&mut self) {
         if self.audio.take_device_restart() {

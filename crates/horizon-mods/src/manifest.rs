@@ -224,6 +224,8 @@ pub enum Capability {
     /// layered drawing (client mods; interface `client-render-stages`,
     /// experimental).
     ClientRenderStages,
+    /// Optional client chunk, hotbar scroll and window callbacks (API 102).
+    ClientWorldEvents,
     /// Optional client presentation and movement callbacks (API 91).
     ClientRenderEvents,
     /// API 92: registration-time entries for game tests, loot context params,
@@ -249,7 +251,7 @@ pub enum Capability {
     ClientSoundEngine,
 }
 impl Capability {
-    pub const ALL: [Capability; 60] = [
+    pub const ALL: [Capability; 61] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -303,6 +305,7 @@ impl Capability {
         Capability::Wearables,
         Capability::Screens,
         Capability::ClientRenderStages,
+        Capability::ClientWorldEvents,
         Capability::ClientRenderEvents,
         Capability::ServerRegistrationEvents,
         Capability::ClientRenderRegistry,
@@ -414,6 +417,7 @@ impl Capability {
             Capability::Wearables => "wearables",
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
+            Capability::ClientWorldEvents => "client-world-events",
             Capability::ClientRenderEvents => "client-render-events",
             Capability::ServerRegistrationEvents => "server-registration-events",
             Capability::ClientRenderRegistry => "client-render-registry",
@@ -473,6 +477,7 @@ impl Capability {
                 | Capability::Living
                 | Capability::Screens
                 | Capability::ClientRenderStages
+                | Capability::ClientWorldEvents
                 | Capability::ClientRenderEvents
                 | Capability::ServerRegistrationEvents
                 | Capability::ClientRenderRegistry
@@ -582,6 +587,9 @@ impl Capability {
             }
             Capability::Screens => {
                 "see the buttons and widgets of your open game screen, press them or close it"
+            }
+            Capability::ClientWorldEvents => {
+                "see which chunks are loaded and the window size, and change which hotbar slot the wheel selects"
             }
             Capability::ClientRenderStages => {
                 "draw in your game's world and camera render passes at engine stages"
@@ -758,6 +766,7 @@ impl fmt::Display for Capability {
             Capability::Wearables => "wearables",
             Capability::Screens => "screens",
             Capability::ClientRenderStages => "client-render-stages",
+            Capability::ClientWorldEvents => "client-world-events",
             Capability::ClientRenderEvents => "client-render-events",
             Capability::ServerRegistrationEvents => "server-registration-events",
             Capability::ClientRenderRegistry => "client-render-registry",

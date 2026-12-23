@@ -60,6 +60,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `wearables` | [`wearables`](#wearables) | register extra equipment slots and move your items into and out of them |
 | `screens` | [`screens`](#screens) | see the buttons and widgets of your open game screen, press them or close it |
 | `client-render-stages` | [`client-render-stages`](#client-render-stages) | draw in your game's world and camera render passes at engine stages |
+| `client-world-events` | [`client-world-events`](#client-world-events) | see which chunks are loaded and the window size, and change which hotbar slot the wheel selects |
 | `client-render-events` | [`client-render-events`](#client-render-events) | change movement, camera and music, hide models and name tags, and block screenshots, toasts and sounds |
 | `server-registration-events` | [`server-registration-events`](#server-registration-events) | register bounded server registration-time entries for game tests, loot context parameters, recipe properties, cauldron interactions, spawn placements, POI types, structure conversions, creative tabs, pack finders, default data components and block-entity-type blocks |
 | `client-render-registry` | [`client-render-registry`](#client-render-registry) | stage declarative client render registrations |
@@ -88,6 +89,13 @@ Optional client presentation exports, separate from the original client world.
 
 - Imports (what the game offers): none
 - Exports (what the mod provides): `client-render-events`
+
+## World `client-world-events-host`
+
+Optional client world exports, separate from the original client world.
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `client-world-events`
 
 ## World `sound-engine-host`
 
@@ -1369,6 +1377,19 @@ A bounded item icon decoration: shape, RGB colour, offset in GUI pixels (-16..16
 | `register-item-model-property` | `func(name: string, property: item-model-property) -> result<u32, string>` | Register a conditional/select item model property. Returns its id, 1 and up. |
 | `register-item-decoration` | `func(name: string, decoration: item-decoration) -> result<u32, string>` | Register an item icon decoration. Returns its id, 1 and up. |
 | `clear` | `func() -> result<u32, string>` | Remove every registration this mod owns and return how many were removed. |
+
+## `client-world-events`
+
+Access: exported by the mod: the game calls it.
+
+API level 102, experimental. Optional client callbacks for mods declaring `client-world-events` in both `capabilities` and `experimental`. Implement `client_world_events::Guest` and use `client_world_events::export!(MyHooks)` alongside `export_mod!`. A trap discards the failing call's outputs and stops that mod. Chunk coordinates are chunk positions, not block positions.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `hotbar-scroll` | `func(current: u32, next: u32) -> u32` | The mouse wheel is about to move the selected hotbar slot (0 to 8) from `current` to `next`. Return the slot to select: `next` keeps the choice, `current` vetoes it. Values above 8 are ignored. Mods compose in load order and a veto ends dispatch. |
+| `window-resize` | `func(width: u32, height: u32)` | The game window now has this size in physical pixels. |
+| `chunk-load` | `func(chunks: list<tuple<s32, s32>>)` | Chunk columns that entered the client's world since the last frame. After a subscriber starts or reloads, every resident column again. |
+| `chunk-unload` | `func(chunks: list<tuple<s32, s32>>)` | Chunk columns that left it, on leaving a dimension or the world too. |
 
 ## `client-sound-engine`
 

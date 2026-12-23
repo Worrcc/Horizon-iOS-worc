@@ -36,6 +36,10 @@ prototypes, and mod block-entity tickers. Engine tests cover every symbol, so th
 supported: villagers take up registered roles at their work blocks and saves keep them, and new item
 stacks named by a prototype's id are made from it. Travel covers portals, not command teleports.
 
+## API level 102 update
+
+[`client-world-events`](../mods.md#api-level-102-client-world-events) covers client chunk load and unload, hotbar wheel scroll and window resize. Level and frame events stay with `client-connect` and `client-hud`. Block-entity and entity load, item-in-frame render, block outline, screen effects and fluid tooltip remain gaps. The counts below describe the original level 87 audit.
+
 ## API level 89 update
 
 [`server-world-events`](../mods.md#api-level-89-server-world-events) covers ExplosionEvent, PistonEvent, NoteBlockEvent, CropGrow, Bonemeal, GameRuleChanged, SleepFinishedTime, EntityTeleport, EntityMount and EntityStruckByLightning. The counts below describe the original level 87 audit.

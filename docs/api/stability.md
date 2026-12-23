@@ -50,8 +50,9 @@ Level 99 adds [entity travel, attack, ticks, spawns and roles](../mods.md#api-le
 Level 100 adds [sound engine bindings](mods-reference.md#client-sound-engine) and an optional
 [`client-sound-engine-events.load` callback](mods-reference.md#client-sound-engine-events) for client startup and restarts.
 Level 101 adds [server extra events](../mods.md#api-level-101-server-extra-events).
+Level 102 adds the optional [`client-world-events`](mods.md#api-level-102-client-world-events) export for hotbar scroll, window size and chunk loads.
 A mod needs the highest level among its imported functions and its `server-player-items`,
-`server-mob-lifecycle`, `client-render-events`, `client-player-state` `server-entity-travel-attack-events` and `client-sound-engine-events` callbacks. The registry counts these exports even when the component adds no imports.
+`server-mob-lifecycle`, `client-render-events`, `client-player-state` `server-entity-travel-attack-events` `client-sound-engine-events` and `client-world-events` callbacks. The registry counts these exports even when the component adds no imports.
 The level is read from the file,
 never declared:
 

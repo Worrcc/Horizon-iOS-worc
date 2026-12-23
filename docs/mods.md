@@ -3069,3 +3069,21 @@ of packets gains nothing: `permissions-changed`, `custom-click-action` and
 give no bonus and `enchantment-level` gives 0. The other callbacks are skipped.
 A trap or work limit violation stops that listener, discards its pending outputs
 and lets later mods run.
+
+## API level 102 client world events
+
+A client mod that declares capability `client-world-events` (also in `experimental`) may export
+`client-world-events` with `horizon_mod_sdk::client_world_events`. See
+`fixtures/ports/client-world-events`.
+
+- `hotbar-scroll(current, next)` runs before the wheel moves the selected slot (0 to 8). Return the
+  slot to select: `current` vetoes, values above 8 are ignored. Number keys do not call it, and neither does the wheel
+  while a mod holds it with `input.claim-wheel`.
+- `window-resize(width, height)` gives the new size in physical pixels.
+- `chunk-load(chunks)` and `chunk-unload(chunks)` list chunk columns (chunk coordinates) that entered
+  or left the client's world, compared once per frame. Leaving a dimension or world unloads them all.
+  A column sent again while resident is not reported. After a subscriber starts or reloads,
+  all resident columns are reported again, to every subscriber.
+
+A trap discards that call's output and stops the mod; the vanilla choice stands. Level load and
+unload are `client-events`; render frames are `client-hud-events` and `client-render-stages`.

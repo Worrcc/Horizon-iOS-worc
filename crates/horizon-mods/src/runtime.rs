@@ -28,6 +28,7 @@ mod player_state_host;
 mod registry_edit_host;
 mod client_render_pipeline_host;
 mod render_events_host;
+mod client_world_events_host;
 mod render_stages_host;
 mod sound_engine_host;
 mod tooltip_host;
@@ -1492,6 +1493,7 @@ struct Running {
     /// API 98: the mod's optional `client-player-state` export.
     player_state: Option<player_state_host::PlayerStateHost>,
     sound_engine: Option<sound_engine_host::SoundEngineHost>,
+    client_world_events: Option<client_world_events_host::ClientWorldEventsHost>,
     /// API 57: the mod's `http-events.response` export.
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
@@ -1948,6 +1950,8 @@ struct State {
 pub struct Mods {
     /// Avoid dispatching the same vetoed pause transition on every frame.
     pause_veto_cache: Option<bool>,
+    /// API 102: the resident columns and what each subscriber has been told.
+    chunk_feeds: client_world_events_host::ChunkFeeds,
     engine_cache: Option<Arc<engine::Cache>>,
     container_bridge: container_host::Bridge,
     machine_bridge: machines::Bridge,
@@ -2749,6 +2753,19 @@ impl Mods {
         } else {
             hud_host::HudCallbacks::default()
         };
+        let client_world_events = if !server
+            && m.capabilities
+                .contains(&crate::Capability::ClientWorldEvents)
+        {
+            client_world_events_host::ClientWorldEventsHost::new(&mut store, &instance).ok()
+        } else {
+            None
+        };
+        // A new subscriber has seen no column: it gets the resident backlog.
+        // The subscribers already running keep their record and are not replayed.
+        if client_world_events.is_some() {
+            self.chunk_feeds.subscribe(self.entries.len());
+        }
         let render_events = if !server
             && m.capabilities
                 .contains(&crate::Capability::ClientRenderEvents)
@@ -2907,6 +2924,7 @@ impl Mods {
             render_pipeline,
             player_state,
             sound_engine,
+            client_world_events,
             http,
             tooltip,
             lifecycle,
