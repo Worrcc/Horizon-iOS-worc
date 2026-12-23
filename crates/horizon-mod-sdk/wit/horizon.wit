@@ -5613,6 +5613,8 @@ world horizon-ui-mod {
     import atmosphere;
     /// API 66: custom particle kinds and sounds from the mod's own pack.
     import client-fx;
+    /// API 103: debug entries and dimension loading backdrops.
+    import client-extras;
     export chat-events;
     /// API 57: `http` fetches and its response export.
     import http;
@@ -6031,4 +6033,29 @@ world server-player-misc-mod {
 }
 world client-render-registry-host {
     import client-render-registry;
+}
+
+/// API 103, experimental. Requires client capability `client-extras`
+/// (`capabilities` and `experimental`). A trap or reload removes everything the
+/// mod registered here.
+interface client-extras {
+    /// What the loading screen into a dimension draws behind its progress.
+    variant backdrop {
+        /// A solid `0xAARRGGBB` fill.
+        color(u32),
+        nether-portal,
+        end-portal,
+    }
+    /// Set or replace the F3 lines of entry `id` (`namespace:path`, the mod's
+    /// own namespace); no lines removes it. At most 8 entries of 8 lines of 160
+    /// characters. `reduced` keeps it shown under reduced debug info.
+    set-debug-entry: func(id: string, lines: list<string>, reduced: bool) -> result<_, string>;
+    /// Set the backdrop of the loading screen into `dimension`; none removes
+    /// this mod's. At most 16 dimensions. The first mod in load order wins.
+    set-transition-backdrop: func(dimension: string, backdrop: option<backdrop>) -> result<_, string>;
+}
+
+/// The game's side of capability `client-extras` (imports only).
+world client-extras-host {
+    import client-extras;
 }

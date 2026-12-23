@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 102,
+ "reviewed_api_level": 103,
  "rows": [
   {
    "id": "client-player-state",
@@ -2497,6 +2497,50 @@
           "crates/horizon-mods/tests/client_world_events102.rs::trap_discards_output_and_keeps_the_vanilla_slot",
           "crates/horizon-mods/tests/client_world_events102.rs::denied_and_legacy_guests_load_without_callbacks",
           "crates/horizon-mods/tests/client_world_events102.rs::a_mod_started_mid_world_is_told_the_resident_columns"
+    ]
+   }
+  },
+  {
+   "id": "client-registration-extras",
+   "group": "client",
+   "family": "Client registrations: debug screen entries, loading screens and other client-side registries",
+   "java": [
+    "NeoForge RegisterDebugEntriesEvent",
+    "NeoForge RegisterDimensionTransitionScreenEvent",
+    "NeoForge RegisterMenuScreensEvent",
+    "NeoForge RegisterClientTooltipComponentFactoriesEvent",
+    "NeoForge RegisterMapDecorationRenderersEvent",
+    "NeoForge RegisterRecipeBookSearchCategoriesEvent",
+    "NeoForge RegisterCustomEnvironmentEffectRendererEvent",
+    "NeoForge RegisterGameRuleCategoryEvent",
+    "NeoForge RegisterJsonAnimationTypesEvent",
+    "NeoForge RegisterPresetEditorsEvent"
+   ],
+   "symbols": [
+    "client-extras.set-debug-entry",
+    "client-extras.set-transition-backdrop"
+   ],
+   "side": "client",
+   "phase": "registered at any time; read each frame",
+   "powers": [
+    "modify"
+   ],
+   "gates": [
+    "client-extras"
+   ],
+   "api_floor": 103,
+   "status": "partial",
+   "limitations": "Experimental client capability. Debug entries are bounded text lines in one group, shown while F3 is open. A transition backdrop is a solid colour or one of the two vanilla portal backgrounds; no title, texture or custom drawing.",
+   "residual": "Debug entries are not listed or switchable in the F3 options screen and have no renderer entries; transition screens take no custom title or drawing. No WASM API yet though the engine has a consumer: map decoration renderers (native_map_decorations serves native mods only) and recipe book search categories (content-mod RecipeBookCategory declarations). Menu screens: see client-containers and client-screens for mod screens; no API binds a custom screen to a menu type. Tooltip component factories: client-tooltip appends text only. Environment effects: atmosphere fog and sky profiles and atmosphere.set-sky-sprites cover colours and sky sprites; custom sky, cloud or weather renderers are missing. No API for mod game rule categories, mod-defined JSON animation types (block-entities.set-animation only binds host animations) or world preset editors (the world type list is fixed).",
+   "contract": "docs/mods.md#api-level-103-client-extras",
+   "fixture": "fixtures/ports/client-extras",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/client_registration_extras103.rs::entries_and_backdrops_register_replace_and_remove",
+     "crates/horizon-mods/tests/client_registration_extras103.rs::foreign_malformed_and_over_limit_registrations_are_errors",
+     "crates/horizon-mods/tests/client_registration_extras103.rs::a_trap_removes_only_that_mods_registrations",
+     "crates/horizon-mods/tests/client_registration_extras103.rs::import_requires_the_capability_and_old_mods_still_load"
     ]
    }
   }

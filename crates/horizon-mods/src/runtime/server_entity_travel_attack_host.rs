@@ -117,6 +117,20 @@ pub(super) struct EntityTravelAttackRegistry {
 
 pub(super) type EntityTravelAttackRegistrySlot = Arc<Mutex<EntityTravelAttackRegistry>>;
 
+#[cfg(test)]
+impl EntityTravelAttackRegistry {
+    pub(super) fn seed_for_test(&mut self, owner: &str, id: &str) {
+        let role = VillagerRoleInfo {
+            owner: owner.into(),
+            id: id.into(),
+            name: "role".into(),
+            work_block: "minecraft:barrel".into(),
+            biome: "minecraft:plains".into(),
+        };
+        self.insert_role(owner, role).unwrap();
+    }
+}
+
 impl EntityTravelAttackRegistry {
     fn insert_role(&mut self, owner: &str, role: VillagerRoleInfo) -> Result<(), String> {
         if self

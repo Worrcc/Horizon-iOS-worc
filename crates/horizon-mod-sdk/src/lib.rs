@@ -107,6 +107,8 @@
 //! [`client_fx::set_ambient`] layer). Level 84 adds host-owned particle renderers
 //! ([`client_fx::register_particle_renderer`], builder [`client_fx_burst::renderer`]) and
 //! per-mod sound category gains ([`client_fx::set_mixer`], [`client_fx_burst::mixer_gain`]).
+//! Level 103 adds [`client_extras`] (experimental capability `client-extras`):
+//! F3 debug entries and dimension loading backdrops.
 //! Level 85 adds [`client_render_stages`] (experimental capability `client-render-stages`):
 //! per-stage engine render callbacks ([`Mod::render_stage`]) and layers of world-space and
 //! camera-space shapes drawn in the world and camera passes.
@@ -465,8 +467,9 @@ pub use exports::horizon::mods::tooltip_events::{
 };
 pub use exports::horizon::mods::ui_events::{Guest as __UiEventsGuest, PointerKind};
 pub use horizon::mods::{
-    atmosphere, browser, browser_ext, canvas, channel, chat, client_fx, client_world, command,
-    container, game, http, hud, input, log, recipes, render, screens, storage, ui,
+    atmosphere, browser, browser_ext, canvas, channel, chat, client_extras, client_fx,
+    client_world, command, container, game, http, hud, input, log, recipes, render, screens,
+    storage, ui,
 };
 
 mod audio_bindings {

@@ -222,6 +222,22 @@ impl Game<'_> {
                 _ => {}
             }
         }
+        let lines = self.mod_debug_lines(reduced);
+        // An empty group would still shift the column split.
+        if !lines.is_empty() {
+            d.group("mods", lines);
+        }
+    }
+
+    /// API 103: mods' own entries, only while the overlay is open.
+    pub(super) fn mod_debug_lines(&self, reduced: bool) -> Vec<String> {
+        #[cfg(feature = "mods")]
+        if self.debug {
+            let lines = self.mods.mods.debug_entry_lines(reduced);
+            return lines.map(str::to_owned).collect();
+        }
+        let _ = reduced;
+        Vec::new()
     }
 
     /// The camera's feet (`Entity.blockPosition`).

@@ -1,0 +1,8 @@
+id = "client_extras"
+name = "Client extras"
+version = "0.1.0"
+api = "0.1"
+capabilities = ["chat", "client-extras"]
+experimental = ["client-extras"]
+description = "Debug entries and loading backdrops"
+side = "client"

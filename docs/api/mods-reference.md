@@ -68,6 +68,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `client-player-state` | [`client-player-state`](#client-player-state) | hear and adjust your client player state: hearts, game mode, pause, resources, recipes, debug flags, camera distance, effect tooltips, spectator shaders, toasts and music |
 | `server-entity-travel-attack` | [`server-entity-travel-attack`](#server-entity-travel-attack) | hear entity attack, dimension travel, tick and spawn events, refuse them, and register its own villager roles, item prototypes and block-entity ticks |
 | `client-sound-engine` | [`client-sound-engine`](#client-sound-engine) | register or replace sounds when your game's sound engine loads or restarts |
+| `client-extras` | [`client-extras`](#client-extras) | add lines to your debug screen and change dimension loading backgrounds |
 
 ## World `hud-host`
 
@@ -330,21 +331,21 @@ API 88 living-combat hooks for SDK mods; legacy server components keep using ear
 
 A mod with widgets (capability `ui`): the SDK builds every mod against this world. Mods built for `horizon-mod` alone (no `ui-events` export) still load and simply hear nothing of their widgets.
 
-- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `screens`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `screens`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `client-extras`, `http`, `log`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
 
 ## World `horizon-browser-mod`
 
 API 72 adds the optional recipe-panel notification; older UI components still instantiate.
 
-- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `screens`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Imports (what the game offers): `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `screens`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `client-extras`, `http`, `log`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `browser-events`, `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
 
 ## World `audio-mod`
 
 API 75: adds the optional client audio mix import. Older UI components still instantiate.
 
-- Imports (what the game offers): `audio-mix`, `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `screens`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `http`, `log`, `chat`, `hud`, `storage`, `command`
+- Imports (what the game offers): `audio-mix`, `ui`, `render`, `game`, `input`, `recipes`, `browser`, `browser-ext`, `canvas`, `screens`, `client-world`, `container`, `channel`, `atmosphere`, `client-fx`, `client-extras`, `http`, `log`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `browser-events`, `ui-events`, `container-events`, `container-clicks`, `channel-events`, `chat-events`, `http-events`, `tooltip-events`, `client-events`, `reload-events`, `events`
 
 ## World `server-lifecycle-mod`
@@ -530,6 +531,13 @@ API 97 opt-in player misc hooks for SDK mods; legacy server components keep usin
 ## World `client-render-registry-host`
 
 - Imports (what the game offers): `client-render-registry`
+- Exports (what the mod provides): none
+
+## World `client-extras-host`
+
+The game's side of capability `client-extras` (imports only).
+
+- Imports (what the game offers): `client-extras`
 - Exports (what the mod provides): none
 
 ## `log`
@@ -5709,3 +5717,24 @@ API level 97, server-player-misc capability. Optional server callbacks for playe
 | `brewed-potion` | `func(player: string, pos: tuple<s32, s32, s32>, item: string)` | Once per converted bottle. The player name is always empty. |
 | `enchanted-loot` | `func(player: string, item: string, count: u32, enchanted: string) -> bool` | After a loot table enchanted `item` at `count`. `enchanted` is "true". Return true to keep the loot; false drops the enchanted stack. |
 | `enchantment-level` | `func(player: string, item: string, enchantment: string, level: u32) -> u32` | Before an enchantment level is applied to an item. Return the level to apply (0 skips the enchantment, values above 255 are ignored). |
+
+## `client-extras`
+
+Access: capability `client-extras`.
+
+API 103, experimental. Requires client capability `client-extras` (`capabilities` and `experimental`). A trap or reload removes everything the mod registered here.
+
+### variant `backdrop`
+
+What the loading screen into a dimension draws behind its progress.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `color` | `u32` | A solid `0xAARRGGBB` fill. |
+| `nether-portal` |  |  |
+| `end-portal` |  |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `set-debug-entry` | `func(id: string, lines: list<string>, reduced: bool) -> result<_, string>` | Set or replace the F3 lines of entry `id` (`namespace:path`, the mod's own namespace); no lines removes it. At most 8 entries of 8 lines of 160 characters. `reduced` keeps it shown under reduced debug info. |
+| `set-transition-backdrop` | `func(dimension: string, backdrop: option<backdrop>) -> result<_, string>` | Set the backdrop of the loading screen into `dimension`; none removes this mod's. At most 16 dimensions. The first mod in load order wins. |

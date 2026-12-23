@@ -830,7 +830,7 @@ fn poi_of_state(w: &MobWorld, state: horizon_world::registry::BlockStateId) -> O
     // API 92: a server mod's registered POI type wins for its block. Checked
     // before the cached built-in table, so a registration made after a
     // villager already searched still applies, and removal restores built-ins.
-    if let Some(poi) = w.data.registered_pois.get(name) {
+    if let Some(poi) = registered_poi(name, w.data) {
         return Some(poi);
     }
     let table = w.data.pois.get_or_init(|| {
@@ -868,9 +868,13 @@ fn builtin_poi(name: &str, part: Option<&str>) -> Option<Poi> {
 /// registered block takes the registered POI type (a job site gives the
 /// profession of that POI), else the built-in bell/bed/job-site table.
 pub fn classify_poi(name: &str, part: Option<&str>, data: &super::data::MobData) -> Option<Poi> {
-    data.registered_pois
-        .get(name)
-        .or_else(|| builtin_poi(name, part))
+    registered_poi(name, data).or_else(|| builtin_poi(name, part))
+}
+/// A block's registered POI type (API 92). A custom villager role (API 99) at
+/// the same block names the job site, or no villager would take the role up.
+fn registered_poi(name: &str, data: &super::data::MobData) -> Option<Poi> {
+    let poi = data.registered_pois.get(name)?;
+    Some(villager_roles::block_site(name).map_or(poi, Poi::Job))
 }
 /// Which POI types a predicate accepts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -4618,4 +4622,30 @@ pub fn seen_memories(
         mm.golem_detected_recently.present(),
         mm.last_slept.value(),
     )
+}
+
+#[cfg(test)]
+mod registered_role_tests {
+    use super::*;
+
+    #[test]
+    fn a_role_at_a_registered_poi_block_names_the_job_site() {
+        let _turn = villager_roles::TURN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let data = super::super::data::MobData::default();
+        let block = "clashtest:bench";
+        data.registered_pois
+            .replace([(block.to_owned(), Poi::Job(200))].into());
+        assert_eq!(classify_poi(block, None, &data), Some(Poi::Job(200)));
+        villager_roles::set(vec![villager_roles::Role {
+            id: "clashtest:smith".into(),
+            name: "Smith".into(),
+            work_block: block.into(),
+            biome: String::new(),
+        }]);
+        let site = villager_roles::block_site(block).unwrap();
+        assert_eq!(classify_poi(block, None, &data), Some(Poi::Job(site)));
+        villager_roles::set(Vec::new());
+    }
 }

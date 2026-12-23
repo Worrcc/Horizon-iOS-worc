@@ -110,6 +110,16 @@ pub(super) struct RegistrationOverlay {
 }
 pub(super) type RegistrationSlot = Arc<Mutex<RegistrationOverlay>>;
 
+#[cfg(test)]
+impl RegistrationOverlay {
+    pub(super) fn seed_for_test(&mut self, owner: &str, id: &str) {
+        self.mods
+            .entry(owner.into())
+            .or_default()
+            .insert((RegistrationKind::GameTest, id.into()), "{}".into());
+    }
+}
+
 fn registration_kind(kind: wit::RegistrationKind) -> RegistrationKind {
     match kind {
         wit::RegistrationKind::GameTest => RegistrationKind::GameTest,

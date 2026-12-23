@@ -249,9 +249,12 @@ pub enum Capability {
     ServerEntityTravelAttack,
     /// Client sound engine loads and event bindings (API 100).
     ClientSoundEngine,
+    /// F3 debug entries and dimension loading backdrops (client mods;
+    /// interface `client-extras`, API 103).
+    ClientExtras,
 }
 impl Capability {
-    pub const ALL: [Capability; 61] = [
+    pub const ALL: [Capability; 62] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -313,6 +316,7 @@ impl Capability {
         Capability::ClientPlayerState,
         Capability::ServerEntityTravelAttack,
         Capability::ClientSoundEngine,
+        Capability::ClientExtras,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -425,6 +429,7 @@ impl Capability {
             Capability::ClientPlayerState => "client-player-state",
             Capability::ServerEntityTravelAttack => "server-entity-travel-attack",
             Capability::ClientSoundEngine => "client-sound-engine",
+            Capability::ClientExtras => "client-extras",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -485,6 +490,7 @@ impl Capability {
                 | Capability::ClientPlayerState
                 | Capability::ServerEntityTravelAttack
                 | Capability::ClientSoundEngine
+                | Capability::ClientExtras
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -612,6 +618,9 @@ impl Capability {
             }
             Capability::ClientSoundEngine => {
                 "register or replace sounds when your game's sound engine loads or restarts"
+            }
+            Capability::ClientExtras => {
+                "add lines to your debug screen and change dimension loading backgrounds"
             }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
@@ -774,6 +783,7 @@ impl fmt::Display for Capability {
             Capability::ClientPlayerState => "client-player-state",
             Capability::ServerEntityTravelAttack => "server-entity-travel-attack",
             Capability::ClientSoundEngine => "client-sound-engine",
+            Capability::ClientExtras => "client-extras",
         };
         f.write_str(name)
     }
