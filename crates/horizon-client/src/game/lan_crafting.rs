@@ -504,12 +504,19 @@ impl Game<'_> {
             let guest = &host.hub.guests[gi];
             let output = items[2].as_ref();
             if let Some(output) = output {
+                let taken = output.count - count(menu.slot(2));
                 self.native_furnace_extract(
                     guest.uuid,
                     &guest.name,
                     [pos.0, pos.1, pos.2],
                     &output.item,
-                    output.count - count(menu.slot(2)),
+                    taken,
+                );
+                self.wasm_player_item_smelted(
+                    guest.uuid,
+                    &guest.name,
+                    &output.item,
+                    taken,
                 );
             }
             self.award_furnace_recipes(pos, at);

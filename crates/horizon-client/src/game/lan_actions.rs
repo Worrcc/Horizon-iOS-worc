@@ -4090,6 +4090,7 @@ impl Game<'_> {
         // the new player not yet placed.
         let (cloned, name) = (g.uuid, g.name.clone());
         self.native_player_clone(cloned, &name, true);
+        self.wasm_player_clone(cloned, &name, true);
         let clock_rate = self.network_clock_rate();
         let ctx = TickCtx {
             world: &mut self.world,
@@ -4117,6 +4118,11 @@ impl Game<'_> {
             let mut cancel = false;
             if from != SPECTATOR {
                 self.native_player_game_mode_changed(uuid, &name, from, SPECTATOR, &mut cancel);
+                if !cancel
+                    && !self.wasm_player_game_mode_changed(uuid, &name, from, SPECTATOR)
+                {
+                    cancel = true;
+                }
             }
             if !cancel {
                 host.hub
@@ -5819,6 +5825,11 @@ impl Game<'_> {
             }
             orb.value = orb.value.clamp(1, i32::MAX as u32);
             orb.count = orb.count.max(1);
+        }
+        if !self.wasm_experience_orb_pickup(player, &name, orb.id, orb.value, orb.count) {
+            return;
+        }
+        if listened {
             self.orbs[index].value = orb.value;
             self.orbs[index].count = orb.count;
         }

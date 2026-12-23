@@ -6059,3 +6059,55 @@ interface client-extras {
 world client-extras-host {
     import client-extras;
 }
+
+/// API 104, experimental. Requires server capability `server-player-extra`
+/// (`capabilities` and `experimental`). A trap or stop removes the mod's
+/// subscription through the normal mod stop path.
+interface server-player-extra {
+    /// Turns the player events on or off; they start off.
+    subscribe: func(enabled: bool);
+}
+
+/// API 104 callbacks of server-player-extra.
+interface server-player-extra-hooks {
+    variant player-event {
+        /// Player uuid and name, the item id and the count taken from a furnace output.
+        item-smelted(tuple<string, string, string, u32>),
+        /// Player uuid and name, the item id and the count taken from a smithing table result.
+        item-smithed(tuple<string, string, string, u32>),
+        /// Player uuid and name, entity id, entity uuid and entity type when a player starts tracking it.
+        start-tracking(tuple<string, string, u32, string, string>),
+        /// Player uuid and name, entity id, entity uuid and entity type when a player stops tracking it.
+        stop-tracking(tuple<string, string, u32, string, string>),
+        /// Player uuid and name, old and new game mode ids. Cancel keeps the old mode.
+        game-mode-change(tuple<string, string, s32, s32>),
+        /// Player uuid and name, and whether the clone came from a death respawn.
+        player-clone(tuple<string, string, bool>),
+        /// Player uuid and name, orb entity id, value and count before pickup. Cancel keeps the orb.
+        experience-orb-pickup(tuple<string, string, s32, u32, u32>),
+        /// Player uuid and name, the experience amount and its reason. Cancel gives none; replace changes the amount.
+        xp-change(tuple<string, string, s32, string>),
+        /// Player uuid and name, old and new experience levels.
+        level-change(tuple<string, string, s32, s32>),
+        /// Player uuid and name, and the player data directory written to.
+        save-to-file(tuple<string, string, string>),
+        /// Player uuid and name, and the player data directory read from.
+        load-from-file(tuple<string, string, string>),
+    }
+    variant player-decision { allow, cancel, replace(s32) }
+    /// Decides one event. A trap discards all outputs and vanilla continues.
+    on-event: func(event: player-event) -> player-decision;
+}
+
+/// API 104 server player events.
+world server-player-extra-host {
+    import server-player-extra;
+    export server-player-extra-hooks;
+}
+
+/// API 104 optional server player events; earlier server worlds remain instantiable.
+world server-player-extra-mod {
+    include horizon-server-mod;
+    import server-player-extra;
+    export server-player-extra-hooks;
+}

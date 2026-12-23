@@ -4049,6 +4049,7 @@ impl Game<'_> {
         self.mods.mods.clear_behaviour_ticks();
         self.mods.mods.clear_living();
         self.mods.mods.clear_player_misc();
+        self.mods.mods.clear_player_extra();
         self.mods.mods.clear_server_block_ticks();
         self.mods.mods.clear_server_use();
         self.mods.mods.clear_entity_travel_attack();

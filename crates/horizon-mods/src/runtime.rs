@@ -95,6 +95,12 @@ mod server_extra_bindings {
 pub use server_extra_bindings::exports::horizon::mods::server_extra_event_hooks::{
     ExtraDecision, ExtraEvent,
 };
+mod server_player_extra_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-player-extra-host" });
+}
+pub use server_player_extra_bindings::exports::horizon::mods::server_player_extra_hooks::{
+    PlayerDecision, PlayerEvent,
+};
 pub use server_world_bindings::exports::horizon::mods::server_world_hooks::{
     Decision as WorldDecision, WorldEvent,
 };
@@ -239,6 +245,10 @@ mod net_host;
 mod player_world;
 mod state_host;
 mod extra_events;
+mod server_player_extra;
+pub use server_player_extra::{
+    PLAYER_EXTRA_OBSERVE_CALLS_PER_PLAYER_TICK, PLAYER_EXTRA_VETO_CALLS_PER_PLAYER_TICK,
+};
 mod world_events;
 mod worldgen_host;
 pub use behaviour::*;
@@ -1857,6 +1867,11 @@ struct State {
     /// API 101: `None` without the capability, else whether subscribed.
     extra_events_enabled: Option<bool>,
     extra_events_budget: [(Option<u64>, usize); 4],
+    /// API 104: `None` without the capability, else whether subscribed.
+    player_extra_enabled: Option<bool>,
+    /// Separate per-player budgets: noisy observations and vetoes.
+    player_extra_observe_budget: channel_host::PlayerBudget,
+    player_extra_veto_budget: channel_host::PlayerBudget,
     server_use_subscriptions: (bool, bool, bool),
     server_use_budget: channel_host::PlayerBudget,
     /// API 88: living-entity combat subscriptions, capability gate and budget.
@@ -2646,6 +2661,12 @@ impl Mods {
                     .contains(&crate::Capability::ServerExtraEvents))
             .then_some(false),
             extra_events_budget: [(None, 0); 4],
+            player_extra_enabled: (server
+                && m.capabilities
+                    .contains(&crate::Capability::ServerPlayerExtra))
+            .then_some(false),
+            player_extra_observe_budget: Default::default(),
+            player_extra_veto_budget: Default::default(),
             server_use_subscriptions: (false, false, false),
             server_use_budget: Default::default(),
             living_allowed: server && m.capabilities.contains(&crate::Capability::Living),
@@ -3202,6 +3223,7 @@ impl Mods {
         self.clear_server_registrations(mod_id);
         self.clear_worldgen_edits(mod_id);
         self.clear_entity_travel_attack_edits(mod_id);
+        self.clear_player_extra_edits(mod_id);
         if let Ok(mut lookup) = self.lookup.lock() {
             lookup.retain(|_, (owner, _)| owner != mod_id);
         }
@@ -4071,6 +4093,9 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
         &mut linker, |s| s,
     ).map_err(|e| e.to_string())?;
     server_extra_bindings::horizon::mods::server_extra_events::add_to_linker::<State, HasSelf<State>>(
+        &mut linker, |s| s,
+    ).map_err(|e| e.to_string())?;
+    server_player_extra_bindings::horizon::mods::server_player_extra::add_to_linker::<State, HasSelf<State>>(
         &mut linker, |s| s,
     ).map_err(|e| e.to_string())?;
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
@@ -7271,6 +7296,9 @@ mod entity_tests {
             mob_lifecycle_budgets: [(None, 0); server_mob_lifecycle::MOB_LIFECYCLE_KINDS],
             extra_events_enabled: None,
             extra_events_budget: [(None, 0); 4],
+            player_extra_enabled: None,
+            player_extra_observe_budget: Default::default(),
+            player_extra_veto_budget: Default::default(),
             server_use_subscriptions: (false, false, false),
             server_use_budget: Default::default(),
             living_allowed: false,

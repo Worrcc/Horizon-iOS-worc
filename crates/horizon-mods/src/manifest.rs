@@ -202,6 +202,8 @@ pub enum Capability {
     ServerWorldMisc,
     /// API 101: additive server gameplay and lifecycle event callbacks.
     ServerExtraEvents,
+    /// API 104: additive server player event callbacks.
+    ServerPlayerExtra,
 
     /// API 76 and 84: the mod's own particle kinds, host-owned particle
     /// renderers, sounds and per-category mixer gains, made from its pack's
@@ -254,7 +256,7 @@ pub enum Capability {
     ClientExtras,
 }
 impl Capability {
-    pub const ALL: [Capability; 62] = [
+    pub const ALL: [Capability; 63] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -317,6 +319,7 @@ impl Capability {
         Capability::ServerEntityTravelAttack,
         Capability::ClientSoundEngine,
         Capability::ClientExtras,
+        Capability::ServerPlayerExtra,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -356,6 +359,7 @@ impl Capability {
                 | Capability::ServerWorldEvents
                 | Capability::ServerWorldMisc
                 | Capability::ServerExtraEvents
+                | Capability::ServerPlayerExtra
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
                 | Capability::Wearables
@@ -414,6 +418,7 @@ impl Capability {
             Capability::ServerWorldEvents => "server-world-events",
             Capability::ServerWorldMisc => "server-world-misc",
             Capability::ServerExtraEvents => "server-extra-events",
+            Capability::ServerPlayerExtra => "server-player-extra",
 
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",
@@ -475,6 +480,7 @@ impl Capability {
                 | Capability::ServerWorldEvents
                 | Capability::ServerWorldMisc
                 | Capability::ServerExtraEvents
+                | Capability::ServerPlayerExtra
                 | Capability::ClientFx
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
@@ -584,6 +590,9 @@ impl Capability {
             }
             Capability::ServerExtraEvents => {
                 "subscribe to additional server gameplay and lifecycle events"
+            }
+            Capability::ServerPlayerExtra => {
+                "observe player item smelting, smithing, entity tracking, cloning, levels and saves, and refuse game mode changes, orb pickups and experience changes"
             }
             Capability::ClientFx => {
                 "show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains"
@@ -768,6 +777,7 @@ impl fmt::Display for Capability {
             Capability::ServerWorldEvents => "server-world-events",
             Capability::ServerWorldMisc => "server-world-misc",
             Capability::ServerExtraEvents => "server-extra-events",
+            Capability::ServerPlayerExtra => "server-player-extra",
 
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",
@@ -1743,6 +1753,42 @@ side = "client"
         assert_eq!(
             Capability::of_import("horizon:mods/container-server-clicks@0.1.0").unwrap(),
             Some(Capability::Container)
+        );
+    }
+
+    #[test]
+    fn player_extra_is_an_experimental_server_capability() {
+        let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.3\"\nside = \"server\"\n";
+        let text = format!("{base}capabilities = [\"server-player-extra\"]\n");
+        assert!(
+            Manifest::parse(&text)
+                .unwrap_err()
+                .contains("experimental = [\"server-player-extra\"]")
+        );
+        let m = Manifest::parse(&format!(
+            "{text}experimental = [\"server-player-extra\"]\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/server-player-extra@0.1.0"),
+            Ok(Some(Capability::ServerPlayerExtra))
+        );
+        assert!(
+            m.check_code_imports(["horizon:mods/server-player-extra@0.1.0"], &[])
+                .is_ok()
+        );
+        assert!(
+            Manifest::parse(base)
+                .unwrap()
+                .check_code_imports(["horizon:mods/server-player-extra@0.1.0"], &[])
+                .unwrap_err()
+                .contains("capability server-player-extra")
+        );
+        let client = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = [\"server-player-extra\"]\nexperimental = [\"server-player-extra\"]\n";
+        assert!(
+            Manifest::parse(client)
+                .unwrap_err()
+                .contains("capability server-player-extra is for server mods")
         );
     }
 

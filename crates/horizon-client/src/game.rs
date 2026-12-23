@@ -309,6 +309,7 @@ mod piglins;
 mod piston_push;
 mod player_break;
 mod player_equip;
+mod player_extra_events;
 mod postprocess;
 mod potent_sulfur;
 mod potions;
@@ -16605,6 +16606,7 @@ impl Game<'_> {
             let directory = horizon_client::lan::playerdata::directory(&self.world_root);
             for player in saved {
                 self.native_player_save_to_file(player.uuid, &player.name, &directory);
+                self.wasm_player_save_to_file(player.uuid, &player.name, &directory);
             }
         }
         self.player_autosaves.writes_finished()
@@ -16634,6 +16636,7 @@ impl Game<'_> {
         if let Some((uuid, name)) = stored_owner {
             let directory = horizon_client::lan::playerdata::directory(&self.world_root);
             self.native_player_save_to_file(uuid, &name, &directory);
+            self.wasm_player_save_to_file(uuid, &name, &directory);
         }
         // PlayerList.saveAll: every placed player saves with the server, to
         // their own file (`PlayerDataStorage.save`); the owner is also in the

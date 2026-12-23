@@ -312,6 +312,7 @@ impl Game<'_> {
                 if let Some(g) = host.hub.guest(conn) {
                     let (uuid, name) = (g.uuid, g.name.clone());
                     self.native_player_clone(uuid, &name, false);
+                    self.wasm_player_clone(uuid, &name, false);
                 }
                 let plan = self.player_plan(target, BlockPos::containing(at), at);
                 self.start_server_trip(host, conn, target, plan);

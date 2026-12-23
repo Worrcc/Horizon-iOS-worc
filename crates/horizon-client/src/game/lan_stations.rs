@@ -143,6 +143,13 @@ impl Game<'_> {
                 // Only the anvil has a data slot (its cost); grindstone and smithing menus have none.
                 (slots, gs.menu.data.first().copied())
             });
+            let smithing_taken = if gs.kind == StationKind::Smithing {
+                before
+                    .as_ref()
+                    .and_then(|(slots, _)| slots.get(3).cloned().flatten())
+            } else {
+                None
+            };
             let mut undo = None;
             let hook = gs.menu.anvil_hook;
             self.guest_menu_op(host, gi, &mut gs.menu, |menu, env| {
@@ -207,7 +214,13 @@ impl Game<'_> {
             if let Some(amount) = gs.menu.ground.take() {
                 self.grindstone_taken(gs.pos, amount);
             }
-            self.lan_station_combined(host, conn, &mut gs, anvil_craft.as_ref());
+            self.lan_station_combined(
+                host,
+                conn,
+                &mut gs,
+                anvil_craft.as_ref(),
+                smithing_taken.as_ref(),
+            );
             if let Some(button) = gs.menu.enchant_button.take() {
                 self.lan_enchant(host, gi, &mut gs, button);
             }
@@ -348,6 +361,7 @@ impl Game<'_> {
         conn: u32,
         gs: &mut GuestStation,
         craft: Option<&AnvilCraft>,
+        smithing: Option<&ItemStack>,
     ) {
         let change = std::mem::take(&mut gs.menu.level_change);
         if change != 0 {
@@ -358,6 +372,12 @@ impl Game<'_> {
         }
         if gs.kind == StationKind::Smithing {
             self.level_event_at(1044, gs.pos, 0);
+            if let Some(taken) = smithing
+                && let Some(guest) = host.hub.guests.iter().find(|g| g.conn == conn)
+            {
+                let (uuid, name) = (guest.uuid, guest.name.clone());
+                self.wasm_player_item_smithed(uuid, &name, &taken.item, taken.count);
+            }
         } else {
             let creative = gs.menu.creative;
             // A broken anvil closes the menu on the next stillValid check.

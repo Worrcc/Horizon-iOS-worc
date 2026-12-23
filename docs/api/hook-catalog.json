@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 103,
+ "reviewed_api_level": 104,
  "rows": [
   {
    "id": "client-player-state",
@@ -2397,7 +2397,7 @@
    "status": "supported",
    "limitations": "Snapshots only; no engine handles. API 97, capability and experimental opt-in server-player-misc. Vetoes stop in load order; modifiers compose in load order. A trap stops only that mod and discards its queued outputs. Past 256 calls of a callback per player and tick the mod keeps running; vetoes a client can flood refuse. Destroy-item vetoes only equipped-item break paths; XP change covers command, orb and advancement grants; flyable-fall covers Slow Falling and elytra gliding reduction for the acting server player; brewed-potion always reports an empty player name; enchanted-loot and enchantment-level cover player-attributed results only. Client information and negotiation are server-side observations. NeoForge CustomClickAction and PlayerRespawnPosition are not covered: custom-click-action fires on item use, attack and pick, and respawn-position is asked when a spawn point is set, like SetRespawn.",
    "residual": "",
-      "contract": "docs/mods.md#api-level-97-player-misc",
+   "contract": "docs/mods.md#api-level-97-player-misc",
    "fixture": "fixtures/ports/server-player-misc",
    "test": {
     "state": "verified",
@@ -2457,46 +2457,46 @@
    }
   },
   {
-      "id": "client-world-events",
-      "group": "client",
-      "family": "Client world, input and window events",
-      "java": [
-        "NeoForge InputEvent.MouseScrollingEvent (hotbar)",
-        "NeoForge client ChunkEvent.Load and Unload",
-        "GLFW window resize",
-        "Fabric ClientChunkEvents"
-      ],
-      "symbols": [
-        "client-world-events.hotbar-scroll",
-        "client-world-events.window-resize",
-        "client-world-events.chunk-load",
-        "client-world-events.chunk-unload"
-      ],
-      "side": "client",
-      "phase": "before the hotbar selection moves; after a resize; once per frame for chunks",
-      "powers": [
-        "observe",
-        "modify",
-        "cancel"
-      ],
-      "gates": [
-        "client-world-events (experimental)"
-      ],
-      "api_floor": 102,
-      "status": "partial",
-      "limitations": "Chunk columns are compared once per frame: a column resent, or unloaded and loaded again between two frames in the same dimension, is not reported. Scroll covers the wheel (and pad wheel), not number keys, and not while a mod holds the wheel (input.claim-wheel). After a subscriber starts or reloads, all resident columns are reported again.",
-      "residual": "No client block-entity, entity or item-in-frame render events, block outline or screen effect extraction, or fluid tooltip. Level load/unload is backed by client-connect (client-events.connect, world-unload) and render frames by client-hud (client-hud-events.frame, client-render-stages); neither has a second API here. Engine call sites in horizon-client are compile-checked, not exercised by a test.",
-      "contract": "docs/mods.md#api-level-102-client-world-events",
-      "fixture": "fixtures/ports/client-world-events",
-      "test": {
-        "state": "verified",
-        "refs": [
-          "crates/horizon-mods/tests/client_world_events102.rs::hotbar_scroll_can_move_veto_and_ignores_bad_slots",
-          "crates/horizon-mods/tests/client_world_events102.rs::window_resize_reports_the_size",
-          "crates/horizon-mods/tests/client_world_events102.rs::chunk_loads_and_unloads_follow_the_resident_columns",
-          "crates/horizon-mods/tests/client_world_events102.rs::trap_discards_output_and_keeps_the_vanilla_slot",
-          "crates/horizon-mods/tests/client_world_events102.rs::denied_and_legacy_guests_load_without_callbacks",
-          "crates/horizon-mods/tests/client_world_events102.rs::a_mod_started_mid_world_is_told_the_resident_columns"
+   "id": "client-world-events",
+   "group": "client",
+   "family": "Client world, input and window events",
+   "java": [
+    "NeoForge InputEvent.MouseScrollingEvent (hotbar)",
+    "NeoForge client ChunkEvent.Load and Unload",
+    "GLFW window resize",
+    "Fabric ClientChunkEvents"
+   ],
+   "symbols": [
+    "client-world-events.hotbar-scroll",
+    "client-world-events.window-resize",
+    "client-world-events.chunk-load",
+    "client-world-events.chunk-unload"
+   ],
+   "side": "client",
+   "phase": "before the hotbar selection moves; after a resize; once per frame for chunks",
+   "powers": [
+    "observe",
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "client-world-events (experimental)"
+   ],
+   "api_floor": 102,
+   "status": "partial",
+   "limitations": "Chunk columns are compared once per frame: a column resent, or unloaded and loaded again between two frames in the same dimension, is not reported. Scroll covers the wheel (and pad wheel), not number keys, and not while a mod holds the wheel (input.claim-wheel). After a subscriber starts or reloads, all resident columns are reported again.",
+   "residual": "No client block-entity, entity or item-in-frame render events, block outline or screen effect extraction, or fluid tooltip. Level load/unload is backed by client-connect (client-events.connect, world-unload) and render frames by client-hud (client-hud-events.frame, client-render-stages); neither has a second API here. Engine call sites in horizon-client are compile-checked, not exercised by a test.",
+   "contract": "docs/mods.md#api-level-102-client-world-events",
+   "fixture": "fixtures/ports/client-world-events",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/client_world_events102.rs::hotbar_scroll_can_move_veto_and_ignores_bad_slots",
+     "crates/horizon-mods/tests/client_world_events102.rs::window_resize_reports_the_size",
+     "crates/horizon-mods/tests/client_world_events102.rs::chunk_loads_and_unloads_follow_the_resident_columns",
+     "crates/horizon-mods/tests/client_world_events102.rs::trap_discards_output_and_keeps_the_vanilla_slot",
+     "crates/horizon-mods/tests/client_world_events102.rs::denied_and_legacy_guests_load_without_callbacks",
+     "crates/horizon-mods/tests/client_world_events102.rs::a_mod_started_mid_world_is_told_the_resident_columns"
     ]
    }
   },
@@ -2541,6 +2541,52 @@
      "crates/horizon-mods/tests/client_registration_extras103.rs::foreign_malformed_and_over_limit_registrations_are_errors",
      "crates/horizon-mods/tests/client_registration_extras103.rs::a_trap_removes_only_that_mods_registrations",
      "crates/horizon-mods/tests/client_registration_extras103.rs::import_requires_the_capability_and_old_mods_still_load"
+    ]
+   }
+  },
+  {
+   "id": "server-player-extra",
+   "group": "server",
+   "family": "Player events: furnace and smithing results, entity tracking, game mode changes, cloning, experience orbs and points, levels, and player save and load",
+   "java": [
+    "NeoForge ItemSmeltedEvent and ItemSmithedEvent",
+    "NeoForge PlayerEvent.StartTracking and PlayerEvent.StopTracking",
+    "NeoForge PlayerEvent.PlayerChangeGameModeEvent and PlayerEvent.Clone",
+    "NeoForge PlayerXpEvent.PickupXp, PlayerXpEvent.XpChange and PlayerXpEvent.LevelChange",
+    "NeoForge PlayerEvent.SaveToFile and PlayerEvent.LoadFromFile"
+   ],
+   "symbols": [
+    "server-player-extra.subscribe",
+    "server-player-extra-hooks.on-event"
+   ],
+   "side": "server",
+   "phase": "observe / veto / modify",
+   "powers": [
+    "observe",
+    "cancel",
+    "modify"
+   ],
+   "gates": [
+    "server-player-extra"
+   ],
+   "api_floor": 104,
+   "status": "partial",
+   "limitations": "Experimental server subscription. Separate 256-call per-player budgets a tick for observations and vetoes: observation overrun skips that mod; veto overrun refuses the game mode change, orb pickup or experience change; the mod keeps running. A trap discards the call's outputs and stops only that mod. ItemSmelted and ItemSmithed fire when a guest takes the furnace or smithing result slot, not on cooking completion or preview. Game mode changes cover /gamemode, the debug switcher and hardcore respawn, and both call sites can veto. Orb pickup vetoes before the orb is removed or the pickup delay set. XP change composes replacements and covers orb, command and advancement grants. Save and load report the players/data directory.",
+   "residual": "Engine coverage is partial. The ignored engine test (HORIZON_TEST_RESOURCES, --features mods) drives game mode change, XP change, level change, the tracking flush and the save-guest path through the engine, and calls the smelt/smith/clone/orb/load dispatch methods directly: the LAN furnace and smithing click paths, the guest-orb tick and the guest-load call site are compiled but not exercised end to end. Asynchronous autosave failure is not reported, and LoadFromFile fires after player data is applied but before placement. Furnace and smithing result takes are observed for guest menu clicks only. Direct level commands fire LevelChange, not XpChange.",
+   "contract": "docs/mods.md#api-level-104-player-events",
+   "fixture": "fixtures/ports/server-player-extra",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_player_extra.rs::player_events_deliver_payloads_and_apply_only_valid_decisions",
+     "crates/horizon-mods/tests/server_player_extra.rs::observation_budget_overrun_skips_and_keeps_veto_budget_separate",
+     "crates/horizon-mods/tests/server_player_extra.rs::xp_budget_overrun_refuses_and_observations_still_skip",
+     "crates/horizon-mods/tests/server_player_extra.rs::trap_discards_broadcast_and_stops_guest",
+     "crates/horizon-mods/tests/server_player_extra.rs::player_extra_import_requires_capability",
+     "crates/horizon-mods/tests/server_player_extra.rs::old_server_without_player_extra_hooks_still_runs",
+     "crates/horizon-mods/src/api_level.rs::api104_server_player_extra_has_an_additive_level",
+     "crates/horizon-mods/src/manifest.rs::player_extra_is_an_experimental_server_capability",
+     "crates/horizon-client/src/game/player_extra_events_tests.rs::player_extra_engine_call_sites_deliver_and_veto"
     ]
    }
   }

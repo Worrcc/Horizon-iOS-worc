@@ -86,6 +86,7 @@ Horizon has none. What carries over is the data and assets inside a jar ([modpac
 | `client-render-stages` | `client-render-stages` | API level 85, client mods: subscribe to named engine render stages (`sky`, `terrain`, `entities`, `world`, `hand`, `camera`) for dirty-stage `client-render-stages-events.frame` callbacks, keep world-space shape layers per stage (lines, box outlines, filled boxes, beams and text, drawn in the world pass at that stage) and camera-pass layers (fills, quads, sprites, items and text over the world and hand, under the HUD), with per-stage and per-mod layer/shape budgets. **Experimental:** `experimental = ["client-render-stages"]` |
 | `client-render-pipeline` | `client-render-pipeline` | API level 94, client mods. [Render pipeline callbacks](#api-level-94-client-render-pipeline-callbacks) for frame setup, viewport, debug renderers, previews, custom geometry, main target, section uploads, reloads, commands and first-person hands. **Experimental:** `experimental = ["client-render-pipeline"]` |
 | `client-extras` | `client-extras` | API level 103, client mods: F3 debug screen entries and the backdrop of the loading screen into a dimension. **Experimental:** `experimental = ["client-extras"]` |
+| `server-player-extra` | `server-player-extra` | API level 104, server mods: observe furnace and smithing results taken by players, entity tracking, player clones, level changes and player save/load; veto game mode changes, experience orb pickups and experience point changes. **Experimental:** `experimental = ["server-player-extra"]` |
 | `client-fx` | `client-fx` | API level 76 and 84, client mods: `register-particle`, `spawn-particle`: the mod's own particle kinds on loaded sprite sets of its pack; `register-sound`, `play-sound`, `set-ambient`: its own `sounds.json` events and one looping ambient layer; API 84 `register-particle-renderer`: host-owned particle rendering (bounded velocity, gravity, friction, lifetime, size/alpha curves, animation and full-bright light) applied by the game's engine with no guest code per particle; `set-mixer`: per-category sound gain multipliers 0..2 over the player's volume options (empty list clears; first running mod in load order wins). **Experimental:** `experimental = ["client-fx"]` |
 | `http` | `http` | API level 57, 67 and 82, client mods: `get(url, max-age-seconds)` fetches a page from a host the manifest lists in `http-hosts` (up to 16 public DNS names), answered through `http-events.response`. API 67 `fetch(request, max-age-seconds)` adds bounded GET/POST/PUT and streams successful bodies through `http-chunk-events.chunk`; `read(id, offset, len)` reads a slice inside the callback. API 82 `send(request, max-age-seconds)` adds arbitrary HTTP token methods (except CONNECT), up to 64 validated headers (Host/Content-Length/Accept-Encoding checked, hop-by-hop refused, Authorization/Cookie/User-Agent sent), bounded redirects that stay on declared HTTPS hosts and strip credentials across hosts, and host-controlled rustls options (extra DER roots, client certificate/key and minimum TLS version; verification cannot be disabled). Experimental: `experimental = ["http"]`. A changed `http-hosts` list turns the mod off until the player turns it on again (see below). |
 | `input` | `input` | `claim-items(ids)`: the use button on those items is the mod's (`use-start`, `use-stop` with the ticks held; the game doesn't place, eat or swing); `register-key(name, label, key)`: up to 16 keys (`key.keyboard.r`), heard while playing as `key-down` / `key-up` (the game's own mapping on that key still runs; a screen opening lets held keys up), mouse buttons as `key.mouse.4`. The player rebinds them on the mod's page in Options > Mods, where the game lists them first as Key Binds rows (click, then press a key or mouse button; Esc binds none), even for a mod without `ui`; the choice is kept in `horizon-mods.txt` (`key.<mod>.<name>:key.keyboard.z`) and wins over `register-key`'s default; `claim-wheel(on)`: the wheel's steps become `wheel` events and the hotbar doesn't move (the one input a mod takes from the game; a mod's keys never do); `held()`; `mapping(name)`: a movement or click mapping's key label and whether it is held; `clicks-per-second()`; `poll()` returns the events, at most 256 kept. API level 27: `set-aim-assist(config)` enables controller/touch aim assistance; `look-device()` reports the last look device (below). API level 55: `held-details()` returns the full main-hand stack, tooltip and components. **Experimental:** `experimental = ["input"]` |
@@ -3098,3 +3099,53 @@ Client mods with `client-extras` in both `capabilities` and `experimental` impor
 
 Bad ids and limits come back as errors. A trap, stop or reload removes everything the mod registered.
 
+
+## API level 104: player events
+
+Server mods with `server-player-extra` in both `capabilities` and `experimental`
+call `horizon_mod_sdk::server_player_extra::subscribe(true)` during `init`,
+implement `ServerMod::player_event` and export it with
+`export_server_mod!(Fixture, player_extra)`. See the
+[fixture](../fixtures/ports/server-player-extra/src/lib.rs) and the
+[WIT signatures](api/mods-reference.md#server-player-extra-hooks).
+Events start off and carry copied values only; older components and mods
+without the capability receive no calls and keep running.
+
+Observations (`Allow`; `Cancel` and `Replace` are ignored):
+
+- `item-smelted(player, name, item, count)` fires when a player takes a furnace
+  output slot's result, after the menu click moved it and before recipe
+  experience orbs are awarded. It does not fire when a furnace finishes cooking.
+- `item-smithed(player, name, item, count)` fires when a player takes a smithing
+  table result slot, after the inputs are consumed and the vanilla sound plays.
+  It does not fire for the result preview (`native_prepare_smithing`).
+- `start-tracking` and `stop-tracking` carry player UUID and name, entity id,
+  entity UUID and entity type when a player's entity tracker adds or removes a
+  tracked entity.
+- `player-clone(player, name, was_death)` fires when player data is copied to a
+  new player (`true` for a death respawn, `false` for the End exit clone),
+  before the new player is placed.
+- `level-change(player, name, from, to)` fires after the experience level
+  changes from an orb, advancement or `/xp` command. Direct level changes fire
+  this, not `xp-change`.
+- `save-to-file` and `load-from-file` carry player UUID and name and the
+  `players/data` directory written to or read from. Loading fires after the
+  player data was applied and before placement; saving is not cancellable and
+  asynchronous autosave failures are not reported.
+
+Vetoes (the first `Cancel` in load order wins; `xp-change` replacements compose):
+
+- `game-mode-change(player, name, from, to)` runs before `/gamemode`, the debug
+  switcher and a hardcore respawn into spectator change the mode. `Cancel` keeps
+  the old mode.
+- `experience-orb-pickup(player, name, orb, value, count)` runs before a player
+  removes an orb. `Cancel` leaves the orb and its pickup delay unchanged.
+- `xp-change(player, name, amount, reason)` runs before experience points from
+  an orb, command or advancement are given. `Cancel` gives none; `Replace(n)`
+  changes the amount.
+
+Each player has separate budgets of 256 observation calls and 256 veto calls per
+tick. Past the observation budget that mod skips observations; past the veto
+budget a game mode change, orb pickup or experience change is refused. The mod
+keeps running either way. A trap discards that call's outputs and stops only
+that mod through the normal stop path, which clears its subscription.

@@ -8752,3 +8752,7 @@ mod dye_mix_tests {
 #[cfg(all(test, feature = "mods"))]
 #[path = "extra101_tests.rs"]
 mod extra101_tests;
+
+#[cfg(all(test, feature = "mods"))]
+#[path = "player_extra_events_tests.rs"]
+mod player_extra_events_tests;

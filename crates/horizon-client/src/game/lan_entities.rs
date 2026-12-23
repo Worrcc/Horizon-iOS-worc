@@ -143,8 +143,22 @@ impl Game<'_> {
                         e.tracked.uuid,
                         kind,
                     );
+                    self.wasm_player_start_tracking(
+                        batch.player,
+                        &batch.name,
+                        id,
+                        e.tracked.uuid,
+                        kind,
+                    );
                 } else {
                     self.native_player_stop_tracking(
+                        batch.player,
+                        &batch.name,
+                        id,
+                        e.tracked.uuid,
+                        kind,
+                    );
+                    self.wasm_player_stop_tracking(
                         batch.player,
                         &batch.name,
                         id,

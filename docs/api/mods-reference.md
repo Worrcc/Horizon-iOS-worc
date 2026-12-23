@@ -69,6 +69,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-entity-travel-attack` | [`server-entity-travel-attack`](#server-entity-travel-attack) | hear entity attack, dimension travel, tick and spawn events, refuse them, and register its own villager roles, item prototypes and block-entity ticks |
 | `client-sound-engine` | [`client-sound-engine`](#client-sound-engine) | register or replace sounds when your game's sound engine loads or restarts |
 | `client-extras` | [`client-extras`](#client-extras) | add lines to your debug screen and change dimension loading backgrounds |
+| `server-player-extra` | [`server-player-extra`](#server-player-extra) | observe player item smelting, smithing, entity tracking, cloning, levels and saves, and refuse game mode changes, orb pickups and experience changes |
 
 ## World `hud-host`
 
@@ -539,6 +540,20 @@ The game's side of capability `client-extras` (imports only).
 
 - Imports (what the game offers): `client-extras`
 - Exports (what the mod provides): none
+
+## World `server-player-extra-host`
+
+API 104 server player events.
+
+- Imports (what the game offers): `server-player-extra`
+- Exports (what the mod provides): `server-player-extra-hooks`
+
+## World `server-player-extra-mod`
+
+API 104 optional server player events; earlier server worlds remain instantiable.
+
+- Imports (what the game offers): `server-player-extra`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-player-extra-hooks`, `server-events`, `net-events`, `server-reload-events`
 
 ## `log`
 
@@ -5738,3 +5753,47 @@ What the loading screen into a dimension draws behind its progress.
 | --- | --- | --- |
 | `set-debug-entry` | `func(id: string, lines: list<string>, reduced: bool) -> result<_, string>` | Set or replace the F3 lines of entry `id` (`namespace:path`, the mod's own namespace); no lines removes it. At most 8 entries of 8 lines of 160 characters. `reduced` keeps it shown under reduced debug info. |
 | `set-transition-backdrop` | `func(dimension: string, backdrop: option<backdrop>) -> result<_, string>` | Set the backdrop of the loading screen into `dimension`; none removes this mod's. At most 16 dimensions. The first mod in load order wins. |
+
+## `server-player-extra`
+
+Access: capability `server-player-extra`.
+
+API 104, experimental. Requires server capability `server-player-extra` (`capabilities` and `experimental`). A trap or stop removes the mod's subscription through the normal mod stop path.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(enabled: bool)` | Turns the player events on or off; they start off. |
+
+## `server-player-extra-hooks`
+
+Access: exported by the mod: the game calls it.
+
+API 104 callbacks of server-player-extra.
+
+### variant `player-event`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `item-smelted` | `tuple<string, string, string, u32>` | Player uuid and name, the item id and the count taken from a furnace output. |
+| `item-smithed` | `tuple<string, string, string, u32>` | Player uuid and name, the item id and the count taken from a smithing table result. |
+| `start-tracking` | `tuple<string, string, u32, string, string>` | Player uuid and name, entity id, entity uuid and entity type when a player starts tracking it. |
+| `stop-tracking` | `tuple<string, string, u32, string, string>` | Player uuid and name, entity id, entity uuid and entity type when a player stops tracking it. |
+| `game-mode-change` | `tuple<string, string, s32, s32>` | Player uuid and name, old and new game mode ids. Cancel keeps the old mode. |
+| `player-clone` | `tuple<string, string, bool>` | Player uuid and name, and whether the clone came from a death respawn. |
+| `experience-orb-pickup` | `tuple<string, string, s32, u32, u32>` | Player uuid and name, orb entity id, value and count before pickup. Cancel keeps the orb. |
+| `xp-change` | `tuple<string, string, s32, string>` | Player uuid and name, the experience amount and its reason. Cancel gives none; replace changes the amount. |
+| `level-change` | `tuple<string, string, s32, s32>` | Player uuid and name, old and new experience levels. |
+| `save-to-file` | `tuple<string, string, string>` | Player uuid and name, and the player data directory written to. |
+| `load-from-file` | `tuple<string, string, string>` | Player uuid and name, and the player data directory read from. |
+
+### variant `player-decision`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `cancel` |  |  |
+| `replace` | `s32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `on-event` | `func(event: player-event) -> player-decision` | Decides one event. A trap discards all outputs and vanilla continues. |

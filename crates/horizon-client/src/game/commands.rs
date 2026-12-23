@@ -177,10 +177,12 @@ impl Game<'_> {
     pub(super) fn native_player_level_changed(&mut self, from: i32) {
         let to = self.experience.level;
         if from != to
-            && !horizon_client::mod_api::mods().is_empty()
             && let (Some(player), Some(name)) = (self.lan_acting_uuid, self.lan_acting_name.clone())
         {
-            self.native_player_level_change(player, &name, from, to);
+            if !horizon_client::mod_api::mods().is_empty() {
+                self.native_player_level_change(player, &name, from, to);
+            }
+            self.wasm_player_level_changed(player, &name, from, to);
         }
     }
 
@@ -197,6 +199,12 @@ impl Game<'_> {
         if !cancel && self.mods.mods.wants_player_misc() {
             amount = self.mods.mods.xp_change(&name, amount, _reason);
             cancel = amount == 0;
+        }
+        if !cancel {
+            match self.wasm_player_xp_change(player, &name, amount, _reason) {
+                Some(next) => amount = next,
+                None => cancel = true,
+            }
         }
         (!cancel).then_some(amount)
     }
@@ -1230,13 +1238,12 @@ impl Game<'_> {
         if let Some(uuid) = self.lan_acting_uuid {
             let name = self.acting_player_name().to_owned();
             let mut cancel = false;
-            self.native_player_game_mode_changed(
-                uuid,
-                &name,
-                self.mode_id(),
-                super::game_mode::mode_id_of(mode),
-                &mut cancel,
-            );
+            let from = self.mode_id();
+            let to = super::game_mode::mode_id_of(mode);
+            self.native_player_game_mode_changed(uuid, &name, from, to, &mut cancel);
+            if !cancel && !self.wasm_player_game_mode_changed(uuid, &name, from, to) {
+                cancel = true;
+            }
             if cancel {
                 return false;
             }

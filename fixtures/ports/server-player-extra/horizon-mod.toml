@@ -1,0 +1,7 @@
+id = "player_extra_fixture"
+name = "Player extra events fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-player-extra"]
+experimental = ["players", "server-player-extra"]
