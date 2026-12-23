@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 93,
+ "reviewed_api_level": 94,
  "rows": [
   {
    "id": "server-player-items",
@@ -2062,6 +2062,58 @@
      "crates/horizon-client/src/game/server_registration_events.rs::registration_events_pack_finders_reach_new_chunks_of_an_open_world",
      "crates/horizon-client/src/creative.rs::server_creative_tab_contents_apply_clear_and_ignore_malformed_payloads",
      "crates/horizon-client/src/game/server_registration_events.rs::registration_events_spawn_placement_heightmap_affects_top_non_colliding"
+    ]
+   }
+  },
+  {
+   "id": "client-render-pipeline",
+   "group": "client",
+   "family": "Client render pipeline setup, viewport, debug and picture-in-picture renderers, geometry, reload listeners, client commands and hand/arm item render hooks",
+   "java": [
+    "NeoForge FrameGraphSetup, ViewportEvent, RenderArm, RegisterClientCommands, RegisterDebugRenderers and AddClientReloadListeners",
+    "Fabric client reload listeners, debug renderers, client commands and hand/arm render callbacks"
+   ],
+   "symbols": [
+    "client-render-pipeline.frame-graph-setup",
+    "client-render-pipeline.viewport",
+    "client-render-pipeline.debug-renderer",
+    "client-render-pipeline.picture-in-picture",
+    "client-render-pipeline.custom-geometry-submit",
+    "client-render-pipeline.main-render-target",
+    "client-render-pipeline.section-geometry",
+    "client-render-pipeline.client-reload-listener",
+    "client-render-pipeline.client-command",
+    "client-render-pipeline.hand-render"
+   ],
+   "side": "client",
+   "phase": "setup / pre / modify / observe",
+   "powers": [
+    "observe",
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "client-render-pipeline"
+   ],
+   "api_floor": 94,
+   "status": "supported",
+   "limitations": "Optional client callbacks receive copied values only. No engine pointers, filesystem paths or GPU handles cross. Frame setup and the main target can veto the draw. The viewport affects world passes, leaving HUD layout unchanged. Preview vetoes cover player, mount and loom banner previews. Geometry budgets only shrink whole primitives in the six custom stages or at terrain section upload. Debug geometry, client mod commands and first-person hand draws can be vetoed. Reload listeners observe completed client reloads. The first veto ends dispatch. A trap discards the failing call's outputs and stops only that mod.",
+   "residual": "",
+   "contract": "docs/api/mods-reference.md#client-render-pipeline",
+   "fixture": "fixtures/ports/client-render-pipeline",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/client_render_pipeline94.rs::pipeline_callbacks_observe_and_modify_in_load_order",
+     "crates/horizon-mods/tests/client_render_pipeline94.rs::pipeline_frame_veto_stops_before_the_next_stage",
+     "crates/horizon-client-render/src/gfx.rs::pipeline_viewport_clips_before_scaling_to_world_pixels",
+     "crates/horizon-client-render/src/mesher.rs::pipeline_section_budget_keeps_whole_quads_and_rebuilds_draw_ranges",
+     "crates/horizon-client/src/game/world_primitives.rs::pipeline_geometry_budget_counts_expanded_lines_and_drops_partial_quads",
+     "crates/horizon-mods/tests/client_render_pipeline94.rs::pipeline_vetoes_target_reload_command_and_hand_hooks",
+     "crates/horizon-mods/tests/client_render_pipeline94.rs::trap_discards_outputs_and_keeps_the_original_decision",
+     "crates/horizon-mods/tests/client_render_pipeline94.rs::denied_and_legacy_guests_load_without_callbacks",
+     "crates/horizon-mods/src/api_level.rs::api94_client_render_pipeline_has_an_additive_level",
+     "crates/horizon-mods/src/manifest.rs::client_render_pipeline_is_an_experimental_client_capability"
     ]
    }
   }

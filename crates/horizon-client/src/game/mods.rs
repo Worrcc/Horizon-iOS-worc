@@ -1754,6 +1754,13 @@ impl Game<'_> {
         let snapshot = self.mod_snapshot();
         self.mods.mods.set_snapshot(snapshot);
         self.lend_client_world(false);
+        let (name, args) = command.split_once(' ').unwrap_or((command, ""));
+        let vetoed = self.with_mod_container(|mods| mods.pipeline_client_command(name, args));
+        if vetoed {
+            self.return_client_world();
+            self.show_mod_output();
+            return true;
+        }
         let owned = self.with_mod_container(|mods| mods.command(command));
         self.return_client_world();
         if !owned {

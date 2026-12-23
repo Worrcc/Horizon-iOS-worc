@@ -59,6 +59,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `client-render-events` | [`client-render-events`](#client-render-events) | change movement, camera and music, hide models and name tags, and block screenshots, toasts and sounds |
 | `server-registration-events` | [`server-registration-events`](#server-registration-events) | register bounded server registration-time entries for game tests, loot context parameters, recipe properties, cauldron interactions, spawn placements, POI types, structure conversions, creative tabs, pack finders, default data components and block-entity-type blocks |
 | `client-render-registry` | [`client-render-registry`](#client-render-registry) | stage declarative client render registrations |
+| `client-render-pipeline` | [`client-render-pipeline`](#client-render-pipeline) | hear render-pipeline setup, viewport, debug, preview, geometry, reload, command and hand render events |
 
 ## World `hud-host`
 
@@ -80,6 +81,13 @@ Optional client presentation exports, separate from the original client world.
 
 - Imports (what the game offers): none
 - Exports (what the mod provides): `client-render-events`
+
+## World `render-pipeline-host`
+
+Optional client render-pipeline callbacks, separate from the original client world.
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `client-render-pipeline`
 
 ## World `http-host`
 
@@ -1278,6 +1286,25 @@ A bounded item icon decoration: shape, RGB colour, offset in GUI pixels (-16..16
 | `register-item-model-property` | `func(name: string, property: item-model-property) -> result<u32, string>` | Register a conditional/select item model property. Returns its id, 1 and up. |
 | `register-item-decoration` | `func(name: string, decoration: item-decoration) -> result<u32, string>` | Register an item icon decoration. Returns its id, 1 and up. |
 | `clear` | `func() -> result<u32, string>` | Remove every registration this mod owns and return how many were removed. |
+
+## `client-render-pipeline`
+
+Access: exported by the mod: the game calls it.
+
+API level 94, experimental. Optional client callbacks for mods declaring `client-render-pipeline` in both `capabilities` and `experimental`. Implement `client_render_pipeline::Guest` and use `client_render_pipeline::export!(MyHooks)` alongside `export_mod!`. Callbacks receive copied values: no raw engine pointers, filesystem paths or GPU handles cross. A callback returning true vetoes that item; a trap or overrun discards the failing call's outputs and stops only that mod. Modifiers compose in load order. The game checks frame setup, then the main target, then the world viewport. A veto skips the remaining steps.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `frame-graph-setup` | `func(width: u32, height: u32) -> bool` | Before the frame graph is built for a frame, with the main target's width and height in pixels. True skips the default frame graph pass. |
+| `viewport` | `func(x: f32, y: f32, w: f32, h: f32) -> tuple<f32, f32, f32, f32>` | Replace the frame's viewport in pixels. Each value must be finite, x/y in [-1000000, 1000000] and w/h in [1, 1000000]; invalid replacements leave the viewport unchanged. The world pass clips the result to the target and uses the full target for an empty intersection. |
+| `debug-renderer` | `func(name: string) -> bool` | Before a named debug renderer draws (for example `water-levels` or `collision-boxes`). True hides that renderer for the frame. |
+| `picture-in-picture` | `func(kind: string, width: f32, height: f32) -> bool` | Before a picture-in-picture preview of `kind` draws at width by height GUI pixels. True hides that preview (`player`, `mount` or `banner`). |
+| `custom-geometry-submit` | `func(stage: string, vertices: u32) -> u32` | Before `vertices` vertices of custom geometry are submitted to `stage`. Stages are `sky`, `terrain`, `entities`, `world`, `hand` and `camera`. Returns how many to keep, capped at the input and rounded down to whole quads or expanded lines (four vertices each). Zero cancels. |
+| `main-render-target` | `func(target: string, width: u32, height: u32) -> bool` | Before the named main render target draws at width by height pixels. True cancels the `main` draw for the frame. |
+| `section-geometry` | `func(x: s32, y: s32, z: s32, vertices: u32) -> u32` | Before a chunk section at x, y, z submits `vertices` vertices. Coordinates are world section coordinates. The upload keeps at most the returned vertex count in whole quads, solid before translucent. Zero culls terrain until the section is meshed again. |
+| `client-reload-listener` | `func(version: u64, kind: string)` | After a client resource reload completes, with its monotonic version and the kind of resource (`client-resources`, `data`, `language`). |
+| `client-command` | `func(name: string, args: string) -> bool` | Before a client command `name` with `args` runs. True cancels it. |
+| `hand-render` | `func(offhand: bool, item: string, arm: bool) -> bool` | Before a first-person hand, arm or held item draws. `offhand` names the off hand, `item` is empty for a bare arm and `arm` is true when only the arm draws. True hides it. |
 
 ## `hud`
 

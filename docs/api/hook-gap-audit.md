@@ -14,6 +14,10 @@ Integrated and dedicated servers use the registered pack stack for terrain, biom
 
 [`client-render-registry`](mods-reference.md#client-render-registry) covers RegisterColorHandlers, RegisterItemModels, RegisterBlockModels, RegisterFluidModels, RegisterSpecialModelRenderer, RegisterTextureAtlases, RegisterSpriteSources, RegisterRenderPipelines, client particle groups, conditional/select item model properties and item decorations. Fluid surface sprites follow the matching model. Bed and sign items have dedicated geometry. GUI pipelines draw same-name item decorations for their owner. World items keep their own pipeline inside entity batches. See [pipeline precedence and transparency](../mods.md#api-level-93-declarative-client-render-registry) for pack and blend restrictions.
 
+## API level 94 update
+
+[`client-render-pipeline`](../mods.md#api-level-94-client-render-pipeline-callbacks) covers FrameGraphSetup, ViewportEvent, RenderArm, RegisterClientCommands, RegisterDebugRenderers and AddClientReloadListeners through bounded client callbacks. The engine also exposes player, mount and banner preview vetoes, main target cancellation and vertex budgets for custom stages and terrain section uploads.
+
 ## API level 89 update
 
 [`server-world-events`](../mods.md#api-level-89-server-world-events) covers ExplosionEvent, PistonEvent, NoteBlockEvent, CropGrow, Bonemeal, GameRuleChanged, SleepFinishedTime, EntityTeleport, EntityMount and EntityStruckByLightning. The counts below describe the original level 87 audit.
@@ -35,7 +39,7 @@ EntityTickEvent (machine/block-entity ticks only), BlockDropsEvent (entity-loot/
 - World/blocks: BlockGrowFeature, CreateFluidSource, AlterGround, ChunkWatch, ChunkTicketLevelUpdated, VanillaGameEvent, ModifyCustomSpawners, VillageSiege, MobDespawn.
 - Player/items: EnchantmentLevel events, PotionBrew, PlayerSpawnPhantoms, ItemAttributeModifier, StatAward, PlayerDestroyItem, PermissionsChanged.
 - Registration includes RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders, creative-tab contents, default data components and block-entity-type blocks in the partial level-92 `server-registration-events` API. Fabric/Neo datagen runs at build time and stays out of scope.
-- Client rendering includes RenderArm, FrameGraphSetup, ViewportEvent, SoundEngineLoad, RegisterClientCommands, RegisterDebugRenderers, AddClientReloadListeners and the API 93 exceptions above.
+- Client rendering: SoundEngineLoad and the API 93 exceptions above.
 
 ## Original estimates at API level 87
 Neo 240 listed classes: roughly 60 covered, 10 approx, 125 gap, rest base/abstract classes or build-time. These are estimates from a hand classification, not a generated diff.

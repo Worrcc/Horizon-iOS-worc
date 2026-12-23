@@ -348,6 +348,18 @@ impl Game<'_> {
             mouse: local,
         };
         let draws = screen_layout::loom(&view, &self.stations().banners);
+        #[cfg(feature = "mods")]
+        let draws = {
+            let mut draws = draws;
+            draws.retain(|draw| {
+                !matches!(draw, ScreenDraw::Banner { .. })
+                    || !self
+                        .mods
+                        .mods
+                        .pipeline_picture_in_picture("banner", 20., 40.)
+            });
+            draws
+        };
         self.paint_screen(batch, ox, oy, &draws, false)
     }
 }

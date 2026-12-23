@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 93);
+    assert_eq!(c.reviewed_api_level, 94);
     assert_eq!(
-        LEVEL, 93,
+        LEVEL, 94,
         "API level moved: review the next batch's catalog scope"
     );
     let living = c.rows.iter().find(|r| r.id == "server-living").unwrap();
@@ -465,8 +465,32 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-player-items", 90),
         ("client-render-events", 91),
         ("server-registration-events", 92),
+        ("client-render-pipeline", 94),
     ] {
         assert_eq!(c.rows.iter().find(|r| r.id == id).unwrap().api_floor, level);
+    }
+    let pipeline = c
+        .rows
+        .iter()
+        .find(|r| r.id == "client-render-pipeline")
+        .unwrap();
+    assert_eq!(pipeline.status, "supported");
+    assert_eq!(pipeline.test.state, "verified");
+    assert!(pipeline.residual.is_empty());
+    for symbol in [
+        "client-render-pipeline.frame-graph-setup",
+        "client-render-pipeline.viewport",
+        "client-render-pipeline.debug-renderer",
+        "client-render-pipeline.picture-in-picture",
+        "client-render-pipeline.custom-geometry-submit",
+        "client-render-pipeline.main-render-target",
+        "client-render-pipeline.section-geometry",
+        "client-render-pipeline.client-reload-listener",
+        "client-render-pipeline.client-command",
+        "client-render-pipeline.hand-render",
+    ] {
+        assert!(pipeline.symbols.iter().any(|s| s == symbol), "{symbol}");
+        assert_eq!(level_of(symbol), Some(94), "{symbol}");
     }
 }
 

@@ -748,7 +748,7 @@ impl Game<'_> {
     /// cursor; drawn with a depth buffer and back-face culling.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_player_preview(
-        &self,
+        &mut self,
         batch: &mut HudBatch,
         x0: f32,
         y0: f32,
@@ -764,6 +764,14 @@ impl Game<'_> {
             .player
             .as_ref()
             .is_some_and(|p| p.health.dead_or_dying())
+        {
+            return;
+        }
+        #[cfg(feature = "mods")]
+        if self
+            .mods
+            .mods
+            .pipeline_picture_in_picture("player", x1 - x0, y1 - y0)
         {
             return;
         }
@@ -854,7 +862,7 @@ impl Game<'_> {
         batch.depth_since(start, [x0, y0, x1, y1]);
     }
     /// The survival inventory's player box (`InventoryScreen`).
-    pub(super) fn draw_inventory_player(&self, batch: &mut HudBatch, ox: f32, oy: f32) {
+    pub(super) fn draw_inventory_player(&mut self, batch: &mut HudBatch, ox: f32, oy: f32) {
         if self.screen == Screen::Inventory {
             self.draw_player_preview(
                 batch,

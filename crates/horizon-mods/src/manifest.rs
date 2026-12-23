@@ -225,9 +225,14 @@ pub enum Capability {
     ServerRegistrationEvents,
     /// API 93: declarative client render registrations.
     ClientRenderRegistry,
+    /// Optional client render-pipeline callbacks (API 94): frame graph setup,
+    /// viewport, debug renderers, picture-in-picture previews, geometry and
+    /// section submission, main render target, reload listeners, client
+    /// commands and hand/arm item rendering.
+    ClientRenderPipeline,
 }
 impl Capability {
-    pub const ALL: [Capability; 52] = [
+    pub const ALL: [Capability; 53] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -280,6 +285,7 @@ impl Capability {
         Capability::ClientRenderEvents,
         Capability::ServerRegistrationEvents,
         Capability::ClientRenderRegistry,
+        Capability::ClientRenderPipeline,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -378,6 +384,7 @@ impl Capability {
             Capability::ClientRenderEvents => "client-render-events",
             Capability::ServerRegistrationEvents => "server-registration-events",
             Capability::ClientRenderRegistry => "client-render-registry",
+            Capability::ClientRenderPipeline => "client-render-pipeline",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -429,6 +436,7 @@ impl Capability {
                 | Capability::ClientRenderEvents
                 | Capability::ServerRegistrationEvents
                 | Capability::ClientRenderRegistry
+                | Capability::ClientRenderPipeline
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -530,6 +538,9 @@ impl Capability {
                 "register bounded server registration-time entries for game tests, loot context parameters, recipe properties, cauldron interactions, spawn placements, POI types, structure conversions, creative tabs, pack finders, default data components and block-entity-type blocks"
             }
             Capability::ClientRenderRegistry => "stage declarative client render registrations",
+            Capability::ClientRenderPipeline => {
+                "hear render-pipeline setup, viewport, debug, preview, geometry, reload, command and hand render events"
+            }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::SharedAttachments => {
@@ -679,6 +690,7 @@ impl fmt::Display for Capability {
             Capability::ClientRenderEvents => "client-render-events",
             Capability::ServerRegistrationEvents => "server-registration-events",
             Capability::ClientRenderRegistry => "client-render-registry",
+            Capability::ClientRenderPipeline => "client-render-pipeline",
         };
         f.write_str(name)
     }
@@ -1446,6 +1458,35 @@ side = "client"
             Manifest::parse(&server)
                 .unwrap_err()
                 .contains("capability client-render-registry is for client mods")
+        );
+    }
+
+    #[test]
+    fn client_render_pipeline_is_an_experimental_client_capability() {
+        let base = "id = \"render_pipeline\"\nname = \"Render pipeline\"\nversion = \"1\"\napi = \"0.1\"\n";
+        let text = format!("{base}capabilities = [\"client-render-pipeline\"]\n");
+        let err = Manifest::parse(&text).unwrap_err();
+        assert!(
+            err.contains("experimental = [\"client-render-pipeline\"]"),
+            "{err}"
+        );
+        let m = Manifest::parse(&format!(
+            "{text}experimental = [\"client-render-pipeline\"]\n"
+        ))
+        .unwrap();
+        assert!(m.capabilities.contains(&Capability::ClientRenderPipeline));
+        assert_eq!(
+            Capability::of_import("horizon:mods/client-render-pipeline@0.1.0").unwrap(),
+            Some(Capability::ClientRenderPipeline)
+        );
+        let server = format!(
+            "{base}capabilities = [\"client-render-pipeline\"]\nexperimental = [\"client-render-pipeline\"]\nside = \"server\"\n"
+        )
+        .replace("0.1", "0.3");
+        assert!(
+            Manifest::parse(&server)
+                .unwrap_err()
+                .contains("capability client-render-pipeline is for client mods")
         );
     }
 

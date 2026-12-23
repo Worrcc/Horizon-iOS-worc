@@ -84,6 +84,7 @@ Horizon has none. What carries over is the data and assets inside a jar ([modpac
 | `container` | `container` | API level 22: live container slots/cursor, real clicks, drag takeover, per-mod Shift latch and up to eight slot-style buttons; synchronous optional `container-events`. Excludes creative inventory. API level 55: `slot-details(slot)` reads a live stack's full tooltip and components. API level 73: server mods can refuse slot clicks through `ServerMod::container_click_veto`; a refusal resends the menu. **Experimental:** `experimental = ["container"]` |
 | `atmosphere` | `atmosphere` | API level 33, client mods: `define-profile(profile)`: fog (colour, start, end, absolute or relative to the render distance) and sky (zenith, horizon, cloud colours) keyed by day time, plus optional water fog, up to 64 profiles of up to 32 keys per list; `set-mix(weights, seconds)`: up to 4 weighted profiles the game cross-fades to (0..30 s), empty for vanilla, more than 8 calls a second ignored; `conditions()`: rain, thunder, day time, moon phase, camera position and rotation, what the camera is in, its sky and block light, open sky. Applied after vanilla fog and weather, before the Fog option and native mods' fog hooks; not in lava, powder snow, blindness or darkness; `define-effect(effect)`: a particle effect (emitter rate, shape and caps, lifetime, motion, size/alpha/colour curves of up to 8 keys with waves, camera fades) on a loaded sprite set of the mod's own content or `minecraft:<type>`, up to 256; `start-emitter`, `move-emitter`, `stop-emitter`: up to 48 live emitters, 3072 particles and 512 spawns a tick per mod, simulated by the game; `set-sky-sprites(list)`: up to 256 textured quads on the sky dome (`minecraft:`, the mod's own or `horizon:sky/glow|disc|streak|veil` textures, angular size, tint, translucent or emissive, drift, spin, lifetime and fades animated by the game), at most 20 calls a second. API level 34: `define-post-profile(keys)` and `set-post-keys(profile, keys)`: post keys by day time (exposure, bloom intensity and threshold, shadow strength and softness, saturation) mixed like fog, only scaling within the player's Bloom and Shadows settings ([api-expansion-d.md](api-expansion-d.md)). **Experimental:** `experimental = ["atmosphere"]` |
 | `client-render-stages` | `client-render-stages` | API level 85, client mods: subscribe to named engine render stages (`sky`, `terrain`, `entities`, `world`, `hand`, `camera`) for dirty-stage `client-render-stages-events.frame` callbacks, keep world-space shape layers per stage (lines, box outlines, filled boxes, beams and text, drawn in the world pass at that stage) and camera-pass layers (fills, quads, sprites, items and text over the world and hand, under the HUD), with per-stage and per-mod layer/shape budgets. **Experimental:** `experimental = ["client-render-stages"]` |
+| `client-render-pipeline` | `client-render-pipeline` | API level 94, client mods. [Render pipeline callbacks](#api-level-94-client-render-pipeline-callbacks) for frame setup, viewport, debug renderers, previews, custom geometry, main target, section uploads, reloads, commands and first-person hands. **Experimental:** `experimental = ["client-render-pipeline"]` |
 | `client-fx` | `client-fx` | API level 76 and 84, client mods: `register-particle`, `spawn-particle`: the mod's own particle kinds on loaded sprite sets of its pack; `register-sound`, `play-sound`, `set-ambient`: its own `sounds.json` events and one looping ambient layer; API 84 `register-particle-renderer`: host-owned particle rendering (bounded velocity, gravity, friction, lifetime, size/alpha curves, animation and full-bright light) applied by the game's engine with no guest code per particle; `set-mixer`: per-category sound gain multipliers 0..2 over the player's volume options (empty list clears; first running mod in load order wins). **Experimental:** `experimental = ["client-fx"]` |
 | `http` | `http` | API level 57, 67 and 82, client mods: `get(url, max-age-seconds)` fetches a page from a host the manifest lists in `http-hosts` (up to 16 public DNS names), answered through `http-events.response`. API 67 `fetch(request, max-age-seconds)` adds bounded GET/POST/PUT and streams successful bodies through `http-chunk-events.chunk`; `read(id, offset, len)` reads a slice inside the callback. API 82 `send(request, max-age-seconds)` adds arbitrary HTTP token methods (except CONNECT), up to 64 validated headers (Host/Content-Length/Accept-Encoding checked, hop-by-hop refused, Authorization/Cookie/User-Agent sent), bounded redirects that stay on declared HTTPS hosts and strip credentials across hosts, and host-controlled rustls options (extra DER roots, client certificate/key and minimum TLS version; verification cannot be disabled). Experimental: `experimental = ["http"]`. A changed `http-hosts` list turns the mod off until the player turns it on again (see below). |
 | `input` | `input` | `claim-items(ids)`: the use button on those items is the mod's (`use-start`, `use-stop` with the ticks held; the game doesn't place, eat or swing); `register-key(name, label, key)`: up to 16 keys (`key.keyboard.r`), heard while playing as `key-down` / `key-up` (the game's own mapping on that key still runs; a screen opening lets held keys up), mouse buttons as `key.mouse.4`. The player rebinds them on the mod's page in Options > Mods, where the game lists them first as Key Binds rows (click, then press a key or mouse button; Esc binds none), even for a mod without `ui`; the choice is kept in `horizon-mods.txt` (`key.<mod>.<name>:key.keyboard.z`) and wins over `register-key`'s default; `claim-wheel(on)`: the wheel's steps become `wheel` events and the hotbar doesn't move (the one input a mod takes from the game; a mod's keys never do); `held()`; `mapping(name)`: a movement or click mapping's key label and whether it is held; `clicks-per-second()`; `poll()` returns the events, at most 256 kept. API level 27: `set-aim-assist(config)` enables controller/touch aim assistance; `look-device()` reports the last look device (below). API level 55: `held-details()` returns the full main-hand stack, tooltip and components. **Experimental:** `experimental = ["input"]` |
@@ -2799,3 +2800,52 @@ replaces that pack draw. Other stages, including post-processing, remain eligibl
 every category, in-place modification, invalid-call veto, clear and id restart,
 trap output discard and per-mod cleanup, capability denial and a legacy client
 mod still loading with an API floor below 93.
+
+## API level 94: client render pipeline callbacks
+
+Add `client-render-pipeline` to both `capabilities` and `experimental` in a
+client manifest. Implement `horizon_mod_sdk::client_render_pipeline::Guest` and
+call `client_render_pipeline::export!(MyMod)` alongside `export_mod!(MyMod)`.
+The optional interface receives copied values only: no raw engine pointers,
+filesystem paths or GPU handles cross. Older components, mods without the
+capability and mods without the export load unchanged and hear no callbacks.
+
+- `frame-graph-setup(width, height) -> bool`: before a frame graph is built;
+  true vetoes the default frame graph pass.
+- `viewport(x, y, w, h) -> (x, y, w, h)`: replace the frame viewport. Values
+  must be finite, x/y within +/-1000000 and w/h within 1..1000000; invalid
+  replacements leave the viewport unchanged and accepted ones feed the next mod.
+- `debug-renderer(name) -> bool`, `picture-in-picture(kind, width, height) -> bool`,
+  `main-render-target(target, width, height) -> bool`: true hides/cancels that
+  named renderer, preview or target for the frame.
+- `custom-geometry-submit(stage, vertices) -> u32` and
+  `section-geometry(x, y, z, vertices) -> u32`: return how many vertices to
+  keep. Counts only clamp down; 0 cancels/culls and ends dispatch.
+- `client-reload-listener(version, kind)`: observe a completed client resource
+  reload with its monotonic version and kind.
+- `client-command(name, args) -> bool`: before a client command runs; true
+  cancels it.
+- `hand-render(offhand, item, arm) -> bool`: before a first-person hand, arm or
+  held item draws; true hides it.
+
+Vetoes end dispatch at the first mod returning true; modifiers compose in load
+order. A trap or work overrun discards the failing call's outputs and stops
+only that mod. Engine wiring covers `debug-renderer` in debug geometry,
+`client-command` before client mod commands, `client-reload-listener` on
+completed client resource reloads, and `hand-render` in the first-person hand
+pass. Inventory previews use `player` and `mount`. The loom uses `banner`.
+
+Before drawing a game frame the renderer checks setup, the `main` target,
+then the viewport. Vetoing the draw still flushes pending uploads. The world
+pass clips the viewport to the target and scales it to the world resolution.
+An empty intersection restores the full viewport. HUD layout stays unchanged.
+
+Custom geometry uses `sky`, `terrain`, `entities`, `world`, `hand` and `camera`.
+Each quad or expanded line costs four vertices. Section budgets apply at
+upload in world section coordinates, solid quads first, and last until the
+next mesh upload. Both budgets round down to complete primitives.
+
+`fixtures/ports/client-render-pipeline` and
+`crates/horizon-mods/tests/client_render_pipeline94.rs` cover the callbacks,
+modifier composition, vetoes, clamping, trap output discard, capability denial
+and a legacy component without the export.

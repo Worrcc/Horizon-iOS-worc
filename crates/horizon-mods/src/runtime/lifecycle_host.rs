@@ -173,6 +173,7 @@ impl Mods {
         };
         self.reload_version = version;
         self.observation(|c| c.reloaded, (version,));
+        self.pipeline_client_reload_listener(version, "client-resources");
     }
 }
 
