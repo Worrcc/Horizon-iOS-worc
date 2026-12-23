@@ -29,6 +29,9 @@ impl FeatureBlocks {
 }
 pub trait FeatureWorld {
     type Error;
+    fn allow_alter_ground(&mut self, _position: [i32; 3], _state: BlockStateId) -> bool {
+        true
+    }
     fn block(&mut self, position: [i32; 3]) -> Result<BlockStateId, Self::Error>;
     /// Walk the column from `position` by `step` (1 or -1) while `keep`
     /// holds for the block there, reading at most `limit` blocks. Returns the

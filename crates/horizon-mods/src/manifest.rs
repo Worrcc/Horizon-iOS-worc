@@ -196,6 +196,8 @@ pub enum Capability {
     ServerBlockTicks,
     /// API 89: synchronous decisions on server world events.
     ServerWorldEvents,
+    /// API 96: server chunk, level, loot and growth events.
+    ServerWorldMisc,
 
     /// API 76 and 84: the mod's own particle kinds, host-owned particle
     /// renderers, sounds and per-category mixer gains, made from its pack's
@@ -234,7 +236,7 @@ pub enum Capability {
     ClientRenderPipeline,
 }
 impl Capability {
-    pub const ALL: [Capability; 54] = [
+    pub const ALL: [Capability; 55] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -279,6 +281,7 @@ impl Capability {
         Capability::ServerMobLifecycle,
         Capability::ServerBlockTicks,
         Capability::ServerWorldEvents,
+        Capability::ServerWorldMisc,
         Capability::ClientFx,
         Capability::EntityAi,
         Capability::RegistriesEdit,
@@ -325,6 +328,7 @@ impl Capability {
                 | Capability::ServerMobLifecycle
                 | Capability::ServerBlockTicks
                 | Capability::ServerWorldEvents
+                | Capability::ServerWorldMisc
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
                 | Capability::Wearables
@@ -379,6 +383,7 @@ impl Capability {
             Capability::ServerMobLifecycle => "server-mob-lifecycle",
             Capability::ServerBlockTicks => "server-block-ticks",
             Capability::ServerWorldEvents => "server-world-events",
+            Capability::ServerWorldMisc => "server-world-misc",
 
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",
@@ -432,6 +437,7 @@ impl Capability {
                 | Capability::ServerMobLifecycle
                 | Capability::ServerBlockTicks
                 | Capability::ServerWorldEvents
+                | Capability::ServerWorldMisc
                 | Capability::ClientFx
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
@@ -524,6 +530,9 @@ impl Capability {
             }
             Capability::ServerBlockTicks => {
                 "watch blocks, receive server block tick events and shorten pending tick delays"
+            }
+            Capability::ServerWorldMisc => {
+                "observe chunks and loot, change statistic awards and veto level events, sounds, blast pushes and growth"
             }
             Capability::ServerWorldEvents => {
                 "observe rule changes, veto world and entity actions, and change notes and wake times"
@@ -690,6 +699,7 @@ impl fmt::Display for Capability {
             Capability::ServerMobLifecycle => "server-mob-lifecycle",
             Capability::ServerBlockTicks => "server-block-ticks",
             Capability::ServerWorldEvents => "server-world-events",
+            Capability::ServerWorldMisc => "server-world-misc",
 
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",

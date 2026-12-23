@@ -1,4 +1,4 @@
-# Hook gap audit (loader events vs the 40 catalog rows)
+# Hook gap audit (loader events vs the original 39 catalog rows)
 
 The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes in `event/`, `client/event/`, `network/`, `common/`) and Fabric API 0.161.0+26.2 (44 modules, 81 event/callback types). It listed class names without running the jars. The classifications follow `horizon.wit` and `hook-catalog.json` at API level 92. **Covered** means a catalog row backs the event, **approx** indicates a coarser hook and **gap** means no Horizon hook.
 
@@ -32,6 +32,7 @@ for the scope of each callback.
 [`server-world-events`](../mods.md#api-level-89-server-world-events) covers ExplosionEvent, PistonEvent, NoteBlockEvent, CropGrow, Bonemeal, GameRuleChanged, SleepFinishedTime, EntityTeleport, EntityMount and EntityStruckByLightning. The counts below describe the original level 87 audit.
 
 ## Covered (catalog rows)
+- [Server world misc](../mods.md#api-level-96-server-world-misc) covers ChunkWatch and unwatch, ChunkTicketLevelUpdated, VanillaGameEvent, StatAward, PlayLevelSound, explosion knockback, CreateFluidSource, AlterGround, BlockGrowFeature and loot drop context. Registration of custom loot context parameters remains separate.
 - [Server living events](../mods.md#api-level-88-living-entity-combat-events) cover LivingKnockBack, LivingFall, LivingHeal, LivingBreathe/Drown, LivingShieldBlock, LivingUseTotem, LivingEquipmentChange, LivingChangeTarget, MobEffectEvent, CriticalHit, SweepAttack, ArrowNock/Loose and ProjectileImpact.
 - Server player items (level 90): AnvilUpdate, AnvilCraft.Pre, Grindstone preparation, PlayerEnchantItem, TradeWithVillager, ItemFished, PlayerSetSpawn, PlayerWakeUp, CanPlayerSleep, PlayerSwitchHotbarSlot, ItemStackedOnOther. See [timing and limitations](../mods.md#api-level-90-player-items-and-sleep).
 - Client presentation (`client-render-events`, API 91): RenderLiving/RenderPlayer/RenderHand/RenderNameTag pre and post, ComputeFovModifier, CalculatePlayerTurn, MovementInputUpdate, ScreenshotEvent, ToastAdd, PlaySound and SelectMusic. See the [callback contract](mods-reference.md#client-render-events) for timing and veto rules.
@@ -45,8 +46,7 @@ EntityTickEvent (machine/block-entity ticks only), BlockDropsEvent (entity-loot/
 ## Gaps (no Horizon hook)
 - Living/combat still lacks NeoForge AttackEntity. Fabric before-attack exists.
 - Entity travel still lacks EntityTravelToDimension.
-- World and block gaps include BlockGrowFeature, CreateFluidSource, AlterGround, ChunkWatch, ChunkTicketLevelUpdated and VanillaGameEvent.
-- Player/items: EnchantmentLevel events, PotionBrew, PlayerSpawnPhantoms, ItemAttributeModifier, StatAward, PlayerDestroyItem, PermissionsChanged.
+- Player/items: EnchantmentLevel events, PotionBrew, PlayerSpawnPhantoms, ItemAttributeModifier, PlayerDestroyItem, PermissionsChanged.
 - Registration includes RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders, creative-tab contents, default data components and block-entity-type blocks in the partial level-92 `server-registration-events` API. Fabric/Neo datagen runs at build time and stays out of scope.
 - Client rendering: SoundEngineLoad and the API 93 exceptions above.
 

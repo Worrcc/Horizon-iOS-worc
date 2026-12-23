@@ -487,7 +487,9 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                 self.grow_mushroom(pos, state);
             }
             Kind::Fungus => {
-                if let Some(feature) = b.data(state).feature.clone() {
+                if let Some(feature) = b.data(state).feature.clone()
+                    && self.level.allow_grow_feature(pos, &feature)
+                {
                     self.place_configured_feature(&feature, pos);
                 }
             }

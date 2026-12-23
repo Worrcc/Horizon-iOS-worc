@@ -7,13 +7,14 @@
 //! version's level so the launcher can tell before it installs.
 
 /// The newest level this Horizon serves.
-pub const LEVEL: u32 = 95;
+pub const LEVEL: u32 = 96;
 
 /// Every function the game offers mods, as `interface.function`, with its
 /// level. Level 0 is the contract of Horizon 0.2.67 to 0.2.69. A new
 /// function takes the next level and raises [`LEVEL`] (the `api_reference`
 /// test fails until it is listed here).
-pub const FUNCTIONS: [(&str, u32); 388] = [
+pub const FUNCTIONS: [(&str, u32); 389] = [
+    ("server-world-misc.subscribe", 96),
     ("client-render-registry.register-block-color-handler", 93),
     ("client-render-registry.register-item-color-handler", 93),
     ("client-render-registry.register-item-model", 93),
@@ -411,7 +412,8 @@ pub const FUNCTIONS: [(&str, u32); 388] = [
 ];
 
 /// Optional guest exports and decision types added at level 48 and later.
-pub const EVENT_EXPORTS: [(&str, u32); 120] = [
+pub const EVENT_EXPORTS: [(&str, u32); 121] = [
+    ("server-world-misc-hooks.on-event", 96),
     ("server-mob-lifecycle.conversion", 95),
     ("server-mob-lifecycle.split", 95),
     ("server-mob-lifecycle.despawn", 95),
@@ -533,7 +535,9 @@ pub const EVENT_EXPORTS: [(&str, u32); 120] = [
     ("server-events.item-dropped", 48),
     ("server-events.entity-died", 48),
 ];
-pub const EVENT_TYPES: [(&str, u32); 23] = [
+pub const EVENT_TYPES: [(&str, u32); 25] = [
+    ("server-world-misc-hooks.misc-event", 96),
+    ("server-world-misc-hooks.decision", 96),
     ("server-world-hooks.world-event", 89),
     ("server-world-hooks.decision", 89),
     ("living-events.decision", 88),
@@ -720,7 +724,7 @@ mod tests {
             needed(["game.world-id", "client-render-events.sound-play"]),
             (91, Some("client-render-events.sound-play"))
         );
-        assert_eq!(LEVEL, 95);
+        assert_eq!(LEVEL, 96);
         assert_eq!(too_new(92, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -785,7 +789,7 @@ mod tests {
             needed(["game.world-id", "input.focused"]),
             (77, Some("input.focused"))
         );
-        assert_eq!(LEVEL, 95);
+        assert_eq!(LEVEL, 96);
         assert_eq!(too_new(76, None), None);
         assert_eq!(too_new(77, None), None);
         assert_eq!(too_new(78, None), None);
@@ -820,7 +824,7 @@ mod tests {
         ] {
             assert_eq!(needed(["game.world-id", name]), (79, Some(name)));
         }
-        assert_eq!(LEVEL, 95);
+        assert_eq!(LEVEL, 96);
         assert_eq!(too_new(79, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
         assert_eq!(level_of("registries-read.tag-contains"), Some(47));
@@ -837,7 +841,7 @@ mod tests {
         ] {
             assert_eq!(needed(["game.world-id", name]), (80, Some(name)));
         }
-        assert_eq!(LEVEL, 95);
+        assert_eq!(LEVEL, 96);
         assert_eq!(too_new(80, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -861,7 +865,7 @@ mod tests {
             (67, Some("messaging.define-packet"))
         );
         assert_eq!(needed(["channel.send"]), (28, Some("channel.send")));
-        assert_eq!(LEVEL, 95);
+        assert_eq!(LEVEL, 96);
         assert_eq!(too_new(81, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -875,7 +879,7 @@ mod tests {
         assert_eq!(needed(["http.fetch"]), (67, Some("http.fetch")));
         assert_eq!(needed(["http.get"]), (57, Some("http.get")));
         assert_eq!(level_of("http.send"), Some(82));
-        assert_eq!(LEVEL, 95);
+        assert_eq!(LEVEL, 96);
     }
 
     #[test]
@@ -892,7 +896,7 @@ mod tests {
             (76, Some("client-fx.spawn-particle"))
         );
         assert_eq!(level_of("client-fx.spawn-particle"), Some(76));
-        assert_eq!(LEVEL, 95);
+        assert_eq!(LEVEL, 96);
         assert_eq!(too_new(84, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -908,7 +912,7 @@ mod tests {
             (43, Some("worldgen.register-feature"))
         );
         assert_eq!(level_of("worldgen.site-for-chunk"), Some(43));
-        assert_eq!(LEVEL, 95);
+        assert_eq!(LEVEL, 96);
         assert_eq!(too_new(86, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -1056,7 +1060,7 @@ mod tests {
         }
         assert_eq!(level_of("screens.current"), Some(83));
         assert_eq!(level_of("http.send"), Some(82));
-        assert_eq!(LEVEL, 95);
+        assert_eq!(LEVEL, 96);
     }
 
     #[test]
@@ -1081,7 +1085,7 @@ mod tests {
             assert_eq!(level_of(name), Some(93));
         }
         assert_eq!(level_of("client-render-events.music-select"), Some(91));
-        assert_eq!(LEVEL, 95);
+        assert_eq!(LEVEL, 96);
         assert_eq!(too_new(93, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }
@@ -1105,7 +1109,7 @@ mod tests {
         }
         assert_eq!(needed(["client-render-events.living-pre"]), (91, Some("client-render-events.living-pre")));
         assert_eq!(level_of("client-render-stages.subscribe"), Some(85));
-        assert_eq!(LEVEL, 95);
+        assert_eq!(LEVEL, 96);
         assert_eq!(too_new(94, None), None);
         assert!(too_new(LEVEL + 1, None).is_some());
     }

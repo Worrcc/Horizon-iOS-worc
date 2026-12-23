@@ -580,6 +580,18 @@ impl Game<'_> {
 
     /// `Level.gameEvent`: tell the listeners within reach.
     pub(super) fn post_game_event(&mut self, event: &'static str, pos: [f64; 3], ctx: Context) {
+        #[cfg(feature = "mods")]
+        if self.mods.mods.wants_world_misc()
+            && matches!(
+                self.wasm_world_misc(horizon_mods::MiscEvent::VanillaGameEvent((
+                    pos.map(|n| n.floor() as i32).into(),
+                    event.into(),
+                ))),
+                horizon_mods::MiscDecision::Cancel
+            )
+        {
+            return;
+        }
         self.native_game_event(event, pos);
         super::dispense_fixture::record(|| {
             format!(

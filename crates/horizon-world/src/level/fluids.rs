@@ -41,6 +41,14 @@ fn flowing_of(kind: FluidKind) -> FluidKind {
         FluidKind::FlowingLava
     }
 }
+/// The fluid identifier the source veto is asked about.
+fn fluid_name(kind: FluidKind) -> &'static str {
+    if is_water(kind) {
+        "minecraft:water"
+    } else {
+        "minecraft:lava"
+    }
+}
 
 /// `FlowingFluid.SpreadContext`: per-spread caches keyed by horizontal offset.
 /// A spread looks at most `SPREAD_REACH` blocks away on each axis (the slope
@@ -350,8 +358,10 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     fn is_source_of(&self, kind: FluidKind, fluid: FluidState) -> bool {
         fluid.kind().same_family(kind) && fluid.is_source()
     }
-    /// `FlowingFluid.getNewLiquid`.
-    fn new_liquid(&self, kind: FluidKind, pos: BlockPos, state: BlockStateId) -> FluidState {
+    /// `FlowingFluid.getNewLiquid`. A refused source (`allow_fluid_source`)
+    /// only decides whether the cell becomes a source: the cell stays
+    /// flowing, so the veto is asked here and the flowing level below wins.
+    fn new_liquid(&mut self, kind: FluidKind, pos: BlockPos, state: BlockStateId) -> FluidState {
         let b = self.b;
         let mut highest = 0;
         let mut sources = 0;
@@ -369,7 +379,9 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         }
         if sources >= 2 && self.can_convert_to_source(kind) {
             let below_state = self.below_state(pos);
-            if b.is_solid(below_state) || self.is_source_of(kind, b.fluid(below_state)) {
+            if (b.is_solid(below_state) || self.is_source_of(kind, b.fluid(below_state)))
+                && self.level.allow_fluid_source(pos, fluid_name(kind))
+            {
                 return FluidState::new(source_of(kind), 8, false);
             }
         }
@@ -483,7 +495,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     }
     /// `FlowingFluid.getSpread` (EnumMap: iteration in Direction order).
     fn spread_targets(
-        &self,
+        &mut self,
         kind: FluidKind,
         pos: BlockPos,
         state: BlockStateId,
@@ -528,6 +540,8 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             .count() as i32
     }
     /// `FlowingFluid.spreadTo` (with LavaFluid's water-to-stone override).
+    /// Source targets were already vetoed by `new_liquid`, which produced
+    /// them as flowing instead.
     fn spread_to(
         &mut self,
         kind: FluidKind,
@@ -619,6 +633,8 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             return;
         }
         if !fluid.is_source() {
+            // A refused source arrives here already as the flowing level
+            // (`new_liquid`), so the cell updates and keeps spreading.
             let new_fluid = self.new_liquid(kind, pos, state);
             let delay = self.spread_delay(kind, pos, fluid, new_fluid);
             if new_fluid != fluid {
@@ -830,4 +846,163 @@ pub(crate) fn merged_face_occludes(
     !block
         .join_is_not_empty(&union, ShapeOp::ONLY_FIRST)
         .unwrap_or(true)
+}
+
+/// A refused fluid source leaves the cell flowing, not air: the veto only
+/// decides whether the cell becomes a source. Mirrors
+/// `level/tests.rs::fluid_source_veto_preserves_neighbouring_sources`, which
+/// only checks the neighbours; this pins the vetoed cell itself.
+#[cfg(test)]
+mod source_veto_tests {
+    use super::*;
+    use crate::chunk::BlockState;
+    use crate::level::{Ticks, flags};
+    use horizon_core::{position::ChunkPos, random::LegacyRandom};
+    use std::{collections::HashMap, path::PathBuf, sync::OnceLock};
+
+    struct Fixture {
+        registry: crate::registry::BlockRegistry,
+        behaviours: Behaviours,
+    }
+
+    fn fixture() -> Option<&'static Fixture> {
+        static FIXTURE: OnceLock<Option<Fixture>> = OnceLock::new();
+        FIXTURE
+            .get_or_init(|| {
+                let root = std::env::var_os("HORIZON_RESOURCES")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| {
+                        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                            .join("../../.local/horizon-client")
+                            .join(horizon_core::VANILLA_VERSION)
+                    });
+                if !root.join("block-behaviours.json").exists() {
+                    eprintln!(
+                        "skipping fluid source veto test: no resources at {}",
+                        root.display()
+                    );
+                    return None;
+                }
+                let registry = crate::level::data::load_registry(&root).expect("registry");
+                let behaviours = Behaviours::load(&registry, &root).expect("behaviours");
+                Some(Fixture {
+                    registry,
+                    behaviours,
+                })
+            })
+            .as_ref()
+    }
+
+    /// A level that refuses source creation at `denied` positions.
+    struct VetoLevel {
+        blocks: HashMap<BlockPos, BlockStateId>,
+        air: BlockStateId,
+        random: LegacyRandom,
+        time: i64,
+        denied: std::collections::HashSet<BlockPos>,
+    }
+
+    impl VetoLevel {
+        fn new(b: &Behaviours) -> Self {
+            Self {
+                blocks: HashMap::new(),
+                air: b.air(),
+                random: LegacyRandom::new(42),
+                time: 0,
+                denied: Default::default(),
+            }
+        }
+        fn put(&mut self, pos: BlockPos, state: BlockStateId) {
+            self.blocks.insert(pos, state);
+        }
+    }
+
+    impl LevelAccess for VetoLevel {
+        fn block_state(&self, pos: BlockPos) -> BlockStateId {
+            self.blocks.get(&pos).copied().unwrap_or(self.air)
+        }
+        fn set_raw(&mut self, pos: BlockPos, state: BlockStateId) -> Option<BlockStateId> {
+            Some(self.blocks.insert(pos, state).unwrap_or(self.air))
+        }
+        fn is_loaded(&self, _pos: BlockPos) -> bool {
+            true
+        }
+        fn random(&mut self) -> &mut LegacyRandom {
+            &mut self.random
+        }
+        fn game_time(&self) -> i64 {
+            self.time
+        }
+        fn allow_fluid_source(&mut self, pos: BlockPos, _: &str) -> bool {
+            !self.denied.contains(&pos)
+        }
+    }
+
+    #[test]
+    fn refused_source_stays_flowing_water() {
+        let Some(f) = fixture() else {
+            return;
+        };
+        let resolve = |name: &str| {
+            f.registry
+                .resolve(&BlockState {
+                    name: format!("minecraft:{name}"),
+                    properties: crate::block_state_properties::BlockProperties::new(),
+                })
+                .unwrap_or_else(|_| panic!("unknown state {name}"))
+        };
+        let stone = resolve("stone");
+        let water = resolve("water");
+        let mut ticks = Ticks::new(0);
+        for x in -4..4 {
+            for z in -4..4 {
+                ticks.add_empty_chunk(ChunkPos::new(x, z)).unwrap();
+            }
+        }
+        let mut level = VetoLevel::new(&f.behaviours);
+        for x in -12..=12 {
+            for z in -12..=12 {
+                level.put(BlockPos::new(x, 0, z), stone);
+            }
+        }
+        let middle = BlockPos::new(1, 1, 0);
+        level.denied.insert(middle);
+        // Through `set_block` so the neighbour updates schedule the fluid
+        // ticks, as a bucket would.
+        assert!(f.behaviours.set_block(
+            &mut level,
+            &mut ticks,
+            BlockPos::new(0, 1, 0),
+            water,
+            flags::UPDATE_ALL
+        ));
+        assert!(f.behaviours.set_block(
+            &mut level,
+            &mut ticks,
+            BlockPos::new(2, 1, 0),
+            water,
+            flags::UPDATE_ALL
+        ));
+        for _ in 0..20 {
+            level.time += 1;
+            f.behaviours.tick_scheduled(&mut level, &mut ticks);
+        }
+        let middle_fluid = f.behaviours.fluid(level.block_state(middle));
+        assert!(
+            middle_fluid.kind().same_family(FluidKind::Water) && !middle_fluid.is_source(),
+            "the vetoed cell must hold flowing water, got {:?}",
+            middle_fluid.kind()
+        );
+        assert_eq!(middle_fluid.amount(), 7, "one drop below the sources");
+        assert!(
+            f.behaviours
+                .fluid(level.block_state(BlockPos::new(0, 1, 0)))
+                .is_source()
+        );
+        assert!(
+            f.behaviours
+                .fluid(level.block_state(BlockPos::new(2, 1, 0)))
+                .is_source()
+        );
+    }
 }

@@ -51,6 +51,7 @@ pub(crate) struct TestLevel {
     /// `Level.isClientSide`.
     pub client_side: bool,
     /// Positions that refuse fluids, fire and piston moves, as a land claim would.
+    pub denied_sources: HashSet<BlockPos>,
     pub guarded: HashSet<BlockPos>,
     /// What `adjust_signal` answers at a position: the weak and direct signal,
     /// and the only direction they go in, if any.
@@ -89,6 +90,7 @@ impl TestLevel {
             events: Vec::new(),
             block_light: HashMap::new(),
             client_side: false,
+            denied_sources: HashSet::new(),
             guarded: HashSet::new(),
             fire_odds: HashMap::new(),
             smoke_sources: HashMap::new(),
@@ -170,6 +172,9 @@ impl LevelAccess for TestLevel {
     }
     fn allow_spread(&self, _kind: Spread, _from: BlockPos, to: BlockPos) -> bool {
         !self.guarded.contains(&to)
+    }
+    fn allow_fluid_source(&mut self, pos: BlockPos, _: &str) -> bool {
+        !self.denied_sources.contains(&pos)
     }
     fn allow_piston_event(&mut self, pos: BlockPos, _: bool) -> bool {
         !self.guarded.contains(&pos)
@@ -1041,6 +1046,23 @@ fn bucket_source_removal_drains_spread_water() {
             );
         }
     }
+}
+
+#[test]
+fn fluid_source_veto_preserves_neighbouring_sources() {
+    let mut w = world!();
+    w.floor(0, 12, "stone");
+    let water = w.id("water", &[]);
+    let middle = BlockPos::new(1, 1, 0);
+    w.level.denied_sources.insert(middle);
+    w.set(BlockPos::new(0, 1, 0), water);
+    w.set(BlockPos::new(2, 1, 0), water);
+    for _ in 0..20 {
+        w.tick();
+    }
+    assert_ne!(w.get(middle), water);
+    assert_eq!(w.get(BlockPos::new(0, 1, 0)), water);
+    assert_eq!(w.get(BlockPos::new(2, 1, 0)), water);
 }
 
 #[test]

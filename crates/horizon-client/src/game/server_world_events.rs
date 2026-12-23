@@ -6,6 +6,19 @@ use horizon_mods::{WorldDecision, WorldEvent};
 
 #[cfg(feature = "mods")]
 impl super::GameLevel<'_> {
+    pub(super) fn misc_allowed(&mut self, event: horizon_mods::MiscEvent) -> bool {
+        !self.native_authoritative
+            || self.client_side
+            || !matches!(
+                self.behaviour_mods.world_misc(
+                    self.behaviour_tick,
+                    super::server_mods::run::dimension_id(self.dimension),
+                    event,
+                ),
+                horizon_mods::MiscDecision::Cancel
+            )
+    }
+
     pub(super) fn wasm_block_event(&mut self, event: WorldEvent) -> WorldDecision {
         if !self.native_authoritative || self.client_side {
             return WorldDecision::Allow;
@@ -216,6 +229,46 @@ impl super::mods::ModsState {
 }
 
 impl Game<'_> {
+    #[cfg(feature = "mods")]
+    pub(super) fn wasm_world_misc(
+        &mut self,
+        event: horizon_mods::MiscEvent,
+    ) -> horizon_mods::MiscDecision {
+        if !self.mods.server || self.remote.is_some() {
+            return horizon_mods::MiscDecision::Allow;
+        }
+        self.mods.mods.world_misc(self.ticks, self.dim.id(), event)
+    }
+
+    /// Outside `native_hooks` because hook points must stay free of `cfg`.
+    pub(super) fn wasm_explosion_knockback(
+        &mut self,
+        entity: Option<u32>,
+        center: [f64; 3],
+        velocity: &mut [f64; 3],
+    ) {
+        #[cfg(feature = "mods")]
+        if self
+            .mods
+            .mods
+            .wants_world_misc_families(horizon_mods::MiscFamilies::KNOCKBACK)
+            && matches!(
+                self.wasm_world_misc(horizon_mods::MiscEvent::ExplosionKnockback((
+                    // -1, not 0: with no acting player 0 would be a real
+                    // runtime id the mod cannot tell from a target.
+                    entity.or(self.lan_acting_entity).map_or(-1, |id| id as i32),
+                    center.into(),
+                    (*velocity).into(),
+                ))),
+                horizon_mods::MiscDecision::Cancel
+            )
+        {
+            *velocity = [0.0; 3];
+        }
+        #[cfg(not(feature = "mods"))]
+        let _ = (entity, center, velocity);
+    }
+
     pub(super) fn wasm_rule_changed(
         &mut self,
         name: &str,
@@ -488,6 +541,18 @@ impl Game<'_> {
         context: &horizon_client::mod_api::NativeLootDrops<'_>,
         drops: &mut Vec<horizon_client::items::ItemStack>,
     ) {
+        #[cfg(feature = "mods")]
+        if !context.table.is_empty()
+            && self
+                .mods
+                .mods
+                .wants_world_misc_families(horizon_mods::MiscFamilies::LOOT)
+        {
+            self.wasm_world_misc(horizon_mods::MiscEvent::LootTableContext((
+                context.table.into(),
+                context.origin.into(),
+            )));
+        }
         #[cfg(feature = "mods")]
         if !context.used
             && let Some((id, kind)) = context.entity

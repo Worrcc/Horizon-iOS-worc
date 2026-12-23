@@ -51,6 +51,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-mob-lifecycle` | [`server-mob-lifecycle`](#server-mob-lifecycle) | observe and change mob conversion, splitting, spawning, despawn, taming, anger, armor, equipment, sieges, griefing, invulnerability and item expiry |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
 | `server-world-events` | [`server-world-events`](#server-world-events) | observe rule changes, veto world and entity actions, and change notes and wake times |
+| `server-world-misc` | [`server-world-misc`](#server-world-misc) | observe chunks and loot, change statistic awards and veto level events, sounds, blast pushes and growth |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains |
 | `entity-ai` | [`entity-ai`](#entity-ai) | add its own creatures and run their AI goals on the server |
 | `registries-edit` | [`registries-edit`](#registries-edit) | add its own registry ids and change tag membership at runtime |
@@ -139,6 +140,11 @@ API 68: additive server state callbacks.
 - Imports (what the game offers): `server-state`
 - Exports (what the mod provides): `server-state-events`
 
+## World `server-world-misc-host`
+
+- Imports (what the game offers): `server-world-misc`
+- Exports (what the mod provides): `server-world-misc-hooks`
+
 ## World `server-world-events-host`
 
 - Imports (what the game offers): `server-world-events`
@@ -219,6 +225,11 @@ API 68 optional state callbacks; legacy server components keep using `horizon-se
 
 - Imports (what the game offers): `server-state`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-state-events`, `server-events`, `net-events`, `server-reload-events`
+
+## World `server-world-misc-mod`
+
+- Imports (what the game offers): `server-world-misc`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-world-misc-hooks`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-world-events-mod`
 
@@ -3517,6 +3528,50 @@ Access: capability `server-state`.
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `subscribe` | `func(advancements: bool, changes: bool, score-values: bool)` | Selects advancement, team and score-value callbacks for this mod. |
+
+## `server-world-misc`
+
+Access: capability `server-world-misc`.
+
+API 96. Server only, initially disabled.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(enabled: bool)` | Replace this mod's subscription. |
+
+## `server-world-misc-hooks`
+
+Access: exported by the mod: the game calls it.
+
+Coordinates are xyz or chunk xz. Watches carry player id, tickets old/new level. Stat payloads carry player id, type, key and increment. Sounds include volume and pitch. Knockback carries target id, blast centre and impulse. Block events carry the proposed fluid, ground block or configured feature. Loot carries table id and origin.
+
+### variant `misc-event`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `chunk-watch` | `tuple<s32, s32, s32>` |  |
+| `chunk-unwatch` | `tuple<s32, s32, s32>` |  |
+| `chunk-ticket-level` | `tuple<s32, s32, s32, s32>` |  |
+| `vanilla-game-event` | `tuple<tuple<s32, s32, s32>, string>` |  |
+| `stat-award` | `tuple<s32, string, string, s32>` |  |
+| `level-sound-play` | `tuple<tuple<s32, s32, s32>, string, f32, f32>` |  |
+| `explosion-knockback` | `tuple<s32, tuple<f64, f64, f64>, tuple<f64, f64, f64>>` |  |
+| `create-fluid-source` | `tuple<tuple<s32, s32, s32>, string>` |  |
+| `alter-ground` | `tuple<tuple<s32, s32, s32>, string>` |  |
+| `block-grow-feature` | `tuple<tuple<s32, s32, s32>, string>` |  |
+| `loot-table-context` | `tuple<string, tuple<f64, f64, f64>>` |  |
+
+### variant `decision`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `cancel` |  |  |
+| `replace-stat` | `s32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `on-event` | `func(dimension: string, event: misc-event) -> decision` | Chunk transitions and loot are observations. First valid decision wins. |
 
 ## `server-world-events`
 

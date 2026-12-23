@@ -181,6 +181,57 @@ impl Tiled {
 }
 
 impl Levels {
+    /// Compare the loading tracker, including chunks leaving the tracked area.
+    pub fn loading_changes(&self, before: &Self, mut emit: impl FnMut(i32, i32, u8, u8)) {
+        if let (Some(a), Some(b)) = (&self.0, &before.0)
+            && Arc::ptr_eq(a, b)
+        {
+            return;
+        }
+        self.for_each_loaded(|x, z, new| {
+            let old = before.get(x, z).unwrap_or(NONE).0;
+            if old != new {
+                emit(x, z, old, new);
+            }
+        });
+        before.for_each_loaded(|x, z, old| {
+            if self.get(x, z).unwrap_or(NONE).0 == NONE.0 {
+                emit(x, z, old, NONE.0);
+            }
+        });
+    }
+
+    fn for_each_loaded(&self, mut visit: impl FnMut(i32, i32, u8)) {
+        let Some(map) = self.0.as_deref() else { return };
+        let mut scan = |x0: i32, z0: i32, width: usize, cells: &[(u8, u8)]| {
+            for (i, &(level, _)) in cells.iter().enumerate() {
+                if level < NONE.0 {
+                    visit(x0 + (i % width) as i32, z0 + (i / width) as i32, level);
+                }
+            }
+        };
+        match map {
+            Map::Grid {
+                x0,
+                z0,
+                width,
+                cells,
+                ..
+            } => scan(*x0, *z0, *width as usize, cells),
+            Map::Tiled(tiles) => {
+                for (&(x, z), tile) in &tiles.0 {
+                    scan(x << 4, z << 4, 16, &tile[..]);
+                }
+            }
+            #[cfg(test)]
+            Map::Sparse(cells) => {
+                for (&(x, z), &cell) in cells {
+                    scan(x, z, 1, &[cell]);
+                }
+            }
+        }
+    }
+
     /// Chunk coordinates.
     fn get(&self, x: i32, z: i32) -> Option<(u8, u8)> {
         Some(self.0.as_ref()?.get(x, z))
@@ -470,6 +521,20 @@ mod tests {
             simulation_distance: sim,
         }));
         t.levels()
+    }
+
+    #[test]
+    fn loading_changes_include_moves_and_removals_across_tiles() {
+        let old = levels(&[], &[(0, 0)], 4, 4);
+        let new = levels(&[], &[(1, 0), (-10000, -10000)], 4, 4);
+        let mut changes = Vec::new();
+        new.loading_changes(&old, |x, z, a, b| changes.push((x, z, a, b)));
+        assert_eq!(changes.len(), 17);
+        assert!(changes.contains(&(0, 0, 31, 32)));
+        assert!(changes.contains(&(1, 0, 32, 31)));
+        assert!(changes.contains(&(-1, 0, 32, 33)));
+        assert!(changes.contains(&(-10000, -10000, 33, 31)));
+        new.loading_changes(&new, |_, _, _, _| panic!("unchanged ticket"));
     }
 
     #[test]
