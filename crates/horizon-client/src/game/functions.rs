@@ -9,7 +9,7 @@ use super::{
 };
 use horizon_client::{
     command::{Arg, Context},
-    datapack::{self, DataPack, DataStore, Function},
+    datapack::{self, DataPack, DataStore, Function, ModPackRef},
     save,
     scoreboard::bracketed,
     text::{self, Text},
@@ -30,7 +30,7 @@ pub(super) struct FnState {
     packs: Vec<DataPack>,
     /// Enabled pack ids, in load order (later overrides earlier).
     enabled: Vec<String>,
-    loaded: bool,
+    pub(super) loaded: bool,
     /// Run the `minecraft:load` tag on the next tick.
     load_pending: bool,
     pub schedule: Vec<Scheduled>,
@@ -68,10 +68,29 @@ pub(super) fn pack_stack(
     resources: &std::path::Path,
     vanilla_disabled: bool,
     enabled_features: &[String],
+    finders: &[(ModPackRef, bool)],
 ) -> PackStack {
     let builtin = (!vanilla_disabled).then(|| DataPack::builtin(resources));
-    let packs = datapack::discover_with_features(world_root, resources);
-    let enabled = datapack::enabled_ids(world_root, &packs, enabled_features);
+    let mut packs = datapack::discover_with_features(world_root, resources);
+    let mut required = Vec::new();
+    for (source, force) in finders {
+        let id = format!("mod/{}/{}", source.mod_id, source.pack);
+        if !packs.iter().any(|p| p.id == id)
+            && let Some(pack) = DataPack::from_mod(source)
+            && pack.features().iter().all(|f| enabled_features.contains(f))
+        {
+            packs.push(pack);
+        }
+        if *force && packs.iter().any(|p| p.id == id) {
+            required.push(id);
+        }
+    }
+    let mut enabled = datapack::enabled_ids(world_root, &packs, enabled_features);
+    for id in required {
+        if !enabled.contains(&id) {
+            enabled.push(id);
+        }
+    }
     PackStack {
         builtin,
         packs,
@@ -82,13 +101,7 @@ pub(super) fn pack_stack(
 /// The world's enabled packs' content files (`recipe/`, `loot_table/`,
 /// `advancement/`, `tags/…`) for the tables to merge over the resource
 /// root's own. Empty when the world has no packs.
-pub(super) fn content_overlay(
-    world_root: &std::path::Path,
-    resources: &std::path::Path,
-    vanilla_disabled: bool,
-    enabled_features: &[String],
-) -> Vec<(String, Vec<Vec<u8>>)> {
-    let stack = pack_stack(world_root, resources, vanilla_disabled, enabled_features);
+pub(super) fn content_overlay(stack: &PackStack) -> Vec<(String, Vec<Vec<u8>>)> {
     let packs: Vec<&DataPack> = stack.enabled_packs().collect();
     if packs.is_empty() {
         return Vec::new();
@@ -104,13 +117,10 @@ pub(super) fn content_overlay(
 /// its tables through here on a world's first open and on `/reload`, so the
 /// mods are asked once per load.
 pub(super) fn overlay_files(
-    world_root: &std::path::Path,
-    resources: &std::path::Path,
-    vanilla_disabled: bool,
-    enabled_features: &[String],
+    stack: &PackStack,
     contributed: Vec<(String, Vec<u8>)>,
 ) -> Vec<(String, Vec<Vec<u8>>)> {
-    let mut files = content_overlay(world_root, resources, vanilla_disabled, enabled_features);
+    let mut files = content_overlay(stack);
     if contributed.is_empty() {
         return files;
     }
@@ -161,13 +171,25 @@ impl Game<'_> {
         }
         self.reload_datapacks(false);
     }
-    pub(super) fn reload_datapacks(&mut self, run_load: bool) {
-        let stack = pack_stack(
+    pub(super) fn pack_finders(&self) -> Vec<(ModPackRef, bool)> {
+        #[cfg(feature = "mods")]
+        if !self.mods.registrations.packs.is_empty() {
+            return self.mods.registrations.pack_finders(&datapack::mod_packs());
+        }
+        Vec::new()
+    }
+
+    pub(super) fn server_pack_stack(&self, features: &[String]) -> PackStack {
+        pack_stack(
             &self.world_root,
             &self.options.resources,
             self.cmds.vanilla_disabled,
-            &self.level.enabled_features,
-        );
+            features,
+            &self.pack_finders(),
+        )
+    }
+    pub(super) fn reload_datapacks(&mut self, run_load: bool) {
+        let stack = self.server_pack_stack(&self.level.enabled_features);
         self.fns.packs = stack.packs;
         self.fns.enabled = stack.enabled;
         self.rebuild_store();
@@ -186,12 +208,7 @@ impl Game<'_> {
     }
     fn rebuild_store(&mut self) {
         // The built-in pack first (lowest priority), unless disabled.
-        let stack = pack_stack(
-            &self.world_root,
-            &self.options.resources,
-            self.cmds.vanilla_disabled,
-            &self.level.enabled_features,
-        );
+        let stack = self.server_pack_stack(&self.level.enabled_features);
         let packs: Vec<&DataPack> = stack.builtin.iter().chain(stack.enabled_packs()).collect();
         let store = DataStore::load(&packs);
         for (id, e) in &store.errors {
@@ -232,20 +249,7 @@ impl Game<'_> {
         // (`command-registries.json` lists only the game's own), and so do
         // its worldgen tag ids for the `#tag` completions. The packs are the
         // ones the world's worldgen is built from.
-        let packs = horizon_client::datapack::discover_with_features(
-            &self.world_root,
-            &self.options.resources,
-        );
-        let enabled = horizon_client::datapack::enabled_ids(
-            &self.world_root,
-            &packs,
-            &self.level.enabled_features,
-        );
-        let enabled: Vec<_> = enabled
-            .iter()
-            .filter_map(|id| packs.iter().find(|p| &p.id == id))
-            .collect();
-        let (overrides, _) = horizon_client::datapack::worldgen_overrides(&enabled, |_| true);
+        let overrides = &self.worldgen_overrides;
         for (bundle, registry) in [
             ("biomes", "minecraft:worldgen/biome"),
             ("structures", "minecraft:worldgen/structure"),
@@ -949,6 +953,16 @@ impl Game<'_> {
                 if !selected.contains(&name) {
                     return Err(err("commands.datapack.disable.failed", &[&name]));
                 }
+                #[cfg(feature = "mods")]
+                if self
+                    .mods
+                    .registrations
+                    .packs
+                    .iter()
+                    .any(|(_, id, required)| *required && id == &name)
+                {
+                    return Err(err("commands.datapack.disable.failed", &[&name]));
+                }
                 if FEATURE_PACKS.iter().any(|(p, _)| *p == name) {
                     // `DataPackCommand`'s ERROR_CANNOT_DISABLE_FEATURE: the
                     // flag stays on for the world's life.
@@ -1035,7 +1049,8 @@ mod tests {
             }
             let json = serde_json::json!({"enabled": order, "disabled": []});
             std::fs::write(dir.join("datapacks.json"), json.to_string()).unwrap();
-            let files = content_overlay(&dir, std::path::Path::new(""), true, &[]);
+            let files =
+                content_overlay(&pack_stack(&dir, std::path::Path::new(""), true, &[], &[]));
             let (_, versions) = files.iter().find(|(id, _)| id == "recipe/x:r").unwrap();
             let last = versions.last().unwrap();
             assert_eq!(
@@ -1066,11 +1081,9 @@ mod tests {
         let settings = serde_json::json!({"enabled": ["file/pack"], "disabled": []});
         std::fs::write(dir.join("datapacks.json"), settings.to_string()).unwrap();
         let tag = |entry: &str| format!(r#"{{"values": ["{entry}"]}}"#).into_bytes();
+        let stack = pack_stack(&dir, std::path::Path::new(""), true, &[], &[]);
         let files = overlay_files(
-            &dir,
-            std::path::Path::new(""),
-            true,
-            &[],
+            &stack,
             vec![
                 ("tags/pkg:item/both".to_owned(), tag("pkg:from_mod")),
                 ("tags/pkg:item/mod_only".to_owned(), tag("pkg:only_mod")),
@@ -1094,10 +1107,7 @@ mod tests {
         );
         // The next load asks again: the new contribution, not the first's.
         let files = overlay_files(
-            &dir,
-            std::path::Path::new(""),
-            true,
-            &[],
+            &stack,
             vec![("tags/pkg:item/mod_only".to_owned(), tag("pkg:second_load"))],
         );
         let overlay = horizon_world::loot::PackOverlay { files: &files };
@@ -1108,10 +1118,7 @@ mod tests {
         );
         // A file that isn't JSON is skipped alone, not the whole load.
         let files = overlay_files(
-            &dir,
-            std::path::Path::new(""),
-            true,
-            &[],
+            &stack,
             vec![
                 ("tags/pkg:item/mod_only".to_owned(), b"{not json".to_vec()),
                 ("tags/pkg:item/good".to_owned(), tag("pkg:good")),
@@ -1122,10 +1129,7 @@ mod tests {
         assert!(!tags.contains_key("pkg:mod_only"));
         assert!(tags["pkg:good"].contains("pkg:good"));
         // With nothing contributed the overlay is the packs' own.
-        assert_eq!(
-            overlay_files(&dir, std::path::Path::new(""), true, &[], Vec::new()),
-            content_overlay(&dir, std::path::Path::new(""), true, &[])
-        );
+        assert_eq!(overlay_files(&stack, Vec::new()), content_overlay(&stack));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

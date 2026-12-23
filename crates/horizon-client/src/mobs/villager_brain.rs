@@ -825,6 +825,13 @@ pub fn poi_at(w: &MobWorld, x: i32, y: i32, z: i32) -> Option<Poi> {
 /// The POI a block state is, if any (`PoiTypes.forState`), from the table
 /// of every state built on first use.
 fn poi_of_state(w: &MobWorld, state: horizon_world::registry::BlockStateId) -> Option<Poi> {
+    let name = &*w.facts.get(state).name;
+    // API 92: a server mod's registered POI type wins for its block. Checked
+    // before the cached built-in table, so a registration made after a
+    // villager already searched still applies, and removal restores built-ins.
+    if let Some(poi) = w.data.registered_pois.get(name) {
+        return Some(poi);
+    }
     let table = w.data.pois.get_or_init(|| {
         (0..w.registry.len())
             .map(|i| state_poi(w, horizon_world::registry::BlockStateId(i as u32)))
@@ -835,19 +842,32 @@ fn poi_of_state(w: &MobWorld, state: horizon_world::registry::BlockStateId) -> O
         None => state_poi(w, state),
     }
 }
+/// The built-in `PoiTypes.forState` (bell, bed head, job site).
 fn state_poi(w: &MobWorld, state: horizon_world::registry::BlockStateId) -> Option<Poi> {
     let name = &*w.facts.get(state).name;
+    let part = w
+        .registry
+        .state(state)
+        .and_then(|s| s.properties.get("part"));
+    builtin_poi(name, part.map(String::as_str))
+}
+/// The built-in `PoiTypes.forState`: bell, bed head, job site.
+fn builtin_poi(name: &str, part: Option<&str>) -> Option<Poi> {
     if name == "minecraft:bell" {
         return Some(Poi::Meeting);
     }
     if name.ends_with("_bed") {
-        let part = w
-            .registry
-            .state(state)
-            .and_then(|s| s.properties.get("part"));
-        return (part.map(String::as_str) == Some("head")).then_some(Poi::Home);
+        return (part == Some("head")).then_some(Poi::Home);
     }
     super::villager::job_site_profession(name).map(Poi::Job)
+}
+/// `PoiTypes.forState` with the server mods' registered POIs (API 92): a
+/// registered block takes the registered POI type (a job site gives the
+/// profession of that POI), else the built-in bell/bed/job-site table.
+pub fn classify_poi(name: &str, part: Option<&str>, data: &super::data::MobData) -> Option<Poi> {
+    data.registered_pois
+        .get(name)
+        .or_else(|| builtin_poi(name, part))
 }
 /// Which POI types a predicate accepts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -944,13 +964,15 @@ fn pois_in_range(
     m: &Mob,
     w: &MobWorld,
     f: PoiFilter,
-    radius: i32,
+    vanilla_radius: i32,
     mut accept: impl FnMut([i32; 3]) -> bool,
 ) -> Vec<(Poi, [i32; 3])> {
     let c = block_of(m.position);
     let mut found = Vec::new();
     // Every candidate asks how taken it is: count the others' once.
     let mut taken = None;
+    let limits = &w.world.poi_limits;
+    let radius = limits.search_radius(vanilla_radius);
     let r2 = i64::from(radius) * i64::from(radius);
     let (cx, cz) = (c[0] >> 4, c[2] >> 4);
     let chunks = radius.div_euclid(16) + 1;
@@ -963,8 +985,12 @@ fn pois_in_range(
                     || (p[2] - c[2]).abs() > radius
                     || dist_sqr(p, c) > r2
                     || !poi_matches(m, f, poi)
-                    || tickets(m, taken.get_or_insert_with(|| others_tickets(m, w)), p)
-                        >= poi.max_tickets()
+                    || !limits.has_space(
+                        || w.block_name(p[0], p[1], p[2]),
+                        (poi.max_tickets(), vanilla_radius),
+                        tickets(m, taken.get_or_insert_with(|| others_tickets(m, w)), p),
+                        dist_sqr(p, c),
+                    )
                 {
                     return;
                 }
@@ -3715,12 +3741,18 @@ fn take_bed_for_child(m: &mut Mob, w: &MobWorld) -> Option<[i32; 3]> {
         .chain(m.extra.bed)
         .collect();
     let from = block_of(m.position);
-    let mut beds: Vec<[i32; 3]> = homes_in_range(m, w, 48)
+    let limits = &w.world.poi_limits;
+    let mut beds: Vec<[i32; 3]> = homes_in_range(m, w, limits.search_radius(48))
         .into_iter()
         .filter(|p| {
             w.prop(p[0], p[1], p[2], "part") == Some("head")
                 && w.prop(p[0], p[1], p[2], "occupied") != Some("true")
-                && !claimed.contains(p)
+                && limits.has_space(
+                    || w.block_name(p[0], p[1], p[2]),
+                    (Poi::Home.max_tickets(), 48),
+                    claimed.iter().filter(|q| *q == p).count(),
+                    dist_sqr(*p, from),
+                )
         })
         .collect();
     // Nearest first; equally near beds stay in scan order.

@@ -311,7 +311,7 @@ enum Publish {
 
 /// What the server thread hands the window once the world is open: its end
 /// of the connection and the world's name, or why it failed.
-type Ready = std::result::Result<(Pipe, String), String>;
+type Ready = std::result::Result<(Pipe, String, Arc<super::Biomes>), String>;
 
 /// An integrated server loading its world: the window keeps drawing its
 /// loading screen and joins once the server is ready, as vanilla's client
@@ -420,20 +420,6 @@ impl Game<'_> {
         options.server = None;
         options.world = None;
         self.join_world_rest()?;
-        // The window plays against the world's own biome table (its chunks
-        // carry the packs' ids past the built-in list, `set_registries`
-        // names them through it), as the server thread's copy does.
-        let world = std::env::current_dir()?.join("saves").join(folder);
-        let enabled_features = horizon_client::save::Level::read(&world)
-            .map(|l| l.enabled_features)
-            .unwrap_or_default();
-        self.world_biomes = Some(super::world_loading::packed_biomes(
-            &world,
-            &self.options.resources,
-            self.res.biomes(),
-            &enabled_features,
-        ));
-        self.world_biomes_base = self.world_biomes.clone();
         let (res, pack, settings) = (self.res.clone(), self.pack.clone(), self.settings.clone());
         let flags = Arc::new(Flags::default());
         flags
@@ -504,7 +490,7 @@ impl Game<'_> {
         let Some(starting) = &self.integrated_starting else {
             return Ok(());
         };
-        let (pipe, world_name) = match starting.ready.try_recv() {
+        let (pipe, world_name, biomes) = match starting.ready.try_recv() {
             Ok(Ok(ready)) => ready,
             Err(std::sync::mpsc::TryRecvError::Empty) => return Ok(()),
             // FileFixerProgressScreen's Cancel: the upgrade stopped, back to the title.
@@ -534,6 +520,9 @@ impl Game<'_> {
         };
         handle.world_name = world_name;
         handle.folder.clone_from(&folder);
+        // The window needs the server's exact ordering of pack biome ids.
+        self.world_biomes_base = Some(biomes.clone());
+        self.world_biomes = Some(biomes);
         self.server_packs_world_pack(&folder);
         self.connect_local(pipe, &player)?;
         if let Some(r) = self.remote.as_mut() {
@@ -768,19 +757,42 @@ impl Game<'_> {
         // MinecraftServer.loadLevel's start: nothing is loaded yet.
         self.native_server_about_to_start(false);
         self.native_lifecycle_open_started();
-        // `load_world`, with the world `serve` started preparing.
         startup::time("server.wait_rest", || self.join_world_rest())?;
         self.perf.world_opening();
         let open_step = startup::step("server.open_world");
-        self.finish_open_world(opening.world?.finish()?)?;
+        self.mods.dev = self.options.dev_mods.clone();
+        match opening.world? {
+            WorldStart::Preparing(loader) => {
+                self.finish_open_world(loader.finish()?)?;
+                startup::time("server.start_mods", || self.start_mods());
+                #[cfg(feature = "mods")]
+                if self.mods.registrations.tables_dirty {
+                    self.reload_world_tables();
+                }
+            }
+            #[cfg(feature = "mods")]
+            WorldStart::Deferred(mut request) => {
+                self.world_root.clone_from(&request.save_root);
+                startup::time("server.start_mods", || self.start_mods());
+                request.conversions = self.mods.registrations.conversions.clone();
+                request.pack_finders = self.pack_finders();
+                let prepared = request.prepare(
+                    &self.res,
+                    &self.pack,
+                    &self.options,
+                    &self.settings,
+                    &flags.upgrade,
+                )?;
+                self.finish_open_world(prepared)?;
+                self.lend_initial_mod_displays();
+                self.return_mod_displays();
+            }
+        }
         drop(open_step);
         if let Some(sync) = opening.sync {
             startup::time("server.sync_adopt", || sync.adopt(&self.pack_files()));
         }
         let saved = Box::new(self.level.clone());
-        // IntegratedServer runs the server mods; the window the client mods.
-        self.mods.dev = self.options.dev_mods.clone();
-        startup::time("server.start_mods", || self.start_mods());
         // Math.max(2, options.renderDistance): past vanilla's 32 when the
         // window's render distance is (Horizon's options go to 64).
         let view_distance = self.settings.render_distance.max(2);
@@ -865,7 +877,8 @@ impl Game<'_> {
         let view = &flags.load;
         view.start(Stage::LoadInitialChunks, 0);
         view.finish(Stage::LoadInitialChunks);
-        let _ = ready.send(Ok((pipe, self.level.name.clone())));
+        let biomes = self.world_biomes_base.as_ref().unwrap_or(self.res.biomes());
+        let _ = ready.send(Ok((pipe, self.level.name.clone(), biomes.clone())));
         startup::time("server.settle_spawn", || self.settle_spawn())
     }
 
@@ -1211,9 +1224,7 @@ fn serve(
     tasks: Receiver<Task>,
     ready: &Sender<Ready>,
 ) -> Result<()> {
-    // The world prepares, and the registries the server sends are read, on
-    // helper threads while this one builds the server's own Game: none of
-    // them reads what another makes (`integrated_open` takes them up).
+    // Pack finders and upgrade conversions must run before world preparation.
     let world = WorldRequest::new(
         &launch.folder,
         launch.name.as_deref(),
@@ -1222,6 +1233,13 @@ fn serve(
         launch.create.as_ref(),
     )
     .and_then(|request| {
+        #[cfg(feature = "mods")]
+        if (!settings.mods.enabled.is_empty() || !options.dev_mods.is_empty())
+            && (!horizon_client::datapack::mod_packs().is_empty()
+                || horizon_client::save::older_world_version(&request.save_root).is_some())
+        {
+            return Ok(WorldStart::Deferred(Box::new(request)));
+        }
         WorldLoader::start(
             request,
             res.clone(),
@@ -1230,6 +1248,7 @@ fn serve(
             settings.clone(),
             flags.upgrade.clone(),
         )
+        .map(WorldStart::Preparing)
     });
     let opening = Opening {
         world,
@@ -1241,7 +1260,7 @@ fn serve(
         Ok(server) => server,
         Err(e) => {
             // The world's session lock is let go before the failure is told.
-            if let Ok(world) = opening.world {
+            if let Ok(WorldStart::Preparing(world)) = opening.world {
                 drop(world.finish());
             }
             return Err(e);
@@ -1250,9 +1269,15 @@ fn serve(
     server.run_integrated(launch, flags, tasks, ready, opening)
 }
 
+enum WorldStart {
+    Preparing(WorldLoader),
+    #[cfg(feature = "mods")]
+    Deferred(Box<WorldRequest>),
+}
+
 /// What `serve` starts beside the server's own Game.
 struct Opening {
-    world: Result<WorldLoader>,
+    world: Result<WorldStart>,
     sync: Option<SyncPreload>,
 }
 

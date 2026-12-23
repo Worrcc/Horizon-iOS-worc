@@ -4261,6 +4261,127 @@ world server-player-items-mod {
     export server-player-items;
 }
 
+/// API 92, experimental. Requires capability and experimental opt-in
+/// `server-registration-events` on a server mod. Additive registration-time
+/// entries for game tests, loot context parameters, recipe properties,
+/// cauldron interactions, spawn placements, POI types, structure conversions,
+/// creative-tab contents, pack finders, default data components and
+/// block-entity-type blocks. Every entry id is owned by the calling mod's
+/// manifest-id namespace. Registering a kind and id the mod already owns
+/// replaces its entry; an id owned by another mod is refused. Entries are
+/// validated data and are removed when the mod stops, traps, reloads or
+/// calls `unregister`/`clear`. At most 64 calls per mod per tick (invalid
+/// calls included) and 128 entries per mod across all kinds. No engine
+/// handles, filesystem or network access is granted. These functions return
+/// the mod's total entry count after the call.
+interface server-registration-events {
+    enum context-kind { number, flag, text, entity, item, block }
+    enum value-kind { number, flag, text }
+    enum heightmap { motion-blocking, world-surface, ocean-floor }
+    enum registration-kind {
+        game-test,
+        loot-context-param,
+        recipe-property,
+        cauldron-interaction,
+        spawn-placement,
+        poi-type,
+        structure-conversion,
+        creative-tab-content,
+        pack-finder,
+        default-data-component,
+        block-entity-block,
+    }
+    record game-test {
+        id: string,
+        structure: string,
+        max-ticks: u32,
+        required-successes: u32,
+    }
+    record loot-context-param { id: string, kind: context-kind }
+    record recipe-property { id: string, value-kind: value-kind }
+    record cauldron-interaction {
+        id: string,
+        cauldron: string,
+        item: string,
+        output: string,
+    }
+    record spawn-placement {
+        id: string,
+        entity: string,
+        block: string,
+        heightmap: heightmap,
+    }
+    record poi-type {
+        id: string,
+        block: string,
+        ticket-count: u32,
+        search-radius: u32,
+    }
+    record structure-conversion { id: string, source: string, target: string }
+    record creative-tab-content {
+        id: string,
+        tab: string,
+        item: string,
+        position: u32,
+    }
+    record pack-finder {
+        id: string,
+        pack: string,
+        priority: s32,
+        required: bool,
+    }
+    record default-data-component {
+        id: string,
+        item: string,
+        component: string,
+        value: string,
+    }
+    record block-entity-block {
+        id: string,
+        block: string,
+        entity-type: string,
+        ticking: bool,
+    }
+    /// Register or replace a game test entry; returns the mod's total entry count.
+    register-game-test: func(test: game-test) -> result<u32, string>;
+    /// Register or replace a loot context parameter entry; returns the mod's total entry count.
+    register-loot-context-param: func(param: loot-context-param) -> result<u32, string>;
+    /// Register or replace a recipe property entry; returns the mod's total entry count.
+    register-recipe-property: func(property: recipe-property) -> result<u32, string>;
+    /// Register or replace a cauldron interaction entry; returns the mod's total entry count.
+    register-cauldron-interaction: func(interaction: cauldron-interaction) -> result<u32, string>;
+    /// Register or replace a spawn placement entry; returns the mod's total entry count.
+    register-spawn-placement: func(placement: spawn-placement) -> result<u32, string>;
+    /// Register or replace a POI type entry; returns the mod's total entry count.
+    register-poi-type: func(poi: poi-type) -> result<u32, string>;
+    /// Register or replace a structure conversion entry; returns the mod's total entry count.
+    register-structure-conversion: func(conversion: structure-conversion) -> result<u32, string>;
+    /// Add or replace creative-tab content; returns the mod's total entry count.
+    add-creative-tab-contents: func(content: creative-tab-content) -> result<u32, string>;
+    /// Register or replace a pack finder entry; returns the mod's total entry count.
+    register-pack-finder: func(finder: pack-finder) -> result<u32, string>;
+    /// Set or replace a default data component entry; returns the mod's total entry count.
+    set-default-data-component: func(component: default-data-component) -> result<u32, string>;
+    /// Register or replace a block-entity-type block entry; returns the mod's total entry count.
+    register-block-entity-block: func(block: block-entity-block) -> result<u32, string>;
+    /// Remove one of the mod's own entries; false when it was absent.
+    unregister: func(kind: registration-kind, id: string) -> result<bool, string>;
+    /// Remove all of the mod's entries and return how many were removed.
+    clear: func() -> result<u32, string>;
+}
+
+/// The game's side of capability `server-registration-events` (imports only).
+world server-registration-events-host {
+    import server-registration-events;
+}
+
+/// API 92: server mods opting into registration-time entries. Older packages
+/// use `registries-edit-mod` and keep instantiating without this import.
+world server-registration-events-mod {
+    include registries-edit-mod;
+    import server-registration-events;
+}
+
 /// API 68 additive server block tick callbacks.
 world server-block-ticks-host {
     import server-block-ticks;

@@ -31,6 +31,8 @@ impl Game<'_> {
             let energy = self.native_energy_tables();
             self.world.block_entities.set_mod_energy(energy);
         }
+        #[cfg(feature = "mods")]
+        self.mods.registrations.bind_tickers(&mut self.world);
         // Only lingering cooldowns are dropped; a hopper that ticks checks
         // its own block. Once a second is soon enough for the rest.
         if self.world.game_time % 20 == 0 {
@@ -305,6 +307,15 @@ impl Game<'_> {
             .map(|(p, _)| *p)
             .collect();
         for pos in furnaces {
+            #[cfg(feature = "mods")]
+            {
+                let state = self.world.block(pos.0, pos.1, pos.2);
+                if FurnaceKind::from_block(&self.res.facts().get(state).name).is_none()
+                    && !self.mods.registrations.ticking.contains(&state.0)
+                {
+                    continue;
+                }
+            }
             let report = match self.world.block_entities.get_mut(&pos) {
                 Some(BlockEntity::Furnace(f)) => f.catch_up(
                     world_recipes!(self),

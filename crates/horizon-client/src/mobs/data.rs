@@ -40,6 +40,23 @@ pub enum Placement {
     InLava,
     NoRestrictions,
 }
+/// Block id -> POI type registered by server mods (API 92). Defaults to empty.
+#[derive(Default)]
+pub struct RegisteredPois(std::sync::RwLock<HashMap<String, super::villager_brain::Poi>>);
+impl RegisteredPois {
+    pub fn replace(&self, entries: HashMap<String, super::villager_brain::Poi>) {
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = entries;
+    }
+    pub fn get(&self, block: &str) -> Option<super::villager_brain::Poi> {
+        self.0
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(block)
+            .copied()
+    }
+}
+
+#[derive(Default)]
 pub struct MobData {
     pub states: Vec<StateData>,
     pub placements: HashMap<String, Placement>,
@@ -63,6 +80,12 @@ pub struct MobData {
     /// The villager POI type of every block state (`PoiTypes.forState`),
     /// worked out the first time a villager looks for one.
     pub pois: std::sync::OnceLock<Vec<Option<super::villager_brain::Poi>>>,
+    /// Server side only (API 92, capability `server-registration-events`):
+    /// the POI types the running mods registered, by block id
+    /// (`villager_brain::poi_of_state` checks them before the built-in table, so a
+    /// registered job site can assign its profession and a removed entry
+    /// no longer matches). Empty without mods.
+    pub registered_pois: RegisteredPois,
     /// [`MobData::placement`] of each species' entity type (by `Species as
     /// usize`), worked out the first time a spawn asks.
     pub species_placements: std::sync::OnceLock<Vec<Placement>>,
@@ -167,6 +190,7 @@ impl MobData {
             biome_tags: HashMap::new(),
             entity_tags: HashMap::new(),
             pois: Default::default(),
+            registered_pois: Default::default(),
             species_placements: Default::default(),
         }
     }
@@ -228,6 +252,7 @@ impl MobData {
             biome_tags: HashMap::new(),
             entity_tags: HashMap::new(),
             pois: Default::default(),
+            registered_pois: Default::default(),
             species_placements: Default::default(),
         }
     }

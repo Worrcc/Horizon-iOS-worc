@@ -2621,3 +2621,99 @@ tick and the usual event work limit per call. Past the 256 the mod keeps
 running: what it could refuse is refused, an anvil shows no result and the
 observers are skipped. A trap or work limit violation stops that listener,
 discards its pending outputs and lets later mods run.
+
+## API level 92: server registration events
+
+Experimental server capability `server-registration-events` adds host-owned,
+validated registration-time entries behind the import-only
+`server-registration-events` interface. Add the capability and experimental
+opt-in to `horizon-mod.toml`, then call the re-exported
+`horizon_mod_sdk::server::server_registration_events` functions from `init`.
+The new SDK server world is `server-registration-events-mod`; older components
+built against `registries-edit-mod` keep instantiating because the interface
+is only imported when used. The host links a separate
+`server-registration-events-host` world, so legacy worlds never import it.
+
+| Function | Validated entry |
+|---|---|
+| `register-game-test` | id, structure resource id, max-ticks `1..=100000`, required-successes `1..=1000` at most max-ticks |
+| `register-loot-context-param` | id and context kind (`number`, `flag`, `text`, `entity`, `item`, `block`) |
+| `register-recipe-property` | id and value kind (`number`, `flag`, `text`) |
+| `register-cauldron-interaction` | id, cauldron, item and result resource ids |
+| `register-spawn-placement` | id, entity and block resource ids, heightmap (`motion-blocking`, `world-surface`, `ocean-floor`) |
+| `register-poi-type` | id, block resource id, ticket-count `0..=64`, search-radius `1..=128` |
+| `register-structure-conversion` | id, from and to resource ids |
+| `add-creative-tab-contents` | id, tab and item resource ids, position `0..=1024` |
+| `register-pack-finder` | id, pack resource id, priority `-1000..=1000`, required flag |
+| `set-default-data-component` | id, item and component resource ids, opaque value of 1..=4096 bytes without NUL |
+| `register-block-entity-block` | id, block and entity-type resource ids, ticking flag |
+| `unregister` | removes one of the mod's own entries by kind and id |
+| `clear` | removes all of the mod's entries and returns the count removed |
+
+Every entry id must be a resource id in the calling mod's own manifest-id
+namespace. Registering a kind and id the mod already owns replaces its entry
+and returns the mod's total entry count; an id owned by another mod is
+refused. Each mod gets at most 128 entries across all kinds and 64 calls per
+server tick (invalid calls included). `unregister` returns whether an own
+entry was removed; an invalid id is an error. A trap, stop, reload or failed
+start removes all of that mod's entries and discards its queued outputs;
+other mods' entries stay.
+
+The runtime exposes the combined entries through
+`Mods::server_registration_snapshot()`, sorted by kind then id. The server
+drains changes after callbacks, including traps. Rebuilding its lookups from
+the surviving entries restores built-in behavior when the last override goes
+away. For conflicting cauldron, spawn, villager limit, structure source or component targets the last id in
+sorted order wins. Entries stay in memory. No raw engine pointers, filesystem
+or network access are granted.
+
+| Server consumer | Effect |
+|---|---|
+| Test instances and `/test` | A block-based test runs in the default environment. Its attempt count matches the required successes. |
+| Loot conditions | `{"type":"horizon:context_param","param":"example:tool","value":"minecraft:shears"}` tests a registered `item` parameter against the tool id. The other kinds read luck (`number`), rain (`flag`), dimension id (`text`), victim type (`entity`) and broken block id (`block`). Server-thread rolls without an explicit place, including fishing and commands, use the active level. Missing parameters, unavailable values and type mismatches fail the condition. |
+| Recipes | On table load, `"horizon:properties":{"example:hot":true}` supplies a registered `flag`. Registered `number`, `flag` and `text` fields require JSON numbers, booleans and strings respectively. Validation uses the winning file across resource roots and packs. An invalid override hides the lower recipe too, across crafting, stations, campfires, the recipe book and LAN sync. Unknown fields are ignored. The server combines changes to recipe properties and pack finders and refreshes the tables at the start of the next server tick. A failed reload keeps the previous tables and logs the error. Use `/reload` to retry. |
+| Structure conversions | Integrated and dedicated server bulk upgrades and lazy chunk reads crossing DataVersion 2970 map legacy structure keys to target ids in starts and references. Bare keys use the `minecraft` namespace. An explicit mapping takes precedence over biome selection. Removing it restores vanilla conversion for subsequent reads and cannot undo a saved upgrade. |
+| Cauldron use | Exchange one held item for a known non-air output using the normal inventory and creative rules. Leave the fluid level unchanged. Client-side prediction follows the same registered exchanges. |
+| Spawn placement | Server spawn checks require the specified support block and two empty spawn positions. Terrain placement uses the selected heightmap. Species rules still apply. |
+| `/locate poi` | Match the requested POI id against the registered block in loaded chunks. |
+| Villager acquisition | Apply `ticket-count` and `search-radius` to registered blocks. A vanilla job site keeps its profession. Other registered blocks become job sites using an existing profession slot, even if the block was a bed or bell. Each dimension refreshes cached POI lists before its next mob tick when registrations change. Zero tickets prevents new claims. Existing claims and pathfinding rules stay in effect. |
+| Data-pack discovery | On the next pack load, expose only the caller's already validated manifest packs, named `mod/<owner>/<name>`. Required packs are enabled in ascending priority unless already selected. World feature requirements still apply. The next server tick refreshes the content tables after a finder changes. |
+| World generation | Register pack finders in `init` to cover the whole world. Integrated and dedicated servers use the selected packs for terrain, biomes, dimension heights and worldgen command completions. Saved API 86 entries take precedence. A finder registered, replaced or unregistered later reaches every open dimension at the next server tick, with the world's pack selection at that time. It applies only to chunks not generated yet: loaded and saved chunks keep their blocks, and border chunks a neighbour already decorated keep them too, so terrain can change abruptly there, as after reopening. The change waits for the world to reopen when it alters a biome or a dimension type, or when a mod whose pack is in use has stopped; the log says why. `/reload` alone leaves worldgen as it is, and API 86 entries still wait for the next open. |
+| Component reads | Item command predicates and registered native custom components use JSON values that pass network NBT validation. Explicit stack patches and removals take precedence. Other opaque values remain registry data. |
+| Item names in command feedback | Server display names use registered `minecraft:custom_name` and `minecraft:item_name` defaults when the stack has no patch or removal for that component. Custom names take precedence over item names. Reading the name leaves the stack unchanged. |
+| Block command parsing | Accept block-entity data for a known block mapped to a known block-entity type. |
+| Block entities | A mod's own blocks without a built-in entity can use a chest, furnace, blast furnace or smoker. Only furnaces with `ticking` enabled cook and catch up on unloaded ticks. Changing the flag or removing the entry updates loaded ticker slots on the next block-entity tick and preserves inventory. |
+
+Coverage remains **partial**. `creative.rs` applies server-synced tab entries,
+and the LAN chunk encoder binds supported registered block-entity types.
+Workers decoding saved containers in `save.rs` use the dimension’s loot bindings
+for that decode only. Removing the registry expires outstanding weak bindings.
+Integrated servers with enabled mods run server init before a bulk upgrade.
+Structure conversions must be registered during init to affect bulk upgrades.
+A registered POI for a mod block joins the villager
+job-site scan with an existing profession slot; there is no custom profession
+or trade table. Item defaults do not rebuild shared prototypes
+(`item_defaults.rs`). The ticker in `game/block_entity_ticks.rs` uses existing
+furnace logic and cannot run custom callbacks. Pack finder changes to biomes and
+dimension types need the world to reopen, because loaded chunks, the save and
+connected players hold them.
+
+`fixtures/ports/server-registration-events` and
+`crates/horizon-mods/tests/server_registration_events.rs` cover all eleven
+kinds, own replacement, foreign/invalid vetoes, unregister and clear, the
+64-call tick budget and next-tick recovery, trap output discard and entry
+cleanup, capability denial and a legacy server mod loading unchanged.
+`crates/horizon-client/src/game/server_registration_events.rs` tests server
+lookup replacement and cleanup, cauldron exchange output filtering and
+removal, loot in both engines, worker isolation,
+recipe replacement, removal and overrides,
+saved structure upgrades, POI capacity, distance and villager job-site
+classification across cached sections, item name overrides and removals,
+loaded furnace ticker changes, spawn placement checks, pack ownership, priority,
+feature gating, dimension heights after finder removal and, with prepared
+resources, pack finder changes in an open world.
+`crates/horizon-client/src/game/world_loading.rs` tests which changes an open
+world takes, and `crates/horizon-client/tests/generation_saves.rs` that a new
+generator leaves existing chunks and their decoration alone.
+`crates/horizon-client/src/creative.rs` tests client application, malformed
+payload retention and clearing of synced creative-tab contents.

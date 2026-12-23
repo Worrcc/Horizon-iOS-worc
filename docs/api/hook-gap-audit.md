@@ -1,6 +1,14 @@
-# Hook gap audit (loader events vs the 39 catalog rows)
+# Hook gap audit (loader events vs the 40 catalog rows)
 
-The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes in `event/`, `client/event/`, `network/`, `common/`) and Fabric API 0.161.0+26.2 (44 modules, 81 event/callback types). It listed class names without running the jars. The classifications follow `horizon.wit` and `hook-catalog.json` at API level 91. **Covered** means a catalog row backs the event, **approx** indicates a coarser hook and **gap** means no Horizon hook.
+The original audit used NeoForge 26.3.0.99 universal jar (240 `*Event` classes in `event/`, `client/event/`, `network/`, `common/`) and Fabric API 0.161.0+26.2 (44 modules, 81 event/callback types). It listed class names without running the jars. The classifications follow `horizon.wit` and `hook-catalog.json` at API level 92. **Covered** means a catalog row backs the event, **approx** indicates a coarser hook and **gap** means no Horizon hook.
+
+## API level 92 update
+
+[`server-registration-events`](../mods.md#api-level-92-server-registration-events) remains **partial**. Server consumers cover block-based tests, typed loot predicates on the server and saved-container workers, recipe validation on load and on the next tick after a registration change, structure conversion during integrated and dedicated bulk upgrades and lazy chunk reads, cauldron exchanges, spawn placements, POI location and villager job-site acquisition (including registered POI blocks, with an existing profession slot), declared data packs, component lookups, block-entity command parsing, chest and furnace construction and opt-in furnace ticking. Creative-tab entries sync to connected clients.
+
+Each dimension refreshes cached POI sections after job-site registration changes. Server command feedback reads registered custom names and item names unless a stack overrides or removes them.
+
+Integrated and dedicated servers use the registered pack stack for terrain, biomes and dimension heights when opening a world. Later finder changes reach chunks not generated yet, unless they alter a biome or a dimension type, which needs the world to reopen (`game/world_loading.rs`). Gaps remain for custom villager roles (`mobs/villager_brain.rs`), shared item prototypes (`item_defaults.rs`) and custom tick callbacks (`game/block_entity_ticks.rs`).
 
 ## API level 89 update
 
@@ -21,7 +29,7 @@ EntityTickEvent (machine/block-entity ticks only), BlockDropsEvent (entity-loot/
 - Entity: EntityMobGriefing, EntityInvulnerabilityCheck, EntityTravelToDimension, ItemExpire.
 - World/blocks: BlockGrowFeature, CreateFluidSource, AlterGround, ChunkWatch, ChunkTicketLevelUpdated, VanillaGameEvent, ModifyCustomSpawners, VillageSiege, MobDespawn.
 - Player/items: EnchantmentLevel events, PotionBrew, PlayerSpawnPhantoms, ItemAttributeModifier, StatAward, PlayerDestroyItem, PermissionsChanged.
-- Registration: RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders, creative-tab contents, data-generation APIs (Fabric/Neo datagen is build-time, out of scope).
+- Registration includes RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders, creative-tab contents, default data components and block-entity-type blocks in the partial level-92 `server-registration-events` API. Fabric/Neo datagen runs at build time and stays out of scope.
 - Client rendering: RenderArm, RegisterColorHandlers, RegisterItemModels/BlockModels/SpecialModelRenderer/Fluid models, RegisterRenderPipelines, RegisterTextureAtlases/SpriteSources, FrameGraphSetup, ViewportEvent, SoundEngineLoad, RegisterClientCommands, RegisterDebugRenderers, AddClientReloadListeners.
 
 ## Original estimates at API level 87

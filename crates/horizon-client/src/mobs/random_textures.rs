@@ -267,6 +267,7 @@ mod tests {
             biome_tags: Default::default(),
             entity_tags: Default::default(),
             pois: Default::default(),
+            registered_pois: Default::default(),
             species_placements: Default::default(),
         }
     }

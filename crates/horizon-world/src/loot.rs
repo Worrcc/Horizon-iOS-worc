@@ -87,6 +87,37 @@ pub fn native_loot_condition(
     ctx: &NativeLootContext<'_>,
     holds: &mut bool,
 ) {
+    if kind == "horizon:context_param" {
+        let matches = |params: &HashMap<String, ContextKind>, level: Option<&NativeLootLevel>| {
+            let Some(param) = data["param"].as_str().and_then(|id| params.get(id)) else {
+                return false;
+            };
+            let value = &data["value"];
+            match param {
+                ContextKind::Number => value.as_f64().is_some_and(|v| v as f32 == ctx.luck),
+                ContextKind::Flag => level.is_some_and(|l| value.as_bool() == Some(l.raining)),
+                ContextKind::Text => level.is_some_and(|l| value == &l.dimension),
+                ContextKind::Entity => ctx.entity.is_some_and(|e| value == &e.kind),
+                ContextKind::Item => ctx.tool.as_ref().is_some_and(|t| value == &t.item),
+                ContextKind::Block => ctx.block.is_some_and(|b| value == b),
+            }
+        };
+        *holds = NATIVE_LOOT_PLACE.with_borrow(|roll| {
+            if let Some(roll) = roll
+                && let Some(params) = &roll.params
+            {
+                return matches(params, roll.place.level.as_ref());
+            }
+            SERVER_LOOT.with_borrow(|server| {
+                let Some(server) = server else { return false };
+                server.params.upgrade().is_some_and(|params| {
+                    let level = ctx.place.as_ref().and_then(|p| p.level.as_ref());
+                    matches(&params, level.or(Some(&server.level)))
+                })
+            })
+        });
+        return;
+    }
     crate::native_load_hooks::loot_condition(kind, data, ctx, holds);
 }
 
@@ -164,8 +195,59 @@ pub struct NativeLootLevel {
     pub thundering: bool,
 }
 
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContextKind {
+    Number,
+    Flag,
+    Text,
+    Entity,
+    Item,
+    Block,
+}
+
+/// The place and server parameter bindings of one roll, shared by both loot engines.
+pub struct LootRoll {
+    pub place: Rc<NativeLootPlace>,
+    pub params: Option<Arc<HashMap<String, ContextKind>>>,
+}
+
 thread_local! {
-    static NATIVE_LOOT_PLACE: RefCell<Option<Rc<NativeLootPlace>>> = const { RefCell::new(None) };
+    static NATIVE_LOOT_PLACE: RefCell<Option<LootRoll>> = const { RefCell::new(None) };
+    static SERVER_LOOT: RefCell<Option<ServerLoot>> = const { RefCell::new(None) };
+}
+
+#[derive(Clone)]
+pub struct ServerLoot {
+    params: Weak<HashMap<String, ContextKind>>,
+    level: NativeLootLevel,
+}
+
+impl ServerLoot {
+    pub fn new(params: &Arc<HashMap<String, ContextKind>>, level: NativeLootLevel) -> Self {
+        Self {
+            params: Arc::downgrade(params),
+            level,
+        }
+    }
+
+    /// A chunk worker can serve several dimensions. Restore its previous binding even on unwind.
+    pub fn run<T>(self, roll: impl FnOnce() -> T) -> T {
+        struct Restore(Option<ServerLoot>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                SERVER_LOOT.set(self.0.take());
+            }
+        }
+        let _restore = Restore(SERVER_LOOT.replace(Some(self)));
+        roll()
+    }
+}
+
+/// Rolls without an explicit place (fishing, containers, commands) share the
+/// server thread's active level. Never keep a stopped server's registry alive.
+pub fn bind_server_loot(params: &Arc<HashMap<String, ContextKind>>, level: NativeLootLevel) {
+    SERVER_LOOT.set(Some(ServerLoot::new(params, level)));
 }
 
 /// Runs `roll` with `place` as where its loot rolls happen: every
@@ -173,20 +255,30 @@ thread_local! {
 /// place before is back when `roll` returns, so these nest.
 /// API 156.
 pub fn with_native_loot_place<T>(place: NativeLootPlace, roll: impl FnOnce() -> T) -> T {
-    struct Restore(Option<Rc<NativeLootPlace>>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            let before = self.0.take();
-            NATIVE_LOOT_PLACE.with(|p| *p.borrow_mut() = before);
-        }
+    LootRoll {
+        place: Rc::new(place),
+        params: None,
     }
-    let _restore = Restore(NATIVE_LOOT_PLACE.with(|p| p.replace(Some(Rc::new(place)))));
-    roll()
+    .run(roll)
+}
+
+impl LootRoll {
+    pub fn run<T>(self, roll: impl FnOnce() -> T) -> T {
+        struct Restore(Option<LootRoll>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                let before = self.0.take();
+                NATIVE_LOOT_PLACE.with(|p| *p.borrow_mut() = before);
+            }
+        }
+        let _restore = Restore(NATIVE_LOOT_PLACE.with(|p| p.replace(Some(self))));
+        roll()
+    }
 }
 
 /// The place [`with_native_loot_place`] set for the rolls now running, if any.
 pub fn current_native_loot_place() -> Option<Rc<NativeLootPlace>> {
-    NATIVE_LOOT_PLACE.with(|p| p.borrow().clone())
+    NATIVE_LOOT_PLACE.with_borrow(|roll| roll.as_ref().map(|r| r.place.clone()))
 }
 
 /// API 50: one server mod's change to every roll of a loot table: stacks of

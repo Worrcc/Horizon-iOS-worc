@@ -23,6 +23,7 @@ mod entity_ai_host;
 mod http_host;
 mod hud_host;
 mod lifecycle_host;
+mod registration_host;
 mod registry_edit_host;
 mod render_events_host;
 mod render_stages_host;
@@ -172,6 +173,9 @@ pub use fake_player_host::{
     validate_fake_player,
 };
 mod registries_host;
+pub use registration_host::{
+    RegistrationKind, ServerRegistrationEntry, ServerRegistrationSnapshot,
+};
 pub use registries_host::{
     RegistryEditSnapshot, RegistryKind, RegistryOverlaySnapshot, RegistryReadData, ServerRegistries,
 };
@@ -1423,6 +1427,10 @@ pub struct Entry {
     modified: Option<SystemTime>,
 }
 impl Entry {
+    /// False once the mod trapped, was stopped or did not start.
+    pub fn is_running(&self) -> bool {
+        self.run.is_some()
+    }
     /// The running mod has a settings page (capability `ui` set widgets
     /// with `ui.set-settings`, or `input` registered keys the player may
     /// bind there): its row in Options > Mods gains a button.
@@ -1835,6 +1843,10 @@ struct State {
     registry_edits: registries_host::RegistryEditSlot,
     registry_edit_allowed: bool,
     registry_edit_budget: (Option<u64>, usize),
+    /// API 92: registration-time entries shared by all mods and the game.
+    registrations: registration_host::RegistrationSlot,
+    registration_allowed: bool,
+    registration_budget: (Option<u64>, usize),
     advancement_budget: (Option<u64>, usize),
     registry_budget: (Option<u64>, usize),
     /// API 49: block entity calls this tick (64) and the tick rotation.
@@ -1885,6 +1897,8 @@ pub struct Mods {
     registries: registries_host::RegistrySlot,
     /// API 79: runtime registry edits owned by running mods.
     registry_edits: registries_host::RegistryEditSlot,
+    /// API 92: registration-time entries owned by running mods.
+    registrations: registration_host::RegistrationSlot,
     /// API 43/86: world-owned worldgen feature sites and registry entries.
     worldgen: worldgen_host::WorldgenRegistrySlot,
     /// API 44: shared energy reservations for this tick.
@@ -2574,6 +2588,11 @@ impl Mods {
             registry_edit_allowed: server
                 && m.capabilities.contains(&crate::Capability::RegistriesEdit),
             registry_edit_budget: (None, 0),
+            registrations: self.registrations.clone(),
+            registration_allowed: server
+                && m.capabilities
+                    .contains(&crate::Capability::ServerRegistrationEvents),
+            registration_budget: (None, 0),
             advancement_budget: (None, 0),
             registry_budget: (None, 0),
             block_entity_budget: (None, 0),
@@ -3019,6 +3038,7 @@ impl Mods {
         // API 79/86: a stopped mod's runtime registry edits, worldgen
         // registrations and lookup providers go with it.
         self.clear_registry_edits(mod_id);
+        self.clear_server_registrations(mod_id);
         self.clear_worldgen_edits(mod_id);
         if let Ok(mut lookup) = self.lookup.lock() {
             lookup.retain(|_, (owner, _)| owner != mod_id);
@@ -3887,6 +3907,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     lifecycle_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     entity_ai_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     registry_edit_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    registration_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     server_bindings::horizon::mods::fake_player::add_to_linker::<State, HasSelf<State>>(
         &mut linker,
@@ -7094,6 +7115,9 @@ mod entity_tests {
             registry_edits: Default::default(),
             registry_edit_allowed: false,
             registry_edit_budget: (None, 0),
+            registrations: Default::default(),
+            registration_allowed: false,
+            registration_budget: (None, 0),
             advancement_budget: (None, 0),
             registry_budget: (None, 0),
             block_entity_budget: (None, 0),

@@ -90,6 +90,8 @@ pub(super) struct ModsState {
     pub(super) import: super::modpack_import::Job,
     #[cfg(feature = "mods")]
     pub(super) mods: Mods,
+    #[cfg(feature = "mods")]
+    pub(super) registrations: super::server_registration_events::Registrations,
     /// Capability `input`: a claimed item's use while the button is down.
     #[cfg(feature = "mods")]
     pub(super) using: Option<super::mod_input::ModUse>,
@@ -1000,6 +1002,12 @@ impl Game<'_> {
         self.clear_mod_displays();
         self.mods.custom_mob_types.clear();
         self.mods.mods = Mods::default();
+        if !self.mods.registrations.packs.is_empty() {
+            self.fns.loaded = false;
+        }
+        self.mods.registrations.reset(&mut self.ui.registries);
+        self.mods.registrations.clear_pois(self.res.mob_data());
+        self.bind_save_registrations();
         // `init` may define particle effects, checked against the loaded sprite sets,
         // and register its own particle kinds and sounds (`client-fx`).
         self.clear_mod_ambient(None);
@@ -1237,7 +1245,10 @@ impl Game<'_> {
     }
     /// API 83: apply mod-queued vanilla screen presses and closes through the
     /// game's own click and Escape input paths, skipping stale screens.
-    pub(super) fn apply_mod_screen_actions(&mut self, event_loop: &dyn super::event_loop::EventLoopCtl) {
+    pub(super) fn apply_mod_screen_actions(
+        &mut self,
+        event_loop: &dyn super::event_loop::EventLoopCtl,
+    ) {
         for action in std::mem::take(&mut self.mods.screen_actions) {
             let Some(current) = self.mod_screen_snapshot() else {
                 continue;
@@ -1747,6 +1758,27 @@ impl Game<'_> {
     }
     /// [`Game::show_mod_output`], with the hub when it is out of `self.lan`.
     pub(super) fn route_mod_output(&mut self, mut host: Option<&mut LanHost>) {
+        if let Some(snapshot) = self.mods.mods.take_server_registration_changes() {
+            let packs = std::mem::take(&mut self.mods.registrations.packs);
+            self.mods
+                .registrations
+                .apply(snapshot, &mut self.ui.registries);
+            self.bind_save_registrations();
+            self.mods.registrations.bind_states(
+                self.res
+                    .facts()
+                    .states
+                    .iter()
+                    .map(|state| state.name.as_ref()),
+            );
+            // API 92: registered POI types reach villagers (`mobs/villager_brain.rs`).
+            self.mods.registrations.sync_pois(self.res.mob_data());
+            if packs != self.mods.registrations.packs {
+                self.fns.loaded = false;
+                self.mods.registrations.tables_dirty = true;
+                self.mods.registrations.worldgen_dirty = true;
+            }
+        }
         for output in self.mods.mods.drain() {
             let line = match output {
                 Output::Channel {
@@ -1828,14 +1860,7 @@ impl Game<'_> {
                     count,
                     speed,
                 } => {
-                    self.mod_particle_burst(
-                        &sprite_set,
-                        style.as_ref(),
-                        at,
-                        delta,
-                        count,
-                        speed,
-                    );
+                    self.mod_particle_burst(&sprite_set, style.as_ref(), at, delta, count, speed);
                     continue;
                 }
                 Output::ClientFxSound {
@@ -1953,14 +1978,11 @@ impl Game<'_> {
                     self.mod_give(&item, count, &components);
                     continue;
                 }
-                Output::ScreenPress {
-                    screen, widget, ..
-                } => {
+                Output::ScreenPress { screen, widget, .. } => {
                     if self.mods.screen_actions.len() < 64 {
-                        self.mods.screen_actions.push(PendingModScreen::Press {
-                            screen,
-                            widget,
-                        });
+                        self.mods
+                            .screen_actions
+                            .push(PendingModScreen::Press { screen, widget });
                     }
                     continue;
                 }
@@ -3395,6 +3417,140 @@ mod reserve_tests {
             .expect("a vanilla command");
         assert!(reserved_command(&vanilla), "{vanilla} stays reserved");
         assert!(!reserved_command("horizon-mod-only-command"));
+    }
+}
+
+impl Game<'_> {
+    pub(super) fn mods_hotbar_slot_switch(
+        &mut self,
+        name: &str,
+        from_slot: i32,
+        to_slot: i32,
+        cancel: &mut bool,
+    ) {
+        #[cfg(feature = "mods")]
+        if !*cancel {
+            *cancel = self.mods.mods.hotbar_slot_switch(name, from_slot, to_slot);
+        }
+    }
+    pub(super) fn mods_can_sleep(
+        &mut self,
+        name: &str,
+        pos: [i32; 3],
+        problem: &mut Option<String>,
+    ) {
+        #[cfg(feature = "mods")]
+        if problem.is_none() && self.mods.mods.can_sleep(name, pos) {
+            *problem = Some("other_problem".into());
+        }
+    }
+    pub(super) fn mods_wake_up(&mut self, name: &str, pos: [i32; 3]) {
+        #[cfg(feature = "mods")]
+        self.mods.mods.wake_up(name, pos);
+    }
+    pub(super) fn mods_set_spawn(
+        &mut self,
+        name: &str,
+        dimension: &str,
+        pos: [i32; 3],
+        cause: &str,
+        cancel: &mut bool,
+    ) {
+        #[cfg(feature = "mods")]
+        if !*cancel {
+            *cancel = self.mods.mods.set_spawn(name, dimension, pos, cause);
+        }
+    }
+    pub(super) fn mods_villager_trade(
+        &mut self,
+        merchant: u32,
+        kind: &str,
+        offer: &horizon_client::merchant::MerchantOffer,
+    ) {
+        #[cfg(feature = "mods")]
+        if let Some(name) = &self.lan_acting_name {
+            self.mods.mods.villager_trade(
+                name,
+                merchant,
+                kind,
+                &offer.result.item,
+                offer.result.count,
+            );
+        }
+    }
+    pub(super) fn mods_enchant_item(
+        &mut self,
+        name: &str,
+        pos: [i32; 3],
+        item: &horizon_client::items::ItemStack,
+        levels: i32,
+    ) {
+        #[cfg(feature = "mods")]
+        self.mods.mods.enchant_item(name, pos, &item.item, levels);
+    }
+    pub(super) fn mods_anvil_update(
+        &mut self,
+        name: &str,
+        pos: [i32; 3],
+        result: &mut Option<horizon_client::items::ItemStack>,
+        cost: &mut i32,
+    ) {
+        #[cfg(feature = "mods")]
+        if let Some(stack) = result
+            && let Some(edit) = self.mods.mods.anvil_update(name, pos, &stack.item, *cost)
+        {
+            *cost = edit;
+            if edit == 0 {
+                *result = None;
+            }
+        }
+    }
+    pub(super) fn mods_anvil_craft(
+        &mut self,
+        name: &str,
+        pos: [i32; 3],
+        craft: &horizon_client::menu::AnvilCraft,
+        cancel: &mut bool,
+    ) {
+        #[cfg(feature = "mods")]
+        if !*cancel {
+            *cancel = self.mods.mods.anvil_craft(name, pos, &craft.output.item);
+        }
+    }
+    pub(super) fn mods_grindstone(
+        &mut self,
+        name: &str,
+        pos: [i32; 3],
+        result: &mut Option<horizon_client::items::ItemStack>,
+    ) {
+        #[cfg(feature = "mods")]
+        if let Some(stack) = result
+            && self.mods.mods.grindstone(name, pos, &stack.item)
+        {
+            *result = None;
+        }
+    }
+    pub(super) fn mods_chunk_unload_refresh(
+        &mut self,
+        unloaded: &[std::sync::Arc<horizon_client::chunk::Chunk>],
+    ) {
+        #[cfg(feature = "mods")]
+        if !unloaded.is_empty() && self.mods.server {
+            let players = self.server_players(None);
+            let snapshot = self.server_snapshot(players, None);
+            self.mods.mods.set_snapshot(snapshot);
+        }
+    }
+    pub(super) fn mods_new_entity(
+        &mut self,
+        name: &str,
+    ) -> Option<horizon_client::containers::BlockEntity> {
+        #[cfg(feature = "mods")]
+        {
+            return self.mods.registrations.new_entity(name);
+        }
+        #[allow(unreachable_code)]
+        None
     }
 }
 

@@ -1081,6 +1081,7 @@ mod tests {
             emissive: Default::default(),
             blinks: Default::default(),
             pois: Default::default(),
+            registered_pois: Default::default(),
             species_placements: Default::default(),
         };
         // Sprite i spans u and v from 0.2 i to 0.2 i + 0.1.

@@ -4545,10 +4545,7 @@ impl Game<'_> {
             to_slot,
             cancel,
         );
-        #[cfg(feature = "mods")]
-        if !*cancel {
-            *cancel = self.mods.mods.hotbar_slot_switch(name, from_slot, to_slot);
-        }
+        self.mods_hotbar_slot_switch(name, from_slot, to_slot, cancel);
     }
     /// A server player picked an item from a block or entity, before it enters
     /// the hotbar. `pos` is zero for an entity; `entity_id` is zero for a
@@ -4593,10 +4590,7 @@ impl Game<'_> {
         problem: &mut Option<String>,
     ) {
         mod_api::dispatch_can_player_sleep(self, mod_api::mods(), player, name, pos, problem);
-        #[cfg(feature = "mods")]
-        if problem.is_none() && self.mods.mods.can_sleep(name, pos) {
-            *problem = Some("other_problem".into());
-        }
+        self.mods_can_sleep(name, pos, problem);
     }
     /// A server player is about to enter a bed after the sleep checks pass.
     /// Set `cancel` to keep them out. The player's state is swapped in, but
@@ -4614,8 +4608,7 @@ impl Game<'_> {
     /// while a guest packet is handled. 252.
     pub(super) fn native_player_bed_leave(&mut self, player: u128, name: &str, pos: [i32; 3]) {
         mod_api::dispatch_player_bed_leave(self, mod_api::mods(), player, name, pos);
-        #[cfg(feature = "mods")]
-        self.mods.mods.wake_up(name, pos);
+        self.mods_wake_up(name, pos);
     }
     /// A server player's book edit or signing packet is about to be applied.
     /// `pages` is its page count; `signing` means the packet has a title. Set
@@ -4816,10 +4809,7 @@ impl Game<'_> {
             cause,
             cancel,
         );
-        #[cfg(feature = "mods")]
-        if !*cancel {
-            *cancel = self.mods.mods.set_spawn(name, dimension, pos, cause);
-        }
+        self.mods_set_spawn(name, dimension, pos, cause, cancel);
     }
     /// A server player is about to travel through a Nether portal, End portal
     /// or End gateway. `cause` is `nether_portal`, `end_portal` or `end_gateway`.
@@ -5292,16 +5282,7 @@ impl Game<'_> {
         offer: &MerchantOffer,
     ) {
         mod_api::dispatch_trade_with_villager(self, mod_api::mods(), merchant, kind, offer);
-        #[cfg(feature = "mods")]
-        if let Some(name) = &self.lan_acting_name {
-            self.mods.mods.villager_trade(
-                name,
-                merchant,
-                kind,
-                &offer.result.item,
-                offer.result.count,
-            );
-        }
+        self.mods_villager_trade(merchant, kind, offer);
     }
     /// A trade of a villager or a wandering trader was made and its `offer`
     /// (the live one in the trading session, not a copy) is in the state the
@@ -5715,8 +5696,7 @@ impl Game<'_> {
         levels: i32,
     ) {
         mod_api::dispatch_enchant_item(self, mod_api::mods(), player, name, pos, item, levels);
-        #[cfg(feature = "mods")]
-        self.mods.mods.enchant_item(name, pos, &item.item, levels);
+        self.mods_enchant_item(name, pos, item, levels);
     }
     /// Enchanting offers were calculated for a server player at `pos`. Change `costs` before they are sent to the menu. 291.
     pub(super) fn native_prepare_item_enchant(
@@ -5738,15 +5718,7 @@ impl Game<'_> {
         cost: &mut i32,
     ) {
         mod_api::dispatch_prepare_anvil(self, mod_api::mods(), player, name, pos, cost, result);
-        #[cfg(feature = "mods")]
-        if let Some(stack) = result
-            && let Some(edit) = self.mods.mods.anvil_update(name, pos, &stack.item, *cost)
-        {
-            *cost = edit;
-            if edit == 0 {
-                *result = None;
-            }
-        }
+        self.mods_anvil_update(name, pos, result, cost);
     }
     /// A player took an anvil's result at `pos` (`AnvilCraftEvent.Pre`), before the levels are charged, the inputs used up and the anvil worn. `craft` holds the inputs and the result as they were before. Set `cancel` to refuse the take: the result stays in its slot and the inputs, levels, inventory and cursor are as before the click. 328.
     pub(super) fn native_anvil_craft_pre(
@@ -5758,10 +5730,7 @@ impl Game<'_> {
         cancel: &mut bool,
     ) {
         mod_api::dispatch_anvil_craft_pre(self, mod_api::mods(), player, name, pos, craft, cancel);
-        #[cfg(feature = "mods")]
-        if !*cancel {
-            *cancel = self.mods.mods.anvil_craft(name, pos, &craft.output.item);
-        }
+        self.mods_anvil_craft(name, pos, craft, cancel);
     }
     /// A player took an anvil's result at `pos` and the levels, inputs and anvil wear are done (`AnvilCraftEvent.Post`); a broken anvil is already air. `craft` holds the inputs and the result as they were before. Not called when `native_anvil_craft_pre` cancelled. 327.
     pub(super) fn native_anvil_craft_post(
@@ -5782,12 +5751,7 @@ impl Game<'_> {
         result: &mut Option<ItemStack>,
     ) {
         mod_api::dispatch_prepare_grindstone(self, mod_api::mods(), player, name, pos, result);
-        #[cfg(feature = "mods")]
-        if let Some(stack) = result
-            && self.mods.mods.grindstone(name, pos, &stack.item)
-        {
-            *result = None;
-        }
+        self.mods_grindstone(name, pos, result);
     }
     /// A smithing result was prepared for a server player at `pos`. Change it before it is sent. 292.
     pub(super) fn native_prepare_smithing(
@@ -9651,12 +9615,7 @@ impl Game<'_> {
         }
         // `wasm_chunk_unloaded` (unlike `wasm_chunk_loaded`) does not rebuild the
         // read view; refresh once per batch so unload handlers see current players.
-        #[cfg(feature = "mods")]
-        if !unloaded.is_empty() && self.mods.server {
-            let players = self.server_players(None);
-            let snapshot = self.server_snapshot(players, None);
-            self.mods.mods.set_snapshot(snapshot);
-        }
+        self.mods_chunk_unload_refresh(unloaded);
         let dimension = self.dim.id();
         for (x, z, new) in loaded {
             self.native_chunk_load(dimension, [x, z], new);
@@ -9766,6 +9725,11 @@ impl Game<'_> {
         }
         let mut entity = None;
         self.native_block_entity(name, &mut entity);
+        if entity.is_none()
+            && let Some(e) = self.mods_new_entity(name)
+        {
+            return Some(e);
+        }
         let (id, nbt) = entity?;
         let items = horizon_client::containers::content_container(name)
             .map_or_else(Vec::new, |c| (0..c.container.slots).map(|_| None).collect());

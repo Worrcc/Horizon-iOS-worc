@@ -369,6 +369,8 @@ mod server_mod_storage;
 mod server_mod_world;
 mod server_mods;
 mod server_packs;
+#[cfg(feature = "mods")]
+mod server_registration_events;
 mod server_travel;
 mod server_world_events;
 mod shader_packs;
@@ -2575,6 +2577,11 @@ struct Game<'a> {
     world_biomes: Option<Arc<Biomes>>,
     /// `world_biomes` as the biome files made it, before `native_biome_colors`.
     world_biomes_base: Option<Arc<Biomes>>,
+    /// What every dimension generates with: the packs the world opened with, or those a
+    /// later pack finder change could apply (`Game::apply_worldgen_changes`).
+    worldgen_overrides: horizon_world::worldgen::overrides::WorldgenOverrides,
+    #[cfg_attr(not(feature = "mods"), allow(dead_code))]
+    worldgen_source: world_loading::WorldgenSource,
     streaming: Streaming,
     lod: Option<horizon_client::lod::Lod>,
     lod_source_attempted: bool,
@@ -4324,21 +4331,42 @@ impl Game<'_> {
         &self,
         origin: [f64; 3],
         block_entity: Option<horizon_world::nbt::Tag>,
-    ) -> horizon_world::loot::NativeLootPlace {
-        let (rain, thunder) = self.world.weather.levels(1.0);
-        // Level.canHaveWeather: sky light, no ceiling and not the End.
-        let weather =
-            self.world.shape.sky_light && !self.world.shape.has_ceiling && self.dim != Dim::End;
-        horizon_world::loot::NativeLootPlace {
+    ) -> horizon_world::loot::LootRoll {
+        let place = horizon_world::loot::NativeLootPlace {
             origin: Some(origin),
             block_entity,
-            level: Some(horizon_world::loot::NativeLootLevel {
-                dimension: self.dim.id().to_owned(),
-                game_time: self.world.game_time,
-                day_time: self.world.day_time,
-                raining: weather && rain > 0.2,
-                thundering: weather && thunder > 0.9,
-            }),
+            level: Some(Self::loot_level(&self.world, self.dim)),
+        };
+        horizon_world::loot::LootRoll {
+            place: place.into(),
+            #[cfg(feature = "mods")]
+            params: Some(self.mods.registrations.loot_params.clone()),
+            #[cfg(not(feature = "mods"))]
+            params: None,
+        }
+    }
+    fn loot_level(world: &World, dim: Dim) -> horizon_world::loot::NativeLootLevel {
+        let (rain, thunder) = world.weather.levels(1.0);
+        let weather = world.shape.sky_light && !world.shape.has_ceiling && dim != Dim::End;
+        horizon_world::loot::NativeLootLevel {
+            dimension: dim.id().to_owned(),
+            game_time: world.game_time,
+            day_time: world.day_time,
+            raining: weather && rain > 0.2,
+            thundering: weather && thunder > 0.9,
+        }
+    }
+    #[cfg(feature = "mods")]
+    fn bind_server_loot(&self) {
+        let params = &self.mods.registrations.loot_params;
+        if !params.is_empty() {
+            let level = Self::loot_level(&self.world, self.dim);
+            self.save
+                .set_server_loot(Some(horizon_world::loot::ServerLoot::new(
+                    params,
+                    level.clone(),
+                )));
+            horizon_world::loot::bind_server_loot(params, level);
         }
     }
     /// `Block.getDrops` for a block a player breaks: the block's loot table
@@ -4356,8 +4384,8 @@ impl Game<'_> {
         let dynamic = self.pending.dynamic(pos);
         let place = self.loot_place_at(pos.map(|v| f64::from(v) + 0.5), block_entity);
         let mut drops =
-            horizon_world::loot::with_native_loot_place(place, || {
-                match world_items!(self).block_loot_sequence(registry, state) {
+            place.run(
+                || match world_items!(self).block_loot_sequence(registry, state) {
                     Some(sequence) => {
                         let random = self.rand_sequences.get(&sequence, self.level.seed);
                         world_items!(self)
@@ -4370,8 +4398,8 @@ impl Game<'_> {
                         &dynamic,
                         &mut self.world.random,
                     ),
-                }
-            });
+                },
+            );
         let player = self.native_acting_id();
         self.native_block_drops(pos, state, Some(player), held, None, &mut drops);
         drops
@@ -8104,6 +8132,8 @@ impl Game<'_> {
                 self.world.weather.tick_timers(&mut self.world.random);
             }
             self.world.weather.tick_levels();
+            #[cfg(feature = "mods")]
+            self.bind_server_loot();
         }
         // ClientLevel.tick: the sky flash fades in a frozen level too.
         self.tick_weather_effects();
@@ -12810,6 +12840,8 @@ impl Game<'_> {
         .collect()
     }
     fn tick_mobs(&mut self) -> Result<()> {
+        #[cfg(feature = "mods")]
+        self.mods.registrations.bind_pois(&mut self.world);
         self.tick_creatures()?;
         if !self.entity_attachments.is_empty() {
             self.prune_entity_attachments();
@@ -13038,6 +13070,12 @@ impl Game<'_> {
     fn load_world(&mut self, request: world_loading::WorldRequest) -> Result<()> {
         self.join_world_rest()?;
         self.perf.world_opening();
+        #[cfg(feature = "mods")]
+        let request = world_loading::WorldRequest {
+            conversions: self.mods.registrations.conversions.clone(),
+            pack_finders: self.pack_finders(),
+            ..request
+        };
         let prepared = request.prepare(
             &self.res,
             &self.pack,
@@ -13054,6 +13092,9 @@ impl Game<'_> {
         self.debug_density.borrow_mut().clear();
         let world_loading::PreparedWorld {
             save_root,
+            overrides,
+            worldgen_source,
+            biomes,
             shapes,
             level,
             world,
@@ -13068,7 +13109,9 @@ impl Game<'_> {
         self.world_root = save_root.clone();
         // The world's packs over the game's biomes (`Biomes::with_packs`),
         // the table its chunks were built with.
-        self.world_biomes = self.packed_biomes();
+        self.worldgen_overrides = overrides;
+        self.worldgen_source = worldgen_source;
+        self.world_biomes = (!Arc::ptr_eq(&biomes, self.res.biomes())).then_some(biomes);
         self.world_biomes_base = self.world_biomes.clone();
         horizon_client::crash::set_detail(
             "World",
@@ -13081,7 +13124,11 @@ impl Game<'_> {
         (self.world_tables, self.health_resources) =
             self.build_world_tables(false, &level.enabled_features)?;
         #[cfg(feature = "mods")]
-        self.refresh_mod_registries();
+        {
+            self.mods.registrations.tables_dirty = false;
+            self.mods.registrations.worldgen_dirty = false;
+            self.refresh_mod_registries();
+        }
         self.damage_tag_generation = self.damage_tag_generation.wrapping_add(1);
         // Native tag reads use the lock to tell that the tag tables are ready.
         self.session_lock = Some(session_lock);
@@ -13169,6 +13216,9 @@ impl Game<'_> {
         self.world = world;
         self.inventory = inventory;
         self.save = save;
+        #[cfg(feature = "mods")]
+        self.save
+            .set_structure_conversions(self.mods.registrations.conversions.clone());
         // The ride the player's file names, once the vehicle is in the world.
         self.pending_vehicle = level.root_vehicle;
         self.level = level;
@@ -13178,6 +13228,8 @@ impl Game<'_> {
         book.recipes.retain(|r| index.contains(r));
         book.to_be_displayed.retain(|r| index.contains(r));
         self.dim = dim;
+        #[cfg(feature = "mods")]
+        self.bind_server_loot();
         self.audio.set_world(dim.id());
         // LevelStorageAccess.getIconFile: this save's icon.png is what the
         // Select World list shows.
@@ -13830,6 +13882,15 @@ impl Game<'_> {
         let Some((state, under_water)) = self.cauldron_at(pos) else {
             return Outcome::Pass;
         };
+        #[cfg(feature = "mods")]
+        if self
+            .mods
+            .registrations
+            .cauldron_output(&state.name, &held.item, self.items())
+            .is_some()
+        {
+            return Outcome::Success;
+        }
         let removes_dye = cauldron::removes_dye(self.items(), &held.item);
         cauldron::outcome(&state, under_water, removes_dye, held)
     }
@@ -13876,6 +13937,16 @@ impl Game<'_> {
         // Player.isSecondaryUseActive with an item in hand skips useItemOn.
         if self.keys.contains(&KeyCode::ShiftLeft) {
             return Ok(false);
+        }
+        #[cfg(feature = "mods")]
+        if let Some(output) =
+            self.mods
+                .registrations
+                .cauldron_output(&state.name, &held.item, self.items())
+        {
+            let stack = ItemStack::new(output, 1);
+            cauldron::filled(&mut Hand(self), stack, true);
+            return Ok(true);
         }
         let removes_dye = cauldron::removes_dye(self.items(), &held.item);
         let result = cauldron::interact(&state, under_water, removes_dye, &mut Hand(self));
@@ -20027,6 +20098,8 @@ impl<'a> Game<'a> {
         let mut game = Game {
             world_biomes: None,
             world_biomes_base: None,
+            worldgen_overrides: Default::default(),
+            worldgen_source: Default::default(),
             res: res.clone(),
             rest_loader: None,
             pending_entry: None,
@@ -20873,17 +20946,6 @@ impl Game<'_> {
             None => &self.stations().enchantments,
         }
     }
-    /// The world's packs' content files, none without packs.
-    /// The biome table the world plays with, `None` before a world opens.
-    fn packed_biomes(&self) -> Option<Arc<Biomes>> {
-        let table = world_loading::packed_biomes(
-            &self.world_root,
-            &self.options.resources,
-            self.res.biomes(),
-            &self.level.enabled_features,
-        );
-        (!Arc::ptr_eq(&table, self.res.biomes())).then_some(table)
-    }
     /// What the chunk and far-terrain workers mesh with: the pack's context,
     /// over the world's biomes when it has its own.
     fn worker_context(&self) -> Arc<WorkerContext> {
@@ -20907,13 +20969,16 @@ impl Game<'_> {
         // recomputes the pack files it contributes every time.
         let mut contributed = Vec::new();
         self.native_data_pack_files(&mut contributed);
-        let files = functions::overlay_files(
-            &self.world_root,
-            &self.options.resources,
-            self.cmds.vanilla_disabled,
-            enabled_features,
-            contributed,
-        );
+        let files =
+            functions::overlay_files(&self.server_pack_stack(enabled_features), contributed);
+        #[cfg(feature = "mods")]
+        let files = {
+            let mut files = files;
+            self.mods
+                .registrations
+                .filter_recipes(&self.options.resources, &mut files)?;
+            files
+        };
         let overlay = horizon_world::loot::PackOverlay { files: &files };
         let root = &self.options.resources;
         let base = if reload {
@@ -20985,6 +21050,10 @@ impl Game<'_> {
         if self.remote.is_some() {
             return;
         }
+        #[cfg(feature = "mods")]
+        {
+            self.mods.registrations.tables_dirty = false;
+        }
         match self.build_world_tables(true, &self.level.enabled_features) {
             Ok((tables, health)) => {
                 self.world_tables = tables;
@@ -20998,8 +21067,11 @@ impl Game<'_> {
             }
         }
         self.damage_tag_generation = self.damage_tag_generation.wrapping_add(1);
-        self.recipe_tables.categories = None;
-        horizon_client::structure_blocks::forget_loot_data();
+        self.forget_synced_recipes();
+        horizon_client::structure_blocks::reload_loot_data(
+            &self.options.resources,
+            &self.pack_files(),
+        );
         // Before the players are sent the reloaded data below.
         self.sync_recipe_content();
         // PlayerList.reloadResources: the tags and recipes go to the players

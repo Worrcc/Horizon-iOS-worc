@@ -19,6 +19,13 @@ use std::f32::consts::PI;
 pub const NONE: u8 = 0;
 pub const NITWIT: u8 = 11;
 
+/// The profession index a registered POI for a block that is not a vanilla
+/// job site gives (`Poi::Job`): the last vanilla profession, so a villager
+/// assigned to that site still has a working profession.
+pub fn last_profession_index() -> u8 {
+    (super::render::PROFESSIONS.len() - 1) as u8
+}
+
 /// `PoiTypes`: the job site block of each profession.
 pub fn job_site_profession(block: &str) -> Option<u8> {
     Some(match block.trim_start_matches("minecraft:") {

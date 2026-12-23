@@ -33,6 +33,7 @@ pub mod world_upgrader;
 use crate::nbt::Tag;
 use dynamic::{as_str, string};
 use schema::{Key, Ty, key, walk};
+use std::collections::HashMap;
 
 /// The DataVersion of the game.
 pub const CURRENT: i32 = crate::DATA_VERSION;
@@ -60,6 +61,7 @@ pub struct Cx<'a> {
     root: Ty,
     data: &'a mut Tag,
     k: Key,
+    structure_conversions: &'a HashMap<String, String>,
 }
 
 impl Cx<'_> {
@@ -205,6 +207,16 @@ fn fixes() -> Vec<(Key, FixFn)> {
 
 /// `DataFixer.update(type, data, from, to)` for a root value.
 pub fn update(root: Ty, data: &mut Tag, from: i32, to: i32) {
+    update_with_conversions(root, data, from, to, &HashMap::new());
+}
+
+fn update_with_conversions(
+    root: Ty,
+    data: &mut Tag,
+    from: i32,
+    to: i32,
+    structure_conversions: &HashMap<String, String>,
+) {
     if from >= to {
         return;
     }
@@ -237,7 +249,12 @@ pub fn update(root: Ty, data: &mut Tag, from: i32, to: i32) {
                     &mut mark_read,
                 );
             }
-            fix(&mut Cx { root, data, k });
+            fix(&mut Cx {
+                root,
+                data,
+                k,
+                structure_conversions,
+            });
         }
     }
     // ...and written with the target schema (its write hooks).
@@ -292,6 +309,17 @@ pub fn update_chunk(tag: &mut Tag, dimension: &str, generator: Option<&str>) {
 /// [`update_chunk`] up to an older DataVersion than the current one (the
 /// harness checks the fixes of a range of versions on their own).
 pub fn update_chunk_to(tag: &mut Tag, dimension: &str, generator: Option<&str>, to: i32) {
+    update_chunk_with_conversions(tag, dimension, generator, to, &HashMap::new());
+}
+
+/// Use the server's structure mappings only while crossing the configured-structure fix.
+pub fn update_chunk_with_conversions(
+    tag: &mut Tag,
+    dimension: &str,
+    generator: Option<&str>,
+    to: i32,
+    conversions: &HashMap<String, String>,
+) {
     let version = dynamic::as_int(tag.get("DataVersion"), -1);
     if version >= to {
         return;
@@ -301,7 +329,7 @@ pub fn update_chunk_to(tag: &mut Tag, dimension: &str, generator: Option<&str>, 
         dynamic::set(&mut context, "generator", string(g));
     }
     dynamic::set(tag, "__context", context);
-    update(Ty::Chunk, tag, version, to);
+    update_with_conversions(Ty::Chunk, tag, version, to, conversions);
     dynamic::remove(tag, "__context");
     dynamic::set(tag, "DataVersion", Tag::Int(to));
 }

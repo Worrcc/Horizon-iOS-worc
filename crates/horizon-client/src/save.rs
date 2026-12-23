@@ -200,15 +200,26 @@ pub fn upgrade_older_world_with(
     world: &Path,
     progress: &horizon_world::datafix::progress::UpgradeProgress,
 ) -> Result<()> {
-    let Some(root) = read_dat(&world.join("level.dat")) else {
-        return Ok(());
-    };
+    upgrade_older_world_with_conversions(world, progress, &HashMap::new())
+}
+
+/// A bulk upgrade will run on open. Current worlds can still contain older chunks.
+pub fn older_world_version(world: &Path) -> Option<i64> {
+    let root = read_dat(&world.join("level.dat"))?;
     let version = root.get("Data").map_or(i64::from(DATA_VERSION), |d| {
         number(d.get("DataVersion")).unwrap_or(-1) // saves of 1.8 and before have none
     });
-    if version >= i64::from(DATA_VERSION) {
+    (version < i64::from(DATA_VERSION)).then_some(version)
+}
+
+pub fn upgrade_older_world_with_conversions(
+    world: &Path,
+    progress: &horizon_world::datafix::progress::UpgradeProgress,
+    conversions: &HashMap<String, String>,
+) -> Result<()> {
+    let Some(version) = older_world_version(world) else {
         return Ok(());
-    }
+    };
     if version < i64::from(horizon_world::datafix::OLDEST_SUPPORTED) {
         return Err(format!(
             "{} was saved with DataVersion {version}; worlds older than DataVersion {} \
@@ -218,7 +229,7 @@ pub fn upgrade_older_world_with(
         )
         .into());
     }
-    horizon_world::datafix::files::upgrade_world_with(world, progress)
+    horizon_world::datafix::files::upgrade_world_with_conversions(world, progress, conversions)
         .map_err(|e| format!("upgrading {}: {e}", world.display()))?;
     Ok(())
 }
@@ -2258,7 +2269,7 @@ fn resolve_poi(
     let old = read_region_record(root, cache, "poi", x, z)
         .and_then(|old| {
             old.map(|mut old| {
-                upgrade_record(Folder::Poi, &mut old, || None)?;
+                upgrade_record(Folder::Poi, &mut old, None)?;
                 Ok(old)
             })
             .transpose()
@@ -2337,28 +2348,41 @@ impl DatafixContext {
 /// record they read: a world 26.3 has opened keeps the chunks nobody loaded since
 /// an older version in that version's format, and `upgrade_older_world` only runs
 /// for an older level.dat. A record without a DataVersion counts as -1 (POI: 1945).
-/// `context` is needed only for an older chunk; without one it stays as saved.
-fn upgrade_record<'a>(
-    folder: Folder,
-    record: &mut NamedTag,
-    context: impl FnOnce() -> Option<&'a DatafixContext>,
-) -> Result<()> {
+/// The save context is needed only for an older chunk. Without one it stays as saved.
+fn upgrade_record(folder: Folder, record: &mut NamedTag, save: Option<&SaveDir>) -> Result<()> {
     use horizon_world::datafix::{self, schema::Ty};
     let default = if folder == Folder::Poi { 1945 } else { -1 };
     if number(record.tag.get("DataVersion")).unwrap_or(default) >= i64::from(DATA_VERSION) {
         return Ok(());
     }
     let context = match folder {
-        Folder::Region => match context() {
-            Some(c) => Some(c),
-            None => return Ok(()),
-        },
+        Folder::Region => {
+            let Some(save) = save else { return Ok(()) };
+            let Some(c) = save
+                .datafix_context
+                .get_or_init(|| DatafixContext::of(&save.root))
+            else {
+                return Ok(());
+            };
+            let conversions = save
+                .structure_conversions
+                .lock()
+                .map_err(|_| "structure conversions poisoned")?
+                .clone();
+            Some((c, conversions))
+        }
         _ => None,
     };
     let tag = &mut record.tag;
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match (folder, context) {
-        (Folder::Region, Some(c)) => {
-            datafix::update_chunk(tag, &c.dimension, c.generator.as_deref());
+        (Folder::Region, Some((c, conversions))) => {
+            datafix::update_chunk_with_conversions(
+                tag,
+                &c.dimension,
+                c.generator.as_deref(),
+                DATA_VERSION,
+                &conversions,
+            );
         }
         (Folder::Entities, _) => datafix::update_region_tag(Ty::EntityChunk, tag),
         (Folder::Poi, _) => datafix::update_region_tag(Ty::PoiChunk, tag),
@@ -2430,6 +2454,8 @@ pub struct SaveDir {
     lod_decoded: Mutex<LodDecoded>,
     /// What older chunks are upgraded with, found on the first one read.
     datafix_context: OnceLock<Option<DatafixContext>>,
+    structure_conversions: Mutex<Arc<HashMap<String, String>>>,
+    server_loot: Mutex<Option<horizon_world::loot::ServerLoot>>,
 }
 fn is_forced_ticket(ticket: &Tag) -> bool {
     matches!(ticket.get("type"), Some(Tag::String(t)) if *t == JavaString::from("minecraft:forced"))
@@ -2522,6 +2548,8 @@ impl SaveDir {
             lod_regions: Default::default(),
             lod_decoded: Default::default(),
             datafix_context: OnceLock::new(),
+            structure_conversions: Mutex::default(),
+            server_loot: Mutex::default(),
         }
     }
     /// 26.3's TicketStorage: persistent tickets live in each dimension's
@@ -2691,17 +2719,28 @@ impl SaveDir {
             }
         }
     }
+    pub fn set_structure_conversions(&self, conversions: Arc<HashMap<String, String>>) {
+        *self.structure_conversions.lock().unwrap() = conversions;
+    }
+    pub fn set_server_loot(&self, loot: Option<horizon_world::loot::ServerLoot>) {
+        *self.server_loot.lock().unwrap() = loot;
+    }
+    fn with_server_loot<T>(&self, decode: impl FnOnce() -> T) -> T {
+        let binding = self.server_loot.lock().unwrap().clone();
+        match binding {
+            Some(loot) => loot.run(decode),
+            None => decode(),
+        }
+    }
     fn upgrade_record(&self, folder: Folder, record: &mut NamedTag) -> Result<()> {
-        upgrade_record(folder, record, || {
-            self.datafix_context
-                .get_or_init(|| DatafixContext::of(&self.root))
-                .as_ref()
-        })
+        upgrade_record(folder, record, Some(self))
     }
     pub fn load(&self, x: i32, z: i32, registry: &BlockRegistry, biomes: &Biomes) -> Option<Chunk> {
         let root = self.read_record("region", x, z)?;
         let tables = self.tables.get().map(|t| &**t);
-        let mut chunk = decode_with(&root, registry, biomes, tables, self.shape.column())?;
+        let mut chunk = self.with_server_loot(|| {
+            decode_with(&root, registry, biomes, tables, self.shape.column())
+        })?;
         load_light(&root.tag, &mut chunk, self.shape.sky_light);
         Some(chunk)
     }
@@ -2736,7 +2775,9 @@ impl SaveDir {
             root
         };
         let tables = self.tables.get().map(|t| &**t);
-        let mut chunk = decode_with(&root, registry, biomes, tables, self.shape.column())?;
+        let mut chunk = self.with_server_loot(|| {
+            decode_with(&root, registry, biomes, tables, self.shape.column())
+        })?;
         load_light(&root.tag, &mut chunk, self.shape.sky_light);
         // Without its saved light (`isLightOn`) it would need the light engine: not one for the far ring.
         chunk.light_loaded.then_some(chunk)
@@ -2755,7 +2796,7 @@ impl SaveDir {
     ) -> Option<SavedProto> {
         let root = self.read_record("region", x, z)?;
         let tables = self.tables.get().map(|t| &**t);
-        decode_proto(&root, registry, biomes, tables, self.shape.column())
+        self.with_server_loot(|| decode_proto(&root, registry, biomes, tables, self.shape.column()))
     }
     /// Queue proto chunks for the writer thread; loads see them meanwhile.
     pub fn save_protos(

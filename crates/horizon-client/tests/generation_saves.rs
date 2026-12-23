@@ -274,6 +274,80 @@ fn chunks_left_behind_keep_their_decoration() {
     assert!(checked > 200, "only {checked} columns finished");
 }
 
+/// Another generator takes over in the middle of generation (a pack finder
+/// changed the worldgen): the loaded columns stay the same chunks, and no
+/// column loses or repeats a neighbour's decoration across the change.
+#[test]
+fn another_generator_takes_over_without_touching_what_exists() {
+    let Some(root) = resources() else {
+        return;
+    };
+    let context = worker_context(&root);
+    let old = Arc::new(Recorder::default());
+    let mut session = Session::new(old.clone(), context.clone());
+    session.settle_at((0, 0));
+    // Work in every stage at the change: a new area just asked for.
+    session.streaming.center = (6, 0);
+    let until = Instant::now() + Duration::from_secs(120);
+    while session.world.chunks.len() < 90 {
+        assert!(Instant::now() < until, "the new area never started");
+        session.update();
+        session.streaming.wait(Duration::from_millis(1));
+    }
+    assert!(session.streaming.settle_generation(&mut session.world));
+    let kept = session.world.chunks.clone();
+    let finished_before = old.finished.lock().unwrap().len();
+    assert!(!old.protos.lock().unwrap().is_empty());
+    // The same save under another generator.
+    let new = Arc::new(Recorder {
+        protos: Mutex::new(old.protos.lock().unwrap().clone()),
+        chunks: Mutex::new(old.chunks.lock().unwrap().clone()),
+        ..Recorder::default()
+    });
+    session
+        .streaming
+        .take_generator(&mut session.world, Streaming::new(new.clone(), context, 3));
+    session.generator = new.clone();
+    for (key, chunk) in kept.iter() {
+        assert!(
+            Arc::ptr_eq(chunk, &session.world.chunks[key]),
+            "{key:?} was replaced"
+        );
+    }
+    session.settle_at((6, 0));
+    session.settle_at((10, 0));
+    let old_finished = old.finished.lock().unwrap();
+    let new_finished = new.finished.lock().unwrap();
+    assert_eq!(
+        old_finished.len(),
+        finished_before,
+        "the old generator went on"
+    );
+    assert!(
+        new_finished.len() > 40,
+        "the new generator made {}",
+        new_finished.len()
+    );
+    for (key, finishes) in old_finished.iter().chain(new_finished.iter()) {
+        assert_eq!(finishes.len(), 1, "{key:?} was finished again");
+        assert!(finishes[0].decorated, "{key:?} was finished undecorated");
+        let mut writes = finishes[0].writes.clone();
+        writes.sort_unstable();
+        let neighbours: Vec<(i32, i32)> = (-1..=1)
+            .flat_map(|dx| (-1..=1).map(move |dz| (key.0 + dx, key.1 + dz)))
+            .collect();
+        assert_eq!(writes, neighbours, "{key:?}'s decoration");
+    }
+    assert!(new_finished.keys().all(|k| !old_finished.contains_key(k)));
+    // Every column in view is there and lit: no light job was lost with the old queue.
+    for x in 6..=14 {
+        for z in (-4..=4).filter(|z| (x - 10) * (x - 10) + z * z <= 16) {
+            assert!(session.world.chunks.contains_key(&(x, z)), "({x}, {z})");
+            assert!(session.streaming.is_lit(x, z), "({x}, {z}) is dark");
+        }
+    }
+}
+
 /// The columns at the edge light against their decorated neighbours past
 /// the area; each such proto chunk is turned into a view once while it stays
 /// as it is, however many columns it neighbours or light jobs wait on it.

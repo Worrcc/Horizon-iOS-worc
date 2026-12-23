@@ -208,6 +208,24 @@ impl Levels {
 }
 
 impl Game<'_> {
+    #[cfg(feature = "mods")]
+    pub(super) fn bind_save_registrations(&self) {
+        let mappings = &self.mods.registrations.conversions;
+        let params = &self.mods.registrations.loot_params;
+        self.save.set_structure_conversions(mappings.clone());
+        if params.is_empty() {
+            self.save.set_server_loot(None);
+        } else {
+            self.bind_server_loot();
+        }
+        for (&dim, level) in &self.levels.parked {
+            level.save.set_structure_conversions(mappings.clone());
+            level.save.set_server_loot((!params.is_empty()).then(|| {
+                horizon_world::loot::ServerLoot::new(params, Self::loot_level(&level.world, dim))
+            }));
+        }
+    }
+
     /// A new level for `dim`, opened from the save (`MinecraftServer.createLevels`).
     fn open_level(&self, dim: Dim) -> Result<Parked> {
         let (streaming, save, locator) = super::world_loading::make_streaming(
@@ -219,8 +237,11 @@ impl Game<'_> {
             dim,
             self.level_shapes.get(dim.id()),
             self.level.seed,
-            &self.level.enabled_features,
+            &self.worldgen_overrides,
+            self.world_biomes_base.as_ref().unwrap_or(self.res.biomes()),
         )?;
+        #[cfg(feature = "mods")]
+        save.set_structure_conversions(self.mods.registrations.conversions.clone());
         let mut world = World::new(self.res.facts().air, self.level.seed);
         world.attachments = save.load_attachments();
         world.shape = self.level_shapes.get(dim.id());
@@ -276,6 +297,49 @@ impl Game<'_> {
             spawn_scratch: Default::default(),
             idle: 0,
         })
+    }
+
+    /// Generate every open level's new chunks with `overrides`: all of them, or none on an error.
+    #[cfg(feature = "mods")]
+    pub(super) fn swap_generators(
+        &mut self,
+        overrides: &horizon_world::worldgen::overrides::WorldgenOverrides,
+    ) -> Result<()> {
+        let make = |dim: Dim, save: &Arc<SaveDir>| {
+            super::world_loading::make_streaming_over(
+                save,
+                &self.res,
+                &self.pack,
+                &self.options,
+                &self.settings,
+                &self.world_root,
+                dim,
+                self.level_shapes.get(dim.id()),
+                self.level.seed,
+                overrides,
+                self.world_biomes_base.as_ref().unwrap_or(self.res.biomes()),
+            )
+        };
+        let (streaming, locator) = make(self.dim, &self.save)?;
+        let mut parked = Vec::new();
+        for (&dim, level) in &self.levels.parked {
+            parked.push((dim, make(dim, &level.save)?));
+        }
+        let mut levels = self.levels.parked.values_mut();
+        if !self.streaming.settle_generation(&mut self.world)
+            || !levels.all(|l| l.streaming.settle_generation(&mut l.world))
+        {
+            return Err("chunks were still being generated".into());
+        }
+        self.streaming.take_generator(&mut self.world, streaming);
+        self.end.set_locator(locator);
+        for (dim, (streaming, locator)) in parked {
+            if let Some(level) = self.levels.parked.get_mut(&dim) {
+                level.streaming.take_generator(&mut level.world, streaming);
+                level.locator = locator;
+            }
+        }
+        Ok(())
     }
 
     /// Exchange the level in place with `p`.
@@ -385,6 +449,8 @@ impl Game<'_> {
             }
             p.idle = 0;
             let left = std::mem::replace(&mut self.dim, target);
+            #[cfg(feature = "mods")]
+            self.bind_server_loot();
             self.levels.parked.insert(left, p);
             if opened {
                 // The new streaming's radius and meshing options.
@@ -474,6 +540,15 @@ impl Game<'_> {
             super::server_mod_events::damage::tick_scope(server && running.is_some());
         #[cfg(feature = "mods")]
         if server {
+            // Coalesce guest changes outside dispatch, with the LAN hub back in place.
+            let now = Instant::now();
+            if self.mods.registrations.tables_reload_due(now) {
+                self.reload_world_tables();
+                self.mods.registrations.tables_reloaded(now);
+            }
+            if self.mods.registrations.worldgen_dirty {
+                self.apply_worldgen_changes();
+            }
             self.sync_mod_loot_and_attributes();
         }
         // A config edited while the server is paused (empty) still reloads.

@@ -345,10 +345,7 @@ impl Game<'_> {
         let files = match &self.world_tables {
             Some(tables) => tables.files.clone(),
             None => super::functions::content_overlay(
-                &self.world_root,
-                &self.options.resources,
-                self.cmds.vanilla_disabled,
-                &self.level.enabled_features,
+                &self.server_pack_stack(&self.level.enabled_features),
             ),
         };
         self.adv.pending_tree = std::thread::Builder::new()

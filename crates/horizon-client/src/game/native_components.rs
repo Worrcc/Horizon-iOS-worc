@@ -22,6 +22,14 @@ impl std::error::Error for NativeComponentError {}
 // Native mods use these helpers.
 #[allow(dead_code)]
 impl Game<'_> {
+    fn default_custom_component(&self, item: &str, id: &str) -> Option<&Tag> {
+        #[cfg(feature = "mods")]
+        if let Some(value) = self.mods.registrations.default_component(item, id) {
+            return Some(value);
+        }
+        self.items().get(item)?.custom_components.get(id)
+    }
+
     /// Read a native component, including the item's default when not patched.
     pub(super) fn native_component<'a>(
         &'a self,
@@ -39,10 +47,7 @@ impl Game<'_> {
                 return Ok(Some(value));
             }
         }
-        Ok(self
-            .items()
-            .get(&stack.item)
-            .and_then(|item| item.custom_components.get(id)))
+        Ok(self.default_custom_component(&stack.item, id))
     }
 
     /// Set a registered native component after checking the network NBT limits.
@@ -57,10 +62,7 @@ impl Game<'_> {
         }
         horizon_protocol::item::custom::validate(&value)
             .map_err(NativeComponentError::InvalidValue)?;
-        let default = self
-            .items()
-            .get(&stack.item)
-            .and_then(|item| item.custom_components.get(id));
+        let default = self.default_custom_component(&stack.item, id);
         let value = (default != Some(&value)).then_some(value);
         let removed = format!("!{id}");
         let data = stack.data_mut();
@@ -79,10 +81,7 @@ impl Game<'_> {
         if horizon_protocol::item::custom::id(id).is_none() {
             return Err(NativeComponentError::UnknownType);
         }
-        let default = self
-            .items()
-            .get(&stack.item)
-            .is_some_and(|item| item.custom_components.contains_key(id));
+        let default = self.default_custom_component(&stack.item, id).is_some();
         let removed = format!("!{id}");
         let data = stack.data_mut();
         data.set_other(id, None);

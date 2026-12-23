@@ -28,6 +28,7 @@ use std::{
 const NON_AIR: u8 = 1;
 const FLUID: u8 = 2;
 const ENTITY: u8 = 4;
+const REGISTERED: u8 = 8;
 
 /// A mod block entity's update tag (`BlockEntity.getUpdateTag`), what
 /// clients get of it; none sends no tag.
@@ -100,6 +101,7 @@ pub struct ChunkEncoder {
     coder: Arc<SectionCoder>,
     /// Block entity type id per state (-1 for none).
     entity_types: Vec<i32>,
+    registered: Arc<HashMap<u32, String>>,
     /// Whether the state is a mod block's: its type is the block's own, and
     /// it has a block entity only when the mod made one.
     mod_entities: Vec<bool>,
@@ -123,6 +125,7 @@ pub struct ChunkEncoder {
 }
 
 /// Per-state flags and biome ids: all a section's encoding reads.
+#[derive(Clone)]
 struct SectionCoder {
     flags: Vec<u8>,
     /// Network biome id per internal biome index.
@@ -601,6 +604,7 @@ impl ChunkEncoder {
                 biome_bits: ceil_log2(biome_registry.len()),
             }),
             entity_types,
+            registered: Arc::default(),
             mod_entities,
             mod_update_tag: None,
             block_ids,
@@ -712,6 +716,38 @@ impl ChunkEncoder {
         // The heightmaps depend on the level's height.
         self.heights.get_mut().unwrap().clear();
     }
+    pub fn bind_registered_entities(
+        &mut self,
+        states: &Arc<HashMap<u32, String>>,
+        builtin: &Builtin,
+    ) {
+        if Arc::ptr_eq(states, &self.registered) || states == &self.registered {
+            self.registered = states.clone();
+            return;
+        }
+        let flags = &mut Arc::make_mut(&mut self.coder).flags;
+        for &state in self.registered.keys() {
+            let i = state as usize;
+            if i < flags.len() && flags[i] & REGISTERED != 0 {
+                flags[i] &= !(ENTITY | REGISTERED);
+                self.entity_types[i] = -1;
+            }
+        }
+        if let Some(types) = builtin.get("minecraft:block_entity_type") {
+            for (&state, name) in states.iter() {
+                let i = state as usize;
+                if i < flags.len()
+                    && flags[i] & (NON_AIR | ENTITY) == NON_AIR
+                    && let Some(id) = types.id(name)
+                {
+                    flags[i] |= ENTITY | REGISTERED;
+                    self.entity_types[i] = id;
+                }
+            }
+        }
+        self.registered = states.clone();
+        self.cache.get_mut().unwrap().clear();
+    }
     pub fn entity_type(&self, state: u32) -> Option<i32> {
         self.entity_types
             .get(state as usize)
@@ -820,6 +856,7 @@ impl ChunkEncoder {
         Self {
             coder: self.coder.clone(),
             entity_types: self.entity_types.clone(),
+            registered: self.registered.clone(),
             mod_entities: self.mod_entities.clone(),
             mod_update_tag: self.mod_update_tag,
             block_ids: self.block_ids.clone(),
@@ -1106,6 +1143,12 @@ impl ChunkEncoder {
                 let wy = chunk.min_y() + (i as i32) * 16 + y;
                 let pos = (chunk.x * 16 + x, wy, chunk.z * 16 + z);
                 let entity = block_entities.get(&pos);
+                if self.coder.flags[state as usize] & REGISTERED != 0
+                    && entity.map(BlockEntity::id)
+                        != self.registered.get(&state).map(String::as_str)
+                {
+                    continue;
+                }
                 // A mod block whose mod made no block entity has none to send.
                 if self.mod_entities[state as usize] && !matches!(entity, Some(BlockEntity::Mod(_)))
                 {

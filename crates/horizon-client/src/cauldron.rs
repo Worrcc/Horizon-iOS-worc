@@ -64,7 +64,7 @@ fn pass() -> Interaction {
 }
 
 /// `ItemUtils.createFilledResult`.
-fn filled(player: &mut dyn Player, new: ItemStack, limit_creative: bool) {
+pub fn filled(player: &mut dyn Player, new: ItemStack, limit_creative: bool) {
     let creative = player.creative();
     if limit_creative && creative {
         if !player.contains(&new) {

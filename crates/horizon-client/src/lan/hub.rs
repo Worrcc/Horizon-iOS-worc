@@ -4214,6 +4214,14 @@ impl Hub {
             .name(id)
             .map(std::sync::Arc::from)
     }
+
+    pub fn bind_registered_entities(
+        &mut self,
+        states: &Arc<std::collections::HashMap<u32, String>>,
+    ) {
+        self.encoder
+            .bind_registered_entities(states, &self.sync.builtin);
+    }
     pub fn enchantment_name(&self, id: i32) -> Option<String> {
         self.sync
             .dynamic
