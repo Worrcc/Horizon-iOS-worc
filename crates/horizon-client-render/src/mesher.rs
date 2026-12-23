@@ -3,7 +3,7 @@
 //! `ModelBlockRenderer`/`BlockModelLighter` (smooth light, ambient occlusion,
 //! cardinal shading, tint sources, block offsets; see `lighting`). Fluids
 //! follow `FluidRenderer` (see `fluid`).
-mod fluid;
+pub(crate) mod fluid;
 mod leaf_culling;
 mod lighting;
 pub mod packed;
@@ -519,7 +519,7 @@ pub enum TintSource {
     Water,
     Fixed(u32),
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tint {
     None,
     Grass,
@@ -608,6 +608,7 @@ pub struct MeshTables {
     water_overlay: u16,
     lava_still: u16,
     lava_flow: u16,
+    fluid_layers: std::collections::HashMap<u32, [u16; 6]>,
     animated_layers: Vec<bool>,
 }
 fn stem_color(age: u8) -> u32 {
@@ -621,6 +622,51 @@ fn redstone_color(power: u8) -> u32 {
     let g = (f * f * 0.7 - 0.5).clamp(0.0, 1.0);
     let b = (f * f * 0.6 - 0.7).clamp(0.0, 1.0);
     ((r * 255.0) as u32) << 16 | ((g * 255.0) as u32) << 8 | (b * 255.0) as u32
+}
+/// Vanilla's default block tint sources plus mod-registered colour handlers
+/// (`BlockColors`), in registration order.
+fn block_tints(
+    full_name: &str,
+    props: &horizon_world::block_state_properties::BlockProperties,
+    handlers: &[horizon_mods::Registered<horizon_mods::ColorHandler>],
+) -> ([Tint; 2], u8) {
+    let prop = |k: &str| props.get(k).map(String::as_str);
+    let prop_int = |k: &str| -> u8 { prop(k).and_then(|v| v.parse().ok()).unwrap_or(0) };
+    let name = full_name.strip_prefix("minecraft:").unwrap_or(full_name);
+    let (mut tints, mut tint_count) = match name {
+        "large_fern" | "tall_grass" => {
+            if prop("half") == Some("upper") {
+                ([Tint::TallGrassUpper; 2], 1)
+            } else {
+                ([Tint::Grass; 2], 1)
+            }
+        }
+        "fern" | "short_grass" | "potted_fern" | "bush" => ([Tint::Grass; 2], 1),
+        "grass_block" => ([Tint::GrassBlock; 2], 1),
+        "sugar_cane" => ([Tint::SugarCane; 2], 1),
+        "pink_petals" | "wildflowers" => ([Tint::None, Tint::Grass], 2),
+        "spruce_leaves" => ([Tint::Constant(0x61_9961); 2], 1),
+        "birch_leaves" => ([Tint::Constant(0x80_A755); 2], 1),
+        "oak_leaves" | "jungle_leaves" | "acacia_leaves" | "dark_oak_leaves" | "vine"
+        | "mangrove_leaves" => ([Tint::Foliage; 2], 1),
+        "leaf_litter" => ([Tint::DryFoliage; 2], 1),
+        "water_cauldron" => ([Tint::Water; 2], 1),
+        // Their in-world colour is the particle-only source's -1.
+        "water" | "bubble_column" => ([Tint::None; 2], 1),
+        "redstone_wire" => ([Tint::Redstone(prop_int("power")); 2], 1),
+        "attached_melon_stem" | "attached_pumpkin_stem" => ([Tint::Constant(0xE0_C71C); 2], 1),
+        "melon_stem" | "pumpkin_stem" => ([Tint::Stem(prop_int("age")); 2], 1),
+        "lily_pad" => ([Tint::LilyPad; 2], 1),
+        _ => ([Tint::None; 2], 0),
+    };
+    for entry in handlers {
+        let h = &entry.value;
+        if h.matches(full_name, |key| props.get(key).map(String::as_str)) {
+            tints[h.tint_index as usize] = Tint::Constant(h.color);
+            tint_count = tint_count.max(h.tint_index as u8 + 1);
+        }
+    }
+    (tints, tint_count)
 }
 impl MeshTables {
     pub fn new(
@@ -649,6 +695,7 @@ impl MeshTables {
             animated_layers[animation.layer as usize] = true;
         }
         let mut covers = std::collections::HashMap::new();
+        let mut fluid_layers = std::collections::HashMap::new();
         let mut info = Vec::with_capacity(facts.states.len());
         for (id, s) in facts.states.iter().enumerate() {
             let state = assets
@@ -659,34 +706,11 @@ impl MeshTables {
             let prop = |k: &str| -> u8 { props.get(k).and_then(|v| v.parse().ok()).unwrap_or(0) };
             let name = s.name.strip_prefix("minecraft:").unwrap_or(&s.name);
             // BlockColors.createDefault: tint sources by block.
-            let (tints, tint_count) = match name {
-                "large_fern" | "tall_grass" => {
-                    if props.get("half").map(String::as_str) == Some("upper") {
-                        ([Tint::TallGrassUpper; 2], 1)
-                    } else {
-                        ([Tint::Grass; 2], 1)
-                    }
-                }
-                "fern" | "short_grass" | "potted_fern" | "bush" => ([Tint::Grass; 2], 1),
-                "grass_block" => ([Tint::GrassBlock; 2], 1),
-                "sugar_cane" => ([Tint::SugarCane; 2], 1),
-                "pink_petals" | "wildflowers" => ([Tint::None, Tint::Grass], 2),
-                "spruce_leaves" => ([Tint::Constant(0x61_9961); 2], 1),
-                "birch_leaves" => ([Tint::Constant(0x80_A755); 2], 1),
-                "oak_leaves" | "jungle_leaves" | "acacia_leaves" | "dark_oak_leaves" | "vine"
-                | "mangrove_leaves" => ([Tint::Foliage; 2], 1),
-                "leaf_litter" => ([Tint::DryFoliage; 2], 1),
-                "water_cauldron" => ([Tint::Water; 2], 1),
-                // Their in-world colour is the particle-only source's -1.
-                "water" | "bubble_column" => ([Tint::None; 2], 1),
-                "redstone_wire" => ([Tint::Redstone(prop("power")); 2], 1),
-                "attached_melon_stem" | "attached_pumpkin_stem" => {
-                    ([Tint::Constant(0xE0_C71C); 2], 1)
-                }
-                "melon_stem" | "pumpkin_stem" => ([Tint::Stem(prop("age")); 2], 1),
-                "lily_pad" => ([Tint::LilyPad; 2], 1),
-                _ => ([Tint::None; 2], 0),
-            };
+            let (tints, tint_count) = block_tints(
+                &state.name,
+                props,
+                &render.registrations.block_color_handlers,
+            );
             // getShadeBrightness overrides; the default is 0.2 for full collision shapes.
             let overrides = [
                 "TransparentBlock",
@@ -738,6 +762,15 @@ impl MeshTables {
                     .entry((face_id, d as u8))
                     .or_insert_with(|| fluid::coverage(shape, d));
             }
+            let (fluid, layers) = fluid::select(
+                &render.model_catalog,
+                state,
+                s.has_class("LiquidBlock"),
+                s.emission,
+            )?;
+            if let Some(layers) = layers {
+                fluid_layers.insert(id as u32, layers);
+            }
             info.push(Info {
                 solid: s.solid_render,
                 full: s.full_collision,
@@ -746,7 +779,7 @@ impl MeshTables {
                 emission: s.emission,
                 tier: hdr_tier(name, s.emission),
                 emissive,
-                fluid: FluidState::from_block(state)?,
+                fluid,
                 model: s.render_shape == RenderShape::Model,
                 block_entity: s.block_entity,
                 tints,
@@ -782,6 +815,7 @@ impl MeshTables {
             water_overlay: layer("minecraft:block/water_overlay")?,
             lava_still: layer("minecraft:block/lava_still")?,
             lava_flow: layer("minecraft:block/lava_flow")?,
+            fluid_layers,
             animated_layers,
         })
     }
@@ -1102,6 +1136,50 @@ mod leaf_culling_tests;
 mod reuse_tests;
 #[cfg(test)]
 mod tint_tests;
+#[cfg(test)]
+mod registry_tint_tests {
+    use super::*;
+    use horizon_mods::{ClientRenderRegistrySnapshot, ColorHandler, ModRenderRegistry};
+
+    #[test]
+    fn registered_block_color_overrides_only_matching_states_and_properties() {
+        let mut r = ModRenderRegistry::new(vec!["demo".into()]);
+        r.register_block_color_handler(
+            "lamp".to_string(),
+            ColorHandler {
+                target: "demo:lamp".into(),
+                tint_index: 1,
+                color: 0x12_3456,
+                property: Some("lit".into()),
+                value: Some("true".into()),
+            },
+        )
+        .unwrap();
+        let mut snapshot = ClientRenderRegistrySnapshot::default();
+        r.snapshot_into("demo", &mut snapshot);
+        let props = |lit: &str| {
+            horizon_world::block_state_properties::BlockProperties::from([(
+                "lit".to_string(),
+                lit.to_string(),
+            )])
+        };
+        let (tints, count) =
+            block_tints("demo:lamp", &props("true"), &snapshot.block_color_handlers);
+        assert_eq!(count, 2);
+        assert_eq!(tints[0], Tint::None);
+        assert_eq!(tints[1], Tint::Constant(0x12_3456));
+        let (_, count) = block_tints("demo:lamp", &props("false"), &snapshot.block_color_handlers);
+        assert_eq!(count, 0);
+        // An unrelated state keeps vanilla's default sources.
+        let (tints, count) = block_tints(
+            "minecraft:spruce_leaves",
+            &horizon_world::block_state_properties::BlockProperties::new(),
+            &snapshot.block_color_handlers,
+        );
+        assert_eq!(count, 1);
+        assert_eq!(tints[0], Tint::Constant(0x61_9961));
+    }
+}
 /// Set on a terrain vertex's sprite layer when its texture alpha must be ignored.
 pub const OPAQUE_LAYER: u16 = 1 << 15;
 /// The bits of `TerrainVertex::color`'s alpha byte that hold how brightly its face shines

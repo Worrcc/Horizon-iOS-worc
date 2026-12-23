@@ -20,6 +20,46 @@ use std::{convert::Infallible, sync::OnceLock};
 const MAX_HEIGHT: f32 = 0.888_888_9;
 const EPSILON: f32 = 0.001;
 
+/// Content blocks inherit the template's class and level, but have their own id.
+pub(crate) fn select(
+    catalog: &crate::models::StateModels,
+    state: &horizon_world::chunk::BlockState,
+    liquid: bool,
+    emission: u8,
+) -> std::io::Result<(FluidState, Option<[u16; 6]>)> {
+    let Some(layers) = model_layers(catalog, &state.name) else {
+        return Ok((FluidState::from_block(state)?, None));
+    };
+    let fluid = if liquid {
+        let mut template = state.clone();
+        template.name = if emission == 15 {
+            "minecraft:lava"
+        } else {
+            "minecraft:water"
+        }
+        .into();
+        FluidState::from_block(&template)?
+    } else {
+        FluidState::from_block(state)?
+    };
+    Ok((fluid, (fluid.kind() != FluidKind::Empty).then_some(layers)))
+}
+
+/// Keep the fluid surface geometry. A particle-only model skins every face.
+fn model_layers(catalog: &crate::models::StateModels, id: &str) -> Option<[u16; 6]> {
+    let model = catalog.fluid_model(id)?;
+    let fallback = model
+        .particle
+        .or_else(|| model.faces.first().map(|f| f.layer))?;
+    Some(horizon_assets::model::Direction::ALL.map(|direction| {
+        model
+            .faces
+            .iter()
+            .find(|f| f.quad.facing == direction)
+            .map_or(fallback, |f| f.layer) as u16
+    }))
+}
+
 /// For the occlusion face toward `direction`: the height from the bottom over
 /// which its slice flush with the `direction` side covers the whole width
 /// (vertical faces: 1 when the whole square is covered, else 0). This is what
@@ -326,12 +366,14 @@ pub(super) fn tesselate(
         &mut out.solid
     };
     let mut sprite_layers = Vec::new();
+    let layers = tables.fluid_layers.get(&pad.blocks[pi(x, y, z)]);
     let mut quad = |v: [([f32; 3], [f32; 2]); 4],
                     layer: u16,
                     color: u32,
                     light: u16,
                     back: bool,
                     face: usize| {
+        let layer = layers.map_or(layer, |layers| layers[face]);
         if tables.is_animated(layer) && !sprite_layers.contains(&layer) {
             sprite_layers.push(layer);
         }
@@ -477,6 +519,53 @@ pub(super) fn tesselate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn registered_fluid_faces_replace_sprites_and_track_animation_only_for_the_bound_state() {
+        use crate::mesher::{P, visibility_tests::info};
+        let mut water = info(false);
+        water.fluid = FluidState::WATER;
+        let tables = MeshTables {
+            info: vec![info(false), water, water],
+            solid: vec![],
+            full_faces: vec![],
+            visibility: horizon_world::block_render::FaceVisibility::empty(),
+            water_still: 1,
+            water_flow: 2,
+            water_overlay: 3,
+            lava_still: 4,
+            lava_flow: 5,
+            fluid_layers: [(1, [6, 7, 8, 9, 10, 11])].into(),
+            animated_layers: (0..12).map(|i| i == 7).collect(),
+        };
+        let mesh = |id| {
+            let mut pad = Padded {
+                blocks: vec![0; P * P * P],
+                light: vec![0; P * P * P],
+            };
+            pad.blocks[pi(0, 0, 0)] = id;
+            let mut out = SectionMesh::default();
+            tesselate(
+                &tables,
+                (false, false, false),
+                &pad,
+                0xFFFFFF,
+                &mut out,
+                [0; 3],
+            );
+            out
+        };
+        let custom = mesh(1);
+        let vanilla = mesh(2);
+        assert_eq!(custom.sprite_layers, [7]);
+        assert!(vanilla.sprite_layers.is_empty());
+        assert_eq!(custom.translucent.len(), vanilla.translucent.len());
+        for (v, original) in custom.translucent.iter().zip(&vanilla.translucent) {
+            assert_eq!(v.pos, original.pos);
+            let face = (v.color >> 28) & 7;
+            assert_eq!(v.layer, 6 + face as u16);
+            assert_eq!(original.layer, if face <= 1 { 1 } else { 2 });
+        }
+    }
     #[test]
     fn atan2_follows_the_table_approximation() {
         for (y, x) in [

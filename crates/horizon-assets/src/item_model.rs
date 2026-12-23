@@ -1119,15 +1119,35 @@ impl ItemModels {
         let id = identifier(model_id).unwrap_or_else(|_| model_id.clone());
         let definition = self.definitions.get(&id);
         out.oversized_in_gui = definition.is_some_and(|d| d.oversized_in_gui);
+        self.append_node(
+            out,
+            stack,
+            ctx,
+            env,
+            &components,
+            definition.map(|d| &d.model),
+        );
+    }
+
+    /// Resolve a client-selected model with the usual glint and special arguments.
+    pub fn append_node(
+        &self,
+        out: &mut ResolvedItem,
+        stack: &StackView,
+        ctx: &Context,
+        env: &dyn ItemEnv,
+        components: &Components,
+        node: Option<&ItemModelNode>,
+    ) {
         let mut state = Resolve {
             models: self,
             stack,
-            components: &components,
+            components,
             ctx,
             env,
         };
-        match definition {
-            Some(d) => state.node(out, &d.model, &Mat4::IDENTITY),
+        match node {
+            Some(model) => state.node(out, model, &Mat4::IDENTITY),
             None => state.missing(out, &Mat4::IDENTITY),
         }
     }

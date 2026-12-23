@@ -13,9 +13,102 @@ use crate::{
     sprites::SpriteAnimation,
 };
 use glam::{DVec3, Mat4, Vec3, Vec4};
+use horizon_mods::PipelineProgram;
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Instant};
 use wgpu::util::DeviceExt;
 use winit::window::Window;
+
+/// A registered program owns its draw even when another renderer could replace it.
+struct RegisteredPasses {
+    solid: bool,
+    translucent: Option<horizon_mods::RenderPipeline>,
+    entity: Option<horizon_mods::RenderPipeline>,
+    item: Option<horizon_mods::RenderPipeline>,
+    sky: bool,
+    lines: bool,
+}
+
+impl RegisteredPasses {
+    fn new(pipelines: &[horizon_mods::Registered<horizon_mods::RenderPipeline>]) -> Self {
+        use PipelineProgram::*;
+        let has = |p: PipelineProgram| p.selected(pipelines).is_some();
+        Self {
+            solid: has(Solid) || has(Cutout),
+            translucent: Translucent.selected(pipelines),
+            entity: Entity.selected(pipelines),
+            item: Item.selected(pipelines),
+            sky: has(Sky),
+            lines: has(Lines),
+        }
+    }
+
+    // OIT accumulates into multiple targets with mandatory blend equations.
+    // Its stages depth-test against the opaque world without writing depth.
+    fn allows_oit(&self) -> bool {
+        use horizon_mods::PipelineBlend::{Overlay, Translucent};
+        [self.translucent, self.entity, self.item]
+            .into_iter()
+            .flatten()
+            .all(|p| matches!(p.blend, Translucent | Overlay) && p.depth_test && !p.depth_write)
+    }
+
+    fn split_models(&self) -> bool {
+        self.entity.is_some() || self.item.is_some()
+    }
+
+    fn filter_pack(&self, pack: &mut horizon_shaders::Post) {
+        // The pack draws both solid parts together and schedules water after them.
+        if self.solid {
+            pack.terrain = None;
+            pack.terrain_cutout = None;
+        }
+        if self.solid || self.translucent.is_some() {
+            pack.water = None;
+        }
+        if self.sky {
+            pack.sky = None;
+        }
+        if self.lines {
+            pack.lines = None;
+        }
+        if self.item.is_some() {
+            pack.hand = None;
+        }
+        // Pack entity spans can contain both equipment and ordinary model quads.
+        if self.split_models() {
+            pack.entities = None;
+            pack.entities_translucent = None;
+            pack.block = None;
+        }
+        if self.entity.is_some() {
+            pack.particles = None;
+        }
+    }
+}
+
+pub(crate) fn registered_blend(mode: horizon_mods::PipelineBlend) -> wgpu::BlendState {
+    use horizon_mods::PipelineBlend::*;
+    use wgpu::BlendFactor::{One, OneMinusDst, OneMinusSrc};
+    let color = match mode {
+        Opaque | Cutout | None => return wgpu::BlendState::REPLACE,
+        Translucent | Overlay => return wgpu::BlendState::ALPHA_BLENDING,
+        Additive => (One, One),
+        Invert => (OneMinusDst, OneMinusSrc),
+    };
+    let color = wgpu::BlendComponent {
+        src_factor: color.0,
+        dst_factor: color.1,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color,
+        alpha: if mode == Additive {
+            color
+        } else {
+            wgpu::BlendComponent::REPLACE
+        },
+    }
+}
 
 // RenderPipelines.CRUMBLING: dst * src + src * dst, alpha replaced.
 const CRUMBLING_BLEND: wgpu::BlendState = wgpu::BlendState {
@@ -53,9 +146,9 @@ mod weather;
 mod world_text;
 use entity_batch::EntityBatch;
 pub use entity_batch::{
-    DISSOLVE_OVERLAY, DRAGON_RAYS_OVERLAY, ENERGY_SWIRL_OVERLAY, OIT_ENTITY, SHADOW_OVERLAY,
-    TEXT_POLYGON_OFFSET_OVERLAY, TRANSLUCENT_GLINT_ITEM_OVERLAY, TRANSLUCENT_ITEM_OVERLAY,
-    TRANSLUCENT_PARTICLE_OVERLAY, WATER_MASK_OVERLAY, WORLD_TEXT_OVERLAY,
+    DISSOLVE_OVERLAY, DRAGON_RAYS_OVERLAY, ENERGY_SWIRL_OVERLAY, ITEM_QUAD, OIT_ENTITY,
+    SHADOW_OVERLAY, TEXT_POLYGON_OFFSET_OVERLAY, TRANSLUCENT_GLINT_ITEM_OVERLAY,
+    TRANSLUCENT_ITEM_OVERLAY, TRANSLUCENT_PARTICLE_OVERLAY, WATER_MASK_OVERLAY, WORLD_TEXT_OVERLAY,
     WORLD_TEXT_POLYGON_OFFSET_OVERLAY, mark_oit,
 };
 pub use view::{View, ViewSet};
@@ -1111,6 +1204,7 @@ pub struct Renderer {
     /// operation fails on a lost device (no error scope sees it).
     device_lost: Arc<std::sync::atomic::AtomicBool>,
     pub config: wgpu::SurfaceConfiguration,
+    registered: RegisteredPasses,
     solid: wgpu::RenderPipeline,
     /// `solid` split in two passes for the world pass (terrain.wgsl's `opaque_quad`).
     solid_opaque: wgpu::RenderPipeline,
@@ -1178,6 +1272,7 @@ pub struct Renderer {
     mirror_group: wgpu::BindGroup,
     mirror: Option<MirrorTarget>,
     entity_pipeline: wgpu::RenderPipeline,
+    hand_pipeline: wgpu::RenderPipeline,
     static_entity_pipeline: wgpu::RenderPipeline,
     static_entity_group: wgpu::BindGroup,
     static_entity_transform: wgpu::Buffer,
@@ -1754,6 +1849,7 @@ fn terrain_group(
 /// CPU texture uploads prepared by the resource worker. Consumed by renderer
 /// construction so the temporary mip chains are released after GPU upload.
 pub struct PreparedTextures {
+    pub pipelines: Vec<horizon_mods::Registered<horizon_mods::RenderPipeline>>,
     sprites: Vec<(Vec<u8>, u32)>,
     /// The sprite layers per array `sprites` is cut by.
     split: u32,
@@ -1821,6 +1917,7 @@ impl PreparedTextures {
                 .collect(),
             split,
             forcefield: mip_chain(forcefield.0, forcefield.1, &[], 0, 1),
+            pipelines: Vec::new(),
             pbr: None,
         }
     }
@@ -2770,7 +2867,21 @@ impl Renderer {
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &debug_line_attributes,
         })];
+        let prepared = match prepared {
+            Some(prepared) => prepared.resplit(layers, split),
+            None => PreparedTextures::with_split(
+                sprite_pixels,
+                sprite_size,
+                layers,
+                sprite_mips,
+                forcefield,
+                split,
+            ),
+        };
+        let selected = |program: PipelineProgram| program.selected(&prepared.pipelines);
+        let registered = RegisteredPasses::new(&prepared.pipelines);
         let pipeline_in = |layout: &wgpu::PipelineLayout,
+                           program: Option<PipelineProgram>,
                            label: &str,
                            vertex: &str,
                            fragment: &str,
@@ -2780,6 +2891,15 @@ impl Renderer {
                            depth_write: bool,
                            depth_test: bool,
                            blend: Option<wgpu::BlendState>| {
+            let (cull, depth_write, depth_test, blend) = match program.and_then(selected) {
+                Some(p) => (
+                    p.cull.then_some(wgpu::Face::Back),
+                    p.depth_write,
+                    p.depth_test,
+                    Some(registered_blend(p.blend)),
+                ),
+                None => (cull, depth_write, depth_test, blend),
+            };
             kept.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
@@ -2823,7 +2943,8 @@ impl Renderer {
                 cache: None,
             })
         };
-        let pipeline = |label: &str,
+        let pipeline = |program,
+                        label: &str,
                         vertex: &str,
                         fragment: &str,
                         buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
@@ -2834,6 +2955,7 @@ impl Renderer {
                         blend: Option<wgpu::BlendState>| {
             pipeline_in(
                 &layout,
+                program,
                 label,
                 vertex,
                 fragment,
@@ -2847,6 +2969,7 @@ impl Renderer {
         };
         let tri = wgpu::PrimitiveTopology::TriangleList;
         let solid = pipeline(
+            None,
             "Terrain solid",
             "vs_terrain",
             "fs_solid",
@@ -2861,6 +2984,7 @@ impl Renderer {
         // world pass without a shader pack: no cutout first, through a shader that never
         // discards, then the rest.
         let solid_opaque = pipeline(
+            Some(PipelineProgram::Solid),
             "Terrain solid opaque",
             "vs_terrain_opaque",
             "fs_opaque",
@@ -2872,6 +2996,7 @@ impl Renderer {
             None,
         );
         let solid_cutout = pipeline(
+            Some(PipelineProgram::Cutout),
             "Terrain solid cutout",
             "vs_terrain_cutout",
             "fs_solid",
@@ -2885,6 +3010,7 @@ impl Renderer {
         // The water mirror's camera sees the world from the other side of the plane, which
         // flips the winding: its solid terrain culls the front.
         let solid_mirror = pipeline(
+            None,
             "Terrain solid (mirrored)",
             "vs_terrain",
             "fs_solid_mirror",
@@ -2896,6 +3022,7 @@ impl Renderer {
             None,
         );
         let translucent = pipeline(
+            Some(PipelineProgram::Translucent),
             "Terrain translucent",
             "vs_terrain",
             "fs_translucent",
@@ -2907,6 +3034,7 @@ impl Renderer {
             Some(alpha_blend),
         );
         let translucent_mark = pipeline(
+            None,
             "Terrain translucent HDR mark",
             "vs_terrain",
             "fs_translucent_mark",
@@ -2918,6 +3046,7 @@ impl Renderer {
             Some(flat::ALPHA_ONLY),
         );
         let sky = pipeline(
+            Some(PipelineProgram::Sky),
             "Sky",
             "vs_sky",
             "fs_sky",
@@ -2929,6 +3058,7 @@ impl Renderer {
             None,
         );
         let sky_base = pipeline(
+            Some(PipelineProgram::Sky),
             "Sky base",
             "vs_sky",
             "fs_sky_base",
@@ -2959,6 +3089,7 @@ impl Renderer {
             },
         };
         let sunrise_pipeline = pipeline(
+            None,
             "Sunrise fan",
             "vs_sunrise",
             "fs_sunrise",
@@ -2970,6 +3101,7 @@ impl Renderer {
             Some(sunrise_blend),
         );
         let dark_disc = pipeline(
+            None,
             "Dark disc",
             "vs_sky",
             "fs_dark_disc",
@@ -3015,6 +3147,7 @@ impl Renderer {
             cache: None,
         });
         let lines = pipeline(
+            Some(PipelineProgram::Lines),
             "Block outline",
             "vs_line",
             "fs_line",
@@ -3027,6 +3160,7 @@ impl Renderer {
         );
         // RenderTypes.secondaryBlockOutline: the black stroke under a high contrast outline.
         let lines_secondary = pipeline(
+            None,
             "Block outline secondary",
             "vs_line",
             "fs_line",
@@ -3040,6 +3174,7 @@ impl Renderer {
         // RenderPipelines.LINES: DepthStencilState.DEFAULT, so an opaque hitbox or
         // chunk border keeps the water and clouds drawn after it behind it.
         let debug_lines_opaque = pipeline(
+            None,
             "Debug lines opaque",
             "vs_debug_line",
             "fs_debug_line",
@@ -3051,6 +3186,7 @@ impl Renderer {
             Some(alpha_blend),
         );
         let debug_lines = pipeline(
+            None,
             "Debug lines",
             "vs_debug_line",
             "fs_debug_line",
@@ -3062,6 +3198,7 @@ impl Renderer {
             Some(alpha_blend),
         );
         let debug_lines_on_top = pipeline(
+            None,
             "Debug lines on top",
             "vs_debug_line",
             "fs_debug_line",
@@ -3097,17 +3234,6 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let prepared = match prepared {
-            Some(prepared) => prepared.resplit(layers, split),
-            None => PreparedTextures::with_split(
-                sprite_pixels,
-                sprite_size,
-                layers,
-                sprite_mips,
-                forcefield,
-                split,
-            ),
-        };
         let mut mip_levels = 1;
         let gl = adapter.get_info().backend == wgpu::Backend::Gl;
         // Keep every colour layer's companion, split by the same device limit. Native
@@ -3395,12 +3521,13 @@ impl Renderer {
             glint_armor_pixels,
         );
         let glint_armor_view = glint_armor_texture.create_view(&Default::default());
-        let mut hud = HudRenderer::new(
+        let mut hud = HudRenderer::new_registered(
             &device,
             frame_format,
             &atlas_view,
             &glint_view,
             &glint_sampler,
+            &prepared.pipelines,
         )?;
         hud.atlas_texture = Some(atlas.clone());
         let entity_step = crate::spans::startup::step("renderer.entity_pipelines");
@@ -3717,6 +3844,22 @@ impl Renderer {
                 wgpu::ColorWrites::ALL,
             )
         };
+        let model_pipeline = |program, label, bias| {
+            let p = selected(program);
+            entity_pipeline(
+                label,
+                p.filter(|p| p.cull).map(|_| wgpu::Face::Back),
+                p.is_none_or(|p| p.depth_write),
+                if p.is_none_or(|p| p.depth_test) {
+                    wgpu::CompareFunction::GreaterEqual
+                } else {
+                    wgpu::CompareFunction::Always
+                },
+                bias,
+                p.map_or(alpha_blend, |p| registered_blend(p.blend)),
+                false,
+            )
+        };
         // RenderPipelines.WATER_MASK: the boat's water patch writes depth only.
         let water_mask_pipeline = entity_pipeline_with(
             "Water mask",
@@ -3773,14 +3916,10 @@ impl Renderer {
         // features before the translucent terrain, so without the writes
         // ice or water behind a dropped slime block or glass item would blend
         // over it and the item would all but vanish (#7031, #7033).
-        let translucent_item_pipeline = entity_pipeline(
+        let translucent_item_pipeline = model_pipeline(
+            PipelineProgram::Item,
             "Translucent items",
-            None,
-            true,
-            wgpu::CompareFunction::GreaterEqual,
             Default::default(),
-            alpha_blend,
-            false,
         );
         let cloud_pipeline = entity_pipeline(
             "Clouds",
@@ -3844,19 +3983,12 @@ impl Renderer {
         // ulps and the tie came out either way, as a jagged strip of the trapdoor
         // through the hull's floor. The same constant as the shadows' covers that
         // spread; a model's feet sit 0.001 above the ground, far beyond it.
-        let entity_pipeline = entity_pipeline(
-            "Entities",
-            None,
-            true,
-            wgpu::CompareFunction::GreaterEqual,
-            wgpu::DepthBiasState {
-                constant: 128,
-                slope_scale: 0.0,
-                clamp: 0.0,
-            },
-            alpha_blend,
-            false,
-        );
+        let bias = wgpu::DepthBiasState {
+            constant: 128,
+            ..Default::default()
+        };
+        let entity_pipeline = model_pipeline(PipelineProgram::Entity, "Entities", bias);
+        let hand_pipeline = model_pipeline(PipelineProgram::Item, "Entities", bias);
         let static_entity_pipeline =
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("Static block entities"),
@@ -4365,9 +4497,10 @@ impl Renderer {
         let static_entity_index_quads = 1 << 14;
         let static_entity_indices = Self::quad_indices(&device, static_entity_index_quads);
         let flat_wanted = flat::wanted(&adapter, &device);
-        // Metal draws solid terrain in two passes (`split_solid`): meshes put all
-        // their opaque quads first, so each pass draws its part in a run or two.
-        crate::mesher::group_parts(adapter.get_info().backend == wgpu::Backend::Metal);
+        // Independent solid and cutout state needs the same split as Metal.
+        crate::mesher::group_parts(
+            registered.solid || adapter.get_info().backend == wgpu::Backend::Metal,
+        );
         // Readable as storage where flat draws run: a shader pack's terrain program reads them.
         let arena = arena::Arena::new(
             &device,
@@ -4398,11 +4531,12 @@ impl Renderer {
                 &bindings,
                 arena.page_vertices(),
                 min_sections,
-                |layout, label, vertex, fragment, blend, cull, pulled| {
+                |layout, program, label, vertex, fragment, blend, cull, pulled| {
                     let buffers: &[Option<wgpu::VertexBufferLayout<'_>>] =
                         if pulled { &[] } else { &buffers };
                     pipeline_in(
-                        layout, label, vertex, fragment, buffers, tri, cull, true, true, blend,
+                        layout, program, label, vertex, fragment, buffers, tri, cull, true, true,
+                        blend,
                     )
                 },
             )
@@ -4418,9 +4552,10 @@ impl Renderer {
                     ..Default::default()
                 });
                 let origins = [None, terrain_buffers[1].clone()];
-                let pulled = |label: &str, vertex: &str, fragment: &str, cull| {
+                let pulled = |program, label: &str, vertex: &str, fragment: &str, cull| {
                     pipeline_in(
                         &pulled_layout,
+                        program,
                         label,
                         vertex,
                         fragment,
@@ -4434,20 +4569,23 @@ impl Renderer {
                 };
                 let back = wgpu::Face::Back;
                 (
-                    pulled("Terrain solid", "vs_section", "fs_solid", back),
+                    pulled(None, "Terrain solid", "vs_section", "fs_solid", back),
                     pulled(
+                        Some(PipelineProgram::Solid),
                         "Terrain solid opaque",
                         "vs_section_opaque",
                         "fs_opaque",
                         back,
                     ),
                     pulled(
+                        Some(PipelineProgram::Cutout),
                         "Terrain solid cutout",
                         "vs_section_cutout",
                         "fs_solid",
                         back,
                     ),
                     pulled(
+                        None,
                         "Terrain solid (mirrored)",
                         "vs_section",
                         "fs_solid_mirror",
@@ -4612,6 +4750,7 @@ impl Renderer {
             config,
             solid,
             solid_opaque,
+            registered,
             solid_cutout,
             translucent,
             translucent_mark,
@@ -4648,6 +4787,7 @@ impl Renderer {
             mirror_group,
             mirror: None,
             entity_pipeline,
+            hand_pipeline,
             static_entity_pipeline,
             hdr_mark_pipeline,
             hdr_hand_unmark_pipeline,
@@ -4840,7 +4980,7 @@ impl Renderer {
     }
     /// The first-person hand's quads, which follow `first` quads of the entity buffer.
     fn draw_hand(&self, pass: &mut wgpu::RenderPass<'_>, quads: u32, first: u32) {
-        pass.set_pipeline(&self.entity_pipeline);
+        pass.set_pipeline(&self.hand_pipeline);
         pass.set_bind_group(0, &self.hand_group, &[]);
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.set_vertex_buffer(0, self.entity_buffer.slice(..));
@@ -4896,6 +5036,7 @@ impl Renderer {
     /// The resource packs' `core/rendertype_lines` (`HudAtlas::lines_shader`) for the block
     /// outline, or the built-in one.
     pub fn set_lines_shader(&mut self, program: Option<&horizon_shaders::CoreProgram>) {
+        let program = program.filter(|_| !self.registered.lines);
         let format = self.frame_format;
         self.core_lines =
             program.and_then(|program| core_lines::CoreLines::new(&self.device, format, program));
@@ -6736,7 +6877,8 @@ impl Renderer {
             .pack_atlas
             .as_ref()
             .map_or_else(Vec::new, |a| a.rects_table());
-        let post = pack.map(|post| {
+        let post = pack.map(|mut post| {
+            self.registered.filter_pack(&mut post);
             let world = pack_post::World {
                 atlas: self.pack_atlas.as_ref().map(|a| (a.view.clone(), a.size())),
                 sprite_rects: &sprite_rects,
@@ -6830,10 +6972,20 @@ impl Renderer {
             block_light::LightTable,
         )>,
     ) -> std::result::Result<Vec<String>, String> {
-        let Some((report, constants, sprite_tags, sprite_materials, lights)) = pack else {
+        let Some((mut report, constants, sprite_tags, sprite_materials, lights)) = pack else {
             self.native = None;
             return Ok(Vec::new());
         };
+        use horizon_shader_api::StageKind;
+        if self.registered.sky {
+            report.stages.retain(|s| s.kind != StageKind::Sky);
+            report.sky = None;
+        }
+        // A native material builds one set of solid, translucent and displaced draws.
+        if self.registered.solid || self.registered.translucent.is_some() {
+            report.stages.retain(|s| s.kind != StageKind::Material);
+            report.manifest.displacement = None;
+        }
         let terrain = native_material::TerrainShape {
             globals: &self.terrain_layout,
             flat: self.flat.as_ref().map(|f| &f.draw_layout),
@@ -7906,6 +8058,7 @@ impl Renderer {
             .as_ref()
             .is_some_and(|n| n.displacement.is_some());
         let mut gpu_frame = self.gpu_culling.is_some()
+            && !self.registered.solid
             && !frame.title
             && !pack_terrain
             && shadow_view.is_none()
@@ -8219,7 +8372,7 @@ impl Renderer {
         // ones (`Part`), each solid pass drawing its own: `[..opaque_draws]`,
         // then the rest; phase 2 likewise. A fading list's quads all draw in the
         // cutout pass.
-        let split_solid = self.info.backend == wgpu::Backend::Metal;
+        let split_solid = self.registered.solid || self.info.backend == wgpu::Backend::Metal;
         let parts = |fading: bool| -> &'static [(u8, Quads)] {
             match (split_solid, fading) {
                 (false, _) => &[(0, Quads::All)],
@@ -8230,7 +8383,7 @@ impl Renderer {
         let (mut opaque_draws, mut phase2_opaque) = (0, 0);
         debug_assert!(
             !(split_solid && gpu_frame),
-            "GPU culling is never offered on Metal"
+            "GPU culling emits combined solid and cutout draws"
         );
         // In a GPU frame the GPU draws the solid quads of the whole sections within the
         // render distance that have records (`SectionGpu::gpu_draws_solid`), and the walk
@@ -8737,6 +8890,7 @@ impl Renderer {
             hdr.lighting = hdr_lighting && hdr.look;
         }
         let oit_on = self.improved_transparency
+            && self.registered.allows_oit()
             && !frame.title
             && self.pack_post.as_ref().is_none_or(|p| p.1.is_none())
             && self.native.is_none()
@@ -9369,6 +9523,7 @@ impl Renderer {
                         [&clouds[0], &clouds[1]],
                         sprites,
                         format,
+                        &self.registered,
                     )
                 })
                 .prepare(
@@ -9733,10 +9888,6 @@ impl Renderer {
             .filter(|_| !frame.title)
             .and_then(|n| Some((n.material.as_ref()?, &n.frame.group)));
         let solid_pipeline = material.map_or(&self.solid, |(m, _)| &m.solid);
-        // Two solid passes only where a discard costs the GPU its hidden surface
-        // removal: Apple's tiled GPUs, behind Metal. Elsewhere the second pass
-        // would double the solid draw calls and vertex work for nothing.
-        let split_solid = self.info.backend == wgpu::Backend::Metal;
         let translucent_pipeline = material.map_or(&self.translucent, |(m, _)| &m.translucent);
         let pack_flat = material.and_then(|(m, _)| m.flat.as_ref());
         // A material stage's translucent pass reads a copy of the depth the solid terrain
@@ -9763,6 +9914,7 @@ impl Renderer {
         // Solid terrain through the visibility buffer (`visbuffer`): flat frames without a
         // pack drawing terrain, a material stage, a surface target or a shadow pass.
         let vis_frame = flat_frame
+            && !self.registered.solid
             && !frame.title
             && !pack_terrain
             && !pack_draws_terrain
@@ -10212,10 +10364,22 @@ impl Renderer {
             }
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
             if entity_quads > 0 {
-                pass.set_pipeline(&self.entity_pipeline);
                 pass.set_bind_group(0, &self.entity_group, &[]);
                 pass.set_vertex_buffer(0, self.entity_buffer.slice(..));
-                pass.draw_indexed(0..entity_quads * 6, 0, 0..1);
+                self.entity_batch.model_runs(
+                    0,
+                    posed / 4,
+                    entity_quads,
+                    self.registered.split_models(),
+                    |item, first, count| {
+                        pass.set_pipeline(if item {
+                            &self.hand_pipeline
+                        } else {
+                            &self.entity_pipeline
+                        });
+                        pass.draw_indexed(0..count * 6, (first * 4) as i32, 0..1);
+                    },
+                );
                 if self.hdr.is_some() {
                     pass.set_pipeline(&self.hdr_mark_pipeline);
                     pass.draw_indexed(0..entity_quads * 6, 0, 0..1);
@@ -10486,14 +10650,23 @@ impl Renderer {
                         );
                         quads(
                             pass,
-                            &f.entity[s],
+                            &f.item[s],
                             translucent_item_quads,
                             base_quads - translucent_item_quads,
                         );
                         // Translucent, emissive, eyes and breeze wind models:
                         // the same fragment, their light and shading are in
                         // the vertices.
-                        quads(pass, &f.entity[s], oit_entity_quads, base_quads);
+                        self.entity_batch.model_runs(
+                            base_quads - posed / 4,
+                            0,
+                            oit_entity_quads,
+                            self.registered.split_models(),
+                            |item, first, count| {
+                                let pipeline = if item { &f.item[s] } else { &f.entity[s] };
+                                quads(pass, pipeline, count, base_quads + first);
+                            },
+                        );
                         if !frame.lightning.bolts.is_empty() {
                             pass.set_pipeline(&f.lightning[s]);
                             self.lightning.draw(pass, &frame.lightning);
@@ -11258,7 +11431,7 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            pass.set_pipeline(&self.entity_pipeline);
+            pass.set_pipeline(&self.hand_pipeline);
             pass.set_bind_group(0, &self.hand_group, &[]);
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(0, self.entity_buffer.slice(..));
@@ -14064,6 +14237,132 @@ mod shadow_caster_tests {
         assert!(
             drawn(&|out| sections.visible(camera, 4, &view, |_| true, |_, _| false, out))
                 .is_empty()
+        );
+    }
+}
+
+#[cfg(test)]
+mod registry_pipeline_tests {
+    use super::{RegisteredPasses, registered_blend};
+    use horizon_mods::{PipelineBlend, PipelineProgram, Registered, RenderPipeline};
+
+    fn passes(programs: &[PipelineProgram]) -> RegisteredPasses {
+        let entries: Vec<_> = programs
+            .iter()
+            .enumerate()
+            .map(|(i, &program)| Registered {
+                owner: "demo".into(),
+                id: i as u32 + 1,
+                value: RenderPipeline {
+                    program,
+                    blend: PipelineBlend::Additive,
+                    depth_test: true,
+                    depth_write: false,
+                    cull: false,
+                },
+            })
+            .collect();
+        RegisteredPasses::new(&entries)
+    }
+
+    #[test]
+    fn registered_blends_route_only_conflicting_programs_out_of_oit() {
+        use PipelineProgram::*;
+        assert!(passes(&[]).allows_oit());
+        assert!(passes(&[Solid, Cutout, Gui, Text, Lines, Sky]).allows_oit());
+        for program in [Entity, Item, Translucent] {
+            assert!(!passes(&[program]).allows_oit());
+        }
+        let mut state = passes(&[Translucent]);
+        state.translucent.as_mut().unwrap().blend = PipelineBlend::Translucent;
+        assert!(state.allows_oit());
+        state.translucent.as_mut().unwrap().depth_write = true;
+        assert!(!state.allows_oit());
+    }
+
+    #[test]
+    fn registered_draws_take_precedence_over_pack_replacements() {
+        use PipelineProgram::*;
+        use std::io::{Cursor, Write};
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (ext, source) in [
+            ("vsh", "#version 120\nvoid main(){gl_Position=gl_Vertex;}\n"),
+            (
+                "fsh",
+                "#version 120\nvoid main(){gl_FragData[0]=vec4(1.0);}\n",
+            ),
+        ] {
+            zip.start_file(
+                format!("shaders/gbuffers_basic.{ext}"),
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            zip.write_all(source.as_bytes()).unwrap();
+        }
+        let pack =
+            horizon_shaders::Pack::from_zip_bytes("registry", zip.finish().unwrap().into_inner())
+                .unwrap();
+        let macros = horizon_shaders::Macros::standard();
+        let inputs = horizon_shaders::GameInputs {
+            terrain: Some(Default::default()),
+            terrain_parts: Some(Default::default()),
+            entities: Some(Default::default()),
+            sky: Some(Default::default()),
+            lines: Some(Default::default()),
+            hand: Some(Default::default()),
+            ..Default::default()
+        };
+        let properties = horizon_shaders::Properties::parse("", &macros);
+        let mut post = horizon_shaders::load_post(&pack, "", &properties, &macros, &inputs);
+        passes(&[]).filter_pack(&mut post);
+        assert!(
+            post.terrain.is_some() && post.terrain_cutout.is_some() && post.water.is_some(),
+            "{:?}",
+            post.notes
+        );
+        assert!(post.entities.is_some() && post.hand.is_some() && post.block.is_some());
+        assert!(post.sky.is_some() && post.lines.is_some());
+        passes(&[Translucent, Lines]).filter_pack(&mut post);
+        assert!(post.water.is_none() && post.lines.is_none());
+        assert!(post.terrain.is_some() && post.sky.is_some() && post.hand.is_some());
+        passes(&[Cutout, Sky, Item]).filter_pack(&mut post);
+        assert!(post.terrain.is_none() && post.terrain_cutout.is_none() && post.sky.is_none());
+        assert!(post.entities.is_none() && post.hand.is_none() && post.block.is_none());
+    }
+
+    #[test]
+    fn registered_pipeline_blends_map_to_the_expected_fixed_function_state() {
+        use wgpu::BlendFactor::{One, OneMinusDst, OneMinusSrc};
+        for opaque in [
+            PipelineBlend::Opaque,
+            PipelineBlend::Cutout,
+            PipelineBlend::None,
+        ] {
+            let b = registered_blend(opaque);
+            assert_eq!(b.color.src_factor, One);
+            assert_eq!(b.color.dst_factor, wgpu::BlendFactor::Zero);
+            assert_eq!(b.alpha.src_factor, One);
+            assert_eq!(b.alpha.dst_factor, wgpu::BlendFactor::Zero);
+        }
+        let translucent = registered_blend(PipelineBlend::Translucent);
+        assert_eq!(translucent.color.src_factor, wgpu::BlendFactor::SrcAlpha);
+        assert_eq!(
+            translucent.color.dst_factor,
+            wgpu::BlendFactor::OneMinusSrcAlpha
+        );
+        let additive = registered_blend(PipelineBlend::Additive);
+        assert_eq!(
+            (additive.color.src_factor, additive.color.dst_factor),
+            (One, One)
+        );
+        assert_eq!(
+            (additive.alpha.src_factor, additive.alpha.dst_factor),
+            (One, One)
+        );
+        let invert = registered_blend(PipelineBlend::Invert);
+        assert_eq!(
+            (invert.color.src_factor, invert.color.dst_factor),
+            (OneMinusDst, OneMinusSrc)
         );
     }
 }

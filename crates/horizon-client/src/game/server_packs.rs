@@ -388,7 +388,7 @@ impl Game<'_> {
         let selection_reloading = self
             .pack_reload
             .as_ref()
-            .is_some_and(|r| r.kind() == ReloadKind::Selection);
+            .is_some_and(|r| r.kind() != ReloadKind::Server);
         let finished = self
             .server_packs
             .queue

@@ -1,0 +1,8 @@
+id = "client_render_registry93"
+name = "Client render registry 93 fixture"
+version = "0.1.0"
+description = "Registers declarative client render data through capability client-render-registry"
+api = "0.1"
+side = "client"
+capabilities = ["chat", "client-render-registry"]
+experimental = ["client-render-registry"]

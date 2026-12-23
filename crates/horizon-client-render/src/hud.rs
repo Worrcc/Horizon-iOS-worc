@@ -586,7 +586,11 @@ fn walked_minecraft_texture(name: &str) -> bool {
 /// files already packed: generated ones (`paletted_permutations` such as the
 /// armour trim sprites, `unstitch` regions) and files listed under another id,
 /// such as other namespaces' item textures; and the animated ones' names.
-fn atlas_sprites(root: &Path, packed: &[PackedImage]) -> (Vec<PackedImage>, Vec<String>) {
+fn atlas_sprites(
+    root: &Path,
+    packed: &[PackedImage],
+    registered: &crate::atlas_sources::RegisteredSprites,
+) -> (Vec<PackedImage>, Vec<String>) {
     use crate::atlas_sources::{self, SpriteOrigin};
     let have: std::collections::HashSet<&str> = packed.iter().map(|i| i.0.as_str()).collect();
     let textures = atlas_sources::list_textures(root);
@@ -597,11 +601,17 @@ fn atlas_sprites(root: &Path, packed: &[PackedImage]) -> (Vec<PackedImage>, Vec<
     let mut names: Vec<(String, Vec<(usize, SpriteOrigin)>)> = Vec::new();
     let mut slots = std::collections::HashMap::new();
     let mut order = 0;
-    for (atlas, sources) in atlas_sources::atlases(root) {
+    for (atlas, origins) in std::iter::once(("minecraft:items".to_owned(), registered.clone()))
+        .chain(
+            atlas_sources::atlases(root)
+                .into_iter()
+                .map(|(atlas, sources)| (atlas, atlas_sources::list(&sources, &textures))),
+        )
+    {
         // The other atlases' renamed files (GUI sprites, particles...) are
         // looked up by their texture paths here.
         let item_models = atlas == "minecraft:blocks" || atlas == "minecraft:items";
-        for (id, origin) in atlas_sources::list(&sources, &textures) {
+        for (id, origin) in origins {
             if !item_models && matches!(origin, SpriteOrigin::File(_)) {
                 continue;
             }
@@ -857,7 +867,22 @@ impl HudAtlas {
     /// draws one: the slot costs 16 MiB of pixels, shared by native and
     /// sandboxed mods; a game without either holds none of them.
     pub fn build_over_with_image(root: &Path, defaults: &Path, mod_image: bool) -> Result<Self> {
-        let mut atlas = Self::pack(root, defaults, WALKED_TEXTURE_FOLDERS, true, mod_image)?;
+        Self::build_registered(root, defaults, mod_image, &Default::default())
+    }
+    pub fn build_registered(
+        root: &Path,
+        defaults: &Path,
+        mod_image: bool,
+        registered: &crate::atlas_sources::RegisteredSprites,
+    ) -> Result<Self> {
+        let mut atlas = Self::pack(
+            root,
+            defaults,
+            WALKED_TEXTURE_FOLDERS,
+            true,
+            mod_image,
+            registered,
+        )?;
         atlas.text_shader = pack_text::load(root, defaults);
         atlas.lines_shader = pack_text::load_core(
             root,
@@ -1113,6 +1138,7 @@ impl HudAtlas {
         folders: &[&str],
         full: bool,
         mod_image: bool,
+        registered: &crate::atlas_sources::RegisteredSprites,
     ) -> Result<Self> {
         let textures = root.join("assets/minecraft/textures");
         let default_textures =
@@ -1324,7 +1350,7 @@ impl HudAtlas {
         }
         let mut cit_names = HashSet::new();
         if full {
-            let (more, more_animated) = atlas_sprites(root, &images);
+            let (more, more_animated) = atlas_sprites(root, &images, registered);
             images.extend(more);
             animated.extend(more_animated);
             for (image, image_flags, is_animated) in cit_sprites(root, &images) {
@@ -1576,6 +1602,7 @@ pub struct HudBatch {
 /// How a run of HUD vertices blends and tests depth.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Blend {
+    Registered(horizon_mods::RenderPipeline),
     /// `BlendFunction.TRANSLUCENT`.
     Alpha,
     /// `BlendFunction.INVERT` (`RenderPipelines.CROSSHAIR`, `GUI_INVERT`).
@@ -1689,13 +1716,38 @@ impl HudBatch {
         }
         out
     }
-    fn runs_in(&self, vertices: std::ops::Range<u32>) -> Vec<(std::ops::Range<u32>, Blend)> {
+    fn runs_in(
+        &self,
+        vertices: std::ops::Range<u32>,
+        text: Option<horizon_mods::RenderPipeline>,
+    ) -> Vec<(std::ops::Range<u32>, Blend)> {
         let mut runs = self.runs();
         for (range, _) in &mut runs {
             *range = range.start.max(vertices.start)..range.end.min(vertices.end);
         }
         runs.retain(|(range, _)| !range.is_empty());
-        runs
+        let Some(text) = text else {
+            return runs;
+        };
+        // Split before pass creation so a text registration can request depth.
+        let mut out = Vec::new();
+        for (range, blend) in runs {
+            if blend == Blend::Alpha {
+                for (part, glyph) in pack_text::text_runs(&self.vertices, range) {
+                    out.push((
+                        part,
+                        if glyph {
+                            Blend::Registered(text)
+                        } else {
+                            blend
+                        },
+                    ));
+                }
+            } else {
+                out.push((range, blend));
+            }
+        }
+        out
     }
     /// `AbstractContainerScreen.init`: center in integer GUI coordinates.
     pub fn centered_origin(&self, width: f32, height: f32) -> (f32, f32) {
@@ -2374,6 +2426,8 @@ impl HudUniform {
     }
 }
 pub struct HudRenderer {
+    registered: HashMap<horizon_mods::RenderPipeline, wgpu::RenderPipeline>,
+    registered_text: Option<horizon_mods::RenderPipeline>,
     pub sprite_animations: Vec<(Rect, crate::sprites::SpriteAnimation, (usize, usize, u32))>,
     /// The shared atlas texture, for run-time glyph uploads.
     pub atlas_texture: Option<wgpu::Texture>,
@@ -2407,6 +2461,16 @@ impl HudRenderer {
         view: &wgpu::TextureView,
         glint_view: &wgpu::TextureView,
         glint_sampler: &wgpu::Sampler,
+    ) -> Result<Self> {
+        Self::new_registered(device, format, view, glint_view, glint_sampler, &[])
+    }
+    pub(crate) fn new_registered(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        view: &wgpu::TextureView,
+        glint_view: &wgpu::TextureView,
+        glint_sampler: &wgpu::Sampler,
+        registrations: &[horizon_mods::Registered<horizon_mods::RenderPipeline>],
     ) -> Result<Self> {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Horizon HUD"),
@@ -2518,43 +2582,69 @@ impl HudRenderer {
         });
         let attributes =
             wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x2,2=>Unorm8x4,3=>Float32,4=>Float32x2];
-        let create = |label, blend, fragment_entry, depth: bool| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<HudVertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attributes,
-                    })],
-                },
-                primitive: Default::default(),
-                depth_stencil: depth.then_some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment_entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
+        let build =
+            |label, blend, fragment_entry, depth_test: bool, depth_write: bool, cull: bool| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<HudVertex>() as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &attributes,
+                        })],
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        cull_mode: cull.then_some(wgpu::Face::Back),
+                        ..Default::default()
+                    },
+                    depth_stencil: (depth_test || depth_write).then_some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: Some(depth_write),
+                        depth_compare: Some(if depth_test {
+                            wgpu::CompareFunction::LessEqual
+                        } else {
+                            wgpu::CompareFunction::Always
+                        }),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some(fragment_entry),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: Some(blend),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+        let mut registered = HashMap::new();
+        let registered_text = horizon_mods::PipelineProgram::Text.selected(registrations);
+        for entry in registrations {
+            let p = &entry.value;
+            if p.program == horizon_mods::PipelineProgram::Gui || Some(*p) == registered_text {
+                let compiled = build(
+                    "Registered HUD",
+                    crate::gfx::registered_blend(p.blend),
+                    "fs_main",
+                    p.depth_test,
+                    p.depth_write,
+                    p.cull,
+                );
+                registered.insert(*p, compiled);
+            }
+        }
+        let create =
+            |label, blend, fragment, depth| build(label, blend, fragment, depth, depth, false);
         let pipeline = create("HUD", wgpu::BlendState::ALPHA_BLENDING, "fs_main", false);
         let depth_pipeline = create(
             "HUD model",
@@ -2635,6 +2725,8 @@ impl HudRenderer {
             invert_pipeline,
             additive_pipeline,
             depth_pipeline,
+            registered,
+            registered_text,
             vignette_pipeline,
             end_portal_pipeline,
             layout,
@@ -2667,6 +2759,7 @@ impl HudRenderer {
         device: &wgpu::Device,
         shader: Option<&horizon_shaders::CoreProgram>,
     ) {
+        let shader = shader.filter(|_| self.registered_text.is_none());
         self.pack_text = shader.and_then(|shader| {
             pack_text::PackText::new(device, self.format, &self.atlas_view, shader)
         });
@@ -2848,33 +2941,40 @@ impl HudRenderer {
                 store: wgpu::StoreOp::Store,
             },
         })];
-        let runs = batch.runs_in(vertices);
+        let runs = batch.runs_in(vertices, self.registered_text);
         let mut at = 0;
         while at < runs.len() {
             let clip = match runs[at].1 {
                 Blend::Depth(clip) => Some(clip),
                 _ => None,
             };
-            let end = if clip.is_some() {
+            let needs_depth = |blend: &Blend| {
+                matches!(blend, Blend::Depth(_))
+                    || matches!(blend, Blend::Registered(p) if p.depth_test || p.depth_write)
+            };
+            let depth_run = needs_depth(&runs[at].1);
+            let end = if depth_run {
                 at + 1
             } else {
                 runs[at..]
                     .iter()
-                    .position(|(_, b)| matches!(b, Blend::Depth(_)))
+                    .position(|(_, b)| needs_depth(b))
                     .map_or(runs.len(), |n| at + n)
             };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("HUD"),
                 timestamp_writes: timing.as_deref_mut().and_then(|t| t.writes("HUD")),
                 color_attachments: &attachments,
-                depth_stencil_attachment: clip.map(|_| wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
-                }),
+                depth_stencil_attachment: depth_run.then_some(
+                    wgpu::RenderPassDepthStencilAttachment {
+                        view: depth,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Discard,
+                        }),
+                        stencil_ops: None,
+                    },
+                ),
                 ..Default::default()
             });
             pass.set_bind_group(0, &self.group, &[]);
@@ -2891,6 +2991,11 @@ impl HudRenderer {
             }
             for (range, blend) in &runs[at..end] {
                 let pipeline = match blend {
+                    Blend::Registered(p) => self.registered.get(p).unwrap_or(if depth_run {
+                        &self.depth_pipeline
+                    } else {
+                        &self.pipeline
+                    }),
                     Blend::Alpha => &self.pipeline,
                     Blend::Invert => &self.invert_pipeline,
                     Blend::Additive => &self.additive_pipeline,
@@ -3193,7 +3298,8 @@ mod tests {
             );
         }
         // No entity JSON or model names these variants.
-        let atlas = HudAtlas::pack(&root, &root, &["entity"], false, false).unwrap();
+        let atlas =
+            HudAtlas::pack(&root, &root, &["entity"], false, false, &Default::default()).unwrap();
         for name in ["blue_stage3", "blue_stage3_sleeping", "blue_stage3_eyes"] {
             assert!(
                 atlas
@@ -3201,6 +3307,29 @@ mod tests {
                     .contains_key(&format!("ruby:entity/dragon/{name}"))
             );
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn registered_sprite_aliases_enter_the_hud_atlas() {
+        let root =
+            std::env::temp_dir().join(format!("horizon-registered-hud-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let file = root.join("assets/minecraft/textures/item/base.png");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        write_strip(&file, 16, 16, &[[20, 40, 60, 255]], None);
+        let mut registered = crate::atlas_sources::RegisteredSprites::new();
+        registered.insert(
+            "demo:item/alias".into(),
+            crate::atlas_sources::SpriteOrigin::File("minecraft:item/base".into()),
+        );
+        let (images, _) = atlas_sprites(&root, &[], &registered);
+        let image = images
+            .iter()
+            .find(|i| i.0 == "demo:item/alias")
+            .expect("registered alias is packed");
+        assert_eq!((image.1, image.2), (16, 16));
+        assert_eq!(&image.3[..4], &[20, 40, 60, 255]);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -4325,6 +4454,37 @@ texture=wide",
     }
 
     #[test]
+    fn registered_text_only_changes_glyph_runs_within_the_draw_range() {
+        let root = two_glyph_font("registered");
+        let atlas = HudAtlas::build(&root).unwrap();
+        let _ = fs::remove_dir_all(root);
+        let mut batch = HudBatch::new([854, 480]);
+        batch.quad([[0.0; 2]; 4], [[0.0; 2]; 4], 0);
+        batch.text(&atlas, "ab", 0.0, 0.0, 0xffffffff, false);
+        batch.quad([[0.0; 2]; 4], [[0.0; 2]; 4], 0);
+        let text = horizon_mods::RenderPipeline {
+            program: horizon_mods::PipelineProgram::Text,
+            blend: horizon_mods::PipelineBlend::Additive,
+            depth_test: true,
+            depth_write: false,
+            cull: false,
+        };
+        assert_eq!(
+            batch.runs_in(0..24, Some(text)),
+            [
+                (0..6, Blend::Alpha),
+                (6..18, Blend::Registered(text)),
+                (18..24, Blend::Alpha)
+            ]
+        );
+        assert_eq!(
+            batch.runs_in(12..18, Some(text)),
+            [(12..18, Blend::Registered(text))]
+        );
+        assert_eq!(batch.runs_in(0..24, None), [(0..24, Blend::Alpha)]);
+    }
+
+    #[test]
     fn inverted_ranges_split_the_draws_in_order() {
         let mut batch = HudBatch::new([854, 480]);
         let quad = |b: &mut HudBatch| b.quad([[0.0; 2]; 4], [[0.0; 2]; 4], 0);
@@ -4366,8 +4526,8 @@ texture=wide",
             (18..24, Blend::Depth([0, 0, 10, 10])),
         ];
         for split in [0, 6, 12, 18, 24, 30] {
-            let before = batch.runs_in(0..split);
-            let after = batch.runs_in(split..30);
+            let before = batch.runs_in(0..split, None);
+            let after = batch.runs_in(split..30, None);
             let actual: Vec<_> = before
                 .into_iter()
                 .chain(after)

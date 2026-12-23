@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 92);
+    assert_eq!(c.reviewed_api_level, 93);
     assert_eq!(
-        LEVEL, 92,
+        LEVEL, 93,
         "API level moved: review the next batch's catalog scope"
     );
     let living = c.rows.iter().find(|r| r.id == "server-living").unwrap();
@@ -619,6 +619,43 @@ fn client_audio_fx_catalog_is_supported_with_renderer_mixer_and_behavioural_cove
             row.test.refs.iter().any(|r| r.contains(needle)),
             "{needle} missing from client-audio-fx test refs"
         );
+    }
+}
+
+#[test]
+fn client_render_registry_covers_the_level_93_contract() {
+    let c = catalog();
+    let row = c
+        .rows
+        .iter()
+        .find(|r| r.id == "client-render-registry")
+        .unwrap();
+    assert_eq!(row.api_floor, 93);
+    assert_eq!(row.status, "supported");
+    assert!(row.residual.is_empty());
+    assert_eq!(row.test.state, "verified");
+    assert_eq!(
+        row.contract,
+        "docs/api/mods-reference.md#client-render-registry"
+    );
+    assert_eq!(row.gates, ["client-render-registry"]);
+    for symbol in [
+        "client-render-registry.register-block-color-handler",
+        "client-render-registry.register-item-color-handler",
+        "client-render-registry.register-item-model",
+        "client-render-registry.register-block-model",
+        "client-render-registry.register-fluid-model",
+        "client-render-registry.register-special-model-renderer",
+        "client-render-registry.register-texture-atlas",
+        "client-render-registry.register-sprite-source",
+        "client-render-registry.register-render-pipeline",
+        "client-render-registry.register-particle-group",
+        "client-render-registry.register-item-model-property",
+        "client-render-registry.register-item-decoration",
+        "client-render-registry.clear",
+    ] {
+        assert!(row.symbols.iter().any(|s| s == symbol), "{symbol}");
+        assert_eq!(level_of(symbol), Some(93));
     }
 }
 

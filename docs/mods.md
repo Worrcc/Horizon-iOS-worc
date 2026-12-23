@@ -2717,3 +2717,85 @@ world takes, and `crates/horizon-client/tests/generation_saves.rs` that a new
 generator leaves existing chunks and their decoration alone.
 `crates/horizon-client/src/creative.rs` tests client application, malformed
 payload retention and clearing of synced creative-tab contents.
+
+## API level 93: declarative client render registry
+
+Experimental client capability `client-render-registry` lets a client mod
+register declarative rendering data without engine pointers, shader source,
+filesystem paths or network access. List `client-render-registry` in both
+`capabilities` and `experimental`; a component importing it without the
+capability is refused at load, while old mods that never import it keep
+instantiating unchanged. The SDK exposes the records, enums and 13 functions in
+`horizon_mod_sdk::client_render_registry`. See the
+[contract](api/mods-reference.md#client-render-registry) and the
+[fixture](../fixtures/ports/client-render-registry/src/lib.rs).
+
+The interface covers block and item colour handlers, item/block/fluid model
+bindings, built-in special model renderer families (chest, bed, banner, shield,
+sign, decorated pot, skull, bell, conduit, trident), texture atlases, atlas
+sprite sources (directory, single, filter, unstitch and paletted permutations),
+bounded render-pipeline descriptions (built-in program family, blend mode and
+depth/cull flags), particle groups, boolean/select item model properties and
+item decorations (bar, border, badge). Registration names are local
+`[a-z0-9_.-]{1,32}` and each category holds at most 64 entries per mod.
+Targets must be the mod's own block/item/fluid resource ids; referenced models,
+textures, atlases, sprites, sprite sets and properties must be vanilla or the
+mod's own resource ids, never another mod's. Invalid calls return an error and
+change nothing (no partial registration); re-registering the same category and
+name replaces the value in place and keeps its id. `clear()` removes every
+entry this mod owns, returns the count and restarts ids at 1.
+
+The host validates and stores each mod's entries in its runtime state and
+exposes them through `Mods::client_render_registry_snapshot()`. Stopping,
+reloading or trapping a mod drops its entries, and a trap discards the call's
+outputs and stops only that mod. A snapshot change reloads the client's
+resources without resetting the player's pack selection.
+
+Bind a fluid model to the owned liquid block or waterlogged host id. The
+mesher uses the first matching face's sprite, then the particle sprite or
+first available face. Empty models keep vanilla sprites. The fluid still
+determines the surface shape, flow, tint and lighting. Liquid templates
+with emission 15 use lava rendering and other liquid templates use water.
+This registration adds no new simulated fluid type.
+
+Bed and sign items use one sprite across their geometry. The defaults are
+`minecraft:block/red_wool` and `minecraft:block/oak_planks`. A custom sprite
+can use a name such as `demo:entity/sign`.
+
+Give a GUI pipeline and an item decoration the same local registration
+name to draw that decoration with the pipeline. Each mod's names are private
+to that mod.
+
+Other programs affect shared client draws. For each program the last mod in
+load order with a matching registration wins. Within that mod the highest id
+wins. Replacing an entry preserves its id. Clearing or losing an owner restores
+the previous selection or the built-in state on resource reload.
+
+- `solid` and `cutout` select separate terrain passes. Either registration
+  switches off combined GPU culling and visibility-buffer rendering.
+  `translucent` selects translucent terrain, including flat draws.
+- `entity` selects dynamic entities and translucent particles.
+  `item` selects first-person hands and world item quads, including opaque
+  and enchanted items drawn among entities. The renderer preserves draw order.
+- `sky` selects the sky base and reflected sky. `lines` selects the primary
+  block outline. `text` selects alpha-blended HUD glyphs.
+
+Improved transparency needs fixed blend equations on its accumulation targets.
+It can apply registered culling when every selected `translucent`, `entity`
+and `item` program uses `translucent` or `overlay` blending with depth testing
+and no depth writes. Any other state on those programs switches the frame to
+ordered transparency. Clearing the registrations restores the player's setting.
+
+Registered programs take precedence over pack replacements. Shared pack draws
+switch together. Either solid registration returns both terrain parts and water
+to the game. Any terrain registration replaces the native material stage and
+its displacement. Either model registration returns entity and block entity
+spans to the game. A matching sky, hand, outline or HUD text registration
+replaces that pack draw. Other stages, including post-processing, remain eligible.
+
+`fixtures/ports/client-render-registry`,
+`fixtures/ports/client-render-registry-legacy` and
+`crates/horizon-mods/tests/client_render_registry93.rs` cover registration of
+every category, in-place modification, invalid-call veto, clear and id restart,
+trap output discard and per-mod cleanup, capability denial and a legacy client
+mod still loading with an API floor below 93.

@@ -10,6 +10,10 @@ Each dimension refreshes cached POI sections after job-site registration changes
 
 Integrated and dedicated servers use the registered pack stack for terrain, biomes and dimension heights when opening a world. Later finder changes reach chunks not generated yet, unless they alter a biome or a dimension type, which needs the world to reopen (`game/world_loading.rs`). Gaps remain for custom villager roles (`mobs/villager_brain.rs`), shared item prototypes (`item_defaults.rs`) and custom tick callbacks (`game/block_entity_ticks.rs`).
 
+## API level 93 update
+
+[`client-render-registry`](mods-reference.md#client-render-registry) covers RegisterColorHandlers, RegisterItemModels, RegisterBlockModels, RegisterFluidModels, RegisterSpecialModelRenderer, RegisterTextureAtlases, RegisterSpriteSources, RegisterRenderPipelines, client particle groups, conditional/select item model properties and item decorations. Fluid surface sprites follow the matching model. Bed and sign items have dedicated geometry. GUI pipelines draw same-name item decorations for their owner. World items keep their own pipeline inside entity batches. See [pipeline precedence and transparency](../mods.md#api-level-93-declarative-client-render-registry) for pack and blend restrictions.
+
 ## API level 89 update
 
 [`server-world-events`](../mods.md#api-level-89-server-world-events) covers ExplosionEvent, PistonEvent, NoteBlockEvent, CropGrow, Bonemeal, GameRuleChanged, SleepFinishedTime, EntityTeleport, EntityMount and EntityStruckByLightning. The counts below describe the original level 87 audit.
@@ -18,6 +22,7 @@ Integrated and dedicated servers use the registered pack stack for terrain, biom
 - [Server living events](../mods.md#api-level-88-living-entity-combat-events) cover LivingKnockBack, LivingFall, LivingHeal, LivingBreathe/Drown, LivingShieldBlock, LivingUseTotem, LivingEquipmentChange, LivingChangeTarget, MobEffectEvent, CriticalHit, SweepAttack, ArrowNock/Loose and ProjectileImpact.
 - Server player items (level 90): AnvilUpdate, AnvilCraft.Pre, Grindstone preparation, PlayerEnchantItem, TradeWithVillager, ItemFished, PlayerSetSpawn, PlayerWakeUp, CanPlayerSleep, PlayerSwitchHotbarSlot, ItemStackedOnOther. See [timing and limitations](../mods.md#api-level-90-player-items-and-sleep).
 - Client presentation (`client-render-events`, API 91): RenderLiving/RenderPlayer/RenderHand/RenderNameTag pre and post, ComputeFovModifier, CalculatePlayerTurn, MovementInputUpdate, ScreenshotEvent, ToastAdd, PlaySound and SelectMusic. See the [callback contract](mods-reference.md#client-render-events) for timing and veto rules.
+- Client render registration (`client-render-registry`, API 93) uses `Mods::client_render_registry_snapshot()` for resource reloads and built-in terrain, entity, item, outline, sky, HUD text and decoration pipelines.
 - Client: ClientTick, ClientLifecycle, ClientPlayerNetwork, ClientChat/ClientChatReceived, InputEvent + RegisterKeyMappings, ScreenEvent, PlayerContainerEvent, ItemTooltip/AddAttributeTooltips, RenderGui/RegisterGuiLayers, RenderLevelStage, RegisterParticleProviders, Sound registration. Fabric: ClientLifecycleEvents, ClientTickEvents, ClientPlayConnectionEvents, ScreenEvents, HudRenderCallback, WorldRenderEvents, ItemTooltipCallback.
 - Server: ServerTick/LevelTick/PlayerTick, ServerLifecycle (start/stop/save), PlayerEvent login/logout/respawn/change-dimension, ChunkEvent load/unload, BreakBlock/EntityPlace, PlayerInteractEvent, UseItemOnBlock, LivingEntityUseItem, LivingIncomingDamage/Damage/Death, LivingDrops/ItemToss/ItemEntityPickup, EntityJoinLevel/Leave, LootTableLoad, CommandEvent/RegisterCommands/ServerChat, OnDatapackSync/AddServerReloadListeners, RegisterPayloadHandlers, AdvancementEvent, neighbour/random/scheduled block ticks. Fabric: ServerLifecycleEvents, ServerTickEvents, ServerPlayConnectionEvents, ServerChunkEvents, PlayerBlockBreakEvents, UseBlock/UseItem/AttackEntity callbacks, ServerLivingEntityEvents, CommandRegistrationCallback, LootTableEvents, ServerMessageEvents, networking API, Transfer API, registry sync (via registries-edit).
 
@@ -30,7 +35,7 @@ EntityTickEvent (machine/block-entity ticks only), BlockDropsEvent (entity-loot/
 - World/blocks: BlockGrowFeature, CreateFluidSource, AlterGround, ChunkWatch, ChunkTicketLevelUpdated, VanillaGameEvent, ModifyCustomSpawners, VillageSiege, MobDespawn.
 - Player/items: EnchantmentLevel events, PotionBrew, PlayerSpawnPhantoms, ItemAttributeModifier, StatAward, PlayerDestroyItem, PermissionsChanged.
 - Registration includes RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders, creative-tab contents, default data components and block-entity-type blocks in the partial level-92 `server-registration-events` API. Fabric/Neo datagen runs at build time and stays out of scope.
-- Client rendering: RenderArm, RegisterColorHandlers, RegisterItemModels/BlockModels/SpecialModelRenderer/Fluid models, RegisterRenderPipelines, RegisterTextureAtlases/SpriteSources, FrameGraphSetup, ViewportEvent, SoundEngineLoad, RegisterClientCommands, RegisterDebugRenderers, AddClientReloadListeners.
+- Client rendering includes RenderArm, FrameGraphSetup, ViewportEvent, SoundEngineLoad, RegisterClientCommands, RegisterDebugRenderers, AddClientReloadListeners and the API 93 exceptions above.
 
 ## Original estimates at API level 87
 Neo 240 listed classes: roughly 60 covered, 10 approx, 125 gap, rest base/abstract classes or build-time. These are estimates from a hand classification, not a generated diff.
@@ -38,4 +43,4 @@ Neo 240 listed classes: roughly 60 covered, 10 approx, 125 gap, rest base/abstra
 ## Biggest wins to build next
 1. World: fluid source creation, feature growth and chunk watches.
 2. Player items: enchantment levels, brewing and item destruction.
-3. Client render: arm rendering, color handlers and viewport events.
+3. Client rendering still needs arm rendering, viewport events and API 93 draw selection outside GUI decorations.

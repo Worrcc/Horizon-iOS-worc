@@ -633,10 +633,307 @@ interface client-render-events {
     music-select: func(event: string) -> option<string>;
 }
 
+/// API level 93, experimental. Requires client capability and experimental
+/// opt-in `client-render-registry` (see the manifest's `experimental` list).
+/// A client mod registers declarative client rendering data without engine
+/// pointers, files or network access: block and item colour handlers, item,
+/// block and fluid models, built-in special model renderer families, texture
+/// atlases, atlas sprite sources, bounded render-pipeline descriptions,
+/// particle groups, conditional/select item model properties and item
+/// decorations. Every target block, item or fluid id must be in one of the
+/// mod's owned namespaces (its manifest id or `namespaces`); referenced model,
+/// texture, atlas and sprite resources may be vanilla's or the mod's own,
+/// never another mod's. Local registration names are
+/// `[a-z0-9_.-]{1,32}`. Re-registering the same category and name replaces
+/// that entry and keeps its id; invalid calls change nothing. Each category
+/// holds up to 64 entries per mod and all registrations belong to the mod and
+/// disappear when it stops, reloads or traps. `clear` removes all of this
+/// mod's entries and returns how many went. A trap discards the failing call's
+/// registrations and outputs. No GPU handles, shaders, paths or callbacks: the
+/// game consumes the validated registry snapshot in its own renderer.
+interface client-render-registry {
+    /// A block or item tint: target resource id, tint index, RGB colour and
+    /// an optional block-state property/value condition.
+    record color-handler {
+        /// Owned block or item resource id this handler colours.
+        target: string,
+        /// Tint layer index, 0 or 1 (vanilla's two block/item tint slots).
+        tint-index: u32,
+        /// Fixed RGB colour, 0x000000 through 0xFFFFFF.
+        color: u32,
+        /// Optional block-state property name; both or neither condition fields.
+        property: option<string>,
+        /// Optional block-state property value paired with `property`.
+        value: option<string>,
+    }
+
+    /// A model binding for an owned item, block or fluid resource id.
+    record model {
+        /// Owned item, block or fluid id the model is bound to.
+        target: string,
+        /// Model resource id (`namespace:path`), vanilla or the mod's own.
+        model: string,
+    }
+
+    /// Built-in special model renderer families a mod may bind to its items.
+    enum special-renderer-kind {
+        chest,
+        bed,
+        banner,
+        shield,
+        sign,
+        decorated-pot,
+        skull,
+        bell,
+        conduit,
+        trident,
+    }
+
+    /// A special model renderer binding: which built-in family draws `target`,
+    /// with an optional texture resource id.
+    record special-renderer {
+        /// Owned item or block id the renderer draws.
+        target: string,
+        /// Built-in special renderer family.
+        kind: special-renderer-kind,
+        /// Optional texture resource id, vanilla or the mod's own.
+        texture: option<string>,
+    }
+
+    /// A named texture atlas: its resource id and the up-to-256 sprite
+    /// resource ids it includes.
+    record texture-atlas {
+        /// Atlas resource id, vanilla's or the mod's own.
+        id: string,
+        /// Distinct sprite resource ids, 1 through 256.
+        sprites: list<string>,
+    }
+
+    /// The kinds of atlas sprite source (`atlases/*.json` sources).
+    enum sprite-source-kind {
+        directory,
+        single,
+        filter,
+        unstitch,
+        paletted-permutations,
+    }
+
+    /// One unstitch region inside a sprite sheet, in divisor units.
+    record sprite-region {
+        /// Sprite resource id the region produces.
+        sprite: string,
+        /// Region origin and size in source pixels, finite and non-negative.
+        x: f32,
+        /// Region origin and size in source pixels, finite and non-negative.
+        y: f32,
+        /// Region origin and size in source pixels, finite and non-negative.
+        width: f32,
+        /// Region origin and size in source pixels, finite and non-negative.
+        height: f32,
+        /// Positive finite divisor per axis, at most 1024.
+        divisor-x: f32,
+        /// Positive finite divisor per axis, at most 1024.
+        divisor-y: f32,
+    }
+
+    /// One palette permutation entry for a sprite source.
+    record sprite-permutation {
+        /// Permutation key, `[a-z0-9_.-]{1,32}`.
+        key: string,
+        /// Palette resource id, vanilla or the mod's own.
+        palette: string,
+    }
+
+    /// One atlas sprite source. Which optional fields are required depends on
+    /// `kind`: directory needs `source` and `prefix`; single needs `source` and
+    /// optional `sprite`; filter needs `pattern`; unstitch needs `source` and
+    /// 1..32 `regions`; paletted-permutations needs `source`, 1..64
+    /// `textures`, 1..64 `permutations` and optional `separator`.
+    record sprite-source {
+        /// Atlas resource id this source feeds, vanilla's or the mod's own.
+        atlas: string,
+        /// Source kind selecting the required fields.
+        kind: sprite-source-kind,
+        /// Directory name, texture/palette resource id depending on `kind`.
+        source: option<string>,
+        /// Optional sprite id override or separator for single/sprites.
+        sprite: option<string>,
+        /// Directory prefix for `directory`.
+        prefix: option<string>,
+        /// Pattern for `filter` (`namespace:path` with `*`/`?` wildcards).
+        pattern: option<string>,
+        /// Permutation separator for `paletted-permutations` (default `_`).
+        separator: option<string>,
+        /// Textures to permute, for `paletted-permutations`.
+        textures: list<string>,
+        /// One palette permutation key and palette resource id.
+        permutations: list<sprite-permutation>,
+        /// Unstitch regions, for `unstitch`.
+        regions: list<sprite-region>,
+    }
+
+    /// Bounded engine program families a pipeline may describe.
+    enum pipeline-program {
+        solid,
+        cutout,
+        translucent,
+        entity,
+        item,
+        gui,
+        text,
+        lines,
+        sky,
+    }
+
+    /// Blend modes a pipeline description may use.
+    enum pipeline-blend {
+        opaque,
+        cutout,
+        translucent,
+        additive,
+        overlay,
+        invert,
+        none,
+    }
+
+    /// A bounded render-pipeline description: built-in program family, blend
+    /// mode and depth/cull flags. No shader source or GPU handle crosses.
+    record render-pipeline {
+        /// Built-in program family to describe.
+        program: pipeline-program,
+        /// Blend mode.
+        blend: pipeline-blend,
+        /// Whether depth testing is enabled.
+        depth-test: bool,
+        /// Whether depth writing is enabled.
+        depth-write: bool,
+        /// Whether back-face culling is enabled.
+        cull: bool,
+    }
+
+    /// Particle blending when quads are submitted.
+    enum particle-blend {
+        opaque,
+        translucent,
+        additive,
+    }
+
+    /// A particle render group: the sprite set it draws, its 1..4096 particle
+    /// cap and its blending.
+    record particle-group {
+        /// Sprite set resource id, vanilla or the mod's own.
+        sprite-set: string,
+        /// Maximum live particles in the group, 1 through 4096.
+        max: u32,
+        /// Blend mode for submitted quads.
+        blend: particle-blend,
+    }
+
+    /// How a conditional item model property selects models.
+    enum property-kind {
+        boolean,
+        select,
+    }
+
+    /// One value-to-model case of an item model property.
+    record model-property-case {
+        /// Value matched: `true`/`false` for boolean or a selector value.
+        when: string,
+        /// Model resource id selected for this value, vanilla or the mod's own.
+        model: string,
+    }
+
+    /// A conditional/select item model property bound to an owned item id.
+    record item-model-property {
+        /// Property resource id (`minecraft:` or the mod's own namespace).
+        property: string,
+        /// Owned item id this property applies to.
+        item: string,
+        /// Boolean predicate or multi-case selector.
+        kind: property-kind,
+        /// Optional finite numeric threshold for a boolean property.
+        threshold: option<f32>,
+        /// Optional fallback model resource id when no case matches.
+        fallback: option<string>,
+        /// Cases: 0..2 unique `true`/`false` for boolean, 1..16 for select.
+        cases: list<model-property-case>,
+    }
+
+    /// The decoration shapes an item may draw over its slot icon.
+    enum decoration-kind {
+        bar,
+        border,
+        badge,
+    }
+
+    /// A bounded item icon decoration: shape, RGB colour, offset in GUI pixels
+    /// (-16..16), size 1..16 and an optional threshold.
+    record item-decoration {
+        /// Owned item id this decoration draws for.
+        item: string,
+        /// Decoration shape family.
+        kind: decoration-kind,
+        /// RGB colour, 0x000000 through 0xFFFFFF.
+        color: u32,
+        /// Horizontal offset in GUI pixels, -16 through 16.
+        x: s32,
+        /// Vertical offset in GUI pixels, -16 through 16.
+        y: s32,
+        /// Shape width in GUI pixels, 1 through 16.
+        width: u32,
+        /// Shape height in GUI pixels, 1 through 16.
+        height: u32,
+        /// Optional count/condition threshold.
+        threshold: option<u32>,
+    }
+
+    /// Register a block colour handler. Returns its id, 1 and up; same name
+    /// replaces it and keeps its id.
+    register-block-color-handler: func(name: string, handler: color-handler) -> result<u32, string>;
+    /// Register an item colour handler. Returns its id, 1 and up; same name
+    /// replaces it and keeps its id.
+    register-item-color-handler: func(name: string, handler: color-handler) -> result<u32, string>;
+    /// Bind an item model to an owned item id. Returns its id, 1 and up.
+    register-item-model: func(name: string, model: model) -> result<u32, string>;
+    /// Bind a block model to an owned block id. Returns its id, 1 and up.
+    register-block-model: func(name: string, model: model) -> result<u32, string>;
+    /// Bind a fluid model to an owned fluid id. Returns its id, 1 and up.
+    /// Use the id of a liquid block or waterlogged host. Each surface uses
+    /// the matching model face's sprite, falling back to the particle sprite
+    /// or the first face. Surface height and flow still follow the fluid.
+    register-fluid-model: func(name: string, model: model) -> result<u32, string>;
+    /// Bind a built-in special model renderer family. Returns its id, 1 and up.
+    /// Bed and sign items use a single sprite, defaulting to
+    /// `minecraft:block/red_wool` and `minecraft:block/oak_planks` respectively.
+    register-special-model-renderer: func(name: string, renderer: special-renderer) -> result<u32, string>;
+    /// Register a texture atlas. Returns its id, 1 and up.
+    register-texture-atlas: func(name: string, atlas: texture-atlas) -> result<u32, string>;
+    /// Register an atlas sprite source. Returns its id, 1 and up.
+    register-sprite-source: func(name: string, source: sprite-source) -> result<u32, string>;
+    /// Register a bounded render-pipeline description. Returns its id, 1 and up.
+    /// A GUI pipeline draws this mod's item decoration of the same local name.
+    /// Other families apply to shared built-in passes. The last matching mod in load order wins, then its highest id.
+    /// Registered passes take precedence over conflicting pack shaders. Item covers
+    /// hands and world item quads. Improved transparency keeps its accumulation
+    /// targets for translucent or overlay blending with depth testing and no depth
+    /// writes. Other translucent, entity or item states select ordered drawing.
+    register-render-pipeline: func(name: string, pipeline: render-pipeline) -> result<u32, string>;
+    /// Register a particle group. Returns its id, 1 and up.
+    register-particle-group: func(name: string, group: particle-group) -> result<u32, string>;
+    /// Register a conditional/select item model property. Returns its id, 1 and up.
+    register-item-model-property: func(name: string, property: item-model-property) -> result<u32, string>;
+    /// Register an item icon decoration. Returns its id, 1 and up.
+    register-item-decoration: func(name: string, decoration: item-decoration) -> result<u32, string>;
+    /// Remove every registration this mod owns and return how many were removed.
+    clear: func() -> result<u32, string>;
+}
+
 /// Optional client presentation exports, separate from the original client world.
 world render-events-host {
     export client-render-events;
 }
+
+/// Client render registration imports, linked separately for legacy mods.
 
 /// Capability `hud`: one panel of text lines per mod, drawn by the game
 /// every frame until the mod changes or clears it (no call per frame).
@@ -5287,4 +5584,8 @@ interface client-fx {
 world client-fx-host {
     import client-fx;
 
+}
+
+world client-render-registry-host {
+    import client-render-registry;
 }

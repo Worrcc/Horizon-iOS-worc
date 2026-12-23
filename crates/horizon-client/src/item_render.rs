@@ -530,9 +530,13 @@ fn submit_quads(
 // Sprites for baking
 // ---------------------------------------------------------------------------
 
+mod registered;
+pub use registered::registered_decorations;
+
 /// The alpha masks of item and block sprites, read from the texture files
 /// (every unique animation frame) and the items atlas's palette sprites.
 struct FileSprites {
+    registered: Arc<crate::atlas_sources::RegisteredSprites>,
     root: PathBuf,
     permutations: Vec<PalettedPermutations>,
     cache: Mutex<HashMap<String, Option<SpriteMask>>>,
@@ -578,7 +582,15 @@ impl FileSprites {
     }
     fn load(&self, sprite: &str) -> Option<SpriteMask> {
         let png = self.png(sprite, "textures");
-        let (iw, ih, argb) = match self.image(sprite, "textures") {
+        let image = match self.registered.get(sprite) {
+            Some(crate::atlas_sources::SpriteOrigin::File(id)) => self.image(id, "textures"),
+            Some(origin) => crate::atlas_sources::generate(origin, &|id, dir| {
+                crate::hud::decode(&self.png(id, dir)).ok()
+            })
+            .map(|(w, h, pixels)| (w as usize, h as usize, argb_pixels(&pixels))),
+            None => self.image(sprite, "textures"),
+        };
+        let (iw, ih, argb) = match image {
             Some(image) => image,
             None => {
                 let p = self.permutations.iter().find_map(|s| s.find(sprite))?;
@@ -649,6 +661,7 @@ impl FileSprites {
 
 /// The baked item models and everything resolution needs.
 pub struct ItemRenderer {
+    registrations: Arc<horizon_mods::ClientRenderRegistrySnapshot>,
     pub models: ItemModels,
     library: Arc<ModelLibrary>,
     sprites: FileSprites,
@@ -708,6 +721,10 @@ fn glint_padding(filtering: i32, bit: i32) -> usize {
 }
 
 impl ItemRenderer {
+    pub fn set_registrations(&mut self, render: &crate::assets::RenderAssets) {
+        self.registrations = render.registrations.clone();
+        self.sprites.registered = render.registered_sprites.clone();
+    }
     /// Prepare GUI glint after the device exists; propagate packing failures to pack rollback.
     pub fn prepare_glint_atlas(&self, maximum: u32, filtering: (i32, i32)) -> crate::Result<()> {
         let padding = glint_padding(filtering.0, filtering.1);
@@ -800,11 +817,13 @@ impl ItemRenderer {
             })
             .unwrap_or_default();
         Ok(Self {
+            registrations: Arc::default(),
             glint_atlas: Mutex::default(),
             item_ids,
             models,
             library,
             sprites: FileSprites {
+                registered: Arc::default(),
                 root: root.to_path_buf(),
                 permutations,
                 cache: Mutex::default(),
@@ -902,7 +921,7 @@ impl ItemRenderer {
             level,
             seed,
         };
-        let resolved = self.models.resolve(stack, &ctx, env);
+        let resolved = registered::resolve(&self.registrations, &self.models, stack, &ctx, env);
         let mut animated = false;
         let layers = resolved
             .layers
@@ -1112,7 +1131,7 @@ impl ItemSink for WorldSink<'_> {
                 normal: if q.cull_back { CULL_BACK } else { [0; 4] },
                 pos: p.to_array(),
                 uv,
-                layer: overlay | oit | u32::from(self.tier) << 16,
+                layer: crate::gfx::ITEM_QUAD | overlay | oit | u32::from(self.tier) << 16,
                 color,
                 light,
                 glint_uv,

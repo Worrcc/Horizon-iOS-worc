@@ -174,6 +174,7 @@ impl Oit {
         clouds: [&wgpu::BindGroupLayout; 2],
         sprites: [f64; 2],
         format: wgpu::TextureFormat,
+        registered: &super::RegisteredPasses,
     ) -> Self {
         let instance = wgpu::vertex_attr_array![5=>Float32x4];
         let buffers = [
@@ -284,7 +285,9 @@ impl Oit {
                     buffers,
                 },
                 primitive: wgpu::PrimitiveState {
-                    cull_mode: vertex.starts_with("vs_terrain").then_some(wgpu::Face::Back),
+                    cull_mode: (vertex.starts_with("vs_terrain")
+                        && registered.translucent.is_none_or(|p| p.cull))
+                    .then_some(wgpu::Face::Back),
                     ..Default::default()
                 },
                 depth_stencil,
@@ -488,7 +491,14 @@ impl Oit {
                 Stage::Accumulate,
             ),
         ];
-        let features = Features::new(device, &layouts, features[0], features[1], features[2]);
+        let features = Features::new(
+            device,
+            &layouts,
+            features[0],
+            features[1],
+            features[2],
+            registered,
+        );
         Self {
             uniform,
             layouts,

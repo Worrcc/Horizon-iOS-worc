@@ -240,6 +240,89 @@ pub fn texture_path(root: &Path, texture: &str, directory: &str) -> PathBuf {
     })
 }
 
+pub type RegisteredSprites = BTreeMap<String, SpriteOrigin>;
+
+/// Resolve each mod's atlas separately so its filters cannot remove pack sprites.
+pub fn registered_sprites(
+    registry: &horizon_mods::ClientRenderRegistrySnapshot,
+    textures: &[String],
+) -> RegisteredSprites {
+    use horizon_mods::SpriteSourceKind as Kind;
+    let mut atlases = BTreeMap::new();
+    for entry in &registry.texture_atlases {
+        let atlas = atlases
+            .entry((&entry.owner, &entry.value.id))
+            .or_insert_with(BTreeMap::new);
+        for id in &entry.value.sprites {
+            if textures.binary_search(id).is_ok() {
+                atlas.insert(id.clone(), SpriteOrigin::File(id.clone()));
+            }
+        }
+    }
+    for entry in &registry.sprite_sources {
+        let s = &entry.value;
+        let atlas = atlases.entry((&entry.owner, &s.atlas)).or_default();
+        let resource = s.source.clone().unwrap_or_default();
+        let source = match s.kind {
+            Kind::Single => SpriteSource::Single {
+                resource,
+                sprite: s.sprite.clone(),
+            },
+            Kind::Directory => SpriteSource::Directory {
+                source: resource,
+                prefix: s.prefix.clone().unwrap_or_default(),
+            },
+            Kind::Filter => {
+                let glob = horizon_optifine::Name::Glob {
+                    pattern: s.pattern.clone().unwrap_or_default(),
+                    ignore_case: false,
+                };
+                atlas.retain(|id, _| !glob.matches(id));
+                continue;
+            }
+            Kind::Unstitch => SpriteSource::Unstitch {
+                resource,
+                divisor_x: 1.,
+                divisor_y: 1.,
+                regions: s
+                    .regions
+                    .iter()
+                    .filter(|r| r.width <= r.divisor_x && r.height <= r.divisor_y)
+                    .map(|r| Region {
+                        sprite: r.sprite.clone(),
+                        x: f64::from(r.x) / f64::from(r.divisor_x),
+                        y: f64::from(r.y) / f64::from(r.divisor_y),
+                        width: f64::from(r.width) / f64::from(r.divisor_x),
+                        height: f64::from(r.height) / f64::from(r.divisor_y),
+                    })
+                    .collect(),
+            },
+            Kind::PalettedPermutations => SpriteSource::PalettedPermutations {
+                textures: s.textures.clone(),
+                palette_key: resource,
+                permutations: s
+                    .permutations
+                    .iter()
+                    .map(|p| (p.key.clone(), p.palette.clone()))
+                    .collect(),
+                separator: s.separator.clone().unwrap_or_else(|| "_".into()),
+            },
+        };
+        for (id, origin) in list(&[source], textures) {
+            if s.kind != Kind::Directory
+                || id.split_once(':').is_some_and(|(ns, _)| {
+                    ns == "minecraft"
+                        || ns == entry.owner
+                        || s.atlas.split_once(':').is_some_and(|a| a.0 == ns)
+                })
+            {
+                atlas.insert(id, origin);
+            }
+        }
+    }
+    atlases.into_values().flatten().collect()
+}
+
 /// `SpriteSourceList.list`: every sprite id of the atlas and its origin.
 /// `textures` are the available texture identifiers ([`list_textures`]).
 pub fn list(sources: &[SpriteSource], textures: &[String]) -> BTreeMap<String, SpriteOrigin> {
@@ -438,6 +521,55 @@ mod tests {
         .collect();
         t.sort();
         t
+    }
+    #[test]
+    fn registered_sources_filter_only_their_atlas_and_keep_aliases() {
+        use horizon_mods::{ModRenderRegistry, SpriteSourceKind, TextureAtlas};
+        let mut r = ModRenderRegistry::new(vec!["demo".into()]);
+        let atlas = "demo:items".to_owned();
+        let textures = vec![
+            "minecraft:block/dirt".to_owned(),
+            "minecraft:block/stone".to_owned(),
+        ];
+        r.register_texture_atlas(
+            "items".into(),
+            TextureAtlas {
+                id: atlas.clone(),
+                sprites: textures.clone(),
+            },
+        )
+        .unwrap();
+        let mut source = horizon_mods::SpriteSource {
+            atlas,
+            kind: SpriteSourceKind::Single,
+            source: Some(textures[1].clone()),
+            sprite: Some("demo:item/rock".into()),
+            prefix: None,
+            pattern: None,
+            separator: None,
+            textures: vec![],
+            permutations: vec![],
+            regions: vec![],
+        };
+        r.register_sprite_source("alias".into(), source.clone())
+            .unwrap();
+        source.kind = SpriteSourceKind::Filter;
+        source.pattern = Some("minecraft:block/st*".into());
+        source.source = None;
+        source.sprite = None;
+        r.register_sprite_source("remove".into(), source).unwrap();
+        let mut registry = Default::default();
+        r.snapshot_into("demo", &mut registry);
+        let sprites = registered_sprites(&registry, &textures);
+        assert_eq!(sprites.len(), 2);
+        assert_eq!(
+            sprites["demo:item/rock"],
+            SpriteOrigin::File(textures[1].clone())
+        );
+        assert_eq!(
+            sprites["minecraft:block/dirt"],
+            SpriteOrigin::File(textures[0].clone())
+        );
     }
     #[test]
     fn sources_run_in_order() {

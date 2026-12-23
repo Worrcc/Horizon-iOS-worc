@@ -82,6 +82,8 @@ pub struct Assets {
 /// The block models and their baked sprites, read from the pack at `root` over
 /// an existing block registry: everything the mesher and renderer need.
 pub struct RenderAssets {
+    pub registrations: Arc<horizon_mods::ClientRenderRegistrySnapshot>,
+    pub registered_sprites: Arc<crate::atlas_sources::RegisteredSprites>,
     pub sprite_size: u32,
     pub sprite_minimum_size: u32,
     /// The block sprites' RGBA, layer by layer: as built until a renderer has
@@ -329,12 +331,15 @@ impl RenderAssets {
             }
             None => crate::model_library::ParsedModels::default(),
         };
+        let registered_sprites = parsed.registered_sprites.clone();
+        sprites.registered = registered_sprites.clone();
         let mut models = if draws {
             let _step = crate::spans::startup::step("core.models_bake");
             crate::models::prepare_with_models(root, registry, &mut sprites, &parsed)?
         } else {
             crate::models::PreparedModels::default()
         };
+        let registrations = parsed.registrations.clone();
         let model_library = {
             let _step = crate::spans::startup::step("core.item_library");
             parsed.into_item_library()
@@ -403,6 +408,8 @@ impl RenderAssets {
         // `finish` grows the buffer by doubling: keep only the bytes in use.
         sprites.pixels.shrink_to_fit();
         Ok(Self {
+            registrations,
+            registered_sprites,
             sprite_size: sprites.size,
             sprite_minimum_size: sprites.minimum_size,
             texture_layers: u32::try_from(sprites.count())?,

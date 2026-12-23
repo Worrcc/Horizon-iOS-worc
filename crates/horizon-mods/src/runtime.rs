@@ -227,6 +227,7 @@ mod atmosphere_host;
 mod audio_host;
 
 mod client_fx_host;
+mod client_render_registry_host;
 mod screens_host;
 mod wearables_host;
 pub use screens_host::{
@@ -1764,6 +1765,8 @@ struct State {
     atmosphere: atmosphere_host::AtmosphereState,
     /// API 66: capability `client-fx`'s particle kinds, sounds and call budget.
     client_fx: client_fx_host::ClientFxState,
+    /// API 93: capability `client-render-registry`'s validated registrations.
+    client_render_registry: crate::client_render_registry::ModRenderRegistry,
     /// API 80: capability `wearables` gate, persistent slots and call budget.
     wearables_allowed: bool,
     wearables: wearables_host::WearablesState,
@@ -2523,6 +2526,11 @@ impl Mods {
             active_action: None,
             atmosphere: atmosphere_host::AtmosphereState::new(m.namespaces.clone()),
             client_fx: client_fx_host::ClientFxState::new(m.namespaces.clone()),
+            client_render_registry: {
+                let mut namespaces = vec![m.id.clone()];
+                namespaces.extend(m.namespaces.iter().cloned());
+                crate::client_render_registry::ModRenderRegistry::new(namespaces)
+            },
             wearables_allowed: m.capabilities.contains(&crate::Capability::Wearables),
             wearables: wearables_host::WearablesState::load(&wearables_path),
             wearables_path,
@@ -3965,6 +3973,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     audio_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     client_fx_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    client_render_registry_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     wearables_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     screens_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
@@ -7060,6 +7069,7 @@ mod entity_tests {
             active_action: None,
             atmosphere: Default::default(),
             client_fx: Default::default(),
+            client_render_registry: Default::default(),
             wearables_allowed: false,
             wearables: Default::default(),
             wearables_path: PathBuf::new(),

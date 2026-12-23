@@ -13,7 +13,25 @@ use horizon_client::{
     hud::HudBatch,
     mod_list::{self, Installed},
 };
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, time::{Duration, Instant}};
+const RENDER_REGISTRY_RELOAD_INTERVAL: Duration = Duration::from_secs(1);
+
+fn render_registry_reload_due(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|last| now.duration_since(last) >= RENDER_REGISTRY_RELOAD_INTERVAL)
+}
+
+#[cfg(test)]
+mod render_registry_reload_tests {
+    use super::*;
+
+    #[test]
+    fn registry_changes_wait_one_second_then_latest_snapshot_can_reload() {
+        let first = Instant::now();
+        assert!(render_registry_reload_due(None, first));
+        assert!(!render_registry_reload_due(Some(first), first + Duration::from_millis(999)));
+        assert!(render_registry_reload_due(Some(first), first + Duration::from_secs(1)));
+    }
+}
 #[cfg(feature = "mods")]
 use {
     super::Screen,
@@ -31,7 +49,7 @@ use {
         Clock, IncomingChat, IncomingChatDecision, ModKey, Mods, Output, Player, Runs,
         ServerPlayer, Snapshot, Status, UiScreen, UiWidget,
     },
-    std::{sync::Arc, time::Instant},
+    std::sync::Arc,
     winit::{event::MouseButton, keyboard::KeyCode},
 };
 
@@ -75,6 +93,8 @@ impl ModFrameGate {
 
 #[derive(Default)]
 pub(super) struct ModsState {
+    pub(super) render_registry: std::sync::Arc<horizon_mods::ClientRenderRegistrySnapshot>,
+    pub(super) render_registry_reload_at: Option<Instant>,
     /// API 87: the extra-slot client view synced from the local host or a
     /// remote server, drawn beside the inventory and used for UI clicks.
     pub(super) wearables_ui: horizon_client::mod_wearables::WearablesUi,
@@ -1682,6 +1702,23 @@ impl Game<'_> {
     pub(super) fn mods_frame(&mut self, elapsed: Duration) {
         self.flush_mod_sounds();
         self.reload_dev_mods();
+        // Init follows the first pack bake. Coalesce later changes (including
+        // a stopped mod) while a worker is still building the previous pack.
+        if self.pack_reload.is_none()
+            && self.rest_loader.is_none()
+            && render_registry_reload_due(self.mods.render_registry_reload_at, Instant::now())
+            && (!self.mods.render_registry.is_empty()
+                || self.mods.mods.wants_client_render_registry())
+        {
+            let snapshot = self.mods.mods.client_render_registry_snapshot();
+            if snapshot != *self.mods.render_registry {
+                self.mods.render_registry = Arc::new(snapshot);
+                self.mods.render_registry_reload_at = Some(Instant::now());
+                if let Err(e) = self.spawn_pack_reload(super::packs::ReloadKind::Registry) {
+                    log::warn!("Horizon: could not reload client render registrations: {e}");
+                }
+            }
+        }
         self.audio.engine.intercept_starts = self.mods.mods.wants_render_events();
         if !self.mods.mods.is_running() {
             return;

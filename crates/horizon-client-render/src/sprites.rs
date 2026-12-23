@@ -82,6 +82,7 @@ struct StillKey {
 
 #[derive(Default)]
 pub struct Sprites {
+    pub(crate) registered: Arc<crate::atlas_sources::RegisteredSprites>,
     /// Edge length of every array layer and the layers' current frames, set
     /// by [`Sprites::finish`].
     pub size: u32,
@@ -394,6 +395,20 @@ impl Sprites {
         }
     }
     fn load(&mut self, root: &Path, name: &str) -> Result<u32> {
+        // An alias or generated image is not part of the disk cache's fingerprint.
+        if let Some(origin) = self.registered.get(name) {
+            let decoded = match origin {
+                crate::atlas_sources::SpriteOrigin::File(id) => Self::decode(root, id)?,
+                _ => {
+                    let image = crate::atlas_sources::generate(origin, &|id, dir| {
+                        read_rgba(&crate::atlas_sources::texture_path(root, id, dir)).ok()
+                    })
+                    .ok_or("invalid registered sprite")?;
+                    Self::decode_pixels(name, None, image)?
+                }
+            };
+            return self.register(root, name, decoded);
+        }
         // Custom Item Textures' files are outside `textures/`, which the disk cache's
         // fingerprint covers: like `insert_file`'s, they skip it.
         let cit = name.starts_with("horizon_cit:");
@@ -562,6 +577,13 @@ impl Sprites {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.into()),
         };
+        Self::decode_pixels(name, metadata, read_rgba(path)?)
+    }
+    fn decode_pixels(
+        name: &str,
+        metadata: Option<BTreeMap<String, Box<serde_json::value::RawValue>>>,
+        (png_width, png_height, pixels): (u32, u32, Vec<u8>),
+    ) -> Result<crate::sprite_cache::Decoded> {
         let animation_text = metadata
             .as_ref()
             .and_then(|v| v.get("animation"))
@@ -570,7 +592,6 @@ impl Sprites {
             .as_deref()
             .map(AnimationMetadata::from_json)
             .transpose()?;
-        let (png_width, png_height, pixels) = read_rgba(path)?;
         let (width, height) = if let Some(animation) = &animation {
             let [width, height] =
                 animation.frame_size(i32::try_from(png_width)?, i32::try_from(png_height)?);
@@ -1426,5 +1447,83 @@ mod tests {
         let stepped = test_clip(16, 0, r#"{"frametime":4}"#);
         assert_eq!(stepped.blend(1), blend(0, 0, 0));
         assert_eq!(stepped.blend(5), blend(1, 1, 0));
+    }
+}
+
+#[cfg(test)]
+mod registered_sprite_tests {
+    use super::*;
+    use crate::atlas_sources::{Region, RegisteredSprites, SpriteOrigin};
+    use std::fs::{self, File};
+
+    fn write_png(path: &Path, width: u32, height: u32, pixels: &[u8]) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut encoder = png::Encoder::new(File::create(path).unwrap(), width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(pixels)
+            .unwrap();
+    }
+
+    #[test]
+    fn registered_aliases_and_generated_regions_load_from_the_snapshot() {
+        let root =
+            std::env::temp_dir().join(format!("horizon-registered-sprite-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let pixels: Vec<u8> = (0..4 * 4)
+            .flat_map(|i| {
+                let (x, y) = (i % 4, i / 4);
+                [
+                    if x < 2 { 255 } else { 0 },
+                    if y < 2 { 255 } else { 0 },
+                    7,
+                    255,
+                ]
+            })
+            .collect();
+        write_png(
+            &root.join("assets/minecraft/textures/block/checker.png"),
+            4,
+            4,
+            &pixels,
+        );
+        let mut registered = RegisteredSprites::new();
+        registered.insert(
+            "demo:item/alias".into(),
+            SpriteOrigin::File("minecraft:block/checker".into()),
+        );
+        registered.insert(
+            "demo:item/corner".into(),
+            SpriteOrigin::Region {
+                texture: "minecraft:block/checker".into(),
+                region: Region {
+                    sprite: "demo:item/corner".into(),
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1.0,
+                    height: 1.0,
+                },
+                divisor_x: 2.0,
+                divisor_y: 2.0,
+            },
+        );
+        let mut sprites = Sprites::default();
+        sprites.registered = Arc::new(registered);
+        let alias = sprites.insert(&root, "demo:item/alias").unwrap();
+        let corner = sprites.insert(&root, "demo:item/corner").unwrap();
+        assert_eq!(sprites.layers["demo:item/alias"], alias);
+        assert_eq!(sprites.layers["demo:item/corner"], corner);
+        // Alias: the 4x4 checker resampled to a 16x16 side, red top-left and
+        // blue bottom-right. Corner: the top-left 2x2 is all red/yellow.
+        let frame = &sprites.native[alias as usize].1[0];
+        assert_eq!(&frame[..4], &[255, 255, 7, 255]);
+        let frame = &sprites.native[corner as usize].1[0];
+        assert_eq!(sprites.native[corner as usize].0, 2);
+        assert_eq!(&frame[..4], &[255, 255, 7, 255]);
+        assert!(sprites.try_insert(&root, "demo:item/missing").is_err());
+        fs::remove_dir_all(&root).unwrap();
     }
 }
