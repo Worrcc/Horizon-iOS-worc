@@ -414,7 +414,7 @@ impl Game<'_> {
         if let Some(p) = self.player.as_ref()
             && !self.spectator()
         {
-            players.push((p.position, rest(&self.stats)));
+            players.push((p.position, rest(&self.stats), self.acting_player_name().to_owned()));
         }
         if let Some(host) = self.lan.as_ref() {
             let level = self.dim.id();
@@ -427,15 +427,16 @@ impl Game<'_> {
                 players.push((
                     Vec3::new(g.position[0], g.position[1], g.position[2]),
                     since,
+                    g.name.clone(),
                 ));
             }
         }
-        for (position, since) in players {
-            self.spawn_phantoms_near(position, since);
+        for (position, since, name) in players {
+            self.spawn_phantoms_near(position, since, &name);
         }
     }
     /// One player's turn of `PhantomSpawner.tick`.
-    fn spawn_phantoms_near(&mut self, position: Vec3, since_rest: i32) {
+    fn spawn_phantoms_near(&mut self, position: Vec3, since_rest: i32, _name: &str) {
         let pos = [
             position.x.floor() as i32,
             position.y.floor() as i32,
@@ -467,6 +468,10 @@ impl Game<'_> {
             return;
         }
         let difficulty_id = self.difficulty_id();
+        #[cfg(feature = "mods")]
+        if self.mods.mods.phantom_spawn(_name, at, difficulty_id as u8) {
+            return;
+        }
         let group = phantom_group_size(&mut self.world.random, difficulty_id);
         let group = self
             .mods

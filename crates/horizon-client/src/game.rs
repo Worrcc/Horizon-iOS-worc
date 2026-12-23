@@ -6758,6 +6758,13 @@ impl Game<'_> {
         self.process_level_events()?;
         Ok(())
     }
+    #[cfg(feature = "mods")]
+    fn veto_item_click(&mut self, action: &str) -> bool {
+        let Some(name) = &self.lan_acting_name else { return false };
+        let Some(item) = self.held().map(|s| s.item.clone()) else { return false };
+        self.mods.mods.custom_click_action(name, action, &item)
+    }
+
     /// The hand whose use ended the click, if any.
     fn use_item(&mut self) -> Result<Option<Hand>> {
         self.with_player_actor(|game| game.use_item_as_player())
@@ -6784,6 +6791,17 @@ impl Game<'_> {
             } else {
                 None
             };
+            #[cfg(feature = "mods")]
+            if self.mods.mods.wants_player_misc() {
+                let action = if target.is_some() && self.was_block_placement_attempt(hand) {
+                    "place"
+                } else {
+                    "use"
+                };
+                if self.with_hand(hand, |game| game.veto_item_click(action)) {
+                    return Ok(None);
+                }
+            }
             self.with_hand(hand, |game| game.mod_item_used(target.as_ref()));
         }
         // A carrot or warped fungus on a stick boosts the ridden pig or strider.
@@ -13709,8 +13727,14 @@ impl Game<'_> {
                 if !equipment_modifier_applies(group, slot) {
                     continue;
                 }
+                let amount = *amount;
+                #[cfg(feature = "mods")]
+                let amount = match &self.lan_acting_name {
+                    Some(name) => self.mods.mods.item_attribute_modifier(name, attribute, amount),
+                    None => amount,
+                };
                 if player
-                    .set_modifier_unclamped(attribute, id, *amount, op, true)
+                    .set_modifier_unclamped(attribute, id, amount, op, true)
                     .is_ok()
                 {
                     self.applied_modifiers.push((attribute.clone(), id.clone()));
@@ -13815,6 +13839,10 @@ impl Game<'_> {
                     amount,
                 );
                 let loss = self.wear(&stack, amount);
+                #[cfg(feature = "mods")]
+                if loss > 0 && self.prevent_break(armor_slot(i), &stack, loss, max) {
+                    return None;
+                }
                 (loss > 0).then_some((loss, max))
             })
             .collect();
@@ -14263,10 +14291,8 @@ impl Game<'_> {
         if self.creative {
             return;
         }
-        let amount = match self.held().cloned() {
-            Some(held) => self.wear(&held, amount),
-            None => amount,
-        };
+        let Some(held) = self.held().cloned() else { return };
+        let amount = self.wear(&held, amount);
         let max = self.held().map_or(0, |s| {
             if &*s.item == "minecraft:trident" {
                 self.trident_max_damage(s)
@@ -14274,6 +14300,15 @@ impl Game<'_> {
                 self.items().get(&s.item).map_or(0, |i| i.max_damage)
             }
         });
+        use horizon_world::player_inventory::EquipmentSlot;
+        let slot = match self.hand {
+            Hand::Main => EquipmentSlot::MainHand,
+            Hand::Off => EquipmentSlot::OffHand,
+        };
+        #[cfg(feature = "mods")]
+        if self.prevent_break(slot, &held, amount, max) {
+            return;
+        }
         let cell = self.held_mut();
         if let Some(stack) = cell.as_mut()
             && max > 0
@@ -14285,10 +14320,7 @@ impl Game<'_> {
                 *cell = None;
                 self.award_stat("broken", &broken, 1);
                 // LivingEntity.onEquippedItemBroken: the sound and the crumbs.
-                self.player_equipment_broke(
-                    horizon_world::player_inventory::EquipmentSlot::MainHand,
-                    &gone,
-                );
+                self.player_equipment_broke(slot, &gone);
             }
         }
     }
@@ -14918,7 +14950,7 @@ impl Game<'_> {
     /// `Player.giveExperiencePoints`, and `giveExperienceLevels`' level-up
     /// sound every fifth level (at most every 100 ticks).
     pub(super) fn give_orb_points(&mut self, gained: u32) {
-        let Some(gained) = self.xp_change(gained as i32) else {
+        let Some(gained) = self.xp_change(gained as i32, "orb") else {
             return;
         };
         let gained = gained.max(0);

@@ -882,7 +882,7 @@ impl Game<'_> {
         // AdvancementRewards.grant
         if a.rewards.experience > 0 {
             let old_level = self.experience.level;
-            let points = self.xp_change(a.rewards.experience).map_or(0, |p| p.max(0));
+            let points = self.xp_change(a.rewards.experience, "advancement").map_or(0, |p| p.max(0));
             let gained_level = self.experience.give(points);
             if let Some(level) = gained_level {
                 self.play_level_up(1, level);
@@ -903,6 +903,8 @@ impl Game<'_> {
             .add_recipes(&world_stations!(self).recipe_index, &rewards);
         for table in &a.rewards.loot {
             let items = world_items!(self).loot_table(table, false, None, &mut self.world.random);
+            #[cfg(feature = "mods")]
+            let items = self.player_loot(items);
             for s in items {
                 // Inventory.add returns false when anything is left, and
                 // AdvancementRewards then drops that remainder with no

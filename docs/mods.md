@@ -2931,3 +2931,42 @@ that listener, discards its pending outputs and lets later mods run.
   prevents fire while leaving entity damage intact. Item pickups use separate
   rules. Invulnerability runs before server damage callbacks, after vanilla
   guards. A veto skips the hit.
+
+## API level 97 player misc
+
+Add `server-player-misc` to both `capabilities` and `experimental` in a
+server manifest. Enable the SDK feature `server-player-misc-mod`, implement
+`horizon_mod_sdk::server_player_misc::Guest` and export it with
+`server_player_misc::export!(Fixture)` alongside `export_server_mod!(Fixture)`.
+See the [working guest](../fixtures/ports/server-player-misc/src/lib.rs)
+and the [WIT signatures](api/mods-reference.md#server-player-misc).
+The optional interface receives player names, item ids and copied values.
+It grants no inventory, storage or network access. Older components and mods
+without the capability receive no calls and keep running.
+
+- `permissions-changed` sees a permission level change before it applies.
+  Return `true` to keep the old level. `phantom-spawn` can refuse a phantom
+  spawner attempt near a player. `destroy-item` can keep an item that is
+  about to break. `custom-click-action` and `respawn-position` can refuse a
+  click action or a respawn point change.
+- `item-attribute-modifier` returns the attribute amount to apply; NaN and
+  infinite answers are ignored. `flyable-fall` returns the fall distance to
+  keep; negative or infinite answers are ignored. `xp-change` returns the
+  experience amount to add (0 gives nothing) and `enchantment-level` returns
+  the level to apply (0 skips the enchantment, values above 255 are ignored).
+  Return the input from `flyable-fall` for the normal reduction. Modifiers
+  compose in load order.
+- `client-information-updated`, `negotiation` and `brewed-potion` observe
+  client details, negotiated schema versions and finished brews
+  (`brewed-potion` fires per converted bottle with an empty player name).
+  `enchanted-loot` returns `true` to keep an enchanted loot stack and
+  `false` to drop it.
+
+A boolean result of `true` vetoes an action. The first veto wins in load
+order. Each mod gets 256 calls of each callback per player per tick and the
+usual event work limit per call. Past the 256 the mod keeps running and a flood
+of packets gains nothing: `permissions-changed`, `custom-click-action` and
+`respawn-position` refuse, `xp-change` gives no experience, attribute modifiers
+give no bonus and `enchantment-level` gives 0. The other callbacks are skipped.
+A trap or work limit violation stops that listener, discards its pending outputs
+and lets later mods run.

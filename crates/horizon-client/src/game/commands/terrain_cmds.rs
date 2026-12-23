@@ -615,6 +615,8 @@ impl Game<'_> {
             }
         };
         let drops: Vec<ItemStack> = drops.into_iter().filter(|d| d.count > 0).collect();
+        #[cfg(feature = "mods")]
+        let drops = self.player_loot(drops);
         // Where they go.
         let mut used: Vec<ItemStack> = Vec::new();
         let literals = &ctx.literals;

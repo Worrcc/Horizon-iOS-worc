@@ -1,0 +1,7 @@
+id = "server_player_misc_legacy"
+name = "Server player misc legacy fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players"]
+experimental = ["players"]

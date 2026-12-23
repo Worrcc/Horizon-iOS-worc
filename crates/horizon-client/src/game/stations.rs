@@ -3029,6 +3029,14 @@ impl Game<'_> {
         let consumed_fuel = was_unfueled && b.fuel > 0;
         let started = was_idle && b.brew_time > 0;
         let ingredient = started.then(|| b.ingredient.clone()).flatten();
+        #[cfg(feature = "mods")]
+        if out.brewed {
+            for (slot, converted) in out.converted.iter().enumerate() {
+                if *converted && let Some(item) = &b.items[slot] {
+                    self.mods.mods.brewed_potion("", [pos.0, pos.1, pos.2], &item.item);
+                }
+            }
+        }
         if consumed_fuel && let Some(item) = fuel_item {
             let (x, y, z) = pos;
             self.native_brewing_fuel([x, y, z], &item);

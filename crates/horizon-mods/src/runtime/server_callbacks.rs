@@ -145,6 +145,9 @@ pub(super) struct ServerCallbacks {
     pub player_items_budget: channel_host::PlayerBudget,
     pub mob_lifecycle: Option<server_mob_lifecycle::ServerMobLifecycleHost>,
     pub mob_lifecycle_budget: (Option<u64>, usize),
+    /// API 97: separate optional `server-player-misc` export.
+    pub player_misc: Option<server_player_misc::ServerPlayerMiscHost>,
+    pub player_misc_budget: channel_host::PlayerBudget,
 }
 impl ServerCallbacks {
     pub fn new(store: &mut Store<State>, instance: &Instance) -> wasmtime::Result<Self> {
@@ -302,6 +305,8 @@ impl ServerCallbacks {
             player_items_budget: Default::default(),
             mob_lifecycle: None,
             mob_lifecycle_budget: (None, 0),
+            player_misc: None,
+            player_misc_budget: Default::default(),
         })
     }
     /// API 68: bind the optional `server-state-events` exports only for a

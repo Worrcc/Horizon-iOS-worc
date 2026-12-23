@@ -166,6 +166,18 @@ impl Game<'_> {
                 peer.ids = entries.iter().map(|(id, _)| id.clone()).collect();
                 peer.versions = entries.iter().cloned().collect();
                 peer.supported = true;
+                if self.mods.mods.wants_player_misc() {
+                    let mut matched = false;
+                    for (id, version) in self.mods.mods.channel_versions() {
+                        if peer.versions.get(&id) == Some(&version) {
+                            self.mods.mods.negotiation(&g.name, version);
+                            matched = true;
+                        }
+                    }
+                    if !matched {
+                        self.mods.mods.negotiation(&g.name, 0);
+                    }
+                }
                 return;
             }
             _ => {}

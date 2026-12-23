@@ -143,6 +143,8 @@ pub enum HostEvent {
     MainHandChanged(u32, bool),
     /// A guest changed their client language option.
     LocaleChanged(u32, String),
+    #[cfg(feature = "mods")]
+    ClientInformationUpdated(u32, String, i32, bool),
     /// A guest's client finished loading the level around them.
     PlayerLoaded(u32),
     /// A guest changed recipe book settings.
@@ -3645,6 +3647,10 @@ impl Hub {
                         .max(2)
                         .min(self.config.view_distance);
                     g.info = info;
+                    #[cfg(feature = "mods")]
+                    events.push(HostEvent::ClientInformationUpdated(
+                        conn, g.info.language.clone(), i32::from(g.info.view_distance), g.info.main_hand == 0,
+                    ));
                     if g.info.main_hand != old_main_hand {
                         events.push(HostEvent::MainHandChanged(conn, g.info.main_hand == 0));
                     }
@@ -4827,7 +4833,7 @@ mod tests {
     }
 
     /// One tick of the hub that handles a single packet from the guest.
-    fn tick_packet(hub: &mut Hub, world: &mut World, packet: S) {
+    fn tick_packet(hub: &mut Hub, world: &mut World, packet: S) -> Vec<HostEvent> {
         hub.guests[0].inbox.push_back((packet, 0));
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
@@ -4846,7 +4852,21 @@ mod tests {
             border: &border,
             streaming: None,
         };
-        let _ = hub.drain_packets(&mut ctx);
+        hub.drain_packets(&mut ctx)
+    }
+
+    #[cfg(feature = "mods")]
+    #[test]
+    fn client_information_reports_view_only_changes_with_the_original_hand_and_locale() {
+        let (mut hub, _rx) = hub_with_a_guest();
+        let mut world = World::new(horizon_world::registry::BlockStateId(0), 0);
+        let mut info = hub.guests[0].info.clone();
+        info.view_distance = 15;
+        let events = tick_packet(&mut hub, &mut world, S::ClientInformation(info.clone()));
+        assert!(events.iter().any(|event| matches!(
+            event, HostEvent::ClientInformationUpdated(1, locale, 15, left)
+                if locale == &info.language && *left == (info.main_hand == 0)
+        )));
     }
 
     /// One tick of the hub that handles a single position move from the guest.

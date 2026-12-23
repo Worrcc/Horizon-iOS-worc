@@ -215,13 +215,11 @@ impl Game<'_> {
             && let Some(stack) = self.inventory[self.selected].clone()
         {
             self.trigger_item_durability(&stack, stack.damage + wear);
+            let max = self.res.items().get(&stack.item).map_or(25, |i| i.max_damage);
+            #[cfg(feature = "mods")]
+            let wear = if self.prevent_break(horizon_world::player_inventory::EquipmentSlot::MainHand, &stack, wear, max) { 0 } else { wear };
             if let Some(stack) = self.inventory[self.selected].as_mut() {
                 stack.damage += wear;
-                let max = self
-                    .res
-                    .items()
-                    .get(&stack.item)
-                    .map_or(25, |i| i.max_damage);
                 if stack.damage >= max {
                     let broken = stack.clone();
                     self.inventory[self.selected] =

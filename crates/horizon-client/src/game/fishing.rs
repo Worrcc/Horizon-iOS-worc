@@ -427,6 +427,12 @@ impl Game<'_> {
                 if let Some(potion) = &stack.potion {
                     item = item.with_potion(potion);
                 }
+                #[cfg(feature = "mods")]
+                if let Some(name) = &self.lan_acting_name
+                    && !super::enchant_effects::keep_enchanted_item(&mut self.mods.mods, name, &mut item, true)
+                {
+                    continue;
+                }
                 caught.push(item.clone());
                 let (dx, dy, dz) = (
                     owner.x - hook.position.x,

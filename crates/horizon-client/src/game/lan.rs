@@ -2316,6 +2316,14 @@ impl Game<'_> {
                         });
                     }
                 }
+                #[cfg(feature = "mods")]
+                HostEvent::ClientInformationUpdated(conn, locale, distance, left) => {
+                    if let Some(g) = host.hub.guest(conn) {
+                        self.mods.mods.client_information_updated(
+                            &g.name, &locale, distance, if left { "left" } else { "right" },
+                        );
+                    }
+                }
                 HostEvent::MainHandChanged(conn, left) => {
                     if let Some(g) = host.hub.guest(conn) {
                         let (uuid, name) = (g.uuid, g.name.clone());
@@ -3032,6 +3040,20 @@ impl Game<'_> {
             self.remote_totem(id);
         }
     }
+    #[cfg(feature = "mods")]
+    pub(super) fn prevent_break(
+        &mut self,
+        slot: horizon_world::player_inventory::EquipmentSlot,
+        stack: &horizon_client::items::ItemStack,
+        loss: u32,
+        max: u32,
+    ) -> bool {
+        max > 0 && stack.damage.saturating_add(loss) >= max
+            && self.lan_acting_name.as_ref().is_some_and(|name| {
+                self.mods.mods.destroy_item(name, &stack.item, equipment_slot_name(slot))
+            })
+    }
+
     /// `LivingEntity.onEquippedItemBroken` for the acting player (the guest whose turn it
     /// is, else the host): `level.broadcastEntityEvent` with `entityEventForEquipmentBreak`
     /// of the slot, which each client answers with `breakItem` (the sound and the crumbs,
@@ -3386,6 +3408,8 @@ fn event_kind(event: &HostEvent) -> EventKind {
         HostEvent::Packet(c, p) => (p.name(), Some(*c), None),
         HostEvent::MainHandChanged(c, _) => ("main hand", Some(*c), None),
         HostEvent::LocaleChanged(c, _) => ("locale", Some(*c), None),
+        #[cfg(feature = "mods")]
+        HostEvent::ClientInformationUpdated(c, ..) => ("client information", Some(*c), None),
         HostEvent::PlayerLoaded(c) => ("loaded", Some(*c), None),
         HostEvent::RecipeBookSettings { conn, .. } => ("recipe book", Some(*conn), None),
         HostEvent::Sneak { conn, .. } => ("sneak", Some(*conn), None),

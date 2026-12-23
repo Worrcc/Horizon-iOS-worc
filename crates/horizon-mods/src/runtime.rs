@@ -148,6 +148,7 @@ type ClientEvents = bindings::exports::horizon::mods::events::Guest;
 mod server_callbacks;
 mod server_mob_lifecycle;
 mod server_player_items;
+mod server_player_misc;
 use server_callbacks::ServerCallbacks as HorizonServerMod;
 type ServerEvents = HorizonServerMod;
 mod storage_api;
@@ -2770,6 +2771,13 @@ impl Mods {
             {
                 exports.mob_lifecycle =
                     server_mob_lifecycle::ServerMobLifecycleHost::new(&mut store, &instance).ok();
+            }
+            if m
+                .capabilities
+                .contains(&crate::Capability::ServerPlayerMisc)
+            {
+                exports.player_misc =
+                    server_player_misc::ServerPlayerMiscHost::new(&mut store, &instance).ok();
             }
             let r = exports
                 .horizon_mods_server_events()

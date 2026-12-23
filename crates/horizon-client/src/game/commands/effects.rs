@@ -214,8 +214,17 @@ impl Game<'_> {
                             .iter()
                             .all(|(other, _)| e.compatible(other, &id));
                     if compatible {
+                        let level = level.max(0) as u32;
+                        #[cfg(feature = "mods")]
+                        let level = if let Some(name) = &self.lan_acting_name {
+                            let level = self.mods.mods.enchantment_level(name, &stack.item, &id, level);
+                            if level == 0 {
+                                continue;
+                            }
+                            level
+                        } else { level };
                         if let Some(s) = self.inventory[self.selected].as_mut() {
-                            s.enchant(&id, level.max(0) as u32);
+                            s.enchant(&id, level);
                         }
                         tracker.track(t, true);
                     } else if single {

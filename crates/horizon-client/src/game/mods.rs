@@ -3503,6 +3503,9 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         if !*cancel {
             *cancel = self.mods.mods.set_spawn(name, dimension, pos, cause);
+            if !*cancel {
+                *cancel = self.mods.mods.respawn_position(name, dimension, pos, cause);
+            }
         }
     }
     pub(super) fn mods_villager_trade(

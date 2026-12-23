@@ -433,6 +433,14 @@ impl Game<'_> {
         ) else {
             return;
         };
+        #[cfg(feature = "mods")]
+        let enchanted = {
+            let mut result = enchanted;
+            if !super::enchant_effects::keep_enchanted_item(&mut self.mods.mods, &name, &mut result, false) {
+                return;
+            }
+            result
+        };
         let enchanted_for_hook = enchanted.clone();
         let need = button as i32 + 1;
         // Player.onEnchantmentPerformed, and EnchantmentMenu's awardStat(ENCHANT_ITEM).
