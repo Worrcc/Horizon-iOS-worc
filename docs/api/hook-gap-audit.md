@@ -74,6 +74,10 @@ Neo 240 listed classes: roughly 60 covered, 10 approx, 125 gap, rest base/abstra
 2. Player items: enchantment levels, brewing and item destruction.
 3. Client rendering still needs arm rendering, viewport events and API 93 draw selection outside GUI decorations.
 
+## API level 105 living entity events
+
+`server-living-extra` (partial) offers jumps, ammunition, item use, kills, the effect veto and the death veto. Its gaps are in the hook catalog row.
+
 ## API level 101 server extra events
 
 `server-extra-events` (partial) offers hand swap, difficulty change, mob death experience and fluid level change. Its residual in the hook catalog names the families still without an API.

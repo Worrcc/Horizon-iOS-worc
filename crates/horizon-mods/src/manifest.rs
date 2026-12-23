@@ -204,6 +204,8 @@ pub enum Capability {
     ServerExtraEvents,
     /// API 104: additive server player event callbacks.
     ServerPlayerExtra,
+    /// Living entity events and vetoes (server mods; API 105).
+    ServerLivingExtra,
 
     /// API 76 and 84: the mod's own particle kinds, host-owned particle
     /// renderers, sounds and per-category mixer gains, made from its pack's
@@ -256,7 +258,7 @@ pub enum Capability {
     ClientExtras,
 }
 impl Capability {
-    pub const ALL: [Capability; 63] = [
+    pub const ALL: [Capability; 64] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -304,6 +306,7 @@ impl Capability {
         Capability::ServerWorldEvents,
         Capability::ServerWorldMisc,
         Capability::ServerExtraEvents,
+        Capability::ServerLivingExtra,
         Capability::ClientFx,
         Capability::EntityAi,
         Capability::RegistriesEdit,
@@ -360,6 +363,7 @@ impl Capability {
                 | Capability::ServerWorldMisc
                 | Capability::ServerExtraEvents
                 | Capability::ServerPlayerExtra
+                | Capability::ServerLivingExtra
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
                 | Capability::Wearables
@@ -419,6 +423,7 @@ impl Capability {
             Capability::ServerWorldMisc => "server-world-misc",
             Capability::ServerExtraEvents => "server-extra-events",
             Capability::ServerPlayerExtra => "server-player-extra",
+            Capability::ServerLivingExtra => "server-living-extra",
 
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",
@@ -481,6 +486,7 @@ impl Capability {
                 | Capability::ServerWorldMisc
                 | Capability::ServerExtraEvents
                 | Capability::ServerPlayerExtra
+                | Capability::ServerLivingExtra
                 | Capability::ClientFx
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
@@ -587,6 +593,9 @@ impl Capability {
             }
             Capability::ServerWorldEvents => {
                 "observe rule changes, veto world and entity actions, and change notes and wake times"
+            }
+            Capability::ServerLivingExtra => {
+                "follow jumps, item use and kills, change ammunition, and stop effects and deaths"
             }
             Capability::ServerExtraEvents => {
                 "subscribe to additional server gameplay and lifecycle events"
@@ -778,6 +787,7 @@ impl fmt::Display for Capability {
             Capability::ServerWorldMisc => "server-world-misc",
             Capability::ServerExtraEvents => "server-extra-events",
             Capability::ServerPlayerExtra => "server-player-extra",
+            Capability::ServerLivingExtra => "server-living-extra",
 
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",

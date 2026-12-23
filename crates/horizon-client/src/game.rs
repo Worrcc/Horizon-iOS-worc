@@ -370,6 +370,7 @@ mod server_mod_storage;
 mod server_mod_world;
 mod server_mods;
 mod server_packs;
+mod server_living_extra;
 #[cfg(feature = "mods")]
 mod server_registration_events;
 mod server_travel;

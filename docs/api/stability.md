@@ -53,6 +53,7 @@ Level 101 adds [server extra events](../mods.md#api-level-101-server-extra-event
 Level 102 adds the optional [`client-world-events`](mods.md#api-level-102-client-world-events) export for hotbar scroll, window size and chunk loads.
 Level 103 adds the experimental client capability [`client-extras`](../mods.md#api-level-103-client-extras) for debug screen entries and dimension loading backdrops.
 Level 104 adds the experimental server capability [`server-player-extra`](../mods.md#api-level-104-player-events) for player smelting and smithing results, entity tracking, game mode changes, clones, experience orbs and points, levels, and player save/load events.
+Level 105 adds [living entity events](../mods.md#api-level-105-living-entity-events).
 A mod needs the highest level among its imported functions and its `server-player-items`,
 `server-mob-lifecycle`, `client-render-events`, `client-player-state` `server-entity-travel-attack-events` `client-sound-engine-events`, `client-world-events` and `server-player-extra-hooks` callbacks. The registry counts these exports even when the component adds no imports.
 The level is read from the file,

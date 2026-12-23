@@ -1036,6 +1036,7 @@ pub(super) mod run {
             if !damage::available()
                 || !self.hears_players()
                 || !(self.mods.mods.wants_mob_lifecycle()
+                    || self.mods.mods.wants_living_extra()
                     || self.mods.mods.wants_living(|c| *c != Default::default())
                     || [F::PlayerDamage, F::LivingDamage, F::LivingDamaged]
                         .iter()

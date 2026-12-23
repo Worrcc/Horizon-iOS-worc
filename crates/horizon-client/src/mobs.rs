@@ -3993,6 +3993,9 @@ impl Mob {
         visible: bool,
     ) -> bool {
         let effect = horizon_client_core::potions::namespaced(effect);
+        if self.effect_vetoed(effect, ticks, amplifier) {
+            return false;
+        }
         let was_visible = !self.extra.hidden_effects.contains(&effect);
         let before = self
             .extra
@@ -4000,7 +4003,7 @@ impl Mob {
             .iter()
             .find(|e| e.0 == effect)
             .map(|e| (e.1, e.2));
-        self.add_effect(effect, ticks, amplifier);
+        self.put_effect(effect, ticks, amplifier);
         let after = self
             .extra
             .effects
@@ -4175,12 +4178,44 @@ impl Mob {
             .retain(|h| left.iter().any(|x| x.0 == *h));
         left.len() != before
     }
+    /// `LivingEntity.addEffect` refuses it; WitherBoss.addEffect every one.
+    fn refuses_effect(&self, effect: &'static str) -> bool {
+        self.species() == Species::Wither || !self.can_be_affected(effect)
+    }
+    /// API 105 `MobEffectEvent.Applicable`, inside a server damage scope.
+    fn effect_vetoed(&self, _effect: &'static str, _ticks: i32, _amplifier: i32) -> bool {
+        #[cfg(feature = "mods")]
+        if !self.refuses_effect(_effect) {
+            use horizon_mods::{LivingExtraDecision, LivingExtraEvent};
+            return crate::server_damage::living(|mods, dim| {
+                mods.wants_living_extra()
+                    && matches!(
+                        mods.living_extra(
+                            dim,
+                            LivingExtraEvent::EffectApplicable((
+                                crate::motion::mob_actor(self.id, &self.kind.id),
+                                _effect.to_owned(),
+                                _ticks,
+                                _amplifier,
+                            )),
+                        ),
+                        LivingExtraDecision::Cancel
+                    )
+            }) == Some(true);
+        }
+        false
+    }
     pub fn add_effect(&mut self, effect: &'static str, ticks: i32, amplifier: i32) {
         let effect = horizon_client_core::potions::namespaced(effect);
-        // LivingEntity.addEffect: an effect the mob refuses is never added, so it
-        // never joins the list the client draws or an effect tick reads.
-        // WitherBoss.addEffect returns false for every effect.
-        if self.species() == Species::Wither || !self.can_be_affected(effect) {
+        if !self.effect_vetoed(effect, ticks, amplifier) {
+            self.put_effect(effect, ticks, amplifier);
+        }
+    }
+    fn put_effect(&mut self, effect: &'static str, ticks: i32, amplifier: i32) {
+        let effect = horizon_client_core::potions::namespaced(effect);
+        // A refused effect is never added, so it never joins the list the
+        // client draws or an effect tick reads.
+        if self.refuses_effect(effect) {
             return;
         }
         // AbsorptionMobEffect.addAttributeModifiers: at least 4 hearts-halves per level.

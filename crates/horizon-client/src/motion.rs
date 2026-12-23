@@ -47,6 +47,25 @@ use std::{
 #[inline(never)]
 pub fn native_living_jump(entity: u32, kind: &str) {
     crate::native_client_hooks::living_jump(entity, kind);
+    // API 105 for mobs; players are told with their uuid (`game/lan_actions.rs`).
+    #[cfg(feature = "mods")]
+    if kind != "minecraft:player" {
+        crate::server_damage::living(|mods, dim| {
+            if mods.wants_living_extra() {
+                let event = horizon_mods::LivingExtraEvent::Jump(mob_actor(entity, kind));
+                mods.living_extra(dim, event);
+            }
+        });
+    }
+}
+
+#[cfg(feature = "mods")]
+pub(crate) fn mob_actor(entity: u32, kind: &str) -> horizon_mods::LivingActor {
+    horizon_mods::LivingActor {
+        id: entity as i32,
+        kind: ["minecraft:", kind.trim_start_matches("minecraft:")].concat(),
+        player: None,
+    }
 }
 
 pub(crate) mod environment;

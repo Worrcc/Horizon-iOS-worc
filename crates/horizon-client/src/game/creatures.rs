@@ -1035,8 +1035,11 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         let damage_scope = self.begin_player_damage().or_else(|| {
             use super::server_mod_events::damage;
-            (damage::available() && self.hears_players() && self.mods.mods.wants_world_events())
+            (damage::available()
+                && self.hears_players()
+                && (self.mods.mods.wants_world_events() || self.mods.mods.wants_living_extra()))
                 .then(|| {
+                self.mods.mods.set_event_tick(self.ticks);
                     damage::enter(
                         std::mem::take(&mut self.mods.mods),
                         self.dim.id().into(),
@@ -1390,7 +1393,7 @@ impl Game<'_> {
     /// `LivingDeathEvent` for a mob whose health ran out: whether a native
     /// mod canceled the death. A canceled mob stays alive at 1 health.
     fn mob_death_canceled(&mut self, m: &Mob) -> bool {
-        if horizon_client::mod_api::mods().is_empty() {
+        if horizon_client::mod_api::mods().is_empty() && !self.hears_wasm_mods() {
             return false;
         }
         let (damage_type, attacker) = match m.last_damage {
@@ -1409,7 +1412,24 @@ impl Game<'_> {
         };
         let kind = super::native_hooks::mob_kind(m);
         let mut cancel = false;
+        if !horizon_client::mod_api::mods().is_empty() {
         self.native_living_death(m.id, &kind, damage_type, attacker, &mut cancel);
+        }
+        #[cfg(feature = "mods")]
+        {
+            let victim = super::server_living_extra::mob_actor(m);
+            cancel = cancel || self.wasm_death_canceled(victim.clone(), damage_type, attacker);
+            if !cancel {
+                let guests: Vec<_> = self.lan.as_ref().map_or_else(Vec::new, |host| {
+                    host.hub
+                        .guests
+                        .iter()
+                        .map(|g| (g.entity_id, g.uuid))
+                        .collect()
+                });
+                self.wasm_killed_other(attacker, &guests, victim, damage_type);
+            }
+        }
         if cancel {
             self.died.remove(&m.id);
             if let Some(alive) = self.mobs.iter_mut().find(|o| o.id == m.id) {
@@ -8196,6 +8216,10 @@ fn mob_effect_instance(
 #[cfg(all(test, feature = "mods"))]
 #[path = "living88_tests.rs"]
 mod living88_tests;
+
+#[cfg(all(test, feature = "mods"))]
+#[path = "living105_tests.rs"]
+mod living105_tests;
 
 #[cfg(test)]
 mod tests {
