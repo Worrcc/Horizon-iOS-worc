@@ -1,0 +1,7 @@
+id = "server_entity_travel_attack_fixture"
+name = "Server entity travel attack fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-entity-travel-attack"]
+experimental = ["server-entity-travel-attack"]

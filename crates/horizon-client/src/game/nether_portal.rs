@@ -68,6 +68,17 @@ impl Plan {
     }
 }
 
+/// An entity other than a player at a portal: its type, where it stands, and
+/// its box. A mob or vehicle lands in the middle of the exit portal's depth
+/// (`reset_forward`).
+pub(super) struct Traveller {
+    pub(super) kind: String,
+    at: Vec3,
+    width: f32,
+    height: f32,
+    reset_forward: bool,
+}
+
 /// An entity on its way to a dimension that isn't loaded.
 #[derive(Clone, Debug)]
 struct Arrival {
@@ -346,6 +357,9 @@ impl Game<'_> {
         if !self.is_end_portal(self.world.block(entry.x, entry.y, entry.z)) {
             return self.portal_plan(entry, at, width, height, reset_forward);
         }
+        self.end_plan(width, height)
+    }
+    fn end_plan(&self, width: f32, height: f32) -> Plan {
         let spawn = self.level.world_spawn.unwrap_or_else(|| {
             self.spawn.map_or([0, 64, 0], |s| {
                 [s.x.floor() as i32, s.y.floor() as i32, s.z.floor() as i32]
@@ -357,6 +371,82 @@ impl Game<'_> {
             width,
             height,
         )
+    }
+    /// The plan of an entity a mod sends from the portal block at `entry` to
+    /// `target`, whatever the portal: as an End portal into and out of the
+    /// End, else (into the Nether from either, or back) as a Nether portal.
+    pub(super) fn plan_to(
+        &self,
+        target: Dim,
+        entry: BlockPos,
+        at: Vec3,
+        width: f32,
+        height: f32,
+        reset_forward: bool,
+    ) -> Plan {
+        if target == Dim::End || (self.dim == Dim::End && target == Dim::Overworld) {
+            self.end_plan(width, height)
+        } else {
+            self.portal_plan(entry, at, width, height, reset_forward)
+        }
+    }
+    /// The entity `id` as a portal sees it, if it is one that goes through them.
+    pub(super) fn portal_traveller(&self, id: u32) -> Option<Traveller> {
+        let traveller = |kind: &str, at, width, height, reset_forward| {
+            Some(Traveller {
+                kind: kind.to_owned(),
+                at,
+                width,
+                height,
+                reset_forward,
+            })
+        };
+        if let Some(e) = self.dropped.iter().find(|e| e.id == id) {
+            traveller("minecraft:item", e.position, 0.25, 0.25, false)
+        } else if let Some(t) = self.tnts.iter().find(|t| t.id == id) {
+            traveller("minecraft:tnt", t.position, 0.98, 0.98, false)
+        } else if let Some(t) = self.tridents.iter().find(|t| t.id == id) {
+            traveller("minecraft:trident", t.position, 0.5, 0.5, false)
+        } else if let Some(r) = self.rockets.iter().find(|r| r.id == id) {
+            traveller("minecraft:firework_rocket", r.position, 0.25, 0.25, false)
+        } else if let Some(o) = self.orbs.iter().find(|o| o.id == id) {
+            traveller("minecraft:experience_orb", o.position, 0.5, 0.5, false)
+        } else if let Some(m) = self.mobs.iter().find(|m| m.id == id) {
+            let kind = horizon_client::command::args::normalize(&m.kind.id);
+            traveller(&kind, m.position, m.width(), m.height(), true)
+        } else if let Some(b) = self.boats.iter().find(|b| b.id == id) {
+            let (width, height) = (super::boats::WIDTH as f32, super::boats::HEIGHT as f32);
+            traveller(&b.entity_type(), b.position, width, height, true)
+        } else if let Some(c) = self.carts.iter().find(|c| c.id == id) {
+            let (width, height) = (
+                super::minecarts::WIDTH as f32,
+                super::minecarts::HEIGHT as f32,
+            );
+            traveller(c.kind.id(), c.position, width, height, true)
+        } else {
+            let p = self
+                .creatures
+                .projectiles
+                .iter()
+                .find(|p| p.id == id && (is_arrow(p) || is_portal_projectile(p)))?;
+            let (width, height) = projectile_box(p);
+            traveller(p.kind.id(), p.position, width, height, false)
+        }
+    }
+    /// The plan of the entity `id` going through the portal block at `entry`,
+    /// as `allow_entering_nether_using_portals` and the mods' travel
+    /// callbacks leave it; None when it stays.
+    fn allowed_plan(&mut self, id: u32, entry: BlockPos, t: &Traveller) -> Option<Plan> {
+        let plan = self.entity_plan(entry, t.at, t.width, t.height, t.reset_forward);
+        if !self.may_enter(plan.dim) {
+            return None;
+        }
+        let target = self.travel_target(None, id as i32, &t.kind, plan.dim)?;
+        Some(if target == plan.dim {
+            plan
+        } else {
+            self.plan_to(target, entry, t.at, t.width, t.height, t.reset_forward)
+        })
     }
     fn is_end_portal(&self, state: horizon_world::registry::BlockStateId) -> bool {
         &*self.res.facts().get(state).name == "minecraft:end_portal"
@@ -748,21 +838,19 @@ impl Game<'_> {
     /// position and size (`getPortalDestination(level, vehicle)`). A boat or
     /// minecart, like a mob, lands in the middle of the exit portal's depth
     /// (`AbstractBoat` and `AbstractMinecart.getRelativePortalPosition`).
-    pub(super) fn vehicle_plan(&self, id: u32, entry: BlockPos) -> Option<Plan> {
-        let at = |own: Vec3| self.portals.carried_at.get(&id).copied().unwrap_or(own);
-        if let Some(m) = self.mobs.iter().find(|m| m.id == id) {
-            return Some(self.entity_plan(entry, at(m.position), m.width(), m.height(), true));
-        }
-        if let Some(b) = self.boats.iter().find(|b| b.id == id) {
-            let (width, height) = (super::boats::WIDTH as f32, super::boats::HEIGHT as f32);
-            return Some(self.entity_plan(entry, at(b.position), width, height, true));
-        }
-        let c = self.carts.iter().find(|c| c.id == id)?;
-        let (width, height) = (
-            super::minecarts::WIDTH as f32,
-            super::minecarts::HEIGHT as f32,
-        );
-        Some(self.entity_plan(entry, at(c.position), width, height, true))
+    /// To `target` when a mod sends it elsewhere than the portal does.
+    pub(super) fn vehicle_plan(
+        &self,
+        id: u32,
+        entry: BlockPos,
+        target: Option<Dim>,
+    ) -> Option<Plan> {
+        let t = self.portal_traveller(id)?;
+        let at = self.portals.carried_at.get(&id).copied().unwrap_or(t.at);
+        Some(match target {
+            Some(target) => self.plan_to(target, entry, at, t.width, t.height, t.reset_forward),
+            None => self.entity_plan(entry, at, t.width, t.height, t.reset_forward),
+        })
     }
     /// `NetherPortalBlock.entityInside` and `EndPortalBlock.entityInside`
     /// for the items, mobs, empty boats and minecarts, and arrows that moved
@@ -932,12 +1020,14 @@ impl Game<'_> {
     /// entity is saved and removed, and waits for its dimension to load.
     fn send_through_portal(&mut self, id: u32, entry: BlockPos) {
         let arrivals = self.portals.arrivals.len();
+        // Before anything is looked up: a mod's callback may change the lists.
+        let Some(traveller) = self.portal_traveller(id) else {
+            return;
+        };
+        let Some(plan) = self.allowed_plan(id, entry, &traveller) else {
+            return;
+        };
         if let Some(i) = self.dropped.iter().position(|e| e.id == id) {
-            let e = &self.dropped[i];
-            let plan = self.entity_plan(entry, e.position, 0.25, 0.25, false);
-            if !self.may_enter(plan.dim) {
-                return;
-            }
             let uuid = self.uuid_for(id);
             let tag = horizon_client::entity_nbt::item_entity_to_nbt(
                 &self.dropped[i],
@@ -949,11 +1039,6 @@ impl Game<'_> {
             self.portals.arrivals.push(Arrival { plan, tag });
             self.portals.dirty = true;
         } else if let Some(i) = self.tnts.iter().position(|t| t.id == id) {
-            let t = &self.tnts[i];
-            let plan = self.entity_plan(entry, t.position, 0.98, 0.98, false);
-            if !self.may_enter(plan.dim) {
-                return;
-            }
             let uuid = self.uuid_for(id);
             let t = &self.tnts[i];
             let tag = horizon_client::entity_nbt::tnt_to_nbt(
@@ -972,10 +1057,6 @@ impl Game<'_> {
             self.portals.arrivals.push(Arrival { plan, tag });
             self.portals.dirty = true;
         } else if let Some(i) = self.tridents.iter().position(|t| t.id == id) {
-            let plan = self.entity_plan(entry, self.tridents[i].position, 0.5, 0.5, false);
-            if !self.may_enter(plan.dim) {
-                return;
-            }
             let uuid = self.uuid_for(id);
             let tag = self.tridents[i].to_nbt(uuid, self.persist_raw(id));
             self.tridents.remove(i);
@@ -983,10 +1064,6 @@ impl Game<'_> {
             self.portals.arrivals.push(Arrival { plan, tag });
             self.portals.dirty = true;
         } else if let Some(i) = self.rockets.iter().position(|r| r.id == id) {
-            let plan = self.entity_plan(entry, self.rockets[i].position, 0.25, 0.25, false);
-            if !self.may_enter(plan.dim) {
-                return;
-            }
             let uuid = self.uuid_for(id);
             let tag = self.rockets[i].to_nbt(uuid, self.level.player_uuid, self.persist_raw(id));
             self.rockets.remove(i);
@@ -994,10 +1071,6 @@ impl Game<'_> {
             self.portals.arrivals.push(Arrival { plan, tag });
             self.portals.dirty = true;
         } else if let Some(i) = self.orbs.iter().position(|o| o.id == id) {
-            let plan = self.entity_plan(entry, self.orbs[i].position, 0.5, 0.5, false);
-            if !self.may_enter(plan.dim) {
-                return;
-            }
             let uuid = self.uuid_for(id);
             let tag = horizon_client::entity_nbt::orb_to_nbt(&self.orbs[i], uuid);
             self.orbs.remove(i);
@@ -1005,11 +1078,6 @@ impl Game<'_> {
             self.portals.arrivals.push(Arrival { plan, tag });
             self.portals.dirty = true;
         } else if let Some(i) = self.mobs.iter().position(|m| m.id == id) {
-            let m = &self.mobs[i];
-            let plan = self.entity_plan(entry, m.position, m.width(), m.height(), true);
-            if !self.may_enter(plan.dim) {
-                return;
-            }
             let mut tag = self.mob_tree_nbt(i);
             // Entity.removeAfterChangingDimensions drops the leash.
             if let Tag::Compound(c) = &mut tag {
@@ -1024,12 +1092,6 @@ impl Game<'_> {
             self.portals.arrivals.push(Arrival { plan, tag });
             self.portals.dirty = true;
         } else if let Some(i) = self.boats.iter().position(|b| b.id == id) {
-            let b = &self.boats[i];
-            let (width, height) = (super::boats::WIDTH as f32, super::boats::HEIGHT as f32);
-            let plan = self.entity_plan(entry, b.position, width, height, true);
-            if !self.may_enter(plan.dim) {
-                return;
-            }
             self.release_vehicle_container(id);
             let uuid = self.uuid_for(id);
             let b = &self.boats[i];
@@ -1052,15 +1114,6 @@ impl Game<'_> {
             self.portals.arrivals.push(Arrival { plan, tag });
             self.portals.dirty = true;
         } else if let Some(i) = self.carts.iter().position(|c| c.id == id) {
-            let c = &self.carts[i];
-            let (width, height) = (
-                super::minecarts::WIDTH as f32,
-                super::minecarts::HEIGHT as f32,
-            );
-            let plan = self.entity_plan(entry, c.position, width, height, true);
-            if !self.may_enter(plan.dim) {
-                return;
-            }
             self.release_vehicle_container(id);
             let uuid = self.uuid_for(id);
             let mut tag = self.carts[i].to_nbt(uuid, self.persist_raw(id));
@@ -1088,12 +1141,6 @@ impl Game<'_> {
             .iter()
             .position(|p| p.id == id && (is_arrow(p) || is_portal_projectile(p)))
         {
-            let p = &self.creatures.projectiles[i];
-            let (width, height) = projectile_box(p);
-            let plan = self.entity_plan(entry, p.position, width, height, false);
-            if !self.may_enter(plan.dim) {
-                return;
-            }
             let uuid = self.uuid_for(id);
             let p = &self.creatures.projectiles[i];
             let in_block = p
@@ -1248,10 +1295,14 @@ impl Game<'_> {
             f.portal.set_inside(entry, ENTITY_DELAY);
         }
         let entry = f.portal.handle(true, 0, ENTITY_DELAY)?;
-        let plan = self.entity_plan(entry, f.position, 0.98, 0.98, false);
-        if !self.may_enter(plan.dim) {
-            return None;
-        }
+        let traveller = Traveller {
+            kind: "minecraft:falling_block".into(),
+            at: f.position,
+            width: 0.98,
+            height: 0.98,
+            reset_forward: false,
+        };
+        let plan = self.allowed_plan(f.id, entry, &traveller)?;
         let uuid = f.saved.as_ref().map_or_else(
             || {
                 if f.id == 0 {
@@ -1436,3 +1487,7 @@ mod tests {
         assert!(!arrival_from_tag(&old).unwrap().plan.end);
     }
 }
+
+#[cfg(all(test, feature = "mods"))]
+#[path = "server_entity_travel99_tests.rs"]
+mod server_entity_travel99_tests;

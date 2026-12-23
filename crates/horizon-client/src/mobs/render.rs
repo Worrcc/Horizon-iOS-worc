@@ -995,7 +995,7 @@ pub fn layers(m: &Mob, age: f32) -> Vec<Layer> {
                 white,
                 false,
             );
-            let prof = PROFESSIONS[m.extra.variant2 as usize % PROFESSIONS.len()];
+            let prof = super::villager_roles::vanilla_name(m.extra.variant2);
             if !m.is_baby() && prof != "none" {
                 push(
                     &mut v,
@@ -2220,7 +2220,7 @@ fn render_visible(
                 .split_once("/type/")
                 .or_else(|| layer.texture.split_once("/baby/"))
         {
-            let profession = PROFESSIONS[m.extra.variant2 as usize % PROFESSIONS.len()];
+            let profession = super::villager_roles::vanilla_name(m.extra.variant2);
             data.villager_hats
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)

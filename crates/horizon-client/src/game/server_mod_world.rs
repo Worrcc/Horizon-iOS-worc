@@ -211,20 +211,16 @@ impl Game<'_> {
             .map(|stack| {
                 stack
                     .map(|stack| {
+                        let made = ItemStack::new(&stack.item, stack.count);
                         let info = self
                             .res
                             .items()
-                            .get(&stack.item)
+                            .get(&made.item)
                             .ok_or_else(|| format!("unknown item {}", stack.item))?;
                         if stack.count == 0 || stack.count > info.max_stack {
                             return Err(format!("invalid count for {}", stack.item));
                         }
-                        Ok(ItemStack {
-                            item: stack.item.into(),
-                            count: stack.count,
-                            damage: 0,
-                            extra: None,
-                        })
+                        Ok(made)
                     })
                     .transpose()
             })

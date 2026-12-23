@@ -1,4 +1,7 @@
 //! Resolve server exports individually so pre-28 components stay loadable.
+use super::server_entity_travel_attack_host::{
+    EntityDecision as EntityTravelAttackDecision, TravelDecision as EntityTravelDecision,
+};
 use super::*;
 use living_bindings::exports::horizon::mods::living_events::{
     AmountDecision as LivingAmountDecision, Decision as LivingCombatDecision,
@@ -141,6 +144,19 @@ pub(super) struct ServerCallbacks {
     >,
     pub living_target_changed:
         Option<TypedFunc<(String, i32, String, Option<i32>, Option<i32>), (LivingCombatDecision,)>>,
+    /// API 99: separate optional `server-entity-travel-attack-events` export.
+    pub eta_attack: Option<
+        TypedFunc<(String, Option<i32>, i32, String, String), (EntityTravelAttackDecision,)>,
+    >,
+    pub eta_travel: Option<TypedFunc<(String, i32, String, String), (EntityTravelDecision,)>>,
+    pub eta_tick_pre: Option<TypedFunc<(String, i32, String), (EntityTravelAttackDecision,)>>,
+    pub eta_tick_post: Option<TypedFunc<(String, i32, String), ()>>,
+    pub eta_finalize_spawn:
+        Option<TypedFunc<(String, String, (f64, f64, f64), String), (EntityTravelAttackDecision,)>>,
+    pub eta_mob_spawn:
+        Option<TypedFunc<(String, String, (f64, f64, f64), String), (EntityTravelAttackDecision,)>>,
+    pub eta_block_entity_tick:
+        Option<TypedFunc<(String, i32, i32, i32, String), (EntityTravelAttackDecision,)>>,
     pub player_items: Option<server_player_items::ServerPlayerItemsHost>,
     pub player_items_budget: channel_host::PlayerBudget,
     pub mob_lifecycle: Option<server_mob_lifecycle::ServerMobLifecycleHost>,
@@ -301,6 +317,13 @@ impl ServerCallbacks {
             living_arrow_loosed: living_callback!("arrow-loosed"),
             living_projectile_impact: living_callback!("projectile-impact"),
             living_target_changed: living_callback!("target-changed"),
+            eta_attack: None,
+            eta_travel: None,
+            eta_tick_pre: None,
+            eta_tick_post: None,
+            eta_finalize_spawn: None,
+            eta_mob_spawn: None,
+            eta_block_entity_tick: None,
             player_items: None,
             player_items_budget: Default::default(),
             mob_lifecycle: None,
@@ -308,6 +331,40 @@ impl ServerCallbacks {
             player_misc: None,
             player_misc_budget: Default::default(),
         })
+    }
+    /// API 99: bind the optional `server-entity-travel-attack-events` exports
+    /// only for a server mod whose manifest grants the capability. Missing or
+    /// wrongly typed callbacks stay silent.
+    pub fn bind_server_entity_travel_attack(
+        &mut self,
+        store: &mut Store<State>,
+        instance: &Instance,
+        allowed: bool,
+    ) {
+        if !allowed {
+            return;
+        }
+        let Some(interface) = instance.get_export_index(
+            &mut *store,
+            None,
+            "horizon:mods/server-entity-travel-attack-events@0.1.0",
+        ) else {
+            return;
+        };
+        macro_rules! get {
+            ($name:literal) => {
+                instance
+                    .get_export_index(&mut *store, Some(&interface), $name)
+                    .and_then(|i| instance.get_typed_func(&mut *store, i).ok())
+            };
+        }
+        self.eta_attack = get!("attack-entity");
+        self.eta_travel = get!("travel-to-dimension");
+        self.eta_tick_pre = get!("entity-tick-pre");
+        self.eta_tick_post = get!("entity-tick-post");
+        self.eta_finalize_spawn = get!("finalize-spawn");
+        self.eta_mob_spawn = get!("mob-spawn");
+        self.eta_block_entity_tick = get!("block-entity-tick");
     }
     /// API 68: bind the optional `server-state-events` exports only for a
     /// server mod whose manifest grants `server-state`. Missing or wrongly

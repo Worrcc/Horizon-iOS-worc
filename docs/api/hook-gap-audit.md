@@ -27,12 +27,22 @@ EntityMobGriefing, EntityInvulnerabilityCheck and ItemExpire. Custom spawners
 expose counts for existing groups. See the [decision points](../mods.md#server-decision-points)
 for the scope of each callback.
 
+## API level 99 update
+
+[`server-entity-travel-attack`](../mods.md#api-level-99-entity-travel-attack-ticks-spawns-and-roles)
+covers NeoForge AttackEntityEvent (alongside Fabric before-attack), EntityTravelToDimensionEvent,
+EntityTickEvent pre/post, FinalizeSpawn and MobSpawn vetoes, mod-owned villager roles and shared item
+prototypes, and mod block-entity tickers. Engine tests cover every symbol, so the catalog row is
+supported: villagers take up registered roles at their work blocks and saves keep them, and new item
+stacks named by a prototype's id are made from it. Travel covers portals, not command teleports.
+
 ## API level 89 update
 
 [`server-world-events`](../mods.md#api-level-89-server-world-events) covers ExplosionEvent, PistonEvent, NoteBlockEvent, CropGrow, Bonemeal, GameRuleChanged, SleepFinishedTime, EntityTeleport, EntityMount and EntityStruckByLightning. The counts below describe the original level 87 audit.
 
 ## Covered (catalog rows)
 - [Server world misc](../mods.md#api-level-96-server-world-misc) covers ChunkWatch and unwatch, ChunkTicketLevelUpdated, VanillaGameEvent, StatAward, PlayLevelSound, explosion knockback, CreateFluidSource, AlterGround, BlockGrowFeature and loot drop context. Registration of custom loot context parameters remains separate.
+- [Entity travel, attack and roles](../mods.md#api-level-99-entity-travel-attack-ticks-spawns-and-roles) (level 99, partial row): NeoForge AttackEntityEvent alongside Fabric before-attack, EntityTravelToDimensionEvent with cancel/redirect, EntityTickEvent pre/post, FinalizeSpawn and MobSpawn vetoes, and mod block-entity tickers have engine dispatch and behavioral test coverage; registered custom villager roles and item prototypes still lack engine consumers (`horizon-client/src/mobs/villager.rs` profession lookup and item-stack creation).
 - [Server living events](../mods.md#api-level-88-living-entity-combat-events) cover LivingKnockBack, LivingFall, LivingHeal, LivingBreathe/Drown, LivingShieldBlock, LivingUseTotem, LivingEquipmentChange, LivingChangeTarget, MobEffectEvent, CriticalHit, SweepAttack, ArrowNock/Loose and ProjectileImpact.
 - Server player items (level 90): AnvilUpdate, AnvilCraft.Pre, Grindstone preparation, PlayerEnchantItem, TradeWithVillager, ItemFished, PlayerSetSpawn, PlayerWakeUp, CanPlayerSleep, PlayerSwitchHotbarSlot, ItemStackedOnOther. See [timing and limitations](../mods.md#api-level-90-player-items-and-sleep).
 - Server player misc (API 97, partial): PermissionsChanged, PlayerSpawnPhantoms, ItemAttributeModifier, PlayerDestroyItem, flyable falls, PlayerXpEvent (xp-change), ClientInformationUpdated, PlayerNegotiation, custom click actions, RespawnPosition, PotionBrew, EnchantedLoot and EnchantmentLevel now have host callbacks in `server-player-misc`; engine call sites exist only for respawn-position and command xp-change. See [API level 97 player misc](../mods.md#api-level-97-player-misc).
@@ -43,11 +53,9 @@ for the scope of each callback.
 - Server: ServerTick/LevelTick/PlayerTick, ServerLifecycle (start/stop/save), PlayerEvent login/logout/respawn/change-dimension, ChunkEvent load/unload, BreakBlock/EntityPlace, PlayerInteractEvent, UseItemOnBlock, LivingEntityUseItem, LivingIncomingDamage/Damage/Death, LivingDrops/ItemToss/ItemEntityPickup, EntityJoinLevel/Leave, LootTableLoad, CommandEvent/RegisterCommands/ServerChat, OnDatapackSync/AddServerReloadListeners, RegisterPayloadHandlers, AdvancementEvent, neighbour/random/scheduled block ticks. Fabric: ServerLifecycleEvents, ServerTickEvents, ServerPlayConnectionEvents, ServerChunkEvents, PlayerBlockBreakEvents, UseBlock/UseItem/AttackEntity callbacks, ServerLivingEntityEvents, CommandRegistrationCallback, LootTableEvents, ServerMessageEvents, networking API, Transfer API, registry sync (via registries-edit).
 
 ## Approx (coarser hook exists)
-EntityTickEvent (machine/block-entity ticks only), BlockDropsEvent (entity-loot/loot edits), FinalizeSpawn and MobSpawn (entity-spawned, no veto), EntityAttributeModification (entity-attributes.add-modifier), BuildCreativeModeTabContents (no tab API), CustomizeGuiOverlay (hud layers), RenderTooltip (tooltip lines), PlayerXp (no xp event).
+BlockDropsEvent (entity-loot/loot edits), EntityAttributeModification (entity-attributes.add-modifier), BuildCreativeModeTabContents (no tab API), CustomizeGuiOverlay (hud layers), RenderTooltip (tooltip lines), PlayerXp (no xp event).
 
 ## Gaps (no Horizon hook)
-- Living/combat still lacks NeoForge AttackEntity. Fabric before-attack exists.
-- Entity travel still lacks EntityTravelToDimension.
 - Registration includes RegisterGameTests, RegisterLootContextParams, RegisterRecipeProperties, RegisterCauldronInteraction, RegisterSpawnPlacements, ExtendPoiTypes, RegisterStructureConversions, AddPackFinders, creative-tab contents, default data components and block-entity-type blocks in the partial level-92 `server-registration-events` API. Fabric/Neo datagen runs at build time and stays out of scope.
 - Client rendering: SoundEngineLoad and the API 93 exceptions above.
 

@@ -677,7 +677,16 @@ impl<'a> Game<'a> {
     }
     /// Adds the mobs a spawn pass created: ids, enchanted gear and jockeys.
     fn add_spawned(&mut self, pending: Vec<Mob>, persistent: bool) {
+        let dimension = self.dim.id().to_owned();
         for mut mob in pending {
+            let kind = mob.kind.id.clone();
+            let pos = [mob.position.x, mob.position.y, mob.position.z];
+            let reason = if persistent { "other" } else { "natural" };
+            if !self.wasm_eta_finalize_spawn(&dimension, &kind, pos, reason)
+                || !self.wasm_eta_mob_spawn(&dimension, &kind, pos, reason)
+            {
+                continue;
+            }
             self.next_entity += 1;
             mob.id = self.next_entity;
             mob.persistent = persistent;

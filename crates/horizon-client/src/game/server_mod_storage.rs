@@ -342,13 +342,15 @@ impl Game<'_> {
         use horizon_mods::PlayerInventories;
         let mut result = Err("unknown or offline player".into());
         self.with_mod_player(host.as_deref_mut(), player, |g| {
-            let Some(info) = g.res.items().get(item) else {
+            // The inventories know the real item a prototype stands for.
+            let base = horizon_items::prototypes::item(item);
+            let Some(info) = g.res.items().get(&base) else {
                 result = Err(format!("unknown item {item}"));
                 return;
             };
             let mut inventories = Inventories {
                 item_tags: Default::default(),
-                items: std::sync::Arc::new([(item.to_owned(), info.max_stack)].into()),
+                items: std::sync::Arc::new([(base.to_string(), info.max_stack)].into()),
                 players: [(
                     player.to_owned(),
                     Inventory {

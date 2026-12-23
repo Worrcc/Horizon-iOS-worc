@@ -7482,6 +7482,9 @@ impl Game<'_> {
     /// each family (mobs, items, minecarts, boats) each tick. Server-side. API 146.
     pub(super) fn native_entity_tick_listened(&mut self, listened: &mut bool) {
         mod_api::dispatch_entity_tick_listened(self, mod_api::mods(), listened);
+        if self.wasm_wants_entity_tick_callbacks() {
+            *listened = true;
+        }
     }
     /// An entity of type `kind` (`minecraft:zombie`, `minecraft:item`) with ID `entity` is
     /// about to tick in the server level `dimension` (NeoForge's `EntityTickEvent.Pre`, posted
@@ -7502,6 +7505,9 @@ impl Game<'_> {
         canceled: &mut bool,
     ) {
         mod_api::dispatch_entity_tick_pre(self, mod_api::mods(), dimension, entity, kind, canceled);
+        if !*canceled && !self.wasm_eta_tick_pre(dimension, entity, kind) {
+            *canceled = true;
+        }
     }
     /// The entity `entity` of type `kind` ticked in the server level `dimension` (NeoForge's
     /// `EntityTickEvent.Post`): for each entity `native_entity_tick_pre` let through, after it
@@ -7510,6 +7516,7 @@ impl Game<'_> {
     /// API 146.
     pub(super) fn native_entity_tick_post(&mut self, dimension: &str, entity: u32, kind: &str) {
         mod_api::dispatch_entity_tick_post(self, mod_api::mods(), dimension, entity, kind);
+        self.wasm_eta_tick_post(dimension, entity, kind);
     }
     /// Whether the experience orb `into` takes the orb `from` in (vanilla's
     /// `ExperienceOrb.canMerge`): the same value, and ids a multiple of 40 apart. Asked
@@ -10156,6 +10163,11 @@ impl Game<'_> {
         if slots == 0 && !taken.items.is_empty() {
             let items = horizon_client::save::encode_items(&std::mem::take(&mut taken.items));
             taken.nbt.insert("Items".into(), items);
+        }
+        let block = self.block_name([pos.0, pos.1, pos.2]).to_owned();
+        if !self.wasm_eta_block_entity_tick(self.dim.id(), [pos.0, pos.1, pos.2], &block) {
+            self.put_back_mod_block_entity(pos, taken, &items);
+            return;
         }
         self.native_block_entity_tick([pos.0, pos.1, pos.2], &mut taken);
         self.put_back_mod_block_entity(pos, taken, &items);

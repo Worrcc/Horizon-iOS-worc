@@ -102,6 +102,7 @@ pub mod vex;
 pub mod villager;
 pub mod villager_brain;
 pub mod villager_hats;
+pub mod villager_roles;
 pub mod warden;
 pub mod warden_brain;
 pub mod witch;
@@ -2473,8 +2474,8 @@ pub struct Seen {
     /// A villager's `POTENTIAL_JOB_SITE` and `MEETING_POINT`.
     pub potential_job: Option<[i32; 3]>,
     pub meeting: Option<[i32; 3]>,
-    /// `variant2`: a villager's profession (index into
-    /// `render::PROFESSIONS`), a llama's strength. And a villager's experience.
+    /// `variant2`: a villager's profession (a code of
+    /// `villager_roles`), a llama's strength. And a villager's experience.
     pub profession: u8,
     pub xp: i32,
     /// What other villagers read of a villager's state and brain.
@@ -2516,8 +2517,11 @@ impl Mob {
         }
         // Villager.getTypeName returns its registered profession's name.
         if self.species() == Species::Villager {
-            let professions = &render::PROFESSIONS;
-            let profession = professions[self.extra.variant2 as usize % professions.len()];
+            let id = villager_roles::id(self.extra.variant2);
+            if let Some(name) = villager_roles::name(&id) {
+                return crate::text::Text::literal(name);
+            }
+            let profession = villager_roles::vanilla_name(self.extra.variant2);
             return crate::text::Text::translate(
                 &format!("entity.minecraft.villager.{profession}"),
                 &[],

@@ -64,6 +64,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `client-render-registry` | [`client-render-registry`](#client-render-registry) | stage declarative client render registrations |
 | `client-render-pipeline` | [`client-render-pipeline`](#client-render-pipeline) | hear render-pipeline setup, viewport, debug, preview, geometry, reload, command and hand render events |
 | `client-player-state` | [`client-player-state`](#client-player-state) | hear and adjust your client player state: hearts, game mode, pause, resources, recipes, debug flags, camera distance, effect tooltips, spectator shaders, toasts and music |
+| `server-entity-travel-attack` | [`server-entity-travel-attack`](#server-entity-travel-attack) | hear entity attack, dimension travel, tick and spawn events, refuse them, and register its own villager roles, item prototypes and block-entity ticks |
 
 ## World `hud-host`
 
@@ -190,6 +191,13 @@ API 68 additive server block tick callbacks.
 - Imports (what the game offers): `server-block-ticks`
 - Exports (what the mod provides): `server-block-ticks-events`
 
+## World `server-entity-travel-attack-host`
+
+API 99 additive server entity travel, attack, tick, spawn, role, prototype and block-entity tick callbacks; legacy components remain unchanged.
+
+- Imports (what the game offers): `server-entity-travel-attack`
+- Exports (what the mod provides): `server-entity-travel-attack-events`
+
 ## World `horizon-mod`
 
 A client mod: runs in the player's game.
@@ -227,6 +235,13 @@ A server mod (manifest `side = "server"`, `api = "0.3"`, experimental): runs whe
 
 - Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-mob-lifecycle`, `server-events`, `net-events`, `server-reload-events`
+
+## World `server-entity-travel-attack-mod`
+
+API 99 server entity travel and attack hooks for SDK mods; legacy server components keep using earlier worlds without the added import or export.
+
+- Imports (what the game offers): `server-entity-travel-attack`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-entity-travel-attack-events`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `server-state-mod`
 
@@ -3800,6 +3815,88 @@ Access: exported by the mod: the game calls it.
 | `random` | `func(dimension: string, x: s32, y: s32, z: s32, state: string)` | A watched block was considered for a random tick. |
 | `neighbour` | `func(dimension: string, x: s32, y: s32, z: s32, state: string, from-state: string)` | A watched block received a neighbour update. |
 | `ticked` | `func(dimension: string, x: s32, y: s32, z: s32, state: string, late: u32)` | A watched scheduled block tick ran; late is overdue ticks. |
+
+## `server-entity-travel-attack`
+
+Access: capability `server-entity-travel-attack`.
+
+API 99 experimental server entity travel, attack, tick and spawn hooks, with mod-owned villager roles and shared item prototypes. Requires capability and experimental opt-in `server-entity-travel-attack` on a server mod. Positions, entity ids and world snapshots are bounded values; no engine handles cross. Registrations are shared across mods and removed when their owner stops or reloads.
+
+### record `entity-config`
+
+Select the event families delivered to this mod; all default false.
+
+| Field | Type | |
+| --- | --- | --- |
+| `attack` | `bool` |  |
+| `travel` | `bool` |  |
+| `tick-pre` | `bool` |  |
+| `tick-post` | `bool` |  |
+| `finalize-spawn` | `bool` |  |
+| `mob-spawn` | `bool` |  |
+| `block-entity-tick` | `bool` |  |
+
+### record `villager-role`
+
+A villager profession owned by the calling mod. Namespaced ids are validated; names are literal text up to 128 characters without controls. An unemployed villager takes it up at a `work-block`, before a vanilla profession of that block; with a `biome`, only one of the villager type that biome gives. Its trades are the data pack trade sets `<id>/level_1` to `<id>/level_5`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `string` |  |
+| `name` | `string` |  |
+| `work-block` | `string` |  |
+| `biome` | `string` |  |
+
+### record `item-prototype`
+
+A shared item prototype: an item id with an optional component patch, a compound as network NBT bytes. The game makes that item wherever it makes a new stack from the prototype's id (`give-item`, `spawn-item`, container slots, loot). A patch it cannot read, an unknown item or the id of a real item is logged and leaves the prototype out.
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `string` |  |
+| `item` | `string` |  |
+| `components` | `option<list<u8>>` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(config: entity-config)` | Replace this mod's event family flags. Requires the capability on a server mod; without it the host leaves the flags off. |
+| `register-villager-role` | `func(role: villager-role) -> result<_, string>` | Register or replace a villager role in the shared host registry. The id must be a namespaced resource id outside the reserved namespaces; work-block and biome may be empty for none. At most 64 roles per mod. |
+| `register-item-prototype` | `func(prototype: item-prototype) -> result<_, string>` | Register or replace a shared item prototype. The id and item must be namespaced resource ids; component bytes are capped at 4096. At most 256 prototypes per mod. |
+
+## `server-entity-travel-attack-events`
+
+Access: exported by the mod: the game calls it.
+
+API 99 server entity travel and attack callbacks. Delivery is selected by `server-entity-travel-attack.subscribe`; callbacks run in load order. Per mod per tick there are at most 256 attack callbacks (one more stops the mod), and 1024 travel, 1024 spawn, 8192 entity tick and 8192 block-entity tick ones, past which the rest of the tick goes on without the callback. The first cancel or valid redirect stops later callbacks; a trap or fuel overrun stops only that mod, discards its outputs and fails open.
+
+### enum `decision`
+
+Allow or cancel an action.
+
+| Case | |
+| --- | --- |
+| `allow` |  |
+| `cancel` |  |
+
+### variant `travel-decision`
+
+Allow, cancel or redirect travel to another dimension id; unknown or malformed redirect dimensions allow the original travel.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `cancel` |  |  |
+| `redirect` | `string` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `attack-entity` | `func(dimension: string, attacker: option<s32>, target: s32, target-kind: string, item: string) -> decision` | An entity is about to attack `target`; cancel skips the attack. The attacker is none when the engine has no entity id for it. `item` is the held item id, or minecraft:air when empty. |
+| `travel-to-dimension` | `func(dimension: string, entity-id: s32, entity-kind: string, to: string) -> travel-decision` | An entity (a player, mob, item, projectile, vehicle...) is about to go through a portal to dimension `to`; cancel stops it and redirect replaces the destination dimension id. A redirect to the dimension it is in, or to the Nether while `allow_entering_nether_using_portals` is off, allows the original travel. A ridden vehicle is asked first, then its riders, who go where it goes: any of them can cancel the trip. An End gateway within the End is asked for players only. Commands' teleports are not asked. |
+| `entity-tick-pre` | `func(dimension: string, entity-id: s32, entity-kind: string) -> decision` | An entity is about to tick in its family; cancel skips this tick and its matching post callback. |
+| `entity-tick-post` | `func(dimension: string, entity-id: s32, entity-kind: string)` | The entity ticked in its family after its pre callback allowed it. |
+| `finalize-spawn` | `func(dimension: string, entity-kind: string, pos: tuple<f64, f64, f64>, reason: string) -> decision` | A mob is about to be finalized as it spawns; cancel refuses the spawn. |
+| `mob-spawn` | `func(dimension: string, entity-kind: string, pos: tuple<f64, f64, f64>, reason: string) -> decision` | A mob is about to be added to the level; cancel refuses the spawn. |
+| `block-entity-tick` | `func(dimension: string, x: s32, y: s32, z: s32, block: string) -> decision` | A mod-owned block entity is about to tick at the block position; cancel skips this tick. |
 
 ## `server-state-events`
 

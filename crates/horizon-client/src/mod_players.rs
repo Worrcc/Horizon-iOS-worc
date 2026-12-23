@@ -282,7 +282,7 @@ impl PlayerInventories for Inventories {
         mod_id: &str,
         data: Option<&str>,
     ) -> Result<(), String> {
-        let (_, max) = self.checked(player, item)?;
+        let (_, max) = self.checked(player, &horizon_items::prototypes::item(item))?;
         if !mod_id.is_empty() && item == "minecraft:air" {
             return Err("empty/air stacks cannot carry components".into());
         }

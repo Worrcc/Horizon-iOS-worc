@@ -97,7 +97,8 @@ impl Game<'_> {
                 "entity.minecraft.wandering_trader".to_owned(),
             )
         };
-        let name = match &state.name {
+        let role = horizon_client::mobs::villager_roles::name(&s.profession);
+        let name = match state.name.as_ref().or(role.as_ref()) {
             Some(n) => horizon_protocol::text::literal(n),
             None => Tag::compound([("translate", Tag::String(key.as_str().into()))]),
         };

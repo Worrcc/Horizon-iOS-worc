@@ -1,0 +1,19 @@
+[package]
+name = "port-server-entity-travel-attack"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+horizon-mod-sdk = { path = "../../../crates/horizon-mod-sdk", features = ["server-entity-travel-attack-mod"] }
+
+[features]
+trap = []
+
+[workspace]
+
+[profile.release]
+opt-level = "s"
+lto = true

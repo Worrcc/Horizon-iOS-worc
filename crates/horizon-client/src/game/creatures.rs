@@ -458,6 +458,11 @@ impl Game<'_> {
         } else {
             format!("minecraft:{kind}")
         };
+        let dimension = self.dim.id().to_owned();
+        let reason = if natural { "natural" } else { "other" };
+        if !self.wasm_eta_spawn_allowed(&dimension, &kind, at, reason) {
+            return None;
+        }
         let t = self
             .mods
             .custom_mob_types
@@ -996,17 +1001,32 @@ impl Game<'_> {
         self.combat.charged_exploders.clear();
         self.combat.exploded.clear();
         // EntityTickEvent.Pre for the mobs about to tick, before the loop holds them.
+        // A mod's Pre can change `self.mobs` (a block write, an order or a spawn
+        // goes through the game's own paths): a fixed index would then step over a
+        // mob shifted into the current position, so the walk follows the mob it
+        // told and skips any id it already told.
         let mut round = self.native_tick_round();
         if round.listening() {
             let ticking = self.entity_ticking_area();
-            let mut i = 0;
-            while let Some(m) = self.mobs.get(i) {
-                let (x, z) = (m.position.x.floor() as i32, m.position.z.floor() as i32);
-                if self.world.loaded(x, z) && ticking(x, z) {
-                    let (id, kind) = (m.id, super::native_ticks::TickKind::Mob(m.kind.clone()));
+            let mut told: horizon_client::fast_hash::FxHashSet<u32> =
+                horizon_client::fast_hash::FxHashSet::default();
+            let mut index = 0;
+            while let Some(m) = self.mobs.get(index) {
+                let (id, x, z) = (m.id, m.position.x.floor() as i32, m.position.z.floor() as i32);
+                if self.world.loaded(x, z) && ticking(x, z) && told.insert(id) {
+                    let kind = super::native_ticks::TickKind::Mob(m.kind.clone());
                     self.native_tick_pre_batch(&mut round, id, kind);
+                    // Continue right after the mob just told, wherever it is now
+                    // (at `index`, shifted, or gone: then at the mob that took
+                    // its place).
+                    index = self
+                        .mobs
+                        .iter()
+                        .position(|m| m.id == id)
+                        .map_or(index, |at| at + 1);
+                } else {
+                    index += 1;
                 }
-                i += 1;
             }
         }
         let uuid = self.level.player_uuid;
@@ -8026,12 +8046,11 @@ fn to_loot(stack: &ItemStack) -> horizon_world::loot::LootStack {
 }
 /// A generated loot stack as a Horizon item stack.
 fn from_loot(stack: &horizon_world::loot::LootStack) -> ItemStack {
-    let mut item = ItemStack {
-        item: Arc::from(stack.item.as_str()),
-        count: stack.count.max(1) as u32,
-        damage: stack.damage.max(0) as u32,
-        extra: None,
-    };
+    let mut item = ItemStack::new(&stack.item, stack.count.max(1) as u32);
+    // A prototype's own damage stays unless the table sets one.
+    if stack.damage > 0 {
+        item.damage = stack.damage as u32;
+    }
     for (id, level) in &stack.enchantments {
         item.enchant(id, (*level).max(0) as u32);
     }

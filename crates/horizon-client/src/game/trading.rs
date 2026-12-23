@@ -6,11 +6,7 @@ use super::{
     Game,
     stations::{INPUT, Kind, RESULT, Station},
 };
-use horizon_client::mobs::{
-    Species,
-    render::{PROFESSIONS, VILLAGER_TYPES},
-    villager,
-};
+use horizon_client::mobs::{Species, render::VILLAGER_TYPES, villager, villager_roles};
 use horizon_client::{
     hud::{HudBatch, rgba},
     items::ItemStack,
@@ -208,9 +204,9 @@ impl Game<'_> {
                 }
                 v
             } else {
-                let profession = PROFESSIONS[m.extra.variant2 as usize % PROFESSIONS.len()];
+                let profession = villager_roles::id(m.extra.variant2);
                 let level = i32::from(m.extra.variant3.max(1));
-                let set = merchant::Trades::set_for(profession, level);
+                let set = merchant::Trades::set_for(&profession, level);
                 if self.stations().trades.sets.contains_key(&set) {
                     self.offers_from_set(&set, &variant, origin)
                 } else {
@@ -265,9 +261,9 @@ impl Game<'_> {
         }
         let villager = species == Species::Villager;
         let profession = if villager {
-            PROFESSIONS[m.extra.variant2 as usize % PROFESSIONS.len()]
+            villager_roles::id(m.extra.variant2)
         } else {
-            "wandering_trader"
+            "minecraft:wandering_trader".into()
         };
         let level = if villager {
             i32::from(m.extra.variant3.max(1)).min(5)
@@ -277,7 +273,7 @@ impl Game<'_> {
         let mut session = merchant::Session::new(trade.offers, villager);
         session.xp = trade.xp;
         session.level = level;
-        session.profession = format!("minecraft:{profession}");
+        session.profession = profession;
         session.variant = format!(
             "minecraft:{}",
             VILLAGER_TYPES[m.extra.variant as usize % VILLAGER_TYPES.len()]
@@ -646,7 +642,9 @@ impl Game<'_> {
         }
         let tr = |k: &str, f: &str| horizon_client::lang::get_or(k, f);
         let name = custom.unwrap_or_else(|| {
-            if progress {
+            if let Some(name) = villager_roles::name(&profession) {
+                name
+            } else if progress {
                 tr(
                     &format!("entity.minecraft.villager.{profession}"),
                     &profession,

@@ -46,8 +46,9 @@ Level 93 adds experimental client capability [`client-render-registry`](mods-ref
 Level 95 adds optional `server-mob-lifecycle` callbacks for mob conversion, splitting, despawn, spawn clusters, babies, taming, enderman anger, armor, equipment drops, village sieges, custom spawners, griefing, invulnerability and item expiry.
 Level 96 adds [server world misc](../mods.md#api-level-96-server-world-misc) through a separate subscription and optional callback.
 Level 98 adds the optional [`client-player-state`](mods-reference.md#client-player-state) export for client player hearts, game type and pause changes, resource reload completion, recipes received, debug flags, detached camera distance, effect tooltips, spectator shaders, toasts and music selection.
+Level 99 adds [entity travel, attack, ticks, spawns and roles](../mods.md#api-level-99-entity-travel-attack-ticks-spawns-and-roles): the experimental server `server-entity-travel-attack` capability with attack, travel, entity tick, spawn veto and block-entity tick callbacks plus mod-owned villager roles and shared item prototypes.
 A mod needs the highest level among its imported functions and its `server-player-items`,
-`server-mob-lifecycle` `client-render-events` and `client-player-state` callbacks. The registry counts these exports even when the component adds no imports.
+`server-mob-lifecycle`, `client-render-events`, `client-player-state` and `server-entity-travel-attack-events` callbacks. The registry counts these exports even when the component adds no imports.
 The level is read from the file,
 never declared:
 

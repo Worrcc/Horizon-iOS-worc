@@ -13,6 +13,7 @@ use super::{
     Mob, MobEvent, MobWorld, Species, Who,
     brain::{Timed, living_near},
     path::{Path, PathNode},
+    villager_roles,
 };
 use horizon_core::{
     geometry::Vec3,
@@ -837,10 +838,12 @@ fn poi_of_state(w: &MobWorld, state: horizon_world::registry::BlockStateId) -> O
             .map(|i| state_poi(w, horizon_world::registry::BlockStateId(i as u32)))
             .collect()
     });
-    match table.get(state.0 as usize) {
+    let vanilla = match table.get(state.0 as usize) {
         Some(poi) => *poi,
         None => state_poi(w, state),
-    }
+    };
+    // Mods register roles while the world runs: theirs is no part of the table.
+    vanilla.or_else(|| villager_roles::block_site(&w.facts.get(state).name).map(Poi::Job))
 }
 /// The built-in `PoiTypes.forState` (bell, bed head, job site).
 fn state_poi(w: &MobWorld, state: horizon_world::registry::BlockStateId) -> Option<Poi> {
@@ -883,12 +886,12 @@ fn poi_matches(m: &Mob, f: PoiFilter, p: Poi) -> bool {
     let profession = m.extra.variant2;
     let employed = profession != super::villager::NONE && profession != super::villager::NITWIT;
     match (f, p) {
-        (PoiFilter::Held, Poi::Job(j)) => employed && j == profession,
+        (PoiFilter::Held, Poi::Job(j)) => employed && villager_roles::site(profession) == Some(j),
         (PoiFilter::Acquirable, Poi::Job(j)) => {
             if profession == super::villager::NONE {
-                true
+                villager_roles::profession_at(j, m.extra.variant).is_some()
             } else {
-                employed && j == profession
+                employed && villager_roles::site(profession) == Some(j)
             }
         }
         (PoiFilter::Home, Poi::Home) | (PoiFilter::Meeting, Poi::Meeting) => true,
@@ -945,6 +948,7 @@ fn chunk_pois(
         return;
     };
     let kind = |state: u32| poi_of_state(w, horizon_world::registry::BlockStateId(state));
+    w.world.pois.at_epoch(villager_roles::epoch());
     let min = w.world.bottom_y();
     for s in (y0 - min) >> 4..=(y1 - min) >> 4 {
         let section = &chunk.sections[s as usize];
@@ -2109,7 +2113,7 @@ impl B {
                             continue;
                         }
                         let Poi::Job(j) = poi else { continue };
-                        if s.profession != j {
+                        if villager_roles::site(s.profession) != Some(j) {
                             continue;
                         }
                         // A nearby villager of that profession takes it over.
@@ -2140,7 +2144,9 @@ impl B {
                 if m.extra.variant2 != super::villager::NONE {
                     return true;
                 }
-                if let Some(Poi::Job(j)) = poi_at(cx.w, p[0], p[1], p[2]) {
+                if let Some(Poi::Job(j)) = poi_at(cx.w, p[0], p[1], p[2])
+                    && let Some(j) = villager_roles::profession_at(j, m.extra.variant)
+                {
                     super::villager::set_profession(m, j);
                     cx.refresh = true;
                 }
@@ -2152,8 +2158,9 @@ impl B {
                         return false;
                     }
                     let prof = m.extra.variant2;
-                    let can_be_fired =
-                        prof != super::villager::NONE && prof != super::villager::NITWIT;
+                    let can_be_fired = prof != super::villager::NONE
+                        && prof != super::villager::NITWIT
+                        && !villager_roles::keeps_without_site(prof);
                     if can_be_fired && super::villager::xp(m) == 0 && m.extra.variant3 <= 1 {
                         super::villager::set_profession(m, super::villager::NONE);
                         cx.refresh = true;

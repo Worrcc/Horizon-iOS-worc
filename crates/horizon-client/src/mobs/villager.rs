@@ -10,8 +10,8 @@ use horizon_core::geometry::trig::Mth;
 use horizon_core::random::RandomSource;
 use std::f32::consts::PI;
 
-// Villager state: `variant` type, `variant2` profession (index into
-// `render::PROFESSIONS`), `variant3` level, `home` the claimed job site,
+// Villager state: `variant` type, `variant2` profession (a code of
+// `villager_roles`), `variant3` level, `home` the claimed job site,
 // `bed` and `meeting` the claimed bed head and bell, `ints[0]` the unhappy
 // counter, `ints[1]` the bed's facing while asleep (1 north, 2 south,
 // 3 west, 4 east), `trade` the offers, experience and restocks.
@@ -340,7 +340,7 @@ pub fn set_profession(m: &mut Mob, profession: u8) {
 }
 /// `VillagerProfession.workSound`.
 pub fn work_sound(profession: u8) -> Option<&'static str> {
-    Some(match super::render::PROFESSIONS[profession as usize % 15] {
+    Some(match super::villager_roles::vanilla_name(profession) {
         "armorer" => "entity.villager.work_armorer",
         "butcher" => "entity.villager.work_butcher",
         "cartographer" => "entity.villager.work_cartographer",
@@ -383,12 +383,13 @@ pub fn ripe_crop(w: &MobWorld, p: [i32; 3]) -> bool {
         .is_some_and(|age| age >= max)
 }
 
-/// The gift loot table of a villager (`GiveGiftToHero.getLootTableToThrow`).
+/// The gift loot table of a villager (`GiveGiftToHero.getLootTableToThrow`);
+/// a custom profession has none and gives the unemployed's.
 pub fn gift_table(m: &Mob) -> String {
     if m.is_baby() {
         return "minecraft:gameplay/hero_of_the_village/baby_gift".into();
     }
-    let profession = super::render::PROFESSIONS[m.extra.variant2 as usize % 15];
+    let profession = super::villager_roles::vanilla_name(m.extra.variant2);
     let name = match profession {
         "none" | "nitwit" => "unemployed",
         other => other,
@@ -421,14 +422,14 @@ pub fn farmer_items() -> &'static [&'static str] {
 }
 /// A villager's `requestedItems` by profession.
 pub fn requested_items(m: &Mob) -> &'static [&'static str] {
-    if super::render::PROFESSIONS[m.extra.variant2 as usize % 15] == "farmer" {
+    if super::villager_roles::vanilla_name(m.extra.variant2) == "farmer" {
         farmer_items()
     } else {
         &[]
     }
 }
 pub fn is_farmer(m: &Mob) -> bool {
-    super::render::PROFESSIONS[m.extra.variant2 as usize % 15] == "farmer"
+    super::villager_roles::vanilla_name(m.extra.variant2) == "farmer"
 }
 /// `SimpleContainer(8)`: stacks the villager carries.
 const INVENTORY_SLOTS: usize = 8;

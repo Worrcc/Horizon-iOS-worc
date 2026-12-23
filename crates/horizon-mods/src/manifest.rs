@@ -240,9 +240,12 @@ pub enum Capability {
     /// pause, resources, recipes, debug flags, camera, effect tooltips,
     /// spectator shaders, toasts and music).
     ClientPlayerState,
+    /// API 99: server entity travel, attack, tick and spawn hooks, with custom
+    /// villager roles and shared item prototypes.
+    ServerEntityTravelAttack,
 }
 impl Capability {
-    pub const ALL: [Capability; 57] = [
+    pub const ALL: [Capability; 58] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -300,6 +303,7 @@ impl Capability {
         Capability::ClientRenderRegistry,
         Capability::ClientRenderPipeline,
         Capability::ClientPlayerState,
+        Capability::ServerEntityTravelAttack,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -342,6 +346,7 @@ impl Capability {
                 | Capability::RegistriesEdit
                 | Capability::Wearables
                 | Capability::ServerRegistrationEvents
+                | Capability::ServerEntityTravelAttack
         )
     }
     /// The WIT interface it grants, in `horizon:mods`.
@@ -406,6 +411,7 @@ impl Capability {
             Capability::ClientRenderRegistry => "client-render-registry",
             Capability::ClientRenderPipeline => "client-render-pipeline",
             Capability::ClientPlayerState => "client-player-state",
+            Capability::ServerEntityTravelAttack => "server-entity-travel-attack",
         }
     }
     /// May change in any release: a mod uses it only with
@@ -462,6 +468,7 @@ impl Capability {
                 | Capability::ClientRenderRegistry
                 | Capability::ClientRenderPipeline
                 | Capability::ClientPlayerState
+                | Capability::ServerEntityTravelAttack
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -578,6 +585,9 @@ impl Capability {
             Capability::ClientPlayerState => {
                 "hear and adjust your client player state: hearts, game mode, pause, resources, recipes, debug flags, camera distance, effect tooltips, spectator shaders, toasts and music"
             }
+            Capability::ServerEntityTravelAttack => {
+                "hear entity attack, dimension travel, tick and spawn events, refuse them, and register its own villager roles, item prototypes and block-entity ticks"
+            }
             Capability::Lookup => "see which mod provides an API for a block, item or creature",
             Capability::Attachments => "save its own data on blocks, chunks, worlds and creatures",
             Capability::SharedAttachments => {
@@ -662,6 +672,9 @@ impl Capability {
         if interface == "living-hooks" {
             return Ok(Some(Capability::Living));
         }
+        if interface == "server-entity-travel-attack-events" {
+            return Ok(Some(Capability::ServerEntityTravelAttack));
+        }
         Capability::ALL
             .into_iter()
             .filter(|c| *c != Capability::Registries)
@@ -732,6 +745,7 @@ impl fmt::Display for Capability {
             Capability::ClientRenderRegistry => "client-render-registry",
             Capability::ClientRenderPipeline => "client-render-pipeline",
             Capability::ClientPlayerState => "client-player-state",
+            Capability::ServerEntityTravelAttack => "server-entity-travel-attack",
         };
         f.write_str(name)
     }
