@@ -111,12 +111,18 @@ pub use server_player_extra_bindings::exports::horizon::mods::server_player_extr
 mod server_world_extra_bindings {
     wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-world-extra-host" });
 }
+mod server_data_sync_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-data-sync-host" });
+}
 pub use server_world_bindings::exports::horizon::mods::server_world_hooks::{
     Decision as WorldDecision, WorldEvent,
 };
 pub use server_world_extra_bindings::exports::horizon::mods::server_world_extra_hooks::{
     ExtraDecision as WorldExtraDecision, ExtraEvent as WorldExtraEvent,
     SpawnEntry as WorldSpawnEntry,
+};
+pub use server_data_sync_bindings::exports::horizon::mods::server_data_sync_hooks::{
+    DataMapType, DataSyncDecision, DataSyncEvent,
 };
 /// Capability `ui`'s world beyond `horizon-mod` (docs/mods.md): a second
 /// world, so mods built before it (no `ui-events` export) still instantiate
@@ -259,6 +265,7 @@ mod net_host;
 mod player_world;
 mod server_living_extra;
 mod server_world_extra;
+mod server_data_sync;
 mod state_host;
 mod extra_events;
 mod server_player_extra;
@@ -1897,6 +1904,11 @@ struct State {
     /// API 106: `None` without the capability, else whether subscribed.
     world_extra_enabled: Option<bool>,
     world_extra_budget: channel_host::PlayerBudget,
+    /// API 109: `None` without the capability, else whether subscribed.
+    data_sync_enabled: Option<bool>,
+    /// Separate per-player budgets: noisy observations and modification vetoes.
+    data_sync_observe_budget: channel_host::PlayerBudget,
+    data_sync_modify_budget: channel_host::PlayerBudget,
     server_use_subscriptions: (bool, bool, bool),
     server_use_budget: channel_host::PlayerBudget,
     /// API 88: living-entity combat subscriptions, capability gate and budget.
@@ -2702,6 +2714,12 @@ impl Mods {
                     .contains(&crate::Capability::ServerWorldExtra))
             .then_some(false),
             world_extra_budget: Default::default(),
+            data_sync_enabled: (server
+                && m.capabilities
+                    .contains(&crate::Capability::ServerDataSync))
+            .then_some(false),
+            data_sync_observe_budget: Default::default(),
+            data_sync_modify_budget: Default::default(),
             server_use_subscriptions: (false, false, false),
             server_use_budget: Default::default(),
             living_allowed: server && m.capabilities.contains(&crate::Capability::Living),
@@ -3268,6 +3286,7 @@ impl Mods {
         self.clear_worldgen_edits(mod_id);
         self.clear_entity_travel_attack_edits(mod_id);
         self.clear_player_extra_edits(mod_id);
+        self.clear_data_sync_edits(mod_id);
         if let Ok(mut lookup) = self.lookup.lock() {
             lookup.retain(|_, (owner, _)| owner != mod_id);
         }
@@ -4146,6 +4165,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
         &mut linker, |s| s,
     ).map_err(|e| e.to_string())?;
     server_world_extra_bindings::horizon::mods::server_world_extra::add_to_linker::<
+        State,
+        HasSelf<State>,
+    >(&mut linker, |s| s)
+    .map_err(|e| e.to_string())?;
+    server_data_sync_bindings::horizon::mods::server_data_sync::add_to_linker::<
         State,
         HasSelf<State>,
     >(&mut linker, |s| s)
@@ -7355,6 +7379,9 @@ mod entity_tests {
             living_extra_budget: Default::default(),
             world_extra_enabled: None,
             world_extra_budget: Default::default(),
+            data_sync_enabled: None,
+            data_sync_observe_budget: Default::default(),
+            data_sync_modify_budget: Default::default(),
             server_use_subscriptions: (false, false, false),
             server_use_budget: Default::default(),
             living_allowed: false,

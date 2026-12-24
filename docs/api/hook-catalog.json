@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 107,
+ "reviewed_api_level": 109,
  "rows": [
   {
    "id": "client-player-state",
@@ -2721,6 +2721,52 @@
         "crates/horizon-mods/tests/client_view.rs::out_of_range_answers_keep_what_the_game_had",
         "crates/horizon-mods/tests/client_view.rs::a_trap_stops_the_mod_and_keeps_the_view",
         "crates/horizon-mods/tests/client_view.rs::denied_and_legacy_guests_load_without_callbacks"
+    ]
+   }
+  },
+  {
+   "id": "server-data-sync",
+   "group": "server",
+   "family": "Data and network events: datapack sync to a player, data map type registration, chat message decoration and updated tags",
+   "java": [
+    "NeoForge OnDatapackSyncEvent",
+    "NeoForge RegisterDataMapTypesEvent",
+    "Fabric ServerMessageDecoratorEvent",
+    "NeoForge TagsUpdatedEvent (SERVER_DATA_LOAD)"
+   ],
+   "symbols": [
+    "server-data-sync.subscribe",
+    "server-data-sync-hooks.on-event",
+    "server-data-sync-hooks.data-sync-event",
+    "server-data-sync-hooks.data-sync-decision",
+    "server-data-sync-hooks.data-map-type"
+   ],
+   "side": "server",
+   "phase": "after data tables and recipes reach a joining player and each reloaded player, before data map types load, before chat is broadcast, and after server data tables are built",
+   "powers": [
+    "observe",
+    "modify"
+   ],
+   "gates": [
+    "server-data-sync"
+   ],
+   "api_floor": 109,
+   "status": "partial",
+   "limitations": "Datapack sync and tags updated are observation only, fired only for state after the server sent data to a player; chat decoration covers player chat and player-issued /say, /me and /msg, replaces displayed text and cannot cancel, change the signed body or decorate server/system messages; data map registration only accepts item and block registries and does not remove or override existing types.",
+   "residual": "No per-player filtering of data map types and no client-side data map loading; the shared world-open tags event fires once on the internal server thread, not per player. Engine coverage is partial: the ignored engine test drives the adapters, chat path and reload, not a full world open.",
+   "contract": "docs/mods.md#api-level-109-data-and-network-events",
+   "fixture": "fixtures/ports/server-data-sync",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-client/src/game/server_data_sync109_tests.rs::data_sync_engine_call_sites_deliver_and_decorate",
+     "crates/horizon-mods/tests/server_data_sync.rs::data_sync_events_deliver_payloads_and_apply_only_valid_decisions",
+     "crates/horizon-mods/tests/server_data_sync.rs::observation_and_modify_budgets_are_per_player_and_refuse_on_overrun",
+     "crates/horizon-mods/tests/server_data_sync.rs::data_sync_trap_discards_broadcast_and_stops_guest",
+     "crates/horizon-mods/tests/server_data_sync.rs::data_sync_import_requires_capability",
+     "crates/horizon-mods/tests/server_data_sync.rs::old_server_without_data_sync_hooks_still_runs",
+     "crates/horizon-mods/src/api_level.rs::api109_server_data_sync_has_an_additive_level",
+     "crates/horizon-mods/src/manifest.rs::server_data_sync_is_an_experimental_server_capability"
     ]
    }
   }

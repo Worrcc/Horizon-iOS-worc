@@ -297,7 +297,7 @@ fn the_hook_catalog_is_well_formed() {
     assert!(c.reviewed_api_level <= LEVEL);
     assert!(
         EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n))
-            && EVENT_TYPES.len() == 42
+            && EVENT_TYPES.len() == 45
             && FUNCTIONS.len() > 100
     );
     let entities = c.rows.iter().find(|r| r.id == "server-entities").unwrap();
@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 107);
+    assert_eq!(c.reviewed_api_level, 109);
     assert_eq!(
-        LEVEL, 107,
+        LEVEL, 109,
         "API level moved: review the next batch's catalog scope"
     );
     let living = c.rows.iter().find(|r| r.id == "server-living").unwrap();
@@ -1222,6 +1222,97 @@ fn server_player_misc_is_an_additive_world_for_legacy_components() {
     assert!(!has(world, "server-player-misc", true));
     let host = &resolve.worlds[package.worlds["server-player-misc-host"]];
     assert!(has(host, "server-player-misc", false));
+}
+
+#[test]
+fn server_data_sync_is_partial_with_host_and_engine_coverage() {
+    let c = catalog();
+    let row = c
+        .rows
+        .iter()
+        .find(|r| r.id == "server-data-sync")
+        .unwrap();
+    assert_eq!(row.api_floor, 109);
+    assert_eq!(row.status, "partial");
+    assert_eq!(row.test.state, "verified");
+    assert_eq!(row.group, "server");
+    assert_eq!(row.side, "server");
+    assert_eq!(row.gates, ["server-data-sync"]);
+    assert_eq!(
+        row.fixture.as_deref(),
+        Some("fixtures/ports/server-data-sync")
+    );
+    assert!(row.residual.contains("engine"));
+    for symbol in [
+        "server-data-sync.subscribe",
+        "server-data-sync-hooks.on-event",
+        "server-data-sync-hooks.data-sync-event",
+        "server-data-sync-hooks.data-sync-decision",
+        "server-data-sync-hooks.data-map-type",
+    ] {
+        assert!(row.symbols.iter().any(|s| s == symbol), "{symbol}");
+        assert_eq!(level_of(symbol), Some(109), "{symbol}");
+    }
+    for name in [
+        "data_sync_events_deliver_payloads_and_apply_only_valid_decisions",
+        "observation_and_modify_budgets_are_per_player_and_refuse_on_overrun",
+        "data_sync_trap_discards_broadcast_and_stops_guest",
+        "data_sync_import_requires_capability",
+        "old_server_without_data_sync_hooks_still_runs",
+        "data_sync_engine_call_sites_deliver_and_decorate",
+        "api109_server_data_sync_has_an_additive_level",
+        "server_data_sync_is_an_experimental_server_capability",
+    ] {
+        assert!(
+            row.test.refs.iter().any(|t| t.contains(name)),
+            "missing server-data-sync test ref {name}"
+        );
+    }
+}
+
+#[test]
+fn server_data_sync_is_an_additive_world_for_legacy_components() {
+    let (all, _) = contract();
+    for symbol in [
+        "server-data-sync.subscribe",
+        "server-data-sync-hooks.on-event",
+    ] {
+        assert!(all.contains(symbol), "{symbol}");
+    }
+    let mut resolve = Resolve::default();
+    let (pkg, _) = resolve
+        .push_dir(root().join("crates/horizon-mod-sdk/wit"))
+        .unwrap();
+    let package = &resolve.packages[pkg];
+    let has = |world: &wit_parser::World, name: &str, imports: bool| {
+        let items = if imports {
+            &world.imports
+        } else {
+            &world.exports
+        };
+        items.values().any(|item| match item {
+            WorldItem::Interface { id, .. } => {
+                resolve.interfaces[*id].name.as_deref() == Some(name)
+            }
+            _ => false,
+        })
+    };
+    for name in [
+        "horizon-server-mod",
+        "horizon-mod",
+        "server-world-extra-mod",
+        "server-player-extra-mod",
+    ] {
+        let world = &resolve.worlds[package.worlds[name]];
+        assert!(!has(world, "server-data-sync", true), "{name}");
+        assert!(!has(world, "server-data-sync-hooks", false), "{name}");
+    }
+    let world = &resolve.worlds[package.worlds["server-data-sync-mod"]];
+    assert!(has(world, "server-data-sync", true));
+    assert!(has(world, "server-data-sync-hooks", false));
+    let host = &resolve.worlds[package.worlds["server-data-sync-host"]];
+    assert!(has(host, "server-data-sync", true));
+    assert!(has(host, "server-data-sync-hooks", false));
 }
 
 #[test]

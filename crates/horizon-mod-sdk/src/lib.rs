@@ -459,6 +459,19 @@ pub mod server_world_extra {
     pub use horizon::mods::server_world_extra::subscribe;
 }
 
+/// API 109 server data and network events. Call `subscribe(true)` in server init.
+pub mod server_data_sync {
+    wit_bindgen::generate!({
+        path: "wit", world: "server-data-sync-host", pub_export_macro: true,
+        export_macro_name: "__export_data_sync",
+        default_bindings_module: "horizon_mod_sdk::server_data_sync",
+    });
+    pub use exports::horizon::mods::server_data_sync_hooks::{
+        DataMapType, DataSyncDecision, DataSyncEvent, Guest,
+    };
+    pub use horizon::mods::server_data_sync::subscribe;
+}
+
 /// API 68 server block-tick imports and callbacks, isolated from legacy server worlds.
 pub mod server_block_ticks_api {
     wit_bindgen::generate!({
@@ -1711,6 +1724,14 @@ pub mod server {
             _event: crate::server_world_extra::ExtraEvent,
         ) -> crate::server_world_extra::ExtraDecision {
             crate::server_world_extra::ExtraDecision::Allow
+        }
+
+        /// API 109. Requires the experimental server-data-sync capability and subscription.
+        fn data_sync(
+            &mut self,
+            _event: crate::server_data_sync::DataSyncEvent,
+        ) -> crate::server_data_sync::DataSyncDecision {
+            crate::server_data_sync::DataSyncDecision::Allow
         }
 
         /// API 89. Requires the experimental server-world-events capability and subscription.
@@ -3129,6 +3150,10 @@ macro_rules! export_server_mod {
         #[cfg(target_arch = "wasm32")]
         $crate::server_world_extra::__export_world_extra!($export);
     };
+    (@events data_sync, $export:ident) => {
+        #[cfg(target_arch = "wasm32")]
+        $crate::server_data_sync::__export_data_sync!($export);
+    };
     ($t:ty $(, $events:ident)*) => {
         const _: () = {
             use ::std::cell::RefCell;
@@ -3227,6 +3252,15 @@ macro_rules! export_server_mod {
                 ) -> $crate::server_world_extra::ExtraDecision {
                     let mut result = $crate::server_world_extra::ExtraDecision::Allow;
                     with(|m| result = m.world_extra_event(&dimension, event));
+                    result
+                }
+            }
+            impl $crate::server_data_sync::Guest for Export {
+                fn on_event(
+                    event: $crate::server_data_sync::DataSyncEvent,
+                ) -> $crate::server_data_sync::DataSyncDecision {
+                    let mut result = $crate::server_data_sync::DataSyncDecision::Allow;
+                    with(|m| result = m.data_sync(event));
                     result
                 }
             }

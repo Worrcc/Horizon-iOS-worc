@@ -2074,7 +2074,7 @@ impl Game<'_> {
     /// same event stream. Keep their side effects in one place so joins,
     /// departures, chat, and queued guest commands cannot drift apart. None when a native hook's
     /// command closed the hub.
-    fn lan_process_events(
+    pub(super) fn lan_process_events(
         &mut self,
         mut host: LanHost,
         events: impl IntoIterator<Item = HostEvent>,
@@ -2121,6 +2121,17 @@ impl Game<'_> {
                     {
                         if text != message.content {
                             message.unsigned_content = Some(horizon_protocol::text::literal(&text));
+                        }
+                        let displayed = match &message.unsigned_content {
+                            Some(tag) => horizon_protocol::text::plain(tag, &Default::default()),
+                            None => message.content.clone(),
+                        };
+                        if let Some(decorated) =
+                            self.wasm_chat_decoration(message.sender, &name, "chat", &displayed)
+                            && decorated != displayed
+                        {
+                            message.unsigned_content =
+                                Some(horizon_protocol::text::literal(&decorated));
                         }
                         let mut next = Vec::new();
                         host.hub.finish_player_chat(&name, *message, &mut next);
@@ -2416,7 +2427,8 @@ impl Game<'_> {
                 host.hub.behaviour_chat = self
                     .mods
                     .mods
-                    .wants_behaviour(horizon_mods::BehaviourFamily::ChatFilter, "");
+                    .wants_behaviour(horizon_mods::BehaviourFamily::ChatFilter, "")
+                    || self.mods.mods.wants_data_sync();
             }
             let pass = self.level_pass;
             let mut events = if pass.first {
@@ -2737,7 +2749,8 @@ impl Game<'_> {
                     host.hub.behaviour_chat = self
                         .mods
                         .mods
-                        .wants_behaviour(horizon_mods::BehaviourFamily::ChatFilter, "");
+                        .wants_behaviour(horizon_mods::BehaviourFamily::ChatFilter, "")
+                        || self.mods.mods.wants_data_sync();
                 }
                 let pass = self.level_pass;
                 let mut events = if pass.first && !pass.packets_drained {
@@ -2944,6 +2957,10 @@ impl Game<'_> {
             streaming: Some(&self.streaming),
         };
         host.hub.place_new_player(conn, &mut ctx);
+        if let Some((uuid, name)) = host.hub.guest(conn).map(|g| (g.uuid, g.name.clone())) {
+            let uuid = horizon_protocol::crypto::uuid_string(uuid);
+            self.wasm_datapack_sync(&uuid, &name);
+        }
         if elsewhere && let Err(e) = self.enter_level(Some(host), back) {
             log::error!("could not reopen {}: {e}", back.id());
         }

@@ -56,6 +56,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-extra-events` | [`server-extra-events`](#server-extra-events) | subscribe to additional server gameplay and lifecycle events |
 | `server-living-extra` | [`server-living-extra`](#server-living-extra) | follow jumps, item use and kills, change ammunition, and stop effects and deaths |
 | `server-world-extra` | [`server-world-extra`](#server-world-extra) | observe and veto explosions, fluid block placement, portal spawns, potential spawns and brewing pre-completion, and observe level loads and unloads |
+| `server-data-sync` | [`server-data-sync`](#server-data-sync) | observe datapack syncs and updated tags, register data map types, and decorate chat messages |
 | `client-fx` | [`client-fx`](#client-fx) | show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains |
 | `entity-ai` | [`entity-ai`](#entity-ai) | add its own creatures and run their AI goals on the server |
 | `registries-edit` | [`registries-edit`](#registries-edit) | add its own registry ids and change tag membership at runtime |
@@ -592,6 +593,20 @@ Optional client view callbacks, separate from the original client world.
 
 - Imports (what the game offers): none
 - Exports (what the mod provides): `client-view-events`
+
+## World `server-data-sync-host`
+
+The game's side of capability `server-data-sync`.
+
+- Imports (what the game offers): `server-data-sync`
+- Exports (what the mod provides): `server-data-sync-hooks`
+
+## World `server-data-sync-mod`
+
+API 109 opt-in server data and network hooks for SDK mods; earlier server worlds remain instantiable.
+
+- Imports (what the game offers): `server-data-sync`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-data-sync-hooks`, `server-events`, `net-events`, `server-reload-events`
 
 ## `log`
 
@@ -5979,3 +5994,53 @@ Fog distances in blocks, as the frame's fog uniforms take them.
 | `item-in-frame` | `func(entity: u32, x: s32, y: s32, z: s32, item: string) -> bool` | Before a visible item frame draws the item or map it holds. True hides the contents, not the frame. The game asks about 256 frames a frame. |
 | `tooltip-pre` | `func(item: string, x: f32, y: f32) -> bool` | Before a tooltip is laid out beside `x`, `y` in GUI pixels. `item` is empty for a text tooltip. True hides it. |
 | `tooltip-color` | `func(item: string, background: u32, border-top: u32, border-bottom: u32) -> tuple<u32, u32, u32>` | The box's background, top border and bottom border as 0xAARRGGBB. |
+
+## `server-data-sync`
+
+Access: capability `server-data-sync`.
+
+API level 109, experimental. Requires server capability `server-data-sync` in both `capabilities` and `experimental`. Subscribes to data and network events: datapack sync to a player, data map type registration, chat message decoration and updated tags. Events start off.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(enabled: bool)` | Turns the data and network events on or off; they start off. |
+
+## `server-data-sync-hooks`
+
+Access: exported by the mod: the game calls it.
+
+API level 109 callbacks of server-data-sync.
+
+### record `data-map-type`
+
+A data map type a mod registers with `register-data-maps`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `string` | `mod_id:name`, not in the `minecraft` namespace. |
+| `registry` | `string` | `minecraft:item` or `minecraft:block`. |
+
+### variant `data-sync-event`
+
+Server data and network events. Payloads are bounded snapshots.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `datapack-sync` | `tuple<string, string>` | Player uuid and name after the server sent its data tables and recipes to that joining player, and for each placed player after `/reload` sent the reloaded data. Observation only. |
+| `register-data-map-types` |  | Before the server loads its data map types for a world open or `/reload`. Return `register-data-maps` to add types; invalid or foreign entries and unsupported registries are left out. |
+| `chat-decoration` | `tuple<string, string, string, string>` | Player uuid and name, message kind (`chat`, `say`, `me` or `msg`) and the displayed text. Return `replace(text)` to change what players see; signed chat bodies stay intact and only their displayed content changes. |
+| `tags-updated` | `bool` | The server's data tables were built: `false` on a world's first open, `true` after `/reload` (TagsUpdatedEvent SERVER_DATA_LOAD). Observation only. |
+
+### variant `data-sync-decision`
+
+Decision for one data or network event.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  | Let the game continue. |
+| `replace` | `string` | Chat decoration only: show this text instead (at most 1024 characters, no control characters). |
+| `register-data-maps` | `list<data-map-type>` | RegisterDataMapTypes only: add these types (at most 64 per mod and call, valid entries only). |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `on-event` | `func(event: data-sync-event) -> data-sync-decision` | Decides one event. A trap discards all outputs and vanilla continues. Mods hear events in load order; replacements and registrations chain. Observations and modifications keep separate per-player budgets of 256 calls per tick; past the observation budget that mod skips events, past the modification budget that mod's chat replacement or data map registration is refused. The mod keeps running. |

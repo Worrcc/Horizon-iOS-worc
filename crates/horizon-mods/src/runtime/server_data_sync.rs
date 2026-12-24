@@ -1,0 +1,193 @@
+//! API 109: server data and network events.
+//!
+//! Observations (`datapack-sync` and `tags-updated`) and modifications
+//! (`register-data-map-types` and `chat-decoration`) keep separate per-player
+//! call budgets of 256 calls a tick. A noisy event stream cannot silence
+//! modifications and a flooding client cannot silence observations; past a
+//! budget that mod's call is skipped (observations) or its replacement or
+//! registration is refused (modifications) and the mod keeps running. A trap
+//! discards the failing call's outputs and stops only that mod.
+use super::*;
+
+/// Calls per player per tick for observations (datapack sync and tags updated).
+pub const DATA_SYNC_OBSERVE_CALLS_PER_PLAYER_TICK: usize = 256;
+/// Calls per player per tick for modifications (data map registration and chat decoration).
+pub const DATA_SYNC_MODIFY_CALLS_PER_PLAYER_TICK: usize = 256;
+/// Longest chat replacement, in characters.
+const MAX_CHAT_REPLACE: usize = 1024;
+/// Most data map types one successful call may add.
+const MAX_DATA_MAP_TYPES_PER_CALL: usize = 64;
+/// Most data map types all mods together may add in one event.
+const MAX_DATA_MAP_TYPES_TOTAL: usize = 256;
+
+fn valid_data_map_type(ty: &DataMapType) -> bool {
+    if !matches!(ty.registry.as_str(), "minecraft:item" | "minecraft:block") {
+        return false;
+    }
+    let valid = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 128
+            && s.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-./".contains(c))
+    };
+    ty.id
+        .split_once(':')
+        .is_some_and(|(ns, path)| ns != "minecraft" && valid(ns) && valid(path))
+}
+
+fn valid_chat_replacement(text: &str) -> bool {
+    text.chars().count() <= MAX_CHAT_REPLACE
+        && text.chars().all(|c| c >= ' ' && c != '\u{7f}')
+}
+
+impl server_data_sync_bindings::horizon::mods::server_data_sync::Host for State {
+    fn subscribe(&mut self, enabled: bool) {
+        if let Some(active) = &mut self.data_sync_enabled {
+            *active = enabled;
+        }
+    }
+}
+
+impl Mods {
+    pub fn wants_data_sync(&self) -> bool {
+        self.entries.iter().any(|entry| {
+            let Some(run) = entry.run.as_ref() else {
+                return false;
+            };
+            run.store.data().data_sync_enabled == Some(true)
+                && matches!(
+                    &run.hooks,
+                    Hooks::Server(callbacks, _) if callbacks.data_sync.is_some()
+                )
+        })
+    }
+
+    /// Mods hear events in load order; chat replacements and data map
+    /// registrations chain. A trap or invalid answer changes nothing for that
+    /// mod. `player` is the player the event belongs to, empty for
+    /// server-wide events. Observations have their own per-player budget;
+    /// overrun skips them. Modifications have a separate per-player budget;
+    /// overrun refuses that mod's change, never stopping it.
+    pub fn data_sync_event(
+        &mut self,
+        tick: u64,
+        player: &str,
+        mut event: DataSyncEvent,
+    ) -> DataSyncDecision {
+        let modify = matches!(
+            &event,
+            DataSyncEvent::RegisterDataMapTypes | DataSyncEvent::ChatDecoration(_)
+        );
+        let callback_name = if modify {
+            "data-sync-modify"
+        } else {
+            "data-sync-observe"
+        };
+        let mut added: Vec<DataMapType> = Vec::new();
+        let mut replaced = false;
+        for i in 0..self.entries.len() {
+            let Some(run) = self.entries[i].run.as_mut() else {
+                continue;
+            };
+            let Hooks::Server(callbacks, _) = &run.hooks else {
+                continue;
+            };
+            let Some(callback) = callbacks.data_sync else {
+                continue;
+            };
+            let state = run.store.data_mut();
+            if state.data_sync_enabled != Some(true) {
+                continue;
+            }
+            let allowed = if modify {
+                channel_host::player_allowance(
+                    &mut state.data_sync_modify_budget,
+                    callback_name,
+                    player,
+                    tick,
+                    DATA_SYNC_MODIFY_CALLS_PER_PLAYER_TICK,
+                )
+            } else {
+                channel_host::player_allowance(
+                    &mut state.data_sync_observe_budget,
+                    callback_name,
+                    player,
+                    tick,
+                    DATA_SYNC_OBSERVE_CALLS_PER_PLAYER_TICK,
+                )
+            };
+            if !allowed {
+                // Observation: skip. Modification: refuse this mod's change.
+                continue;
+            }
+            self.set_event_tick(tick);
+            let decision = self.call(i, FUEL_EVENT, |run| {
+                let (decision,) = callback.call(&mut run.store, (event.clone(),))?;
+                Ok(decision)
+            });
+            match (&mut event, decision) {
+                (DataSyncEvent::ChatDecoration((_, _, _, text)), Some(DataSyncDecision::Replace(s)))
+                    if valid_chat_replacement(&s) =>
+                {
+                    *text = s;
+                    replaced = true;
+                }
+                (DataSyncEvent::RegisterDataMapTypes, Some(DataSyncDecision::RegisterDataMaps(list)))
+                    if list.len() <= MAX_DATA_MAP_TYPES_PER_CALL =>
+                {
+                    for ty in list {
+                        if added.len() >= MAX_DATA_MAP_TYPES_TOTAL {
+                            break;
+                        }
+                        if valid_data_map_type(&ty) {
+                            added.push(ty);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        match event {
+            DataSyncEvent::ChatDecoration((_, _, _, text)) if replaced => {
+                DataSyncDecision::Replace(text)
+            }
+            DataSyncEvent::RegisterDataMapTypes if !added.is_empty() => {
+                DataSyncDecision::RegisterDataMaps(added)
+            }
+            _ => DataSyncDecision::Allow,
+        }
+    }
+
+    /// Forget per-tick data-sync budgets when leaving a world.
+    pub fn clear_data_sync(&mut self) {
+        for entry in &mut self.entries {
+            let Some(run) = entry.run.as_mut() else {
+                continue;
+            };
+            let state = run.store.data_mut();
+            state.data_sync_observe_budget = Default::default();
+            state.data_sync_modify_budget = Default::default();
+        }
+    }
+
+    /// API 109 clean-up through `clear_mod_edits`: unsubscribe a stopped or
+    /// failed mod and drop its budgets.
+    pub fn clear_data_sync_edits(&mut self, mod_id: &str) {
+        for entry in &mut self.entries {
+            if !entry
+                .manifest
+                .as_ref()
+                .is_some_and(|manifest| manifest.id == mod_id)
+            {
+                continue;
+            }
+            let Some(run) = entry.run.as_mut() else {
+                continue;
+            };
+            let state = run.store.data_mut();
+            state.data_sync_enabled = state.data_sync_enabled.map(|_| false);
+            state.data_sync_observe_budget = Default::default();
+            state.data_sync_modify_budget = Default::default();
+        }
+    }
+}
