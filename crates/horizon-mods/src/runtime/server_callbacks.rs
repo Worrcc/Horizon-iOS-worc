@@ -169,6 +169,9 @@ pub(super) struct ServerCallbacks {
     /// API 97: separate optional `server-player-misc` export.
     pub player_misc: Option<server_player_misc::ServerPlayerMiscHost>,
     pub player_misc_budget: channel_host::PlayerBudget,
+    /// API 110: separate optional `server-loader-parity` export.
+    pub loader_parity: Option<loader_parity::ServerLoaderParityHost>,
+    pub loader_parity_budget: channel_host::PlayerBudget,
 }
 impl ServerCallbacks {
     pub fn new(store: &mut Store<State>, instance: &Instance) -> wasmtime::Result<Self> {
@@ -367,6 +370,8 @@ impl ServerCallbacks {
             mob_lifecycle_budget: (None, 0),
             player_misc: None,
             player_misc_budget: Default::default(),
+            loader_parity: None,
+            loader_parity_budget: Default::default(),
         })
     }
     /// API 99: bind the optional `server-entity-travel-attack-events` exports

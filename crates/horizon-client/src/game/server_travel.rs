@@ -47,6 +47,9 @@ pub(super) struct Trip {
     /// The level the player left for another one: the mods are told they
     /// changed dimension when the trip ends (`tell_mods_changed_dimension`).
     pub(super) left: Option<Dim>,
+    /// A respawn whose position mods hear on arrival; true when the player is
+    /// leaving the End.
+    pub(super) respawn_event: Option<bool>,
 }
 
 /// A vehicle a player rides: an animal, a boat or a minecart. It travels
@@ -316,6 +319,12 @@ impl Game<'_> {
                 }
                 let plan = self.player_plan(target, BlockPos::containing(at), at);
                 self.start_server_trip(host, conn, target, plan);
+                #[cfg(feature = "mods")]
+                if self.mods.mods.wants_loader_parity()
+                    && let Some(trip) = self.server_trips.iter_mut().find(|t| t.is(conn))
+                {
+                    trip.respawn_event = Some(true);
+                }
                 self.portals.player.cooldown = 10;
             }
             return;
@@ -590,6 +599,7 @@ impl Game<'_> {
             finder: None,
             placed: false,
             left: Some(source),
+            respawn_event: None,
         });
         if let Err(e) = self.enter_level(Some(host), source) {
             log::error!("could not reopen {}: {e}", source.id());
@@ -614,6 +624,7 @@ impl Game<'_> {
             finder: None,
             placed: false,
             left: None,
+            respawn_event: None,
         });
     }
 
@@ -682,6 +693,7 @@ impl Game<'_> {
             finder: None,
             placed: false,
             left: None,
+            respawn_event: None,
         });
     }
 
@@ -736,6 +748,7 @@ impl Game<'_> {
             finder: None,
             placed: false,
             left: None,
+            respawn_event: None,
         });
     }
 
@@ -780,6 +793,10 @@ impl Game<'_> {
                     _ => {
                         host.hub.missing_respawn_block(trip.conn);
                         self.respawn_at_world_spawn(host, trip.conn);
+                        // The world spawn's trip is the one that arrives.
+                        if let Some(t) = self.server_trips.iter_mut().find(|t| t.is(trip.conn)) {
+                            t.respawn_event = trip.respawn_event;
+                        }
                         // The move to the world spawn ends the player's move
                         // from the level they left.
                         if let Some(left) = trip.left
@@ -797,7 +814,10 @@ impl Game<'_> {
                 match self.search_spawn(suggestion, &mut trip.finder) {
                     // The respawn already put the player on this column:
                     // vanilla teleports once, so no second move.
-                    Ok(at) if host.hub.guests[i].position == [at.x, at.y, at.z] => {
+                    Ok(at)
+                        if trip.respawn_event.is_none()
+                            && host.hub.guests[i].position == [at.x, at.y, at.z] =>
+                    {
                         self.tell_mods_changed_dimension(host, trip.conn, trip.left, trip.dim);
                         continue;
                     }
@@ -853,6 +873,18 @@ impl Game<'_> {
                     _ => (trip.target, yaw),
                 }
             };
+            let position = match trip.respawn_event {
+                Some(from_end) => {
+                    let [x, y, z] = self.respawn_position_event(
+                        &host.hub.guests[i].name,
+                        trip.dim,
+                        [position.x, position.y, position.z],
+                        from_end,
+                    );
+                    Vec3::new(x, y, z)
+                }
+                None => position,
+            };
             // The vehicle the player rode comes with it, and waits for it
             // where it arrives (`Entity.teleportCrossDimension` carries the
             // passengers).
@@ -873,6 +905,27 @@ impl Game<'_> {
                 host.hub.teleport(i, Some(at));
             }
             self.tell_mods_changed_dimension(host, trip.conn, trip.left, trip.dim);
+        }
+    }
+
+    /// NeoForge PlayerRespawnPositionEvent: where the respawning player
+    /// arrives once mods have answered.
+    pub(super) fn respawn_position_event(
+        &mut self,
+        name: &str,
+        dim: Dim,
+        at: [f64; 3],
+        from_end: bool,
+    ) -> [f64; 3] {
+        #[cfg(feature = "mods")]
+        return self
+            .mods
+            .mods
+            .loader_respawn_position(name, dim.id(), at, from_end);
+        #[cfg(not(feature = "mods"))]
+        {
+            let _ = (name, dim, from_end);
+            at
         }
     }
 
@@ -991,6 +1044,7 @@ impl Game<'_> {
                 finder: None,
                 placed: true,
                 left: Some(source),
+                respawn_event: None,
             });
             if let Err(e) = self.enter_level(Some(host), source) {
                 log::error!("could not reopen {}: {e}", source.id());
@@ -1054,6 +1108,10 @@ fn redirected(from: Dim, target: Dim, to: &str, nether: bool) -> Dim {
         .filter(|d| *d != from && (nether || *d != Dim::Nether))
         .unwrap_or(target)
 }
+
+#[cfg(all(test, feature = "mods"))]
+#[path = "loader_parity_tests.rs"]
+mod loader_parity_tests;
 
 #[cfg(test)]
 mod tests {

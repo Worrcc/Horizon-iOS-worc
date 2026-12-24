@@ -3211,3 +3211,24 @@ A client mod that declares `client-view-events` in both `capabilities` and `expe
 
 Mods compose in load order and the first veto wins. Values that are not finite or out of range keep
 what the game had. A trap stops the mod and the vanilla choice stands.
+
+## API level 110: custom clicks and respawn positions
+
+A server mod with capability and experimental opt-in `server-loader-parity`
+implements `server_loader_parity::Guest` (SDK feature
+`server-loader-parity-mod`) and calls `server_loader_parity::export!`.
+
+- `custom-click-action` is NeoForge's `CustomClickActionEvent`: an identifier
+  and optional SNBT payload a client sent (a dialog's answer, a chat or book
+  click). Return `true` to cancel the server's default handling.
+- `respawn-position` is `PlayerRespawnPositionEvent`: return where a player
+  respawning, or leaving the End after the credits, arrives.
+
+A mod hears 32 clicks and 4 respawns per player per tick. Past that it keeps
+running, clicks are refused and respawns keep the game's position. The new
+position stays in the dimension the player was arriving in; rotation and
+dimension cannot be changed. The call always comes after the player clone
+event, and when the respawn waits for chunks also after the respawn event.
+Clicks sent during the
+configuration phase, and sign clicks (run by the server, not sent by a client),
+are not reported. Fixture: `fixtures/ports/server-loader-parity`.

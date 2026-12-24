@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 107,
+ "reviewed_api_level": 110,
  "rows": [
   {
    "id": "client-player-state",
@@ -9,7 +9,7 @@
    "java": [
     "NeoForge client player heart type, game type and pause changes",
     "NeoForge resource load completion and recipes received",
-    "NeoForge debug subscription flags, detached camera distance and effect tooltips",
+    "NeoForge detached camera distance and effect tooltips",
     "NeoForge spectator shaders, client toasts and music selection",
     "Fabric client player state, resource reload, recipe and presentation callbacks"
    ],
@@ -38,7 +38,7 @@
    ],
    "api_floor": 98,
    "status": "supported",
-   "limitations": "Experimental client export. All 11 callbacks are dispatched in load order with bounded, validated modifications: heart types, game type changes, pause changes, resource load completion, recipes received, debug overlay flags, detached camera distance, effect tooltip lines, spectator shaders, toasts and music selection. A trap discards that call's outputs and stops only the failing mod. No raw engine pointers, files or network handles cross.",
+   "limitations": "Experimental client export. All 11 callbacks are dispatched in load order with bounded, validated modifications: heart types, game type changes, pause changes, resource load completion, recipes received, debug overlay flags, detached camera distance, effect tooltip lines, spectator shaders, toasts and music selection. debug-subscription-flags edits the F3 debug-screen entries; it is not NeoForge AddDebugSubscriptionFlagsEvent, which has no counterpart because Horizon has no debug subscription system. A trap discards that call's outputs and stops only the failing mod. No raw engine pointers, files or network handles cross.",
    "residual": "",
    "contract": "docs/api/mods-reference.md#client-player-state",
    "fixture": "fixtures/ports/client-player-state",
@@ -2395,7 +2395,7 @@
    ],
    "api_floor": 97,
    "status": "supported",
-   "limitations": "Snapshots only; no engine handles. API 97, capability and experimental opt-in server-player-misc. Vetoes stop in load order; modifiers compose in load order. A trap stops only that mod and discards its queued outputs. Past 256 calls of a callback per player and tick the mod keeps running; vetoes a client can flood refuse. Destroy-item vetoes only equipped-item break paths; XP change covers command, orb and advancement grants; flyable-fall covers Slow Falling and elytra gliding reduction for the acting server player; brewed-potion always reports an empty player name; enchanted-loot and enchantment-level cover player-attributed results only. Client information and negotiation are server-side observations. NeoForge CustomClickAction and PlayerRespawnPosition are not covered: custom-click-action fires on item use, attack and pick, and respawn-position is asked when a spawn point is set, like SetRespawn.",
+   "limitations": "Snapshots only; no engine handles. API 97, capability and experimental opt-in server-player-misc. Vetoes stop in load order; modifiers compose in load order. A trap stops only that mod and discards its queued outputs. Past 256 calls of a callback per player and tick the mod keeps running; vetoes a client can flood refuse. Destroy-item vetoes only equipped-item break paths; XP change covers command, orb and advancement grants; flyable-fall covers Slow Falling and elytra gliding reduction for the acting server player; brewed-potion always reports an empty player name; enchanted-loot and enchantment-level cover player-attributed results only. Client information and negotiation are server-side observations. custom-click-action fires on item use, attack and pick, and respawn-position is asked when a spawn point is set, like SetRespawn; NeoForge CustomClickActionEvent and PlayerRespawnPositionEvent are in server-loader-parity.",
    "residual": "",
    "contract": "docs/mods.md#api-level-97-player-misc",
    "fixture": "fixtures/ports/server-player-misc",
@@ -2412,6 +2412,44 @@
      "crates/horizon-mods/tests/server_player_misc.rs::denied_and_legacy_mods_load_without_callbacks",
      "crates/horizon-mods/tests/server_player_misc.rs::missing_server_player_misc_capability_is_refused_at_load",
      "crates/horizon-mods/tests/server_player_misc.rs::denied_component_with_export_stays_silent_and_running"
+    ]
+   }
+  },
+  {
+   "id": "server-loader-parity",
+   "group": "server",
+   "family": "Custom click actions from clients and respawn positions",
+   "java": [
+    "NeoForge CustomClickActionEvent",
+    "NeoForge PlayerRespawnPositionEvent"
+   ],
+   "symbols": [
+    "server-loader-parity.custom-click-action",
+    "server-loader-parity.respawn-position"
+   ],
+   "side": "server",
+   "phase": "before action",
+   "powers": [
+    "observe",
+    "cancel",
+    "modify"
+   ],
+   "gates": [
+    "server-loader-parity"
+   ],
+   "api_floor": 110,
+   "status": "partial",
+   "limitations": "Experimental server export. A mod hears 32 clicks and 4 respawns per player and tick and keeps running past that: clicks are refused, respawns keep the game's position. The payload arrives as SNBT. A respawn position can be changed within the arriving dimension only. The event always comes after the player clone event, and when the respawn waits for chunks also after the respawn event, where NeoForge sends it first. The engine test (ignored; needs HORIZON_TEST_RESOURCES and --features mods) covers the click, a respawn placed at once and a world-spawn respawn; leaving the End and a bed or anchor in another level are compiled, not exercised.",
+   "residual": "Changing the dimension, the rotation or copyOriginalSpawnPosition is not offered. Clicks sent during the configuration phase are not reported.",
+   "contract": "docs/mods.md#api-level-110-custom-clicks-and-respawn-positions",
+   "fixture": "fixtures/ports/server-loader-parity",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/loader_parity.rs::clicks_and_respawns_deliver_and_answer",
+     "crates/horizon-mods/tests/loader_parity.rs::a_flood_refuses_clicks_and_keeps_positions_without_stopping_the_mod",
+     "crates/horizon-mods/tests/loader_parity.rs::a_component_without_the_capability_hears_nothing",
+     "crates/horizon-client/src/game/loader_parity_tests.rs::custom_clicks_and_respawns_reach_mods_from_the_server"
     ]
    }
   },
