@@ -297,7 +297,7 @@ fn the_hook_catalog_is_well_formed() {
     assert!(c.reviewed_api_level <= LEVEL);
     assert!(
         EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n))
-            && EVENT_TYPES.len() == 42
+            && EVENT_TYPES.len() == 45
             && FUNCTIONS.len() > 100
     );
     let entities = c.rows.iter().find(|r| r.id == "server-entities").unwrap();
@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 107);
+    assert_eq!(c.reviewed_api_level, 108);
     assert_eq!(
-        LEVEL, 107,
+        LEVEL, 108,
         "API level moved: review the next batch's catalog scope"
     );
     let living = c.rows.iter().find(|r| r.id == "server-living").unwrap();
@@ -501,6 +501,15 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         assert!(pipeline.symbols.iter().any(|s| s == symbol), "{symbol}");
         assert_eq!(level_of(symbol), Some(94), "{symbol}");
     }
+    assert_eq!(level_of("client-screen-input.on-event"), Some(108));
+    let input = c
+        .rows
+        .iter()
+        .find(|r| r.id == "client-screen-input")
+        .unwrap();
+    assert_eq!(input.api_floor, 108);
+    assert_eq!(input.status, "partial");
+    assert_eq!(input.test.state, "verified");
 }
 
 #[test]

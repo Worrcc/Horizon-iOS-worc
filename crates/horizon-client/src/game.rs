@@ -88,7 +88,10 @@ mod chat;
 mod chat_filter;
 mod chiseled_bookshelf;
 mod client_ambient;
+mod client_screen_input;
 mod client_view;
+#[cfg(all(test, feature = "mods"))]
+mod client_screen_input108_tests;
 #[cfg(all(test, feature = "mods"))]
 mod client_view107_tests;
 mod clipboard;
@@ -18959,8 +18962,9 @@ impl Game<'_> {
             // focus made up is not the mouse: it fires nothing.
             if let WindowEvent::MouseInput { state, button, .. } = &event
                 && !self.pad_synthetic_input()
-                && let Some(screen) = self.screen_view_now()
+                && let Some(owned) = self.owned_screen_view_now()
             {
+                let screen = owned.view();
                 let (button, modifiers) = (glfw_button(*button), glfw_modifiers(self.modifiers));
                 let mut canceled = false;
                 if *state == ElementState::Pressed {
@@ -19123,8 +19127,9 @@ impl Game<'_> {
                     // keyboard's focus made up is not the mouse: it fires
                     // nothing.
                     if !self.pad_synthetic_input()
-                        && let Some(screen) = self.screen_view_now()
+                        && let Some(owned) = self.owned_screen_view_now()
                     {
+                        let screen = owned.view();
                         let mut canceled = false;
                         self.native_screen_mouse_scrolled_pre(
                             &screen,

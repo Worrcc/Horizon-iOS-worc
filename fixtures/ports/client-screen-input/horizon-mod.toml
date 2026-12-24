@@ -1,0 +1,6 @@
+id = "client_screen_input108"
+name = "Client screen input 108"
+version = "0.1.0"
+api = "0.1"
+capabilities = ["client-screen-input"]
+experimental = ["client-screen-input"]

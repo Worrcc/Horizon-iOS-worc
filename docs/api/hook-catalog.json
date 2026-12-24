@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 107,
+ "reviewed_api_level": 108,
  "rows": [
   {
    "id": "client-player-state",
@@ -2723,6 +2723,47 @@
         "crates/horizon-mods/tests/client_view.rs::denied_and_legacy_guests_load_without_callbacks"
     ]
    }
+  },
+  {
+    "id": "client-screen-input",
+    "group": "client",
+    "family": "Client screen input, interaction key and HUD layer events",
+    "java": [
+      "NeoForge ScreenEvent.KeyPressed.Pre and KeyReleased.Pre",
+      "NeoForge ScreenEvent.CharacterTyped.Pre",
+      "NeoForge ScreenEvent.MouseButtonPressed.Pre, MouseButtonReleased.Pre, MouseDragged.Pre and MouseScrolled.Pre",
+      "NeoForge InputEvent.InteractionKeyMappingTriggered",
+      "NeoForge RenderGuiLayerEvent.Pre"
+    ],
+    "symbols": [
+      "client-screen-input.on-event"
+    ],
+    "side": "client",
+    "phase": "before the open screen acts on a key, character, mouse press, release, drag or scroll; before an interaction key acts; before each vanilla HUD layer draws",
+    "powers": [
+      "cancel"
+    ],
+    "gates": [
+      "client-screen-input (experimental)"
+    ],
+    "api_floor": 108,
+    "status": "partial",
+    "limitations": "Experimental client export. Hears the open vanilla screen and the title's own screens before the screen acts: key press/release, printable character typed, mouse button press/release, held-button drag and scaled wheel scroll; attack, use and pick interaction keys; and 15 vanilla HUD layers before they draw. Mods hear callbacks in load order and the first cancel wins; cancel-no-swing clears the interaction hand swing. Noisy screen input events and vetoes have separate per-player budgets of 256 calls a player and tick for each event kind: past a noisy budget that event is skipped and vanilla proceeds; past a veto budget the veto is refused (the action is cancelled or the layer hidden) and the mod keeps running. A trap discards that call's answer and stops only that mod, cleaning up through clear_mod_edits.",
+    "residual": "Existing client interfaces cover parts: input handles gameplay keys, claimed items and wheel; screens offers bounded widget presses and close; ui-events handles canvas screen keys and pointer events; client-hud and client-render-stages draw frames and render stages; client-world-events covers hotbar scroll, resize and chunks. Native screen and GUI layer hooks remain the Rust-mod path and are not replaced. CharacterTyped.Pre receives the control socket's `type` and IME committed text, but the title screen's own text boxes and the control socket's key `text` are not routed through it; control socket release fires nothing. GUI layer pre covers the vanilla HUD layers drawn through gui_layer, not debug overlays or layers hidden by F1; the post callback stays native-only. Interaction keys cover the window client's predicted attack, use and pick; the server's own checks are not vetoed through this client interface. Synthetic gamepad and keyboard-focus input fires none of these screen callbacks.",
+    "contract": "docs/mods.md#api-level-108-client-screen-input",
+    "fixture": "fixtures/ports/client-screen-input",
+    "test": {
+      "state": "verified",
+      "refs": [
+        "crates/horizon-client/src/game/client_screen_input108_tests.rs::screen_input108_engine_call_sites_deliver_and_cancel",
+        "crates/horizon-mods/tests/client_screen_input.rs::screen_input_callbacks_deliver_payloads_and_decisions",
+        "crates/horizon-mods/tests/client_screen_input.rs::noisy_events_and_vetoes_have_separate_per_player_budgets",
+        "crates/horizon-mods/tests/client_screen_input.rs::a_trap_stops_the_mod_and_keeps_vanilla_running",
+        "crates/horizon-mods/tests/client_screen_input.rs::denied_and_legacy_guests_load_without_callbacks",
+        "crates/horizon-mods/src/api_level.rs::api108_client_screen_input_has_an_additive_level",
+        "crates/horizon-mods/src/manifest.rs::client_screen_input_is_an_experimental_client_capability"
+      ]
+    }
   }
  ]
 }

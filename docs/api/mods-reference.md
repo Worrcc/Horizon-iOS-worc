@@ -73,6 +73,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `client-sound-engine` | [`client-sound-engine`](#client-sound-engine) | register or replace sounds when your game's sound engine loads or restarts |
 | `client-extras` | [`client-extras`](#client-extras) | add lines to your debug screen and change dimension loading backgrounds |
 | `server-player-extra` | [`server-player-extra`](#server-player-extra) | observe player item smelting, smithing, entity tracking, cloning, levels and saves, and refuse game mode changes, orb pickups and experience changes |
+| `client-screen-input` | [`client-screen-input`](#client-screen-input) | hear and cancel the keys, typing, mouse actions and interaction key of your open screens, and hide HUD layers |
 
 ## World `hud-host`
 
@@ -592,6 +593,13 @@ Optional client view callbacks, separate from the original client world.
 
 - Imports (what the game offers): none
 - Exports (what the mod provides): `client-view-events`
+
+## World `client-screen-input-host`
+
+Optional client screen, input and HUD layer callbacks, separate from the original client world.
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `client-screen-input`
 
 ## `log`
 
@@ -5979,3 +5987,53 @@ Fog distances in blocks, as the frame's fog uniforms take them.
 | `item-in-frame` | `func(entity: u32, x: s32, y: s32, z: s32, item: string) -> bool` | Before a visible item frame draws the item or map it holds. True hides the contents, not the frame. The game asks about 256 frames a frame. |
 | `tooltip-pre` | `func(item: string, x: f32, y: f32) -> bool` | Before a tooltip is laid out beside `x`, `y` in GUI pixels. `item` is empty for a text tooltip. True hides it. |
 | `tooltip-color` | `func(item: string, background: u32, border-top: u32, border-bottom: u32) -> tuple<u32, u32, u32>` | The box's background, top border and bottom border as 0xAARRGGBB. |
+
+## `client-screen-input`
+
+Access: exported by the mod: the game calls it.
+
+API level 108, experimental. Optional client screen, input and HUD layer callbacks for mods declaring `client-screen-input` in both `capabilities` and `experimental`. Implement `client_screen_input::Guest` and use `client_screen_input::export!(MyHooks)` alongside `export_mod!`. Callbacks hear vanilla screens and the title's own screens before the screen acts; a cancel stops that action. HUD layer callbacks run before each vanilla HUD layer draws. Mods hear callbacks in load order and the first cancel wins. A trap discards that call's answer and stops only that mod.
+
+### record `screen-view`
+
+The open screen and the pointer at the event, in GUI pixels.
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `string` | The open screen's id (`Screen::id`): `inventory`, `creative`, `paused`, `options`, `title`, `world_select` and so on. |
+| `menu` | `option<string>` | The open menu's type id (`minecraft:generic_9x3`, a mod's own id), if the screen has one. |
+| `title` | `option<string>` | The open menu's title as plain text, if it has one. |
+| `rect` | `tuple<f32, f32, f32, f32>` | The screen's container panel `[x, y, width, height]` in GUI pixels. |
+| `slots` | `u32` | Slots the open menu has; 0 without a menu. |
+| `mouse` | `tuple<f32, f32>` | Pointer position `[x, y]` in GUI pixels. |
+| `partial-tick` | `f32` | Partial tick at the event, 0 to 1. |
+
+### variant `screen-event`
+
+One screen, input or HUD layer event. Payloads are bounded snapshots.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `key-pressed` | `tuple<string, bool, u32>` | A key went down over the open screen (`ScreenEvent.KeyPressed.Pre`, vanilla's `Screen.keyPressed`): vanilla key name, whether this is the keyboard's auto-repeat, and GLFW modifier bits. Cancel stops the press reaching the screen. |
+| `key-released` | `tuple<string, u32>` | A key went up over the open screen (`ScreenEvent.KeyReleased.Pre`): vanilla key name and GLFW modifier bits. Cancel stops the release reaching the screen. |
+| `char-typed` | `tuple<char, u32>` | A printable character is on its way to a text box (`ScreenEvent.CharacterTyped.Pre`, vanilla's `Screen.charTyped`): the character and GLFW modifier bits. Cancel drops that one character. Control characters never fire it. |
+| `mouse-button-pressed` | `tuple<s32, u32>` | A mouse button went down over the open screen (`ScreenEvent.MouseButtonPressed.Pre`): GLFW button index and GLFW modifier bits. Cancel stops the press reaching the screen. |
+| `mouse-button-released` | `tuple<s32, u32>` | A mouse button went up over the open screen (`ScreenEvent.MouseButtonReleased.Pre`): GLFW button index and GLFW modifier bits. Cancel stops the release reaching the screen. |
+| `mouse-dragged` | `tuple<s32, f32, f32, u32>` | A held mouse button moved over the open screen (`ScreenEvent.MouseDragged.Pre`): GLFW button index, GUI-space movement x and y, and GLFW modifier bits. Cancel keeps the new cursor position and skips the screen's drag handlers. |
+| `mouse-scrolled` | `tuple<f64, f64, u32>` | The wheel turned over the open screen (`ScreenEvent.MouseScrolled.Pre`): scaled wheel movement x and y, and GLFW modifier bits. Cancel stops the screen scrolling. |
+| `interaction-key` | `tuple<s32, string, string>` | An attack, use or pick interaction key is about to act (`InputEvent.InteractionKeyMappingTriggered`): button (0 attack, 1 use, 2 pick), key mapping id (`key.attack`, `key.use`, `key.pickItem`) and hand (`main` or `off`). |
+| `gui-layer-pre` | `string` | Before a vanilla HUD layer draws (`RenderGuiLayerEvent.Pre`): its layer id (`minecraft:crosshair`, `minecraft:hotbar`, ...). Cancel hides that layer. |
+
+### variant `screen-decision`
+
+Decision for one screen, input or HUD layer event.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  | Let vanilla continue. |
+| `cancel` |  | Stop the action, or hide the HUD layer. |
+| `cancel-no-swing` |  | InteractionKey only: stop the action and do not swing the hand. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `on-event` | `func(view: option<screen-view>, event: screen-event) -> screen-decision` | Decides one event. `view` is none for interaction and HUD layer events. A trap discards this call and stops only that mod; vanilla continues. Mods hear events in load order and the first cancel wins. Each screen input event has a separate per-player budget of 256 calls a tick; past it that event is skipped and vanilla proceeds. Interaction and HUD layer vetoes have their own per-player budgets of 256 calls a tick each; past one the veto is refused (the action is cancelled or the layer hidden) and the mod keeps running. |

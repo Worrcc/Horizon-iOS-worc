@@ -56,8 +56,9 @@ Level 104 adds the experimental server capability [`server-player-extra`](../mod
 Level 105 adds [living entity events](../mods.md#api-level-105-living-entity-events).
 Level 106 adds [world and block events](../mods.md#api-level-106-world-and-block-events) under the experimental server capability `server-world-extra`.
 Level 107 adds the optional [`client-view-events`](../mods.md#api-level-107-client-view-events) export for camera angles, fog, block outline, framed items and tooltips.
+Level 108 adds the optional [`client-screen-input`](../mods.md#api-level-108-client-screen-input) export for screen keys, typing, mouse input, interaction keys and HUD layers.
 A mod needs the highest level among its imported functions and its `server-player-items`,
-`server-mob-lifecycle`, `client-render-events` `client-view-events`, `client-player-state` `server-entity-travel-attack-events` `client-sound-engine-events`, `client-world-events` and `server-player-extra-hooks` callbacks. The registry counts these exports even when the component adds no imports.
+`server-mob-lifecycle`, `client-render-events`, `client-view-events`, `client-screen-input`, `client-player-state` `server-entity-travel-attack-events` `client-sound-engine-events`, `client-world-events` and `server-player-extra-hooks` callbacks. The registry counts these exports even when the component adds no imports.
 The level is read from the file,
 never declared:
 

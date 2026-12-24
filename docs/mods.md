@@ -88,6 +88,7 @@ Horizon has none. What carries over is the data and assets inside a jar ([modpac
 | `client-extras` | `client-extras` | API level 103, client mods: F3 debug screen entries and the backdrop of the loading screen into a dimension. **Experimental:** `experimental = ["client-extras"]` |
 | `server-player-extra` | `server-player-extra` | API level 104, server mods: observe furnace and smithing results taken by players, entity tracking, player clones, level changes and player save/load; veto game mode changes, experience orb pickups and experience point changes. **Experimental:** `experimental = ["server-player-extra"]` |
 | `server-world-extra` | `server-world-extra` | API level 106, server mods: explosion start, fluid block placement, portal spawn, level load and unload, potential spawns and potion brew pre. **Experimental:** `experimental = ["server-world-extra"]` |
+| `client-screen-input` | `client-screen-input` | API level 108, client mods: hear and cancel the keys, typing, mouse presses, releases, drags and scrolls of vanilla screens, the attack, use and pick interaction keys, and hide HUD layers. **Experimental:** `experimental = ["client-screen-input"]` |
 | `client-fx` | `client-fx` | API level 76 and 84, client mods: `register-particle`, `spawn-particle`: the mod's own particle kinds on loaded sprite sets of its pack; `register-sound`, `play-sound`, `set-ambient`: its own `sounds.json` events and one looping ambient layer; API 84 `register-particle-renderer`: host-owned particle rendering (bounded velocity, gravity, friction, lifetime, size/alpha curves, animation and full-bright light) applied by the game's engine with no guest code per particle; `set-mixer`: per-category sound gain multipliers 0..2 over the player's volume options (empty list clears; first running mod in load order wins). **Experimental:** `experimental = ["client-fx"]` |
 | `http` | `http` | API level 57, 67 and 82, client mods: `get(url, max-age-seconds)` fetches a page from a host the manifest lists in `http-hosts` (up to 16 public DNS names), answered through `http-events.response`. API 67 `fetch(request, max-age-seconds)` adds bounded GET/POST/PUT and streams successful bodies through `http-chunk-events.chunk`; `read(id, offset, len)` reads a slice inside the callback. API 82 `send(request, max-age-seconds)` adds arbitrary HTTP token methods (except CONNECT), up to 64 validated headers (Host/Content-Length/Accept-Encoding checked, hop-by-hop refused, Authorization/Cookie/User-Agent sent), bounded redirects that stay on declared HTTPS hosts and strip credentials across hosts, and host-controlled rustls options (extra DER roots, client certificate/key and minimum TLS version; verification cannot be disabled). Experimental: `experimental = ["http"]`. A changed `http-hosts` list turns the mod off until the player turns it on again (see below). |
 | `input` | `input` | `claim-items(ids)`: the use button on those items is the mod's (`use-start`, `use-stop` with the ticks held; the game doesn't place, eat or swing); `register-key(name, label, key)`: up to 16 keys (`key.keyboard.r`), heard while playing as `key-down` / `key-up` (the game's own mapping on that key still runs; a screen opening lets held keys up), mouse buttons as `key.mouse.4`. The player rebinds them on the mod's page in Options > Mods, where the game lists them first as Key Binds rows (click, then press a key or mouse button; Esc binds none), even for a mod without `ui`; the choice is kept in `horizon-mods.txt` (`key.<mod>.<name>:key.keyboard.z`) and wins over `register-key`'s default; `claim-wheel(on)`: the wheel's steps become `wheel` events and the hotbar doesn't move (the one input a mod takes from the game; a mod's keys never do); `held()`; `mapping(name)`: a movement or click mapping's key label and whether it is held; `clicks-per-second()`; `poll()` returns the events, at most 256 kept. API level 27: `set-aim-assist(config)` enables controller/touch aim assistance; `look-device()` reports the last look device (below). API level 55: `held-details()` returns the full main-hand stack, tooltip and components. **Experimental:** `experimental = ["input"]` |
@@ -3211,3 +3212,50 @@ A client mod that declares `client-view-events` in both `capabilities` and `expe
 
 Mods compose in load order and the first veto wins. Values that are not finite or out of range keep
 what the game had. A trap stops the mod and the vanilla choice stands.
+
+## API level 108: client screen input
+
+A client mod that declares `client-screen-input` in both `capabilities` and
+`experimental` may export `client-screen-input` with
+`horizon_mod_sdk::client_screen_input`. See
+`fixtures/ports/client-screen-input`. Implementing `Guest::on_event` subscribes;
+mods without the export keep their API floor. The callbacks hear the open
+vanilla screen and the title's own screens before the screen acts, the
+attack, use and pick interaction keys before they act, and each vanilla HUD
+layer before it draws.
+
+| Event | Payload | Decisions |
+| --- | --- | --- |
+| `key-pressed` | `(key, repeat, modifiers)` | cancel: the key press stops before the screen |
+| `key-released` | `(key, modifiers)` | cancel: the release stops before the screen |
+| `char-typed` | `(character, modifiers)` | cancel: that one printable character is dropped |
+| `mouse-button-pressed` | `(button, modifiers)` | cancel: the press stops before the screen |
+| `mouse-button-released` | `(button, modifiers)` | cancel: the release stops before the screen |
+| `mouse-dragged` | `(button, dx, dy, modifiers)` | cancel: the new cursor stays, screen drag handlers do not run |
+| `mouse-scrolled` | `(scroll_x, scroll_y, modifiers)` | cancel: the screen scrolls nothing |
+| `interaction-key` | `(button, key_mapping, hand)` | cancel: the attack, use or pick stops; cancel-no-swing stops it without swinging the hand |
+| `gui-layer-pre` | `(layer)` | cancel: that vanilla HUD layer is hidden |
+
+`view` carries the open screen's id, optional menu type and plain title,
+container rectangle, slot count, pointer position and partial tick; it is
+none for interaction-key and gui-layer-pre. `button` is 0 attack, 1 use or
+2 pick; `hand` is `main` or `off`. The modifiers are GLFW's bits (shift 1,
+control 2, alt 4, super 8).
+
+Mods hear callbacks in load order and the first cancel wins. Noisy screen
+input events and vetoes have separate per-player budgets of 256 calls a player
+and tick for each event kind. Past a noisy budget that event is skipped and
+vanilla proceeds; past an interaction-key or HUD layer budget the veto is
+refused (the action is cancelled or the layer hidden) and the mod keeps
+running. A trap discards that call's answer, stops only that mod through
+`clear_mod_edits` and lets vanilla continue.
+
+Coverage is partial and deliberately does not repeat the existing client
+interfaces: `input`, `screens`, `ui-events`, `client-hud`,
+`client-render-stages` and `client-world-events` keep their own callbacks.
+The title screen's own text boxes and the control socket's key text are not
+routed through `char-typed`; the control socket's release fires nothing; F1
+hidden layers and debug overlays fire no HUD layer callback; synthetic gamepad
+and keyboard-focus input fires none of these callbacks. See the
+`client-screen-input` row of the [hook catalog](api/hook-catalog.md) for the
+exact limits.

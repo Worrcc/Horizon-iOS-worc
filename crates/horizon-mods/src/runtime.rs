@@ -29,6 +29,7 @@ mod registry_edit_host;
 mod client_render_pipeline_host;
 mod render_events_host;
 mod client_view;
+mod client_screen_input;
 mod client_world_events_host;
 mod render_stages_host;
 mod sound_engine_host;
@@ -292,6 +293,10 @@ pub use screens_host::{
 pub use client_extras_host::TransitionBackdrop;
 pub use client_fx_host::{ClientFxParticleAnimation, ClientFxParticleStyle};
 pub use client_view::FogPlanes;
+pub use client_screen_input::{
+    SCREEN_INPUT_NOISY_CALLS_PER_PLAYER_TICK, SCREEN_INPUT_VETO_CALLS_PER_PLAYER_TICK,
+    ScreenInputView,
+};
 
 pub use atmosphere_host::{AtmosphereEmitter, AtmosphereMix, AtmosphereScene, EyeMedium};
 /// Canvas-screen pointer actions (API level 18).
@@ -1524,6 +1529,8 @@ struct Running {
     sound_engine: Option<sound_engine_host::SoundEngineHost>,
     client_world_events: Option<client_world_events_host::ClientWorldEventsHost>,
     client_view: Option<client_view::ClientViewEventsHost>,
+    /// API 108: the mod's optional `client-screen-input` export.
+    client_screen_input: Option<client_screen_input::ClientScreenInputHost>,
     /// API 57: the mod's `http-events.response` export.
     http: http_host::HttpCallbacks,
     /// API 58: the mod's `tooltip-events.lines` export.
@@ -1890,6 +1897,10 @@ struct State {
     /// Separate per-player budgets: noisy observations and vetoes.
     player_extra_observe_budget: channel_host::PlayerBudget,
     player_extra_veto_budget: channel_host::PlayerBudget,
+    /// API 108: separate per-player budgets for noisy screen input events and
+    /// for vetoes (interaction keys and HUD layers).
+    client_screen_input_noisy_budget: channel_host::PlayerBudget,
+    client_screen_input_veto_budget: channel_host::PlayerBudget,
     /// API 105: `None` without the capability, else whether subscribed.
     living_extra_enabled: Option<bool>,
     /// Per player, noisy events and vetoes apart; mobs share the "" player.
@@ -2692,6 +2703,8 @@ impl Mods {
             .then_some(false),
             player_extra_observe_budget: Default::default(),
             player_extra_veto_budget: Default::default(),
+            client_screen_input_noisy_budget: Default::default(),
+            client_screen_input_veto_budget: Default::default(),
             living_extra_enabled: (server
                 && m.capabilities
                     .contains(&crate::Capability::ServerLivingExtra))
@@ -2827,6 +2840,14 @@ impl Mods {
                 .contains(&crate::Capability::ClientViewEvents)
         {
             client_view::ClientViewEventsHost::new(&mut store, &instance).ok()
+        } else {
+            None
+        };
+        let client_screen_input = if !server
+            && m.capabilities
+                .contains(&crate::Capability::ClientScreenInput)
+        {
+            client_screen_input::ClientScreenInputHost::new(&mut store, &instance).ok()
         } else {
             None
         };
@@ -2995,6 +3016,7 @@ impl Mods {
             sound_engine,
             client_world_events,
             client_view,
+            client_screen_input,
             http,
             tooltip,
             lifecycle,
@@ -3268,6 +3290,7 @@ impl Mods {
         self.clear_worldgen_edits(mod_id);
         self.clear_entity_travel_attack_edits(mod_id);
         self.clear_player_extra_edits(mod_id);
+        self.clear_client_screen_input_edits(mod_id);
         if let Ok(mut lookup) = self.lookup.lock() {
             lookup.retain(|_, (owner, _)| owner != mod_id);
         }
@@ -7351,6 +7374,8 @@ mod entity_tests {
             player_extra_enabled: None,
             player_extra_observe_budget: Default::default(),
             player_extra_veto_budget: Default::default(),
+            client_screen_input_noisy_budget: Default::default(),
+            client_screen_input_veto_budget: Default::default(),
             living_extra_enabled: None,
             living_extra_budget: Default::default(),
             world_extra_enabled: None,

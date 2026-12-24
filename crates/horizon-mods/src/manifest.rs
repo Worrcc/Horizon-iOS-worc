@@ -237,6 +237,8 @@ pub enum Capability {
     ClientWorldEvents,
     /// Optional client camera, fog, outline, item frame and tooltip callbacks (API 107).
     ClientViewEvents,
+    /// API 108: optional client screen, input and HUD layer callbacks.
+    ClientScreenInput,
     /// Optional client presentation and movement callbacks (API 91).
     ClientRenderEvents,
     /// API 92: registration-time entries for game tests, loot context params,
@@ -265,7 +267,7 @@ pub enum Capability {
     ClientExtras,
 }
 impl Capability {
-    pub const ALL: [Capability; 66] = [
+    pub const ALL: [Capability; 67] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -332,6 +334,7 @@ impl Capability {
         Capability::ClientSoundEngine,
         Capability::ClientExtras,
         Capability::ServerPlayerExtra,
+        Capability::ClientScreenInput,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -444,6 +447,7 @@ impl Capability {
             Capability::ClientRenderStages => "client-render-stages",
             Capability::ClientWorldEvents => "client-world-events",
             Capability::ClientViewEvents => "client-view-events",
+            Capability::ClientScreenInput => "client-screen-input",
             Capability::ClientRenderEvents => "client-render-events",
             Capability::ServerRegistrationEvents => "server-registration-events",
             Capability::ClientRenderRegistry => "client-render-registry",
@@ -509,6 +513,7 @@ impl Capability {
                 | Capability::ClientRenderStages
                 | Capability::ClientWorldEvents
                 | Capability::ClientViewEvents
+                | Capability::ClientScreenInput
                 | Capability::ClientRenderEvents
                 | Capability::ServerRegistrationEvents
                 | Capability::ClientRenderRegistry
@@ -631,6 +636,9 @@ impl Capability {
             }
             Capability::ClientViewEvents => {
                 "turn your camera, change fog and tooltips, and hide block outlines and framed items"
+            }
+            Capability::ClientScreenInput => {
+                "hear and cancel the keys, typing, mouse actions and interaction key of your open screens, and hide HUD layers"
             }
             Capability::ClientWorldEvents => {
                 "see which chunks are loaded and the window size, and change which hotbar slot the wheel selects"
@@ -818,6 +826,7 @@ impl fmt::Display for Capability {
             Capability::ClientRenderStages => "client-render-stages",
             Capability::ClientWorldEvents => "client-world-events",
             Capability::ClientViewEvents => "client-view-events",
+            Capability::ClientScreenInput => "client-screen-input",
             Capability::ClientRenderEvents => "client-render-events",
             Capability::ServerRegistrationEvents => "server-registration-events",
             Capability::ClientRenderRegistry => "client-render-registry",
@@ -1845,6 +1854,38 @@ side = "client"
             Manifest::parse(client)
                 .unwrap_err()
                 .contains("capability server-world-extra is for server mods")
+        );
+    }
+
+    #[test]
+    fn client_screen_input_is_an_experimental_client_capability() {
+        let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\n";
+        let text = format!("{base}capabilities = [\"client-screen-input\"]\n");
+        assert!(
+            Manifest::parse(&text)
+                .unwrap_err()
+                .contains("experimental = [\"client-screen-input\"]")
+        );
+        let m = Manifest::parse(&format!(
+            "{text}experimental = [\"client-screen-input\"]\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/client-screen-input@0.1.0"),
+            Ok(Some(Capability::ClientScreenInput))
+        );
+        assert!(m.capabilities.contains(&Capability::ClientScreenInput));
+        assert!(Capability::ClientScreenInput.is_experimental());
+        assert!(!Capability::ClientScreenInput.on_server());
+        assert!(
+            m.check_code_imports(["horizon:mods/client-screen-input@0.1.0"], &[])
+                .is_ok()
+        );
+        let server = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.3\"\nside = \"server\"\ncapabilities = [\"client-screen-input\"]\nexperimental = [\"client-screen-input\"]\n";
+        assert!(
+            Manifest::parse(server)
+                .unwrap_err()
+                .contains("capability client-screen-input is for client mods")
         );
     }
 

@@ -85,3 +85,10 @@ Neo 240 listed classes: roughly 60 covered, 10 approx, 125 gap, rest base/abstra
 ## API level 106 world and block events
 
 `server-world-extra` (partial) offers explosion start, fluid block placement, portal spawn, level load and unload, potential spawns and potion brew pre. Its residual in the hook catalog names what is not offered.
+
+## API level 108 client screen input
+
+`client-screen-input` (partial) offers screen key press and release, character
+typed, mouse button press and release, drag, scroll, interaction key and HUD
+layer pre callbacks. Its residual in the hook catalog names the partial
+coverage against existing client interfaces and what is not offered.

@@ -6286,3 +6286,100 @@ interface client-view-events {
 world client-view-events-host {
     export client-view-events;
 }
+
+/// API level 108, experimental. Optional client screen, input and HUD layer
+/// callbacks for mods declaring `client-screen-input` in both `capabilities`
+/// and `experimental`. Implement `client_screen_input::Guest` and use
+/// `client_screen_input::export!(MyHooks)` alongside `export_mod!`. Callbacks
+/// hear vanilla screens and the title's own screens before the screen acts;
+/// a cancel stops that action. HUD layer callbacks run before each vanilla
+/// HUD layer draws. Mods hear callbacks in load order and the first cancel
+/// wins. A trap discards that call's answer and stops only that mod.
+interface client-screen-input {
+    /// The open screen and the pointer at the event, in GUI pixels.
+    record screen-view {
+        /// The open screen's id (`Screen::id`): `inventory`, `creative`,
+        /// `paused`, `options`, `title`, `world_select` and so on.
+        id: string,
+        /// The open menu's type id (`minecraft:generic_9x3`, a mod's own id),
+        /// if the screen has one.
+        menu: option<string>,
+        /// The open menu's title as plain text, if it has one.
+        title: option<string>,
+        /// The screen's container panel `[x, y, width, height]` in GUI pixels.
+        rect: tuple<f32, f32, f32, f32>,
+        /// Slots the open menu has; 0 without a menu.
+        slots: u32,
+        /// Pointer position `[x, y]` in GUI pixels.
+        mouse: tuple<f32, f32>,
+        /// Partial tick at the event, 0 to 1.
+        partial-tick: f32,
+    }
+    /// One screen, input or HUD layer event. Payloads are bounded snapshots.
+    variant screen-event {
+        /// A key went down over the open screen (`ScreenEvent.KeyPressed.Pre`,
+        /// vanilla's `Screen.keyPressed`): vanilla key name, whether this is
+        /// the keyboard's auto-repeat, and GLFW modifier bits. Cancel stops
+        /// the press reaching the screen.
+        key-pressed(tuple<string, bool, u32>),
+        /// A key went up over the open screen (`ScreenEvent.KeyReleased.Pre`):
+        /// vanilla key name and GLFW modifier bits. Cancel stops the release
+        /// reaching the screen.
+        key-released(tuple<string, u32>),
+        /// A printable character is on its way to a text box
+        /// (`ScreenEvent.CharacterTyped.Pre`, vanilla's `Screen.charTyped`):
+        /// the character and GLFW modifier bits. Cancel drops that one
+        /// character. Control characters never fire it.
+        char-typed(tuple<char, u32>),
+        /// A mouse button went down over the open screen
+        /// (`ScreenEvent.MouseButtonPressed.Pre`): GLFW button index and GLFW
+        /// modifier bits. Cancel stops the press reaching the screen.
+        mouse-button-pressed(tuple<s32, u32>),
+        /// A mouse button went up over the open screen
+        /// (`ScreenEvent.MouseButtonReleased.Pre`): GLFW button index and GLFW
+        /// modifier bits. Cancel stops the release reaching the screen.
+        mouse-button-released(tuple<s32, u32>),
+        /// A held mouse button moved over the open screen
+        /// (`ScreenEvent.MouseDragged.Pre`): GLFW button index, GUI-space
+        /// movement x and y, and GLFW modifier bits. Cancel keeps the new
+        /// cursor position and skips the screen's drag handlers.
+        mouse-dragged(tuple<s32, f32, f32, u32>),
+        /// The wheel turned over the open screen
+        /// (`ScreenEvent.MouseScrolled.Pre`): scaled wheel movement x and y,
+        /// and GLFW modifier bits. Cancel stops the screen scrolling.
+        mouse-scrolled(tuple<f64, f64, u32>),
+        /// An attack, use or pick interaction key is about to act
+        /// (`InputEvent.InteractionKeyMappingTriggered`): button (0 attack, 1
+        /// use, 2 pick), key mapping id (`key.attack`, `key.use`,
+        /// `key.pickItem`) and hand (`main` or `off`).
+        interaction-key(tuple<s32, string, string>),
+        /// Before a vanilla HUD layer draws (`RenderGuiLayerEvent.Pre`): its
+        /// layer id (`minecraft:crosshair`, `minecraft:hotbar`, ...). Cancel
+        /// hides that layer.
+        gui-layer-pre(string),
+    }
+    /// Decision for one screen, input or HUD layer event.
+    variant screen-decision {
+        /// Let vanilla continue.
+        allow,
+        /// Stop the action, or hide the HUD layer.
+        cancel,
+        /// InteractionKey only: stop the action and do not swing the hand.
+        cancel-no-swing,
+    }
+    /// Decides one event. `view` is none for interaction and HUD layer events.
+    /// A trap discards this call and stops only that mod; vanilla continues.
+    /// Mods hear events in load order and the first cancel wins. Each screen
+    /// input event has a separate per-player budget of 256 calls a tick; past
+    /// it that event is skipped and vanilla proceeds. Interaction and HUD
+    /// layer vetoes have their own per-player budgets of 256 calls a tick
+    /// each; past one the veto is refused (the action is cancelled or the
+    /// layer hidden) and the mod keeps running.
+    on-event: func(view: option<screen-view>, event: screen-event) -> screen-decision;
+}
+
+/// Optional client screen, input and HUD layer callbacks, separate from the
+/// original client world.
+world client-screen-input-host {
+    export client-screen-input;
+}
