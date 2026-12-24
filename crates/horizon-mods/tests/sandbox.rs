@@ -675,9 +675,9 @@ id = "too_new"
 name = "Too New"
 version = "0.1.0"
 api = "0.1"
-capabilities = ["game-read", "chat", "hud", "storage", "command", "ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http", "client-fx", "screens", "client-extras"]
+capabilities = ["game-read", "chat", "hud", "storage", "command", "ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http", "client-fx", "screens", "client-extras", "client-register-extra"]
 http-hosts = ["listed.example"]
-experimental = ["ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http", "client-fx", "screens", "client-extras"]
+experimental = ["ui", "render", "input", "recipes", "world-read", "container", "channel", "atmosphere", "http", "client-fx", "screens", "client-extras", "client-register-extra"]
 "#;
     std::fs::write(dir.join("horizon-mod.toml"), manifest).unwrap();
     std::fs::write(dir.join("mod.wasm"), wasm).unwrap();

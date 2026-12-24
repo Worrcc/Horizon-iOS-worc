@@ -764,7 +764,7 @@ fn decoration_sprite(id: &str) -> Option<&'static str> {
         .map(|(_, sprite)| *sprite)
 }
 /// The type a decoration's sprite stands for, as its registry names it.
-fn decoration_type(sprite: &str) -> Option<&'static str> {
+pub(super) fn decoration_type(sprite: &str) -> Option<&'static str> {
     DECORATION_TYPES
         .iter()
         .find(|(_, s)| *s == sprite)
@@ -1762,7 +1762,10 @@ impl Game<'_> {
             if show_only_frame && !shown_on_frame(d.sprite) {
                 continue;
             }
-            let Some(s) = self.gui.atlas.sprites.get(d.sprite).copied() else {
+            let Some(sprite) = self.mod_decoration_sprite(d.sprite) else {
+                continue;
+            };
+            let Some(s) = self.gui.atlas.sprites.get(sprite).copied() else {
                 continue;
             };
             let dm = decoration_pose(d, -0.02 - count as f32 * 0.001);

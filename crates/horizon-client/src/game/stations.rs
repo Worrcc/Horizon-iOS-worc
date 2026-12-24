@@ -2786,7 +2786,7 @@ impl Game<'_> {
         lines.splice(1..1, after_name);
         self.draw_stack_tooltip_lines(batch, stack, x, y, Self::resolved(&lines));
     }
-    fn draw_stack_tooltip_lines(
+    pub(super) fn draw_stack_tooltip_lines(
         &mut self,
         batch: &mut HudBatch,
         stack: &ItemStack,
@@ -2815,9 +2815,12 @@ impl Game<'_> {
         let mut component = None;
         self.native_tooltip_component(stack, &mut component);
         let component = tooltip_component_size(component);
-        let extra = bundle_extra + component.map_or(0.0, |size| size[1] + 2.0);
+        let image = self.mod_tooltip_image_size(stack);
+        let height = |c: Option<[f32; 2]>| c.map_or(0.0, |size| size[1] + 2.0);
+        let extra = bundle_extra + height(component) + height(image);
         let min_width = (if probe.is_some() { 96.0_f32 } else { 0.0 })
-            .max(component.map_or(0.0, |size| size[0]));
+            .max(component.map_or(0.0, |size| size[0]))
+            .max(image.map_or(0.0, |size| size[0]));
         let atlas = &self.gui.atlas;
         let (x, y, w, h) = Self::tooltip_geometry(
             atlas,
@@ -2841,6 +2844,13 @@ impl Game<'_> {
                 batch,
                 [x, y + text_h + bundle_extra + 2.0],
                 size,
+            );
+        }
+        if image.is_some() {
+            self.mod_tooltip_image_draw(
+                stack,
+                batch,
+                [x, y + text_h + bundle_extra + height(component) + 2.0],
             );
         }
     }

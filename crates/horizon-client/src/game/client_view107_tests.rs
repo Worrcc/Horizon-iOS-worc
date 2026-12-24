@@ -9,7 +9,7 @@ use std::{fs, sync::Arc};
 mod test_support;
 
 /// A client game with the real UI atlas and item models: a server's are empty.
-fn client_game() -> Game<'static> {
+pub(super) fn client_game() -> Game<'static> {
     let root = std::path::PathBuf::from(
         std::env::var_os("HORIZON_TEST_RESOURCES").expect("prepared resources"),
     );

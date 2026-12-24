@@ -73,6 +73,8 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `client-sound-engine` | [`client-sound-engine`](#client-sound-engine) | register or replace sounds when your game's sound engine loads or restarts |
 | `client-extras` | [`client-extras`](#client-extras) | add lines to your debug screen and change dimension loading backgrounds |
 | `server-player-extra` | [`server-player-extra`](#server-player-extra) | observe player item smelting, smithing, entity tracking, cloning, levels and saves, and refuse game mode changes, orb pickups and experience changes |
+| `client-register-extra` | [`client-register-extra`](#client-register-extra) | change how creatures, map markers and item tooltips look |
+| `server-pick-item` | [`server-pick-item`](#server-pick-item) | stop or change what a middle click picks |
 
 ## World `hud-host`
 
@@ -592,6 +594,25 @@ Optional client view callbacks, separate from the original client world.
 
 - Imports (what the game offers): none
 - Exports (what the mod provides): `client-view-events`
+
+## World `client-register-extra-host`
+
+The game's side of capability `client-register-extra` (imports only).
+
+- Imports (what the game offers): `client-register-extra`
+- Exports (what the mod provides): none
+
+## World `server-pick-item-host`
+
+- Imports (what the game offers): `server-pick-item`
+- Exports (what the mod provides): `server-pick-item-hooks`
+
+## World `server-pick-item-mod`
+
+API 111 optional server pick events; earlier server worlds remain instantiable.
+
+- Imports (what the game offers): `server-pick-item`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-pick-item-hooks`, `server-events`, `net-events`, `server-reload-events`
 
 ## `log`
 
@@ -5979,3 +6000,109 @@ Fog distances in blocks, as the frame's fog uniforms take them.
 | `item-in-frame` | `func(entity: u32, x: s32, y: s32, z: s32, item: string) -> bool` | Before a visible item frame draws the item or map it holds. True hides the contents, not the frame. The game asks about 256 frames a frame. |
 | `tooltip-pre` | `func(item: string, x: f32, y: f32) -> bool` | Before a tooltip is laid out beside `x`, `y` in GUI pixels. `item` is empty for a text tooltip. True hides it. |
 | `tooltip-color` | `func(item: string, background: u32, border-top: u32, border-bottom: u32) -> tuple<u32, u32, u32>` | The box's background, top border and bottom border as 0xAARRGGBB. |
+
+## `client-register-extra`
+
+Access: capability `client-register-extra`.
+
+API level 111, experimental. Requires client capability `client-register-extra` (`capabilities` and `experimental`). Declarative client registrations. A trap, stop or reload removes everything the mod registered here. Sprites are GUI atlas names (`block/stone`, a mod's as `namespace:path`; a `minecraft:` prefix is accepted); an unknown one draws nothing.
+
+### record `model-box`
+
+A box in the entity's frame, in texels (16 a block): from the feet, turned with the body so +z is ahead, +x left, +y up.
+
+| Field | Type | |
+| --- | --- | --- |
+| `from` | `tuple<f32, f32, f32>` |  |
+| `to` | `tuple<f32, f32, f32>` |  |
+| `sprite` | `string` |  |
+| `tint` | `u32` | 0xRRGGBB, multiplied into the sprite. |
+
+### variant `decoration-render`
+
+How a vanilla map decoration type draws.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `vanilla` |  | Remove this mod's override. |
+| `hidden` |  |  |
+| `sprite` | `string` | Another atlas sprite in its place. |
+
+### variant `tooltip-paint`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `sprite` | `string` |  |
+| `fill` | `u32` | 0xAARRGGBB. |
+
+### record `tooltip-element`
+
+A rectangle in the component, in GUI pixels from its top left.
+
+| Field | Type | |
+| --- | --- | --- |
+| `x` | `u32` |  |
+| `y` | `u32` |  |
+| `width` | `u32` |  |
+| `height` | `u32` |  |
+| `paint` | `tooltip-paint` |  |
+
+### record `tooltip-component`
+
+| Field | Type | |
+| --- | --- | --- |
+| `width` | `u32` | 1 to 256. |
+| `height` | `u32` | 1 to 128. |
+| `elements` | `list<tooltip-element>` | At most 32, each inside the component. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `set-entity-renderer` | `func(entity-type: string, boxes: list<model-box>) -> result<_, string>` | Draw entities of this type (a mob, or `minecraft:player`) as these boxes instead of the vanilla model and layers; no boxes removes it. The last mod in load order wins. At most 16 types of 32 boxes. |
+| `set-entity-layer` | `func(entity-type: string, boxes: list<model-box>) -> result<_, string>` | Draw these boxes over every entity of this type, after its vanilla model; no boxes removes it. One layer per mod and type, same limits. |
+| `set-map-decoration-renderer` | `func(decoration: string, render: decoration-render) -> result<_, string>` | `decoration` is a decoration type id (`minecraft:red_x`). The last mod in load order wins. At most 64. |
+| `set-tooltip-component` | `func(item: string, component: option<tooltip-component>) -> result<_, string>` | The image component of `item`'s tooltip, under its text; none removes it. The first mod in load order wins. At most 64 items. |
+
+## `server-pick-item`
+
+Access: capability `server-pick-item`.
+
+API level 111, experimental. Requires server capability `server-pick-item` (`capabilities` and `experimental`). A trap or stop ends the subscription.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `subscribe` | `func(enabled: bool)` | Turns the pick-item events on or off; they start off. |
+
+## `server-pick-item-hooks`
+
+Access: exported by the mod: the game calls it.
+
+API 111 callbacks of server-pick-item (Fabric `PlayerPickItemEvents`).
+
+### variant `pick-target`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `block` | `tuple<string, tuple<s32, s32, s32>>` | Block id and position. |
+| `entity` | `tuple<string, s32>` | Entity type id and network id. |
+
+### record `pick-event`
+
+| Field | Type | |
+| --- | --- | --- |
+| `player-uuid` | `string` |  |
+| `player-name` | `string` |  |
+| `dimension` | `string` |  |
+| `target` | `pick-target` |  |
+| `include-data` | `bool` | The client asked for the block's data (the request, not a permission). |
+
+### variant `pick-decision`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  | Vanilla's result. |
+| `cancel` |  |  |
+| `replace` | `tuple<string, u32>` | Item id and count instead of vanilla's result. A player without infinite materials still only selects a stack they already hold. A count of 0 picks nothing; an unknown item or a count past its stack limit leaves vanilla's result. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `on-pick` | `func(event: pick-event) -> pick-decision` | A middle click in reach, before the result is worked out. The first cancel or replace wins. Each mod is asked 16 times per player and tick; past that the pick is refused. A trap leaves vanilla's result. |

@@ -3090,32 +3090,11 @@ impl Game<'_> {
             // handlePickItemFromBlock: a block within the block reach plus 1, its
             // data only with infinite materials.
             S::PickItemFromBlock(p) => {
-                self.guest_pick_item(host, conn, false, p.pos, 0, |g| {
-                    // handlePickItemFromBlock: within reach and loaded.
-                    if !g.world.loaded(p.pos[0], p.pos[2]) {
-                        return None;
-                    }
-                    let eye = g.eye_position()?;
-                    let d2: f64 = (0..3)
-                        .map(|a| {
-                            let lo = f64::from(p.pos[a]);
-                            (eye[a] - eye[a].clamp(lo, lo + 1.0)).powi(2)
-                        })
-                        .sum();
-                    let range = g.reach() + 1.0;
-                    if d2 >= range * range {
-                        return None;
-                    }
-                    g.picked_stack(p.pos, g.creative && p.include_data)
-                });
+                self.guest_pick_item(host, conn, false, p.pos, 0, p.include_data);
             }
             // handlePickItemFromEntity.
             S::PickItemFromEntity(p) => {
-                self.guest_pick_item(host, conn, true, [0; 3], p.id, |g| {
-                    g.within_entity_range(p.id)
-                        .then(|| g.entity_pick_result(p.id))
-                        .flatten()
-                });
+                self.guest_pick_item(host, conn, true, [0; 3], p.id, p.include_data);
             }
             _ => {}
         }
@@ -3156,13 +3135,51 @@ impl Game<'_> {
         from_entity: bool,
         pos: [i32; 3],
         entity_id: i32,
-        stack: impl FnOnce(&mut Self) -> Option<ItemStack>,
+        include_data: bool,
     ) {
         let Some((uuid, name)) = host.hub.guest(conn).map(|g| (g.uuid, g.name.clone())) else {
             return;
         };
         let picked = self.as_guest(host, conn, |g| {
-            let stack = stack(g)?;
+            if from_entity {
+                if !g.within_entity_range(entity_id) {
+                    return None;
+                }
+            } else {
+                // handlePickItemFromBlock: within reach and loaded.
+                if !g.world.loaded(pos[0], pos[2]) {
+                    return None;
+                }
+                let eye = g.eye_position()?;
+                let d2: f64 = (0..3)
+                    .map(|a| {
+                        let lo = f64::from(pos[a]);
+                        (eye[a] - eye[a].clamp(lo, lo + 1.0)).powi(2)
+                    })
+                    .sum();
+                let range = g.reach() + 1.0;
+                if d2 >= range * range {
+                    return None;
+                }
+            }
+            // Its data only with infinite materials.
+            let stack = match g.mod_pick_item(
+                uuid,
+                &name,
+                from_entity,
+                pos,
+                entity_id,
+                include_data,
+            ) {
+                super::client_register_extra::ModPick::Cancel => return None,
+                super::client_register_extra::ModPick::Replace(stack) => stack,
+                super::client_register_extra::ModPick::Vanilla if from_entity => {
+                    g.entity_pick_result(entity_id)?
+                }
+                super::client_register_extra::ModPick::Vanilla => {
+                    g.picked_stack(pos, g.creative && include_data)?
+                }
+            };
             #[cfg(feature = "mods")]
             if g.mods.mods.custom_click_action(&name, "pick", &stack.item) {
                 return None;

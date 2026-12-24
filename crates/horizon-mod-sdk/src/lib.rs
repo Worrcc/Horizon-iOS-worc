@@ -420,6 +420,32 @@ pub mod server_extra_events {
     pub use horizon::mods::server_extra_events::subscribe;
 }
 
+/// API 111 (experimental capability `client-register-extra`): declarative
+/// entity renderers and layers, map decoration renderers and item tooltip
+/// components.
+pub mod client_register_extra {
+    wit_bindgen::generate!({ path: "wit", world: "client-register-extra-host" });
+    pub use horizon::mods::client_register_extra::*;
+}
+
+/// API 111 (experimental capability `server-pick-item`): the cancellable and
+/// replaceable pick-item event. Implement [`Guest`], call
+/// `server_pick_item::export!(MyHooks)` and `subscribe(true)` in server init.
+pub mod server_pick_item {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "server-pick-item-host",
+        pub_export_macro: true,
+        export_macro_name: "export_server_pick_item",
+        default_bindings_module: "horizon_mod_sdk::server_pick_item",
+    });
+    pub use export_server_pick_item as export;
+    pub use exports::horizon::mods::server_pick_item_hooks::{
+        Guest, PickDecision, PickEvent, PickTarget,
+    };
+    pub use horizon::mods::server_pick_item::subscribe;
+}
+
 /// API 104 extra server player events. Call `subscribe(true)` in server init.
 pub mod server_player_extra {
     wit_bindgen::generate!({

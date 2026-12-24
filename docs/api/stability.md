@@ -53,6 +53,7 @@ Level 101 adds [server extra events](../mods.md#api-level-101-server-extra-event
 Level 102 adds the optional [`client-world-events`](mods.md#api-level-102-client-world-events) export for hotbar scroll, window size and chunk loads.
 Level 103 adds the experimental client capability [`client-extras`](../mods.md#api-level-103-client-extras) for debug screen entries and dimension loading backdrops.
 Level 104 adds the experimental server capability [`server-player-extra`](../mods.md#api-level-104-player-events) for player smelting and smithing results, entity tracking, game mode changes, clones, experience orbs and points, levels, and player save/load events.
+Level 111 adds the experimental client capability [`client-register-extra`](../mods.md#api-level-111-client-registrations-and-pick-item) for entity renderers and layers, map decoration renderers and tooltip components, and the experimental server capability `server-pick-item` for the pick-item event.
 Level 105 adds [living entity events](../mods.md#api-level-105-living-entity-events).
 Level 106 adds [world and block events](../mods.md#api-level-106-world-and-block-events) under the experimental server capability `server-world-extra`.
 Level 107 adds the optional [`client-view-events`](../mods.md#api-level-107-client-view-events) export for camera angles, fog, block outline, framed items and tooltips.

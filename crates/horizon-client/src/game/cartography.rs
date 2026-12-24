@@ -148,12 +148,15 @@ impl Game<'_> {
     /// `(x, y)` drawn `scale` GUI pixels per map pixel. Only those with
     /// `renderOnFrame` (`MapDecorationType.showOnItemFrame`) are drawn: the
     /// screen's `map` skips the player arrows and the two markers.
-    fn draw_map_decorations(&self, batch: &mut HudBatch, id: i32, x: f32, y: f32, scale: f32) {
+    pub(super) fn draw_map_decorations(&self, batch: &mut HudBatch, id: i32, x: f32, y: f32, scale: f32) {
         let Some(map) = self.maps.data.get(&id) else {
             return;
         };
         for d in map.decorations.iter().filter(|d| shown_on_frame(d.sprite)) {
-            let Some(s) = self.gui.atlas.sprites.get(d.sprite).copied() else {
+            let Some(sprite) = self.mod_decoration_sprite(d.sprite) else {
+                continue;
+            };
+            let Some(s) = self.gui.atlas.sprites.get(sprite).copied() else {
                 continue;
             };
             batch.quad(

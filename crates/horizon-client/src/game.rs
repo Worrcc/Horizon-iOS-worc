@@ -88,6 +88,9 @@ mod chat;
 mod chat_filter;
 mod chiseled_bookshelf;
 mod client_ambient;
+mod client_register_extra;
+#[cfg(all(test, feature = "mods"))]
+mod client_register_extra_tests;
 mod client_view;
 #[cfg(all(test, feature = "mods"))]
 mod client_view107_tests;
