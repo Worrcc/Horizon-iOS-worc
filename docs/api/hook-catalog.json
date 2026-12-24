@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 105,
+ "reviewed_api_level": 106,
  "rows": [
   {
    "id": "client-player-state",
@@ -2416,6 +2416,50 @@
    }
   },
   {
+   "id": "server-world-extra",
+   "group": "server",
+   "family": "World and block events: explosion start, fluid block placement, portal spawn, level load and unload, potential spawns, potion brew pre",
+   "java": [
+    "NeoForge ExplosionEvent.Start",
+    "NeoForge BlockEvent.FluidPlaceBlockEvent",
+    "NeoForge BlockEvent.PortalSpawnEvent",
+    "NeoForge LevelEvent.Load, LevelEvent.Unload",
+    "NeoForge LevelEvent.PotentialSpawns",
+    "NeoForge PotionBrewEvent.Pre"
+   ],
+   "symbols": [
+    "server-world-extra.subscribe",
+    "server-world-extra-hooks.on-event"
+   ],
+   "side": "server",
+   "phase": "before action; level load and unload observed",
+   "powers": [
+    "observe",
+    "cancel",
+    "modify"
+   ],
+   "gates": [
+    "server-world-extra"
+   ],
+   "api_floor": 106,
+   "status": "partial",
+   "limitations": "Experimental server subscription, at most 256 events of each kind per mod, player and tick; past that vetoes refuse and other events are skipped, so past 256 spawn lookups in a tick the vanilla list applies again and a cancel or replacement stops working until the next tick. Explosion start covers server explosions and wind bursts, not the dragon's own block breaking. Fluid place block covers lava and water conversions and lava random-tick fire. Potion brew pre can cancel but not edit the items. Level load and unload are told on the server only; single player replays the first level load after its mods start, a path compiled but not tested. The engine test (ignored; needs HORIZON_TEST_RESOURCES and --features mods) asks for potential spawns through the natural spawning lookup rather than a whole spawn pass.",
+   "residual": "Client-side level load and unload are not offered. PotionBrewEvent.Pre item edits are not offered.",
+   "contract": "docs/mods.md#api-level-106-world-and-block-events",
+   "fixture": "fixtures/ports/server-world-extra",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_world_extra.rs::world_extra_events_deliver_payloads_and_apply_only_valid_decisions",
+     "crates/horizon-mods/tests/server_world_extra.rs::world_extra_budget_is_per_player_and_kind_and_refuses_vetoes",
+     "crates/horizon-mods/tests/server_world_extra.rs::world_extra_trap_discards_broadcast_and_stops_guest",
+     "crates/horizon-mods/tests/server_world_extra.rs::world_extra_import_requires_capability",
+     "crates/horizon-mods/tests/server_world_extra.rs::old_server_without_world_extra_hooks_still_runs",
+     "crates/horizon-client/src/game/extra106_tests.rs::extra106_engine_call_sites_apply_mod_decisions"
+    ]
+   }
+  },
+  {
    "id": "server-extra-events",
    "group": "server",
    "family": "Server events no other row carries: hand swap, difficulty change, mob death experience, fluid flow",
@@ -2441,7 +2485,7 @@
    "api_floor": 101,
    "status": "partial",
    "limitations": "Experimental server subscription, at most 256 events per tick. Hand swap covers the swap key of the host and LAN guests. Difficulty is observed for command, test and management changes. Experience covers mob deaths. Fluid flow covers level changes of flowing fluid, not spreading into new blocks. The engine test (ignored; needs HORIZON_TEST_RESOURCES and --features mods) drives the real difficulty and mob death paths, but calls the swap and fluid helpers directly: the swap key, the LAN guest swap and a fluid tick are compiled, not exercised.",
-   "residual": "Covered elsewhere: sleep finished time (server-world-events), can-sleep and wake-up (server-player-items), mob effect added and removed observations (server-living), dimension change (player-changed-dimension), saves (server-lifecycle), chunk load and unload (server-chunks), chat filtering (commands and chat row). Get projectile, living death and the mob effect apply veto are in server-living-extra. Engine has a native-mod call site but no WASM event: pick item, chat decoration. Not offered and engine site not checked: living destroy block, XP orb targeting, per-tick continue sleeping, chunk data load/save, tags updated, elytra allow and custom flight, level load and unload, fuel values, item click behaviour. Experience from blocks, breeding, fishing and furnaces is not reported, nor is a difficulty change from the options screen.",
+   "residual": "Covered elsewhere: sleep finished time (server-world-events), can-sleep and wake-up (server-player-items), mob effect added and removed observations (server-living), dimension change (player-changed-dimension), saves (server-lifecycle), chunk load and unload (server-chunks), chat filtering (commands and chat row). Get projectile, living death and the mob effect apply veto are in server-living-extra. Engine has a native-mod call site but no WASM event: pick item, chat decoration. Not offered and engine site not checked: living destroy block, XP orb targeting, per-tick continue sleeping, chunk data load/save, tags updated, elytra allow and custom flight, fuel values, item click behaviour. Experience from blocks, breeding, fishing and furnaces is not reported, nor is a difficulty change from the options screen.",
    "contract": "docs/mods.md#api-level-101-server-extra-events",
    "fixture": "fixtures/ports/server-extra-events",
    "test": {

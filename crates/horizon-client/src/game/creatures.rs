@@ -8780,3 +8780,7 @@ mod extra101_tests;
 #[cfg(all(test, feature = "mods"))]
 #[path = "player_extra_events_tests.rs"]
 mod player_extra_events_tests;
+
+#[cfg(all(test, feature = "mods"))]
+#[path = "extra106_tests.rs"]
+mod extra106_tests;

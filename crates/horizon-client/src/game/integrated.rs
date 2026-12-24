@@ -765,6 +765,7 @@ impl Game<'_> {
             WorldStart::Preparing(loader) => {
                 self.finish_open_world(loader.finish()?)?;
                 startup::time("server.start_mods", || self.start_mods());
+                self.wasm_replay_level_loads();
                 #[cfg(feature = "mods")]
                 if self.mods.registrations.tables_dirty {
                     self.reload_world_tables();

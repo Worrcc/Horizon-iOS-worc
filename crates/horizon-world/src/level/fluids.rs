@@ -562,7 +562,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             && b.is_water_fluid(self.fluid_at(pos).kind())
         {
             if b.instance_of(state, Class::Liquid) {
-                self.set_block_and_update(pos, b.default_of(b.named.stone));
+                self.place_by_fluid(pos, pos, b.default_of(b.named.stone));
             }
             self.level_event(1501, pos, 0);
             return;
@@ -706,18 +706,27 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                 } else {
                     b.named.cobblestone
                 };
-                self.set_block_and_update(pos, b.default_of(block));
+                // A refusal keeps the lava; the fizz still plays, as NeoForge's.
+                self.place_by_fluid(pos, pos, b.default_of(block));
                 self.level_event(1501, pos, 0);
                 return false;
             }
             if over_soul_soil && b.is_block(self.state(neighbour), b.named.blue_ice) {
-                self.set_block_and_update(pos, b.default_of(b.named.basalt));
+                self.place_by_fluid(pos, pos, b.default_of(b.named.basalt));
                 self.level_event(1501, pos, 0);
                 return false;
             }
         }
         true
     }
+    /// A block placed by the fluid at `from`, unless the level refuses it.
+    fn place_by_fluid(&mut self, pos: BlockPos, from: BlockPos, new: BlockStateId) {
+        let old = self.state(pos);
+        if let Some(state) = self.level.fluid_place_block(pos, from, new, old) {
+            self.set_block_and_update(pos, state);
+        }
+    }
+
     /// `LiquidBlock.onPlace` / `neighborChanged`.
     pub(crate) fn liquid_block_changed(&mut self, pos: BlockPos, state: BlockStateId) {
         if self.should_spread_liquid(pos, state) {
@@ -757,7 +766,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                             return;
                         }
                         let fire = self.fire_state_for(test);
-                        self.set_block_and_update(test, fire);
+                        self.place_by_fluid(test, pos, fire);
                         return;
                     }
                 } else if self
@@ -781,7 +790,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                         continue;
                     }
                     let fire = self.fire_state_for(test);
-                    self.set_block_and_update(above(test), fire);
+                    self.place_by_fluid(above(test), pos, fire);
                 }
             }
         }

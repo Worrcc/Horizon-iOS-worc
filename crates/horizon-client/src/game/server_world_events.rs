@@ -2,7 +2,9 @@
 //! API 60 adapters at the existing server lifecycle transitions.
 use super::Game;
 #[cfg(feature = "mods")]
-use horizon_mods::{ExtraDecision, ExtraEvent, WorldDecision, WorldEvent};
+use horizon_mods::{
+    ExtraDecision, ExtraEvent, WorldDecision, WorldEvent, WorldExtraDecision, WorldExtraEvent,
+};
 
 #[cfg(feature = "mods")]
 impl super::GameLevel<'_> {
@@ -51,6 +53,79 @@ impl super::GameLevel<'_> {
             ),
             ExtraDecision::Cancel
         )
+    }
+
+    /// API 106 `fluid-place-block`: the state to place, `None` to keep `old`.
+    pub(super) fn wasm_fluid_place(
+        &mut self,
+        pos: horizon_core::position::BlockPos,
+        from: horizon_core::position::BlockPos,
+        new: horizon_world::registry::BlockStateId,
+        old: horizon_world::registry::BlockStateId,
+    ) -> Option<horizon_world::registry::BlockStateId> {
+        if !self.native_authoritative
+            || self.client_side
+            || !self.hears_world_extra()
+        {
+            return Some(new);
+        }
+        let registry = self.registry;
+        let (Some(to), Some(was)) = (registry.state(new), registry.state(old)) else {
+            return Some(new);
+        };
+        let event = WorldExtraEvent::FluidPlaceBlock((
+            (pos.x, pos.y, pos.z),
+            (from.x, from.y, from.z),
+            to.name.to_string(),
+            was.name.to_string(),
+        ));
+        match self.world_extra(event, &|id| registry.default_state(id).is_some()) {
+            WorldExtraDecision::Cancel => None,
+            WorldExtraDecision::ReplaceBlock(id) => registry.default_state(&id),
+            _ => Some(new),
+        }
+    }
+
+    /// API 106 `portal-spawn`.
+    pub(super) fn wasm_portal_allowed(&mut self, pos: horizon_core::position::BlockPos) -> bool {
+        if !self.native_authoritative
+            || self.client_side
+            || !self.hears_world_extra()
+        {
+            return true;
+        }
+        let dimension = super::server_mods::run::dimension_id(self.dimension);
+        let event = WorldExtraEvent::PortalSpawn((dimension.into(), (pos.x, pos.y, pos.z)));
+        !matches!(
+            self.world_extra(event, &|_| false),
+            WorldExtraDecision::Cancel
+        )
+    }
+
+    fn world_extra(
+        &mut self,
+        event: WorldExtraEvent,
+        exists: &dyn Fn(&str) -> bool,
+    ) -> WorldExtraDecision {
+        let player = self
+            .native_player
+            .map(super::server_mods::run::uuid_string)
+            .unwrap_or_default();
+        let tick = self.behaviour_tick;
+        let dimension = super::server_mods::run::dimension_id(self.dimension);
+        // A damage scope holds the runtime; `behaviour_mods` is empty then.
+        super::server_mod_events::damage::living(|mods, _| {
+            mods.world_extra_event(tick, dimension, &player, event.clone(), exists)
+        })
+        .unwrap_or_else(|| {
+            self.behaviour_mods
+                .world_extra_event(tick, dimension, &player, event, exists)
+        })
+    }
+
+    fn hears_world_extra(&self) -> bool {
+        super::server_mod_events::damage::living(|mods, _| mods.wants_world_extra())
+            .unwrap_or_else(|| self.behaviour_mods.wants_world_extra())
     }
 
     pub(super) fn wasm_growth_allowed(
@@ -323,6 +398,98 @@ impl Game<'_> {
             return ExtraDecision::Allow;
         }
         self.mods.mods.extra_event(self.ticks, self.dim.id(), event)
+    }
+
+    /// API 106. Server only; works inside a damage scope (an explosion set
+    /// off by a hit), where the runtime has been lent out.
+    #[cfg(feature = "mods")]
+    pub(super) fn wasm_world_extra(
+        &mut self,
+        dimension: &str,
+        event: WorldExtraEvent,
+    ) -> WorldExtraDecision {
+        if !self.mods.server || self.remote.is_some() {
+            return WorldExtraDecision::Allow;
+        }
+        let player = self
+            .lan_acting_uuid
+            .map(super::server_mods::run::uuid_string)
+            .unwrap_or_default();
+        let tick = self.ticks;
+        let res = &self.res;
+        let exists = |id: &str| res.mob_types().get(id).is_some();
+        if let Some(decision) = super::server_mod_events::damage::living(|mods, _| {
+            mods.world_extra_event(tick, dimension, &player, event.clone(), &exists)
+        }) {
+            return decision;
+        }
+        if !self.mods.mods.wants_world_extra() {
+            return WorldExtraDecision::Allow;
+        }
+        self.mods
+            .mods
+            .world_extra_event(tick, dimension, &player, event, &exists)
+    }
+
+    /// `explosion-start`: whether the blast may happen at all.
+    pub(super) fn wasm_explosion_start(&mut self, center: [f64; 3], radius: f32) -> bool {
+        #[cfg(feature = "mods")]
+        {
+            let event = WorldExtraEvent::ExplosionStart((center.into(), radius));
+            !matches!(
+                self.wasm_world_extra(self.dim.id(), event),
+                WorldExtraDecision::Cancel
+            )
+        }
+        #[cfg(not(feature = "mods"))]
+        true
+    }
+
+    /// `level-load` / `level-unload`, observations.
+    pub(super) fn wasm_level_event(&mut self, dimension: &str, load: bool) {
+        #[cfg(feature = "mods")]
+        {
+            let id = dimension.to_owned();
+            let event = if load {
+                WorldExtraEvent::LevelLoad(id)
+            } else {
+                WorldExtraEvent::LevelUnload(id)
+            };
+            self.wasm_world_extra(dimension, event);
+        }
+    }
+
+    /// `potion-brew-pre`: whether the finishing brew may convert the bottles.
+    #[cfg(feature = "mods")]
+    pub(super) fn wasm_brew_allowed(
+        &mut self,
+        pos: (i32, i32, i32),
+        bottles: Vec<String>,
+        ingredient: String,
+    ) -> bool {
+        let event = WorldExtraEvent::PotionBrewPre((pos, bottles, ingredient));
+        !matches!(
+            self.wasm_world_extra(self.dim.id(), event),
+            WorldExtraDecision::Cancel
+        )
+    }
+
+    /// Lends the runtime to the spawn pass, which borrows the game while it
+    /// asks for `potential-spawns`. `None` when a scope already holds it.
+    #[cfg(feature = "mods")]
+    pub(super) fn begin_spawn_scope(&mut self) -> Option<super::server_mod_events::damage::Scope> {
+        use super::server_mod_events::damage;
+        (self.mods.server
+            && self.remote.is_none()
+            && damage::available()
+            && self.mods.mods.wants_world_extra())
+        .then(|| {
+            damage::enter(
+                std::mem::take(&mut self.mods.mods),
+                self.dim.id().into(),
+                None,
+            )
+        })
     }
 
     /// Whether the player `uuid` may swap hands.

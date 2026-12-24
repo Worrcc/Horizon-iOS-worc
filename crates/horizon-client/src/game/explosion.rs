@@ -879,6 +879,9 @@ impl Game<'_> {
         damage_type: &str,
         resists: Option<([i32; 3], f32)>,
     ) -> Result<()> {
+        if !self.wasm_explosion_start(center, radius) {
+            return Ok(());
+        }
         #[cfg(feature = "mods")]
         if matches!(
             self.wasm_world_event(horizon_mods::WorldEvent::ExplosionDetonate((

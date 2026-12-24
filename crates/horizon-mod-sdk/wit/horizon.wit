@@ -6158,3 +6158,88 @@ world server-player-extra-mod {
     import server-player-extra;
     export server-player-extra-hooks;
 }
+
+/// API 106, experimental. Requires server capability `server-world-extra`
+/// (`capabilities` and `experimental` on a server mod). Subscribes to world
+/// and block events: explosion start, fluid block placement, portal spawn,
+/// level load and unload, potential spawns and potion brewing pre-completion.
+interface server-world-extra {
+    /// Enable or disable delivery for this mod; events start off.
+    subscribe: func(enabled: bool);
+}
+
+/// API 106 callbacks of server-world-extra.
+interface server-world-extra-hooks {
+    /// A mob spawn entry: entity id and vanilla weight and count range.
+    record spawn-entry {
+        /// Entity type resource id.
+        entity: string,
+        /// Relative selection weight, 1..=1000000.
+        weight: u32,
+        /// Smallest count of a group, at most max.
+        min: u32,
+        /// Largest count of a group, 0..=1000.
+        max: u32,
+        /// True when the count is constant instead of sampled.
+        constant: bool,
+    }
+    /// Server world and block events. Payloads are bounded snapshots.
+    variant extra-event {
+        /// Explosion center and radius, before any effect. Cancel stops the
+        /// whole explosion.
+        explosion-start(tuple<tuple<f64, f64, f64>, f32>),
+        /// Position, fluid position, new block id and old block id when a
+        /// fluid turns into or places a block (lava and water giving stone,
+        /// obsidian, cobblestone or basalt, or lava lighting fire, where the
+        /// fluid position is the lava and the position is the fire). Cancel
+        /// keeps the old state; replace-block places another valid block id.
+        fluid-place-block(tuple<tuple<s32, s32, s32>, tuple<s32, s32, s32>, string, string>),
+        /// Dimension and position of a nether portal frame about to be lit.
+        /// Cancel prevents the portal blocks.
+        portal-spawn(tuple<string, tuple<s32, s32, s32>>),
+        /// A level loaded, by dimension id. Observation only.
+        level-load(string),
+        /// A level unloaded, by dimension id. Observation only.
+        level-unload(string),
+        /// Spawn category, position and candidate entries. Cancel spawns
+        /// nothing; replace-spawns replaces the list with at most 256 entries.
+        potential-spawns(tuple<string, tuple<s32, s32, s32>, list<spawn-entry>>),
+        /// Position, bottle item ids (empty string for an empty slot) and the
+        /// ingredient id when a brewing stand is about to finish. Cancel abandons
+        /// this brew: nothing is converted or consumed, and the stand starts a
+        /// new brew (using fuel) on a later tick. Items cannot be edited.
+        potion-brew-pre(tuple<tuple<s32, s32, s32>, list<string>, string>),
+    }
+    /// Decision for one world event.
+    variant extra-decision {
+        /// Let vanilla continue.
+        allow,
+        /// Stop the action, or ignore an observation.
+        cancel,
+        /// FluidPlaceBlock only: place this valid block id instead.
+        replace-block(string),
+        /// PotentialSpawns only: use this list instead (at most 256 entries).
+        replace-spawns(list<spawn-entry>),
+    }
+    /// Decides one event. A trap discards all outputs and vanilla continues.
+    /// Level load and unload are observations. Mods hear events in load
+    /// order; a cancel wins at once, and a replacement is what later mods
+    /// see. Each mod hears 256 events of each kind, per player and tick:
+    /// past that vetoable events are refused (cancelled) and potential-spawns
+    /// and level events are skipped.
+    on-event: func(dimension: string, event: extra-event) -> extra-decision;
+}
+
+/// The game's side of capability `server-world-extra`.
+world server-world-extra-host {
+    import server-world-extra;
+    export server-world-extra-hooks;
+}
+
+/// API 106 opt-in server world and block hooks for SDK mods; earlier server
+/// worlds remain instantiable.
+world server-world-extra-mod {
+    include horizon-server-mod;
+    import server-world-extra;
+    export server-world-extra-hooks;
+}
