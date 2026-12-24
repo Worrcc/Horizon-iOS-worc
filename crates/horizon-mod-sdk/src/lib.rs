@@ -1453,6 +1453,23 @@ pub mod client_view_events {
     pub use exports::horizon::mods::client_view_events::{FogPlanes, Guest};
 }
 
+/// API 108. Implement [`Guest`] and call `client_screen_input::export!(MyHooks)`
+/// alongside [`export_mod!`]. Requires capability and experimental opt-in
+/// `client-screen-input`. Mods that omit this export keep their API floor.
+pub mod client_screen_input {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "client-screen-input-host",
+        pub_export_macro: true,
+        export_macro_name: "export_client_screen_input",
+        default_bindings_module: "horizon_mod_sdk::client_screen_input",
+    });
+    pub use export_client_screen_input as export;
+    pub use exports::horizon::mods::client_screen_input::{
+        Guest, ScreenDecision, ScreenEvent, ScreenView,
+    };
+}
+
 /// Capability `client-render-stages` (API level 85, experimental): callbacks at
 /// named engine render stages and layers of world-space and camera-space
 /// shapes drawn in the engine's world and camera passes. A client mod imports

@@ -1065,7 +1065,7 @@ pub(super) struct ObservedScreen {
 }
 
 impl ObservedScreen {
-    fn view(&self) -> NativeScreenView<'_> {
+    pub(super) fn view(&self) -> NativeScreenView<'_> {
         NativeScreenView {
             id: self.id,
             menu: self.menu.as_deref(),
@@ -2550,6 +2550,7 @@ impl Game<'_> {
         canceled: &mut bool,
     ) {
         mod_api::dispatch_gui_layer_pre(self, mod_api::mods(), layer, batch, canceled);
+        self.mod_gui_layer_pre(layer, canceled);
     }
     /// After one of vanilla's HUD layers (or after the layer a mod hid), with
     /// the ids of `native_gui_layer_pre`: draw here to put something above
@@ -2704,6 +2705,7 @@ impl Game<'_> {
             swing_hand,
             canceled,
         );
+        self.mod_interaction_key(button, key_mapping, hand, swing_hand, canceled);
     }
     /// A command typed or clicked in chat, without its slash, before the
     /// server and Horizon's commands see it: set `ran` when the mod ran it.
@@ -3497,7 +3499,7 @@ impl Game<'_> {
     /// keyboard's focus sends is not the mouse and fires nothing.
     /// API 80.
     pub(super) fn native_screen_mouse_button_pressed_pre(
-        &self,
+        &mut self,
         screen: &NativeScreenView<'_>,
         button: i32,
         modifiers: u32,
@@ -3511,6 +3513,7 @@ impl Game<'_> {
             modifiers,
             canceled,
         );
+        self.mod_screen_mouse_button_pressed(screen, button, modifiers, canceled);
     }
     /// A mouse button went up over the open screen
     /// (`ScreenEvent.MouseButtonReleased.Pre`, vanilla's
@@ -3526,7 +3529,7 @@ impl Game<'_> {
     /// press; a press that opened another screen ends on that one.
     /// API 80.
     pub(super) fn native_screen_mouse_button_released_pre(
-        &self,
+        &mut self,
         screen: &NativeScreenView<'_>,
         button: i32,
         modifiers: u32,
@@ -3540,12 +3543,13 @@ impl Game<'_> {
             modifiers,
             canceled,
         );
+        self.mod_screen_mouse_button_released(screen, button, modifiers, canceled);
     }
     /// Before a real held-button movement reaches screen drag handlers.
     /// `screen.mouse` is the current GUI position; `delta` is its GUI-space movement.
     /// Cancel keeps the new cursor position but skips all screen drag handlers.
     pub(super) fn native_screen_mouse_dragged_pre(
-        &self,
+        &mut self,
         screen: &NativeScreenView<'_>,
         button: i32,
         delta: [f32; 2],
@@ -3561,6 +3565,7 @@ impl Game<'_> {
             modifiers,
             canceled,
         );
+        self.mod_screen_mouse_dragged(screen, button, delta, modifiers, canceled);
     }
     /// The wheel turned over the open screen (`ScreenEvent.MouseScrolled.Pre`,
     /// vanilla's `Screen.mouseScrolled`): `screen` is the screen it is,
@@ -3588,7 +3593,7 @@ impl Game<'_> {
     /// and fires nothing.
     /// API 93.
     pub(super) fn native_screen_mouse_scrolled_pre(
-        &self,
+        &mut self,
         screen: &NativeScreenView<'_>,
         scroll: [f64; 2],
         modifiers: u32,
@@ -3602,6 +3607,7 @@ impl Game<'_> {
             modifiers,
             canceled,
         );
+        self.mod_screen_mouse_scrolled(screen, scroll, modifiers, canceled);
     }
     /// A key went down over the open screen (`ScreenEvent.KeyPressed.Pre`,
     /// vanilla's `Screen.keyPressed`): `screen` is the screen it is, `key`
@@ -3628,7 +3634,7 @@ impl Game<'_> {
     /// `native_screen_char_typed_pre`.
     /// API 104.
     pub(super) fn native_screen_key_pressed_pre(
-        &self,
+        &mut self,
         screen: &NativeScreenView<'_>,
         key: &str,
         repeat: bool,
@@ -3644,11 +3650,12 @@ impl Game<'_> {
             modifiers,
             canceled,
         );
+        self.mod_screen_key_pressed(screen, key, repeat, modifiers, canceled);
     }
     /// Before an open screen handles a named key's release (same screen gate as key presses).
     /// Cancel bypasses screen handling; physical keys and mapped keyboard hold/toggle state release.
     pub(super) fn native_screen_key_released_pre(
-        &self,
+        &mut self,
         screen: &NativeScreenView<'_>,
         key: &str,
         modifiers: u32,
@@ -3662,6 +3669,7 @@ impl Game<'_> {
             modifiers,
             canceled,
         );
+        self.mod_screen_key_released(screen, key, modifiers, canceled);
     }
     /// A character was typed at the open screen
     /// (`ScreenEvent.CharacterTyped.Pre`, vanilla's `Screen.charTyped`):
@@ -3687,7 +3695,7 @@ impl Game<'_> {
     /// focused (there is nothing to take the character then).
     /// API 104.
     pub(super) fn native_screen_char_typed_pre(
-        &self,
+        &mut self,
         screen: &NativeScreenView<'_>,
         c: char,
         modifiers: u32,
@@ -3701,6 +3709,7 @@ impl Game<'_> {
             modifiers,
             canceled,
         );
+        self.mod_screen_char_typed(screen, c, modifiers, canceled);
     }
     /// The open screen as a native mod sees it (`NativeScreenView`): its id,
     /// the open menu's type and title, its slot count, and its panel's
@@ -3757,7 +3766,7 @@ impl Game<'_> {
         // left down, right down, left up sends no drag while right is still held.
         self.drag_button = pressed.then_some(button);
     }
-    pub(super) fn screen_mouse_dragged(&self, previous: (f32, f32)) -> bool {
+    pub(super) fn screen_mouse_dragged(&mut self, previous: (f32, f32)) -> bool {
         if self.pad_synthetic_input() || self.cursor == previous {
             return false;
         }
@@ -3767,9 +3776,10 @@ impl Game<'_> {
         else {
             return false;
         };
-        let Some(screen) = self.screen_view_now() else {
+        let Some(owned) = self.owned_screen_view_now() else {
             return false;
         };
+        let screen = owned.view();
         let mut canceled = false;
         self.native_screen_mouse_dragged_pre(
             &screen,
@@ -3809,18 +3819,33 @@ impl Game<'_> {
         }
         self.title_screen_view(&batch)
     }
+    /// An owned copy of [`Self::screen_view_now`] for hooks that also call
+    /// back into `&mut self` (API 108 Wasm callbacks).
+    pub(super) fn owned_screen_view_now(&self) -> Option<ObservedScreen> {
+        let view = self.screen_view_now()?;
+        Some(ObservedScreen {
+            id: view.id,
+            menu: view.menu.map(str::to_owned),
+            title: view.title.cloned(),
+            rect: view.rect,
+            slots: view.slots,
+            mouse: view.mouse,
+            partial_tick: view.partial_tick,
+        })
+    }
     /// Whether the key press `key` over the open screen went no further
     /// (`native_screen_key_pressed_pre`): what `handle_window_event` and the
     /// control socket's `key` command both ask before a screen acts on a key.
     /// False when no screen of the hooks' is open, and for a key with no
     /// vanilla name.
-    pub(super) fn screen_key_pressed(&self, key: KeyCode, repeat: bool) -> bool {
+    pub(super) fn screen_key_pressed(&mut self, key: KeyCode, repeat: bool) -> bool {
         let Some(name) = keybinds::key_name(key) else {
             return false;
         };
-        let Some(screen) = self.screen_view_now() else {
+        let Some(owned) = self.owned_screen_view_now() else {
             return false;
         };
+        let screen = owned.view();
         let mut canceled = false;
         self.native_screen_key_pressed_pre(
             &screen,
@@ -3831,13 +3856,14 @@ impl Game<'_> {
         );
         canceled
     }
-    pub(super) fn screen_key_released(&self, key: KeyCode) -> bool {
+    pub(super) fn screen_key_released(&mut self, key: KeyCode) -> bool {
         let Some(name) = keybinds::key_name(key) else {
             return false;
         };
-        let Some(screen) = self.screen_view_now() else {
+        let Some(owned) = self.owned_screen_view_now() else {
             return false;
         };
+        let screen = owned.view();
         let mut canceled = false;
         self.native_screen_key_released_pre(
             &screen,
@@ -3852,10 +3878,11 @@ impl Game<'_> {
     /// characters are gone and every other one stays, control characters
     /// included (a text box reads Backspace, Delete and the like as keys).
     /// `None` when none of them is left to type.
-    pub(super) fn screen_text_typed(&self, text: &str) -> Option<String> {
-        let Some(screen) = self.screen_view_now() else {
+    pub(super) fn screen_text_typed(&mut self, text: &str) -> Option<String> {
+        let Some(owned) = self.owned_screen_view_now() else {
             return Some(text.to_owned());
         };
+        let screen = owned.view();
         let modifiers = super::glfw_modifiers(self.modifiers);
         screen_text_hooked(text, |c| {
             let mut canceled = false;
@@ -3875,9 +3902,10 @@ impl Game<'_> {
         let Some(text) = text else {
             return;
         };
-        let Some(screen) = self.screen_view_now() else {
+        let Some(owned) = self.owned_screen_view_now() else {
             return;
         };
+        let screen = owned.view();
         let modifiers = super::glfw_modifiers(self.modifiers);
         let Some(text) = chars_to_type(text, |c| {
             let mut canceled = false;
