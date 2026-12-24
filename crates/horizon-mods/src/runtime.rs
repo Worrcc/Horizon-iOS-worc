@@ -186,6 +186,7 @@ mod server_mob_lifecycle;
 mod server_entity_travel_attack_host;
 mod server_player_items;
 mod server_player_misc;
+mod loader_parity;
 use server_callbacks::ServerCallbacks as HorizonServerMod;
 pub use server_entity_travel_attack_host::{
     ENTITY_TICK_CALLS_PER_TICK, ENTITY_TRAVEL_ATTACK_CALLS_PER_TICK,
@@ -2978,6 +2979,12 @@ impl Mods {
             {
                 exports.player_misc =
                     server_player_misc::ServerPlayerMiscHost::new(&mut store, &instance).ok();
+            }
+            if m.capabilities
+                .contains(&crate::Capability::ServerLoaderParity)
+            {
+                exports.loader_parity =
+                    loader_parity::ServerLoaderParityHost::new(&mut store, &instance).ok();
             }
             let r = exports
                 .horizon_mods_server_events()

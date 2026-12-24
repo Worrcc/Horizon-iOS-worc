@@ -6078,6 +6078,32 @@ world server-player-misc-mod {
     export server-player-misc;
 
 }
+/// API level 110, experimental. Optional server callbacks for mods declaring
+/// `server-loader-parity` in both `capabilities` and `experimental`.
+/// NeoForge CustomClickActionEvent and PlayerRespawnPositionEvent. A mod hears
+/// 32 clicks and 4 respawns of a player per tick and keeps running past that:
+/// further clicks are refused, further respawns keep the game's position.
+interface server-loader-parity {
+    /// Before the server handles a custom click action a client sent (a
+    /// dialog's answer, a chat or book click). `payload` is the NBT as SNBT,
+    /// none when the packet carries none. True cancels the default handling.
+    custom-click-action: func(player: string, id: string, payload: option<string>) -> bool;
+    /// A player is respawning (after death, or leaving the End after the
+    /// credits) and will arrive at `pos` in `dimension`. Return where they
+    /// arrive, in that dimension; `pos` keeps it. A position that is not
+    /// finite or is outside the world is ignored.
+    respawn-position: func(player: string, dimension: string, pos: tuple<f64, f64, f64>, from-end-fight: bool) -> tuple<f64, f64, f64>;
+}
+
+world server-loader-parity-host {
+    export server-loader-parity;
+}
+
+world server-loader-parity-mod {
+    include horizon-server-mod;
+    export server-loader-parity;
+}
+
 world client-render-registry-host {
     import client-render-registry;
 }

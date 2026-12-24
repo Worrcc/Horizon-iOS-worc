@@ -50,6 +50,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-player-items` | [`server-player-items`](#server-player-items) | observe trades, enchanting and waking, adjust anvil costs and refuse item, sleep or spawn changes |
 | `server-mob-lifecycle` | [`server-mob-lifecycle`](#server-mob-lifecycle) | observe and change mob conversion, splitting, spawning, despawn, taming, anger, armor, equipment, sieges, griefing, invulnerability and item expiry |
 | `server-player-misc` | [`server-player-misc`](#server-player-misc) | observe player permissions, phantom spawns, client information, brewing and looted enchantments, adjust item attributes, falls, experience and enchantment levels, and refuse item breaks, respawns and clicks |
+| `server-loader-parity` | [`server-loader-parity`](#server-loader-parity) | see and cancel custom click actions, and change where players arrive when they respawn |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
 | `server-world-events` | [`server-world-events`](#server-world-events) | observe rule changes, veto world and entity actions, and change notes and wake times |
 | `server-world-misc` | [`server-world-misc`](#server-world-misc) | observe chunks and loot, change statistic awards and veto level events, sounds, blast pushes and growth |
@@ -547,6 +548,16 @@ API 97 opt-in player misc hooks for SDK mods; legacy server components keep usin
 
 - Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-player-misc`, `server-events`, `net-events`, `server-reload-events`
+
+## World `server-loader-parity-host`
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `server-loader-parity`
+
+## World `server-loader-parity-mod`
+
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-loader-parity`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `client-render-registry-host`
 
@@ -5851,6 +5862,17 @@ API level 97, server-player-misc capability. Optional server callbacks for playe
 | `brewed-potion` | `func(player: string, pos: tuple<s32, s32, s32>, item: string)` | Once per converted bottle. The player name is always empty. |
 | `enchanted-loot` | `func(player: string, item: string, count: u32, enchanted: string) -> bool` | After a loot table enchanted `item` at `count`. `enchanted` is "true". Return true to keep the loot; false drops the enchanted stack. |
 | `enchantment-level` | `func(player: string, item: string, enchantment: string, level: u32) -> u32` | Before an enchantment level is applied to an item. Return the level to apply (0 skips the enchantment, values above 255 are ignored). |
+
+## `server-loader-parity`
+
+Access: exported by the mod: the game calls it.
+
+API level 110, experimental. Optional server callbacks for mods declaring `server-loader-parity` in both `capabilities` and `experimental`. NeoForge CustomClickActionEvent and PlayerRespawnPositionEvent. A mod hears 32 clicks and 4 respawns of a player per tick and keeps running past that: further clicks are refused, further respawns keep the game's position.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `custom-click-action` | `func(player: string, id: string, payload: option<string>) -> bool` | Before the server handles a custom click action a client sent (a dialog's answer, a chat or book click). `payload` is the NBT as SNBT, none when the packet carries none. True cancels the default handling. |
+| `respawn-position` | `func(player: string, dimension: string, pos: tuple<f64, f64, f64>, from-end-fight: bool) -> tuple<f64, f64, f64>` | A player is respawning (after death, or leaving the End after the credits) and will arrive at `pos` in `dimension`. Return where they arrive, in that dimension; `pos` keeps it. A position that is not finite or is outside the world is ignored. |
 
 ## `client-extras`
 

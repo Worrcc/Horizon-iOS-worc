@@ -2044,7 +2044,10 @@ impl Game<'_> {
         if host.hub.guests[gi].dead
             && !matches!(
                 packet,
-                S::ClientCommand(_) | S::ChatCommand(_) | S::ChatCommandSigned(_)
+                S::ClientCommand(_)
+                    | S::ChatCommand(_)
+                    | S::ChatCommandSigned(_)
+                    | S::CustomClickAction(_)
             )
         {
             return;
@@ -3070,6 +3073,26 @@ impl Game<'_> {
                 self.guest_try_suggestions(host, conn);
             }
             S::PlaceRecipe(p) => self.lan_place_recipe(host, conn, &p),
+            S::CustomClickAction(p) => {
+                // NeoForge CustomClickActionEvent, before
+                // MinecraftServer.handleCustomClickAction (which only logs).
+                #[cfg(feature = "mods")]
+                if self.mods.mods.wants_loader_parity()
+                    && self
+                        .mods
+                        .mods
+                        .loader_custom_click(&host.hub.guests[gi].name, &p.id, || {
+                            p.payload.as_ref().map(horizon_client::snbt::to_snbt)
+                        })
+                {
+                    return;
+                }
+                log::debug!(
+                    "Received custom click action {} with payload {:?}",
+                    p.id,
+                    p.payload
+                );
+            }
             // handleClientCommand: PERFORM_RESPAWN after the poem leaves the End
             // (the next server tick sends the player on).
             S::ClientCommand(c)
@@ -4159,6 +4182,21 @@ impl Game<'_> {
                 self.world_spawn_trip(conn);
             }
             host.hub.teleport(i, Some(at));
+        }
+        // NeoForge PlayerRespawnPositionEvent: a trip still carrying the player
+        // asks when it knows where they arrive (`arrive_server_trips`).
+        #[cfg(feature = "mods")]
+        if self.mods.mods.wants_loader_parity() {
+            if let Some(trip) = self.server_trips.iter_mut().find(|t| t.is(conn)) {
+                trip.respawn_event = Some(false);
+            } else {
+                let at = host.hub.guests[i].position;
+                let to =
+                    self.respawn_position_event(&host.hub.guests[i].name, level, at, false);
+                if to != at {
+                    host.hub.teleport(i, Some(to));
+                }
+            }
         }
         // PlayerRespawnEvent, at the end of PlayerList.respawn: the player is
         // placed, in their respawn level, with their state swapped in so the

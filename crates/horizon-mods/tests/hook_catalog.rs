@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 109);
+    assert_eq!(c.reviewed_api_level, 110);
     assert_eq!(
-        LEVEL, 109,
+        LEVEL, 110,
         "API level moved: review the next batch's catalog scope"
     );
     let living = c.rows.iter().find(|r| r.id == "server-living").unwrap();
@@ -471,6 +471,7 @@ fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
         ("server-registration-events", 92),
         ("client-render-pipeline", 94),
         ("server-player-misc", 97),
+        ("server-loader-parity", 110),
         ("client-player-state", 98),
         ("server-entity-travel-attack", 99),
         ("client-sound-engine", 100),
