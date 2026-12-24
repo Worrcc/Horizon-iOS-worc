@@ -697,6 +697,60 @@ experimental = ["ui", "render", "input", "recipes", "world-read", "container", "
 }
 
 #[test]
+fn a_server_mod_for_a_newer_horizon_is_refused() {
+    use horizon_mods::api_level::imports;
+    use wit_parser::{ManglingAndAbi, Resolve};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let wit = std::fs::read_to_string(root.join("crates/horizon-mod-sdk/wit/horizon.wit"))
+        .unwrap()
+        .replace(
+            "    subscribe: func(enabled: bool);",
+            "    subscribe: func(enabled: bool);\n    probe: func();",
+        );
+    let mut resolve = Resolve::default();
+    let package = resolve.push_str("horizon.wit", &wit).unwrap();
+    let world = resolve
+        .select_world(&[package], Some("server-data-sync-host"))
+        .unwrap();
+    let mut module = wit_component::dummy_module(&resolve, world, ManglingAndAbi::Standard32);
+    wit_component::embed_component_metadata(
+        &mut module,
+        &resolve,
+        world,
+        wit_component::StringEncoding::UTF8,
+    )
+    .unwrap();
+    let wasm = wit_component::ComponentEncoder::default()
+        .module(&module)
+        .unwrap()
+        .encode()
+        .unwrap();
+    let functions = imports(&wasm).unwrap();
+    assert!(functions.iter().any(|f| f == "server-data-sync.probe"));
+    let dir = mods_dir().join("too_new_server");
+    std::fs::create_dir_all(&dir).unwrap();
+    let manifest = r#"
+id = "too_new_server"
+name = "Too New Server"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["server-data-sync"]
+experimental = ["server-data-sync"]
+"#;
+    std::fs::write(dir.join("horizon-mod.toml"), manifest).unwrap();
+    std::fs::write(dir.join("mod.wasm"), wasm).unwrap();
+    let mods = Mods::load(&[dir], |_| true, |_| false);
+    assert_eq!(
+        mods.entries()[0].status,
+        Status::Failed(
+            "made for a newer Horizon (it uses server-data-sync.probe): update Horizon to run it"
+                .into()
+        )
+    );
+}
+
+#[test]
 fn vanilla_commands_win() {
     let mods = Mods::load(
         &[mods_dir().join("coords_hud.hmod")],

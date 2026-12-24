@@ -211,6 +211,10 @@ pub enum Capability {
     /// potion brew pre-completion; server mods; interface
     /// `server-world-extra`, experimental).
     ServerWorldExtra,
+    /// API 109: server data and network events (datapack sync, data map
+    /// type registration, chat message decoration and updated tags; server
+    /// mods; interface `server-data-sync`, experimental).
+    ServerDataSync,
 
     /// API 76 and 84: the mod's own particle kinds, host-owned particle
     /// renderers, sounds and per-category mixer gains, made from its pack's
@@ -267,7 +271,7 @@ pub enum Capability {
     ClientExtras,
 }
 impl Capability {
-    pub const ALL: [Capability; 67] = [
+    pub const ALL: [Capability; 68] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -317,6 +321,7 @@ impl Capability {
         Capability::ServerExtraEvents,
         Capability::ServerLivingExtra,
         Capability::ServerWorldExtra,
+        Capability::ServerDataSync,
         Capability::ClientFx,
         Capability::EntityAi,
         Capability::RegistriesEdit,
@@ -377,6 +382,7 @@ impl Capability {
                 | Capability::ServerPlayerExtra
                 | Capability::ServerLivingExtra
                 | Capability::ServerWorldExtra
+                | Capability::ServerDataSync
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
                 | Capability::Wearables
@@ -438,6 +444,7 @@ impl Capability {
             Capability::ServerPlayerExtra => "server-player-extra",
             Capability::ServerLivingExtra => "server-living-extra",
             Capability::ServerWorldExtra => "server-world-extra",
+            Capability::ServerDataSync => "server-data-sync",
 
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",
@@ -504,6 +511,7 @@ impl Capability {
                 | Capability::ServerPlayerExtra
                 | Capability::ServerLivingExtra
                 | Capability::ServerWorldExtra
+                | Capability::ServerDataSync
                 | Capability::ClientFx
                 | Capability::EntityAi
                 | Capability::RegistriesEdit
@@ -624,6 +632,9 @@ impl Capability {
             }
             Capability::ServerWorldExtra => {
                 "observe and veto explosions, fluid block placement, portal spawns, potential spawns and brewing pre-completion, and observe level loads and unloads"
+            }
+            Capability::ServerDataSync => {
+                "observe datapack syncs and updated tags, register data map types, and decorate chat messages"
             }
             Capability::ClientFx => {
                 "show its own particles and styles, play its own sounds and ambient loops, and adjust its sound category gains"
@@ -817,6 +828,7 @@ impl fmt::Display for Capability {
             Capability::ServerPlayerExtra => "server-player-extra",
             Capability::ServerLivingExtra => "server-living-extra",
             Capability::ServerWorldExtra => "server-world-extra",
+            Capability::ServerDataSync => "server-data-sync",
 
             Capability::ClientFx => "client-fx",
             Capability::EntityAi => "entity-ai",
@@ -1886,6 +1898,30 @@ side = "client"
             Manifest::parse(server)
                 .unwrap_err()
                 .contains("capability client-screen-input is for client mods")
+        );
+    }
+
+    #[test]
+    fn server_data_sync_is_an_experimental_server_capability() {
+        let base = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.3\"\nside = \"server\"\n";
+        let text = format!("{base}capabilities = [\"server-data-sync\"]\n");
+        assert!(
+            Manifest::parse(&text)
+                .unwrap_err()
+                .contains("experimental = [\"server-data-sync\"]")
+        );
+        let m =
+            Manifest::parse(&format!("{text}experimental = [\"server-data-sync\"]\n")).unwrap();
+        assert_eq!(
+            Capability::of_import("horizon:mods/server-data-sync@0.1.0"),
+            Ok(Some(Capability::ServerDataSync))
+        );
+        assert!(m.capabilities.contains(&Capability::ServerDataSync));
+        let client = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"0.1\"\ncapabilities = [\"server-data-sync\"]\nexperimental = [\"server-data-sync\"]\n";
+        assert!(
+            Manifest::parse(client)
+                .unwrap_err()
+                .contains("capability server-data-sync is for server mods")
         );
     }
 

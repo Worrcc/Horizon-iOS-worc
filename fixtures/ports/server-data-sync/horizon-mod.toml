@@ -1,0 +1,7 @@
+id = "data_sync_fixture"
+name = "Data sync fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-data-sync"]
+experimental = ["players", "server-data-sync"]

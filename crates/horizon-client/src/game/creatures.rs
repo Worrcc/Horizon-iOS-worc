@@ -8784,3 +8784,7 @@ mod player_extra_events_tests;
 #[cfg(all(test, feature = "mods"))]
 #[path = "extra106_tests.rs"]
 mod extra106_tests;
+
+#[cfg(all(test, feature = "mods"))]
+#[path = "server_data_sync109_tests.rs"]
+mod server_data_sync109_tests;

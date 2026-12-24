@@ -36,6 +36,8 @@ pub(super) struct ServerCallbacks {
     pub player_event: Option<TypedFunc<(PlayerEvent,), (PlayerDecision,)>>,
     pub living_extra: Option<TypedFunc<(String, LivingExtraEvent), (LivingExtraDecision,)>>,
     pub world_extra: Option<TypedFunc<(String, WorldExtraEvent), (WorldExtraDecision,)>>,
+    /// API 109: optional `server-data-sync-hooks` export.
+    pub data_sync: Option<TypedFunc<(DataSyncEvent,), (DataSyncDecision,)>>,
     pub player_logging_in: Option<TypedFunc<(String, String), (LoginDecision,)>>,
     pub player_changed_dimension: Option<TypedFunc<(ServerPlayer, String, String, DeathPoint), ()>>,
     pub chunk_loaded: Option<TypedFunc<(String, ChunkCoord, bool), ()>>,
@@ -263,6 +265,14 @@ impl ServerCallbacks {
                     &mut *store,
                     None,
                     "horizon:mods/server-world-extra-hooks@0.1.0",
+                )
+                .and_then(|i| instance.get_export_index(&mut *store, Some(&i), "on-event"))
+                .and_then(|i| instance.get_typed_func(&mut *store, i).ok()),
+            data_sync: instance
+                .get_export_index(
+                    &mut *store,
+                    None,
+                    "horizon:mods/server-data-sync-hooks@0.1.0",
                 )
                 .and_then(|i| instance.get_export_index(&mut *store, Some(&i), "on-event"))
                 .and_then(|i| instance.get_typed_func(&mut *store, i).ok()),

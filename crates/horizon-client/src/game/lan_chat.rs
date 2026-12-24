@@ -167,11 +167,29 @@ impl Game<'_> {
         else {
             return false;
         };
-        let message = signed.and_then(|s| {
+        let mut message = signed.and_then(|s| {
             s.iter()
                 .find(|(n, _)| n == argument)
                 .map(|(_, m)| m.clone())
         });
+        let mut text = text.to_owned();
+        let (uuid, name) = {
+            let g = &host.hub.guests[i];
+            (g.uuid, g.name.clone())
+        };
+        let kind = match id {
+            "msg" => "msg",
+            "say" => "say",
+            _ => "me",
+        };
+        if let Some(decorated) = self.wasm_chat_decoration(uuid, &name, kind, &text)
+            && decorated != text
+        {
+            text = decorated;
+            if let Some(message) = message.as_mut() {
+                message.unsigned_content = Some(horizon_protocol::text::literal(&text));
+            }
+        }
         let mut events = Vec::new();
         if id == "msg" {
             let Some(Arg::Entity(selector)) = context.get("targets") else {
@@ -224,7 +242,7 @@ impl Game<'_> {
                 }));
                 return true;
             }
-            host.hub.whisper(i, &targets, message, text);
+            host.hub.whisper(i, &targets, message, &text);
         } else {
             let chat_type = if id == "say" {
                 "say_command"
@@ -232,7 +250,7 @@ impl Game<'_> {
                 "emote_command"
             };
             host.hub
-                .broadcast_command_chat(i, chat_type, message, text, &mut events);
+                .broadcast_command_chat(i, chat_type, message, &text, &mut events);
         }
         for event in events {
             self.lan_log_event(event);

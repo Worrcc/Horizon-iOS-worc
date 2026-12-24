@@ -92,3 +92,7 @@ Neo 240 listed classes: roughly 60 covered, 10 approx, 125 gap, rest base/abstra
 typed, mouse button press and release, drag, scroll, interaction key and HUD
 layer pre callbacks. Its residual in the hook catalog names the partial
 coverage against existing client interfaces and what is not offered.
+
+## API level 109 data and network events
+
+`server-data-sync` (partial) offers datapack sync to a player, data map type registration, chat message decoration and tags updated. Its residual in the hook catalog names what is not offered: data map types are limited to item and block registries, chat decoration cannot cancel or alter signed chat bodies, and tags updated fires once per world open or `/reload` rather than per player.

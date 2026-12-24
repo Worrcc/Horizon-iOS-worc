@@ -6383,3 +6383,75 @@ interface client-screen-input {
 world client-screen-input-host {
     export client-screen-input;
 }
+
+/// API level 109, experimental. Requires server capability `server-data-sync`
+/// in both `capabilities` and `experimental`. Subscribes to data and network
+/// events: datapack sync to a player, data map type registration, chat message
+/// decoration and updated tags. Events start off.
+interface server-data-sync {
+    /// Turns the data and network events on or off; they start off.
+    subscribe: func(enabled: bool);
+}
+
+/// API level 109 callbacks of server-data-sync.
+interface server-data-sync-hooks {
+    /// A data map type a mod registers with `register-data-maps`.
+    record data-map-type {
+        /// `mod_id:name`, not in the `minecraft` namespace.
+        id: string,
+        /// `minecraft:item` or `minecraft:block`.
+        registry: string,
+    }
+    /// Server data and network events. Payloads are bounded snapshots.
+    variant data-sync-event {
+        /// Player uuid and name after the server sent its data tables and
+        /// recipes to that joining player, and for each placed player after
+        /// `/reload` sent the reloaded data. Observation only.
+        datapack-sync(tuple<string, string>),
+        /// Before the server loads its data map types for a world open or
+        /// `/reload`. Return `register-data-maps` to add types; invalid or
+        /// foreign entries and unsupported registries are left out.
+        register-data-map-types,
+        /// Player uuid and name, message kind (`chat`, `say`, `me` or `msg`)
+        /// and the displayed text. Return `replace(text)` to change what
+        /// players see; signed chat bodies stay intact and only their displayed
+        /// content changes.
+        chat-decoration(tuple<string, string, string, string>),
+        /// The server's data tables were built: `false` on a world's first
+        /// open, `true` after `/reload` (TagsUpdatedEvent SERVER_DATA_LOAD).
+        /// Observation only.
+        tags-updated(bool),
+    }
+    /// Decision for one data or network event.
+    variant data-sync-decision {
+        /// Let the game continue.
+        allow,
+        /// Chat decoration only: show this text instead (at most 1024
+        /// characters, no control characters).
+        replace(string),
+        /// RegisterDataMapTypes only: add these types (at most 64 per mod and
+        /// call, valid entries only).
+        register-data-maps(list<data-map-type>),
+    }
+    /// Decides one event. A trap discards all outputs and vanilla continues.
+    /// Mods hear events in load order; replacements and registrations chain.
+    /// Observations and modifications keep separate per-player budgets of 256
+    /// calls per tick; past the observation budget that mod skips events,
+    /// past the modification budget that mod's chat replacement or data map
+    /// registration is refused. The mod keeps running.
+    on-event: func(event: data-sync-event) -> data-sync-decision;
+}
+
+/// The game's side of capability `server-data-sync`.
+world server-data-sync-host {
+    import server-data-sync;
+    export server-data-sync-hooks;
+}
+
+/// API 109 opt-in server data and network hooks for SDK mods; earlier server
+/// worlds remain instantiable.
+world server-data-sync-mod {
+    include horizon-server-mod;
+    import server-data-sync;
+    export server-data-sync-hooks;
+}

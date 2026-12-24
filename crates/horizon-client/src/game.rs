@@ -380,6 +380,7 @@ mod server_living_extra;
 #[cfg(feature = "mods")]
 mod server_registration_events;
 mod server_travel;
+mod server_data_sync;
 mod server_world_events;
 mod shader_packs;
 mod sheep_dye;
@@ -13295,8 +13296,9 @@ impl Game<'_> {
         self.share_spawn_conditions();
         self.score = Default::default();
         self.fns = Default::default();
+        let enabled_features = level.enabled_features.clone();
         (self.world_tables, self.health_resources) =
-            self.build_world_tables(false, &level.enabled_features)?;
+            self.build_world_tables(false, &enabled_features)?;
         #[cfg(feature = "mods")]
         {
             self.mods.registrations.tables_dirty = false;
@@ -13324,6 +13326,7 @@ impl Game<'_> {
         // the world's data is in, before its chunks and players are.
         self.native_reload_listeners();
         self.native_server_data_loaded(false);
+        self.wasm_tags_updated(false);
         self.sync_recipe_content();
         self.bosses = Default::default();
         reset_world_progress(&mut self.adv, &mut self.stats);
@@ -21223,7 +21226,7 @@ impl Game<'_> {
     /// packs, and `Resources.rest` stays in use). This re-reads the tables,
     /// so it runs once per world open and on `/reload`.
     fn build_world_tables(
-        &self,
+        &mut self,
         reload: bool,
         enabled_features: &[String],
     ) -> Result<(Option<WorldTables>, horizon_client::health::HealthResources)> {
@@ -21242,7 +21245,7 @@ impl Game<'_> {
             files
         };
         let overlay = horizon_world::loot::PackOverlay { files: &files };
-        let root = &self.options.resources;
+        let root = &self.options.resources.clone();
         let base = if reload {
             &self.health_resources
         } else {
@@ -21262,6 +21265,8 @@ impl Game<'_> {
         let stations = horizon_client::stations::StationData::load(root, &items, &overlay);
         let mut data_map_types = Vec::new();
         self.native_data_map_types(&mut data_map_types);
+        #[cfg(feature = "mods")]
+        self.wasm_data_map_types(&mut data_map_types);
         let data_maps = native_data_maps::DataMaps::load(
             &data_map_types,
             &files,
@@ -21316,7 +21321,8 @@ impl Game<'_> {
         {
             self.mods.registrations.tables_dirty = false;
         }
-        match self.build_world_tables(true, &self.level.enabled_features) {
+        let enabled_features = self.level.enabled_features.clone();
+        match self.build_world_tables(true, &enabled_features) {
             Ok((tables, health)) => {
                 self.world_tables = tables;
                 self.health_resources = health;
@@ -21347,6 +21353,22 @@ impl Game<'_> {
                         if let Some(host) = self.lan.as_mut() {
                             host.hub.reload_resources(sync);
                         }
+                        let synced: Vec<(u128, String)> = self
+                            .lan
+                            .as_ref()
+                            .map(|host| {
+                                host.hub
+                                    .guests
+                                    .iter()
+                                    .filter(|g| g.placed)
+                                    .map(|g| (g.uuid, g.name.clone()))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        for (uuid, name) in synced {
+                            let uuid = horizon_protocol::crypto::uuid_string(uuid);
+                            self.wasm_datapack_sync(&uuid, &name);
+                        }
                         self.run_native_advancement_grants();
                     }
                     Err(e) => {
@@ -21370,6 +21392,7 @@ impl Game<'_> {
         self.adv.reset_tree();
         self.native_reload_listeners();
         self.native_server_data_loaded(true);
+        self.wasm_tags_updated(true);
         #[cfg(feature = "mods")]
         {
             self.observe_mods(horizon_mods::Mods::resources_reloaded);

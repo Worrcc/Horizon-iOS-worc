@@ -89,6 +89,7 @@ Horizon has none. What carries over is the data and assets inside a jar ([modpac
 | `server-player-extra` | `server-player-extra` | API level 104, server mods: observe furnace and smithing results taken by players, entity tracking, player clones, level changes and player save/load; veto game mode changes, experience orb pickups and experience point changes. **Experimental:** `experimental = ["server-player-extra"]` |
 | `server-world-extra` | `server-world-extra` | API level 106, server mods: explosion start, fluid block placement, portal spawn, level load and unload, potential spawns and potion brew pre. **Experimental:** `experimental = ["server-world-extra"]` |
 | `client-screen-input` | `client-screen-input` | API level 108, client mods: hear and cancel the keys, typing, mouse presses, releases, drags and scrolls of vanilla screens, the attack, use and pick interaction keys, and hide HUD layers. **Experimental:** `experimental = ["client-screen-input"]` |
+| `server-data-sync` | `server-data-sync` | API level 109, server mods: datapack sync to a player, data map type registration, chat message decoration and updated tags. **Experimental:** `experimental = ["server-data-sync"]` |
 | `client-fx` | `client-fx` | API level 76 and 84, client mods: `register-particle`, `spawn-particle`: the mod's own particle kinds on loaded sprite sets of its pack; `register-sound`, `play-sound`, `set-ambient`: its own `sounds.json` events and one looping ambient layer; API 84 `register-particle-renderer`: host-owned particle rendering (bounded velocity, gravity, friction, lifetime, size/alpha curves, animation and full-bright light) applied by the game's engine with no guest code per particle; `set-mixer`: per-category sound gain multipliers 0..2 over the player's volume options (empty list clears; first running mod in load order wins). **Experimental:** `experimental = ["client-fx"]` |
 | `http` | `http` | API level 57, 67 and 82, client mods: `get(url, max-age-seconds)` fetches a page from a host the manifest lists in `http-hosts` (up to 16 public DNS names), answered through `http-events.response`. API 67 `fetch(request, max-age-seconds)` adds bounded GET/POST/PUT and streams successful bodies through `http-chunk-events.chunk`; `read(id, offset, len)` reads a slice inside the callback. API 82 `send(request, max-age-seconds)` adds arbitrary HTTP token methods (except CONNECT), up to 64 validated headers (Host/Content-Length/Accept-Encoding checked, hop-by-hop refused, Authorization/Cookie/User-Agent sent), bounded redirects that stay on declared HTTPS hosts and strip credentials across hosts, and host-controlled rustls options (extra DER roots, client certificate/key and minimum TLS version; verification cannot be disabled). Experimental: `experimental = ["http"]`. A changed `http-hosts` list turns the mod off until the player turns it on again (see below). |
 | `input` | `input` | `claim-items(ids)`: the use button on those items is the mod's (`use-start`, `use-stop` with the ticks held; the game doesn't place, eat or swing); `register-key(name, label, key)`: up to 16 keys (`key.keyboard.r`), heard while playing as `key-down` / `key-up` (the game's own mapping on that key still runs; a screen opening lets held keys up), mouse buttons as `key.mouse.4`. The player rebinds them on the mod's page in Options > Mods, where the game lists them first as Key Binds rows (click, then press a key or mouse button; Esc binds none), even for a mod without `ui`; the choice is kept in `horizon-mods.txt` (`key.<mod>.<name>:key.keyboard.z`) and wins over `register-key`'s default; `claim-wheel(on)`: the wheel's steps become `wheel` events and the hotbar doesn't move (the one input a mod takes from the game; a mod's keys never do); `held()`; `mapping(name)`: a movement or click mapping's key label and whether it is held; `clicks-per-second()`; `poll()` returns the events, at most 256 kept. API level 27: `set-aim-assist(config)` enables controller/touch aim assistance; `look-device()` reports the last look device (below). API level 55: `held-details()` returns the full main-hand stack, tooltip and components. **Experimental:** `experimental = ["input"]` |
@@ -3259,3 +3260,32 @@ hidden layers and debug overlays fire no HUD layer callback; synthetic gamepad
 and keyboard-focus input fires none of these callbacks. See the
 `client-screen-input` row of the [hook catalog](api/hook-catalog.md) for the
 exact limits.
+
+## API level 109: data and network events
+
+A server mod that declares `server-data-sync` in both `capabilities` and `experimental` may import
+`server-data-sync` and export `server-data-sync-hooks` with `horizon_mod_sdk::server_data_sync`. Call
+`server_data_sync::subscribe(true)` in `init` and implement
+`ServerMod::data_sync(&mut self, event: DataSyncEvent) -> DataSyncDecision`.
+See the [fixture](../fixtures/ports/server-data-sync/src/lib.rs) and the
+[WIT signatures](api/mods-reference.md#server-data-sync-hooks).
+
+| Event | When | Decisions |
+|---|---|---|
+| `datapack-sync(uuid, name)` | after the server sent its data tables and recipes to a joining player, and for each placed player after `/reload` sent the reloaded data | observation only |
+| `register-data-map-types` | before the server loads its data map types for a world open or `/reload` | `register-data-maps` adds valid item or block types; foreign, unknown-registry and malformed entries are left out |
+| `chat-decoration(uuid, name, kind, text)` | before a player's chat message or their `/say`, `/me` or `/msg` is shown; `kind` is `chat`, `say`, `me` or `msg` | `replace(text)` changes what players see (at most 1024 printable characters); signed chat bodies stay intact |
+| `tags-updated(reload)` | after the server built its data tables: `false` on a world open, `true` after `/reload` (NeoForge `TagsUpdatedEvent` server data load) | observation only |
+
+Mods hear events in load order. A chat replacement is what later mods see; data map registrations
+from every mod are collected, with at most 64 per mod and call and 256 in total. Observations and
+modifications each keep a separate per-player budget of 256 calls per tick: past the observation
+budget that mod skips events, past the modification budget its chat replacement or data map
+registration is refused. A trap discards that mod's outputs and vanilla continues; the mod is stopped
+alone and never takes other mods or the game down. Stopping a mod clears its subscription and budgets.
+
+Limitations: datapack sync and tags updated do not offer vetoes or payload edits; data map
+registration supports only `minecraft:item` and `minecraft:block` and cannot remove or override
+existing types; chat decoration cannot cancel a message or change its signed body, and does not
+run on system or server-console messages; tags updated is fired once when the server builds the
+tables rather than once per player.
