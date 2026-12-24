@@ -17,6 +17,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.0.119",
+          "buildVersion": "0.2.0.119",
+          "date": "2026-12-24T05:32:52Z",
+          "localizedDescription": "Branch claude/r7-T33, commit 1aa9b13d6.",
+          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-119/Horizon.ipa",
+          "size": 36292423,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "0.2.0.117",
           "buildVersion": "0.2.0.117",
           "date": "2026-12-16T00:45:30Z",
@@ -96,26 +105,17 @@
           "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-107/Horizon.ipa",
           "size": 34548250,
           "minOSVersion": "15.0"
-        },
-        {
-          "version": "0.2.0.106",
-          "buildVersion": "0.2.0.106",
-          "date": "2026-12-02T14:02:04Z",
-          "localizedDescription": "Branch claude/minecraft-ios-port-w46z3k, commit 5e91c46b8.",
-          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-106/Horizon.ipa",
-          "size": 34548260,
-          "minOSVersion": "15.0"
         }
       ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.2.0.117",
-      "versionDate": "2026-12-16T00:45:30Z",
-      "versionDescription": "Branch ios-local-114, commit 2ea63ea11.",
-      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-117/Horizon.ipa",
-      "size": 34681065
+      "version": "0.2.0.119",
+      "versionDate": "2026-12-24T05:32:52Z",
+      "versionDescription": "Branch claude/r7-T33, commit 1aa9b13d6.",
+      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-119/Horizon.ipa",
+      "size": 36292423
     }
   ],
   "news": []
