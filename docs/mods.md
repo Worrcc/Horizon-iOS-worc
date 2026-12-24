@@ -3189,3 +3189,25 @@ A replacement naming an unknown id, or a spawn list over 256 entries or with a w
 outside 1..=1000000 or `min > max` or `max > 1000`, changes nothing. Each mod hears 256
 events of each kind per player and tick: past that vetoable events are refused and
 potential spawns and level events are skipped. The mod keeps running.
+
+## API level 107: client view events
+
+A client mod that declares `client-view-events` in both `capabilities` and `experimental` may export
+`client-view-events` with `horizon_mod_sdk::client_view_events`. See
+`fixtures/ports/client-view-events`. None run on the title screen's panorama, except the tooltip ones.
+
+- `camera-angles(partial, yaw, pitch, roll)` runs once a frame as the camera is placed, before the
+  third-person mirror and pull-back, so the camera orbits with the answer. It turns the picture, the
+  sound listener and camera-facing sprites, not the player, their aim or the hand. The sky's
+  gradient and sunrise do not roll.
+- `fog-color` then `fog-distances` run once a frame, after `atmosphere` and the Fog option and before
+  native mods' fog hooks.
+- `block-outline(x, y, z, block)`: true hides the selection outline.
+- `item-in-frame(entity, x, y, z, item)`: true hides the item or map a visible frame holds, not the
+  frame. The game asks about 256 frames a frame; the rest draw as usual.
+- `tooltip-pre(item, x, y)`: true hides the tooltip. `item` is empty for a text tooltip.
+  `tooltip-color(item, background, border-top, border-bottom)` sets the box's ARGB colours. The plain
+  widget tooltips (options-style hovers, advancements, dialogs, server links) call neither.
+
+Mods compose in load order and the first veto wins. Values that are not finite or out of range keep
+what the game had. A trap stops the mod and the vanilla choice stands.

@@ -100,7 +100,7 @@ impl Game<'_> {
     }
     /// `FogRenderer.setupFog` for the frame's camera, and Horizon's Fog option.
     pub(super) fn frame_fog(
-        &self,
+        &mut self,
         camera: glam::DVec3,
         sky: &horizon_client::environment::Sky,
         biome: u16,
@@ -156,7 +156,9 @@ impl Game<'_> {
         if !self.settings.horizon.fog {
             horizon_client::fog::clear_distance_fog(&mut fog, &input);
         }
+        // API 107, before native mods' fog hooks, which still win.
         if self.title.is_none() {
+            self.mod_fog(self.clock.fraction() as f32, fog_type, &mut fog);
             fog.color =
                 self.native_fog_color_now(self.clock.fraction() as f32, at, fog_type, fog.color);
             fog = self.native_fog_now(self.clock.fraction() as f32, at, fog_type, fog);

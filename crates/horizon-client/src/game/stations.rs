@@ -2628,21 +2628,25 @@ impl Game<'_> {
     }
     /// `TooltipRenderUtil`: dark box with the purple border, first line spaced.
     pub(super) fn draw_tooltip_lines<T: Clone + Into<horizon_client::text::Text>>(
-        &self,
+        &mut self,
         batch: &mut HudBatch,
         lines: &[(T, u32)],
         x: f32,
         y: f32,
     ) {
-        if lines.is_empty() {
+        if lines.is_empty() || self.mod_hides_tooltip(None, x, y) {
             return;
         }
         let lines = Self::resolved(lines);
-        let atlas = &self.gui.atlas;
-        let (x, y, w, h) =
-            Self::tooltip_geometry(atlas, &lines, (x, y), (batch.width, batch.height), [0.0; 2]);
+        let (x, y, w, h) = Self::tooltip_geometry(
+            &self.gui.atlas,
+            &lines,
+            (x, y),
+            (batch.width, batch.height),
+            [0.0; 2],
+        );
         self.tooltip_box(batch, None, x, y, w, h);
-        Self::tooltip_text(batch, atlas, &lines, x, y);
+        Self::tooltip_text(batch, &self.gui.atlas, &lines, x, y);
     }
     /// A tooltip's lines with their legacy codes resolved and their colours.
     fn resolved<T: Clone + Into<horizon_client::text::Text>>(
@@ -2681,7 +2685,7 @@ impl Game<'_> {
     }
     /// The box and its frame sprites.
     pub(super) fn tooltip_box(
-        &self,
+        &mut self,
         batch: &mut HudBatch,
         stack: Option<&ItemStack>,
         x: f32,
@@ -2689,8 +2693,9 @@ impl Game<'_> {
         w: f32,
         h: f32,
     ) {
-        let (mut background, mut border_top, mut border_bottom) =
-            (0xf0100010, 0x505000ff, 0x5028007f);
+        let mut colors = [0xf0100010, 0x505000ff, 0x5028007f];
+        self.mod_tooltip_colors(stack, &mut colors);
+        let [mut background, mut border_top, mut border_bottom] = colors;
         self.native_tooltip_color(stack, &mut background, &mut border_top, &mut border_bottom);
         let convert = |color: u32| {
             let [a, r, g, b] = color.to_be_bytes();
@@ -2800,6 +2805,9 @@ impl Game<'_> {
                     .map(|line| (Text::literal(line), u32::MAX)),
             );
         }
+        if self.mod_hides_tooltip(Some(stack), x, y) {
+            return;
+        }
         // The component's height does not depend on where it is drawn, so a
         // probe at the origin gives the box its extra height.
         let probe = horizon_client::bundle::tooltip_layout(self.items(), stack, 0.0, 0.0, 96.0);
@@ -2820,7 +2828,7 @@ impl Game<'_> {
         );
         self.tooltip_box(batch, Some(stack), x, y, w, h);
         let text_h = h - extra;
-        Self::tooltip_text(batch, atlas, &lines, x, y);
+        Self::tooltip_text(batch, &self.gui.atlas, &lines, x, y);
         if let Some(layout) =
             horizon_client::bundle::tooltip_layout(self.items(), stack, x, y + text_h + 2.0, w)
         {
@@ -2841,7 +2849,7 @@ impl Game<'_> {
     /// the component, placed by `DefaultTooltipPositioner` (+12, -12, kept on
     /// screen). `x`, `y` and `w` are the component's.
     fn draw_bundle_selected_name(
-        &self,
+        &mut self,
         batch: &mut HudBatch,
         layout: &horizon_client::bundle::TooltipLayout,
         x: f32,
@@ -2866,7 +2874,7 @@ impl Game<'_> {
             py = batch.height - 8.0 - 3.0;
         }
         self.tooltip_box(batch, Some(stack), px, py, tw, 8.0);
-        Self::tooltip_text(batch, atlas, &lines, px, py);
+        Self::tooltip_text(batch, &self.gui.atlas, &lines, px, py);
     }
     /// `ClientBundleTooltip.extractImage`: the slots, the count past them and
     /// the progress bar.
@@ -3053,7 +3061,9 @@ impl Game<'_> {
         if out.brewed {
             for (slot, converted) in out.converted.iter().enumerate() {
                 if *converted && let Some(item) = &b.items[slot] {
-                    self.mods.mods.brewed_potion("", [pos.0, pos.1, pos.2], &item.item);
+                    self.mods
+                        .mods
+                        .brewed_potion("", [pos.0, pos.1, pos.2], &item.item);
                 }
             }
         }

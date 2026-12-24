@@ -1438,6 +1438,21 @@ pub mod client_world_events {
     pub use exports::horizon::mods::client_world_events::Guest;
 }
 
+/// API 107. Implement [`Guest`] and call `client_view_events::export!(MyHooks)`
+/// alongside [`export_mod!`]. Requires capability and experimental opt-in
+/// `client-view-events`. Mods that omit this export keep their API floor.
+pub mod client_view_events {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "client-view-events-host",
+        pub_export_macro: true,
+        export_macro_name: "export_client_view_events",
+        default_bindings_module: "horizon_mod_sdk::client_view_events",
+    });
+    pub use export_client_view_events as export;
+    pub use exports::horizon::mods::client_view_events::{FogPlanes, Guest};
+}
+
 /// Capability `client-render-stages` (API level 85, experimental): callbacks at
 /// named engine render stages and layers of world-space and camera-space
 /// shapes drawn in the engine's world and camera passes. A client mod imports

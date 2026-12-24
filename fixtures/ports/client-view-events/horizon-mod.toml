@@ -1,0 +1,6 @@
+id = "client_view_events107"
+name = "Client view events 107"
+version = "0.1.0"
+api = "0.1"
+capabilities = ["client-view-events"]
+experimental = ["client-view-events"]

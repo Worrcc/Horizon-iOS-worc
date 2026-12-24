@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 106,
+ "reviewed_api_level": 107,
  "rows": [
   {
    "id": "client-player-state",
@@ -2573,7 +2573,7 @@
    "api_floor": 102,
    "status": "partial",
    "limitations": "Chunk columns are compared once per frame: a column resent, or unloaded and loaded again between two frames in the same dimension, is not reported. Scroll covers the wheel (and pad wheel), not number keys, and not while a mod holds the wheel (input.claim-wheel). After a subscriber starts or reloads, all resident columns are reported again.",
-   "residual": "No client block-entity, entity or item-in-frame render events, block outline or screen effect extraction, or fluid tooltip. Level load/unload is backed by client-connect (client-events.connect, world-unload) and render frames by client-hud (client-hud-events.frame, client-render-stages); neither has a second API here. Engine call sites in horizon-client are compile-checked, not exercised by a test.",
+      "residual": "No client block-entity or entity render events, screen effect extraction or fluid tooltip (item-in-frame and block outline: client-view-events). Level load/unload is backed by client-connect (client-events.connect, world-unload) and render frames by client-hud (client-hud-events.frame, client-render-stages); neither has a second API here. Engine call sites in horizon-client are compile-checked, not exercised by a test.",
    "contract": "docs/mods.md#api-level-102-client-world-events",
    "fixture": "fixtures/ports/client-world-events",
    "test": {
@@ -2675,6 +2675,52 @@
      "crates/horizon-mods/src/api_level.rs::api104_server_player_extra_has_an_additive_level",
      "crates/horizon-mods/src/manifest.rs::player_extra_is_an_experimental_server_capability",
      "crates/horizon-client/src/game/player_extra_events_tests.rs::player_extra_engine_call_sites_deliver_and_veto"
+    ]
+   }
+  },
+  {
+    "id": "client-view-events",
+    "group": "client",
+    "family": "Client camera, fog, outline, item frame and tooltip events",
+    "java": [
+      "NeoForge ViewportEvent.ComputeCameraAngles",
+      "NeoForge ViewportEvent.ComputeFogColor and RenderFog",
+      "NeoForge ExtractBlockOutlineRenderStateEvent / RenderHighlightEvent.Block",
+      "NeoForge RenderItemInFrameEvent",
+      "NeoForge RenderTooltipEvent.Pre and Color"
+    ],
+    "symbols": [
+      "client-view-events.camera-angles",
+      "client-view-events.fog-color",
+      "client-view-events.fog-distances",
+      "client-view-events.block-outline",
+      "client-view-events.item-in-frame",
+      "client-view-events.tooltip-pre",
+      "client-view-events.tooltip-color"
+    ],
+    "side": "client",
+    "phase": "per frame after the camera is placed; before each outline, framed item and tooltip",
+    "powers": [
+      "modify",
+      "cancel"
+    ],
+    "gates": [
+      "client-view-events (experimental)"
+    ],
+    "api_floor": 107,
+    "status": "partial",
+    "limitations": "Experimental client export. Camera angles turn the view before the third-person pull-back, plus the sound listener and billboards; the sky gradient and sunrise do not roll, and a subscriber hears all seven events. The game asks about 256 framed items a frame.",
+    "residual": "Widget tooltips drawn by ui::tooltip (option hovers, advancements, dialogs, server links, native gui tooltips) call neither tooltip event. Tooltip events carry the item id only, with no line or font changes, and custom outline rendering is not offered.",
+    "contract": "docs/mods.md#api-level-107-client-view-events",
+    "fixture": "fixtures/ports/client-view-events",
+    "test": {
+      "state": "verified",
+      "refs": [
+        "crates/horizon-client/src/game/client_view107_tests.rs::client_view_engine_call_sites_apply_mod_decisions",
+        "crates/horizon-mods/tests/client_view.rs::views_fog_and_vetoes_follow_the_mod",
+        "crates/horizon-mods/tests/client_view.rs::out_of_range_answers_keep_what_the_game_had",
+        "crates/horizon-mods/tests/client_view.rs::a_trap_stops_the_mod_and_keeps_the_view",
+        "crates/horizon-mods/tests/client_view.rs::denied_and_legacy_guests_load_without_callbacks"
     ]
    }
   }
