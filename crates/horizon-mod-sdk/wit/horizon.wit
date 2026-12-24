@@ -6481,3 +6481,121 @@ world server-data-sync-mod {
     import server-data-sync;
     export server-data-sync-hooks;
 }
+
+/// API level 111, experimental. Requires client capability
+/// `client-register-extra` (`capabilities` and `experimental`). Declarative
+/// client registrations. A trap, stop or reload removes everything the mod
+/// registered here. Sprites are GUI atlas names (`block/stone`, a mod's as
+/// `namespace:path`; a `minecraft:` prefix is accepted); an unknown one draws
+/// nothing.
+interface client-register-extra {
+    /// A box in the entity's frame, in texels (16 a block): from the feet,
+    /// turned with the body so +z is ahead, +x left, +y up.
+    record model-box {
+        %from: tuple<f32, f32, f32>,
+        to: tuple<f32, f32, f32>,
+        sprite: string,
+        /// 0xRRGGBB, multiplied into the sprite.
+        tint: u32,
+    }
+    /// Draw entities of this type (a mob, or `minecraft:player`) as these
+    /// boxes instead of the vanilla model and layers; no boxes removes it.
+    /// The last mod in load order wins. At most 16 types of 32 boxes.
+    set-entity-renderer: func(entity-type: string, boxes: list<model-box>) -> result<_, string>;
+    /// Draw these boxes over every entity of this type, after its vanilla
+    /// model; no boxes removes it. One layer per mod and type, same limits.
+    set-entity-layer: func(entity-type: string, boxes: list<model-box>) -> result<_, string>;
+
+    /// How a vanilla map decoration type draws.
+    variant decoration-render {
+        /// Remove this mod's override.
+        vanilla,
+        hidden,
+        /// Another atlas sprite in its place.
+        sprite(string),
+    }
+    /// `decoration` is a decoration type id (`minecraft:red_x`). The last mod
+    /// in load order wins. At most 64.
+    set-map-decoration-renderer: func(decoration: string, render: decoration-render) -> result<_, string>;
+
+    variant tooltip-paint {
+        sprite(string),
+        /// 0xAARRGGBB.
+        fill(u32),
+    }
+    /// A rectangle in the component, in GUI pixels from its top left.
+    record tooltip-element {
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+        paint: tooltip-paint,
+    }
+    record tooltip-component {
+        /// 1 to 256.
+        width: u32,
+        /// 1 to 128.
+        height: u32,
+        /// At most 32, each inside the component.
+        elements: list<tooltip-element>,
+    }
+    /// The image component of `item`'s tooltip, under its text; none removes
+    /// it. The first mod in load order wins. At most 64 items.
+    set-tooltip-component: func(item: string, component: option<tooltip-component>) -> result<_, string>;
+}
+
+/// The game's side of capability `client-register-extra` (imports only).
+world client-register-extra-host {
+    import client-register-extra;
+}
+
+/// API level 111, experimental. Requires server capability `server-pick-item`
+/// (`capabilities` and `experimental`). A trap or stop ends the subscription.
+interface server-pick-item {
+    /// Turns the pick-item events on or off; they start off.
+    subscribe: func(enabled: bool);
+}
+
+/// API 111 callbacks of server-pick-item (Fabric `PlayerPickItemEvents`).
+interface server-pick-item-hooks {
+    variant pick-target {
+        /// Block id and position.
+        block(tuple<string, tuple<s32, s32, s32>>),
+        /// Entity type id and network id.
+        entity(tuple<string, s32>),
+    }
+    record pick-event {
+        player-uuid: string,
+        player-name: string,
+        dimension: string,
+        target: pick-target,
+        /// The client asked for the block's data (the request, not a permission).
+        include-data: bool,
+    }
+    variant pick-decision {
+        /// Vanilla's result.
+        allow,
+        cancel,
+        /// Item id and count instead of vanilla's result. A player without
+        /// infinite materials still only selects a stack they already hold.
+        /// A count of 0 picks nothing; an unknown item or a count past its
+        /// stack limit leaves vanilla's result.
+        replace(tuple<string, u32>),
+    }
+    /// A middle click in reach, before the result is worked out. The first
+    /// cancel or replace wins. Each mod is asked 16 times per player and tick;
+    /// past that the pick is refused. A trap leaves vanilla's result.
+    on-pick: func(event: pick-event) -> pick-decision;
+}
+
+world server-pick-item-host {
+    import server-pick-item;
+    export server-pick-item-hooks;
+}
+
+/// API 111 optional server pick events; earlier server worlds remain instantiable.
+world server-pick-item-mod {
+    include horizon-server-mod;
+    import server-pick-item;
+    export server-pick-item-hooks;
+}

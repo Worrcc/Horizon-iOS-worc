@@ -32,6 +32,10 @@ pub(super) struct ServerCallbacks {
     pub world_event: Option<TypedFunc<(String, WorldEvent), (WorldDecision,)>>,
     pub world_misc: Option<TypedFunc<(String, MiscEvent), (MiscDecision,)>>,
     pub extra_event: Option<TypedFunc<(String, ExtraEvent), (ExtraDecision,)>>,
+    /// API 111: optional `server-pick-item-hooks` export.
+    pub pick_item: Option<
+        TypedFunc<(super::client_register_extra::PickEvent,), (super::client_register_extra::PickDecision,)>,
+    >,
     /// API 104: optional `server-player-extra-hooks` export.
     pub player_event: Option<TypedFunc<(PlayerEvent,), (PlayerDecision,)>>,
     pub living_extra: Option<TypedFunc<(String, LivingExtraEvent), (LivingExtraDecision,)>>,
@@ -246,6 +250,14 @@ impl ServerCallbacks {
                     "horizon:mods/server-extra-event-hooks@0.1.0",
                 )
                 .and_then(|i| instance.get_export_index(&mut *store, Some(&i), "on-event"))
+                .and_then(|i| instance.get_typed_func(&mut *store, i).ok()),
+            pick_item: instance
+                .get_export_index(
+                    &mut *store,
+                    None,
+                    "horizon:mods/server-pick-item-hooks@0.1.0",
+                )
+                .and_then(|i| instance.get_export_index(&mut *store, Some(&i), "on-pick"))
                 .and_then(|i| instance.get_typed_func(&mut *store, i).ok()),
             player_event: instance
                 .get_export_index(

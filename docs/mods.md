@@ -3310,3 +3310,21 @@ event, and when the respawn waits for chunks also after the respawn event.
 Clicks sent during the
 configuration phase, and sign clicks (run by the server, not sent by a client),
 are not reported. Fixture: `fixtures/ports/server-loader-parity`.
+
+## API level 111: client registrations and pick item
+
+A client mod that declares `client-register-extra` in both `capabilities` and `experimental` calls
+`horizon_mod_sdk::client_register_extra`. See `fixtures/ports/client-register-extra`.
+
+- `set-entity-renderer(type, boxes)` draws a mob type or `minecraft:player` as textured boxes instead
+  of its model; `set-entity-layer` adds boxes over the vanilla model. Boxes are in texels from the
+  feet, turned with the body; they do not follow the head or limbs.
+- `set-map-decoration-renderer(type, render)` swaps the sprite of a vanilla decoration type or hides it.
+- `set-tooltip-component(item, component)` adds sprites and fills under an item's tooltip text.
+
+A server mod that declares `server-pick-item` in both `capabilities` and `experimental` exports
+`server-pick-item-hooks` with `horizon_mod_sdk::server_pick_item` and calls `subscribe(true)`. See
+`fixtures/ports/server-pick-item`. `on-pick` runs on a middle click in reach and may cancel it or
+replace the picked item and count: a count of 0 picks nothing, and an
+unknown item or a count past its stack limit leaves vanilla's result. Each mod is asked 16 times per player and tick; past that the pick
+is refused. A trap stops the mod and vanilla's result stands.

@@ -297,7 +297,7 @@ fn the_hook_catalog_is_well_formed() {
     assert!(c.reviewed_api_level <= LEVEL);
     assert!(
         EVENT_EXPORTS.iter().all(|(n, _)| all.contains(*n))
-            && EVENT_TYPES.len() == 48
+            && EVENT_TYPES.len() == 51
             && FUNCTIONS.len() > 100
     );
     let entities = c.rows.iter().find(|r| r.id == "server-entities").unwrap();
@@ -310,9 +310,9 @@ fn the_hook_catalog_is_well_formed() {
 #[test]
 fn the_catalog_baseline_and_reviewed_rows_cover_the_current_api_level() {
     let c = catalog();
-    assert_eq!(c.reviewed_api_level, 110);
+    assert_eq!(c.reviewed_api_level, 111);
     assert_eq!(
-        LEVEL, 110,
+        LEVEL, 111,
         "API level moved: review the next batch's catalog scope"
     );
     let living = c.rows.iter().find(|r| r.id == "server-living").unwrap();

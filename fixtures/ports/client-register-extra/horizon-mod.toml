@@ -1,0 +1,6 @@
+id = "client_register_extra111"
+name = "Client register extra 111"
+version = "0.1.0"
+api = "0.1"
+capabilities = ["client-register-extra"]
+experimental = ["client-register-extra"]

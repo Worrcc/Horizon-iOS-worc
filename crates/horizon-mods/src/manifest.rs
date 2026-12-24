@@ -271,9 +271,14 @@ pub enum Capability {
     /// F3 debug entries and dimension loading backdrops (client mods;
     /// interface `client-extras`, API 103).
     ClientExtras,
+    /// Declarative entity, map decoration and tooltip registrations (client
+    /// mods; interface `client-register-extra`, API 111).
+    ClientRegisterExtra,
+    /// The cancellable pick-item event (server mods; API 111).
+    ServerPickItem,
 }
 impl Capability {
-    pub const ALL: [Capability; 69] = [
+    pub const ALL: [Capability; 71] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -343,6 +348,8 @@ impl Capability {
         Capability::ClientExtras,
         Capability::ServerPlayerExtra,
         Capability::ClientScreenInput,
+        Capability::ClientRegisterExtra,
+        Capability::ServerPickItem,
     ];
     /// Whether a server mod may have it: the others act on a local player.
     /// `shared-messaging` is usable on either side through the explicit
@@ -384,6 +391,7 @@ impl Capability {
                 | Capability::ServerWorldMisc
                 | Capability::ServerExtraEvents
                 | Capability::ServerPlayerExtra
+                | Capability::ServerPickItem
                 | Capability::ServerLivingExtra
                 | Capability::ServerWorldExtra
                 | Capability::ServerDataSync
@@ -447,6 +455,8 @@ impl Capability {
             Capability::ServerWorldMisc => "server-world-misc",
             Capability::ServerExtraEvents => "server-extra-events",
             Capability::ServerPlayerExtra => "server-player-extra",
+            Capability::ClientRegisterExtra => "client-register-extra",
+            Capability::ServerPickItem => "server-pick-item",
             Capability::ServerLivingExtra => "server-living-extra",
             Capability::ServerWorldExtra => "server-world-extra",
             Capability::ServerDataSync => "server-data-sync",
@@ -536,6 +546,8 @@ impl Capability {
                 | Capability::ServerEntityTravelAttack
                 | Capability::ClientSoundEngine
                 | Capability::ClientExtras
+                | Capability::ClientRegisterExtra
+                | Capability::ServerPickItem
         )
     }
     /// What the player reads before turning the mod on: "May <this>".
@@ -635,6 +647,12 @@ impl Capability {
             }
             Capability::ServerExtraEvents => {
                 "subscribe to additional server gameplay and lifecycle events"
+            }
+            Capability::ClientRegisterExtra => {
+                "change how creatures, map markers and item tooltips look"
+            }
+            Capability::ServerPickItem => {
+                "stop or change what a middle click picks"
             }
             Capability::ServerPlayerExtra => {
                 "observe player item smelting, smithing, entity tracking, cloning, levels and saves, and refuse game mode changes, orb pickups and experience changes"
@@ -836,6 +854,8 @@ impl fmt::Display for Capability {
             Capability::ServerWorldMisc => "server-world-misc",
             Capability::ServerExtraEvents => "server-extra-events",
             Capability::ServerPlayerExtra => "server-player-extra",
+            Capability::ClientRegisterExtra => "client-register-extra",
+            Capability::ServerPickItem => "server-pick-item",
             Capability::ServerLivingExtra => "server-living-extra",
             Capability::ServerWorldExtra => "server-world-extra",
             Capability::ServerDataSync => "server-data-sync",

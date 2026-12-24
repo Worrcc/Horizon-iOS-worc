@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 110,
+ "reviewed_api_level": 111,
  "rows": [
   {
    "id": "client-player-state",
@@ -2634,8 +2634,6 @@
     "NeoForge RegisterDebugEntriesEvent",
     "NeoForge RegisterDimensionTransitionScreenEvent",
     "NeoForge RegisterMenuScreensEvent",
-    "NeoForge RegisterClientTooltipComponentFactoriesEvent",
-    "NeoForge RegisterMapDecorationRenderersEvent",
     "NeoForge RegisterRecipeBookSearchCategoriesEvent",
     "NeoForge RegisterCustomEnvironmentEffectRendererEvent",
     "NeoForge RegisterGameRuleCategoryEvent",
@@ -2657,7 +2655,7 @@
    "api_floor": 103,
    "status": "partial",
    "limitations": "Experimental client capability. Debug entries are bounded text lines in one group, shown while F3 is open. A transition backdrop is a solid colour or one of the two vanilla portal backgrounds; no title, texture or custom drawing.",
-   "residual": "Debug entries are not listed or switchable in the F3 options screen and have no renderer entries; transition screens take no custom title or drawing. No WASM API yet though the engine has a consumer: map decoration renderers (native_map_decorations serves native mods only) and recipe book search categories (content-mod RecipeBookCategory declarations). Menu screens: see client-containers and client-screens for mod screens; no API binds a custom screen to a menu type. Tooltip component factories: client-tooltip appends text only. Environment effects: atmosphere fog and sky profiles and atmosphere.set-sky-sprites cover colours and sky sprites; custom sky, cloud or weather renderers are missing. No API for mod game rule categories, mod-defined JSON animation types (block-entities.set-animation only binds host animations) or world preset editors (the world type list is fixed).",
+   "residual": "Debug entries are not listed or switchable in the F3 options screen and have no renderer entries; transition screens take no custom title or drawing. Recipe book search categories have no WASM API: the engine's only consumer of recipe book category declarations adds no tab or display, and its search tabs are vanilla's. Menu screens: see client-containers and client-screens for mod screens; no API binds a custom screen to a menu type. Environment effects: atmosphere fog and sky profiles and atmosphere.set-sky-sprites cover colours and sky sprites; custom sky, cloud or weather renderers are missing. No API for mod game rule categories, mod-defined JSON animation types (block-entities.set-animation only binds host animations) or world preset editors (the world type list is fixed).",
    "contract": "docs/mods.md#api-level-103-client-extras",
    "fixture": "fixtures/ports/client-extras",
    "test": {
@@ -2667,6 +2665,44 @@
      "crates/horizon-mods/tests/client_registration_extras103.rs::foreign_malformed_and_over_limit_registrations_are_errors",
      "crates/horizon-mods/tests/client_registration_extras103.rs::a_trap_removes_only_that_mods_registrations",
      "crates/horizon-mods/tests/client_registration_extras103.rs::import_requires_the_capability_and_old_mods_still_load"
+    ]
+   }
+  },
+  {
+   "id": "client-register-extra",
+   "group": "client",
+   "family": "Client registrations: entity renderers and layers, map decoration renderers, item tooltip components",
+   "java": [
+    "NeoForge EntityRenderersEvent.RegisterRenderers",
+    "NeoForge EntityRenderersEvent.AddLayers",
+    "NeoForge RegisterMapDecorationRenderersEvent",
+    "NeoForge RegisterClientTooltipComponentFactoriesEvent"
+   ],
+   "symbols": [
+    "client-register-extra.set-entity-renderer",
+    "client-register-extra.set-entity-layer",
+    "client-register-extra.set-map-decoration-renderer",
+    "client-register-extra.set-tooltip-component"
+   ],
+   "side": "client",
+   "phase": "registered at any time; read each frame",
+   "powers": [
+    "modify"
+   ],
+   "gates": [
+    "client-register-extra (experimental)"
+   ],
+   "api_floor": 111,
+   "status": "partial",
+   "limitations": "Experimental client capability, plain data only. Entity models are up to 32 textured boxes on 16 entity types (mobs and players). A map decoration renderer swaps a vanilla type's sprite or hides it. A tooltip component is up to 32 sprites and fills.",
+   "residual": "Boxes follow the feet and body yaw only: no head, limb, baby or death pose, and no baked models or animation. Invisible entities keep vanilla drawing. No block entity renderers, non-mob entity renderers, or layers on a model a native mod drew. No custom map decoration types. The tooltip component draws after all text (vanilla puts it under the title).",
+   "contract": "docs/mods.md#api-level-111-client-registrations-and-pick-item",
+   "fixture": "fixtures/ports/client-register-extra",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-client/src/game/client_register_extra_tests.rs::client_register_engine_call_sites_draw_the_mod_registrations",
+     "crates/horizon-mods/tests/client_register_extra.rs::client_registrations_are_kept_and_bounded"
     ]
    }
   },
@@ -2713,6 +2749,40 @@
      "crates/horizon-mods/src/api_level.rs::api104_server_player_extra_has_an_additive_level",
      "crates/horizon-mods/src/manifest.rs::player_extra_is_an_experimental_server_capability",
      "crates/horizon-client/src/game/player_extra_events_tests.rs::player_extra_engine_call_sites_deliver_and_veto"
+    ]
+   }
+  },
+  {
+   "id": "server-pick-item",
+   "group": "server",
+   "family": "Middle-click pick item, cancellable and replaceable",
+   "java": [
+    "Fabric PlayerPickItemEvents.BLOCK and PlayerPickItemEvents.ENTITY"
+   ],
+   "symbols": [
+    "server-pick-item.subscribe",
+    "server-pick-item-hooks.on-pick"
+   ],
+   "side": "server",
+   "phase": "intercept, before the picked stack is worked out",
+   "powers": [
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "server-pick-item (experimental)"
+   ],
+   "api_floor": 111,
+   "status": "partial",
+   "limitations": "Experimental server subscription, 16 calls per mod, player and tick; past it the pick is refused. A replacement is an item id and count, without components.",
+   "residual": "Block properties and entity data are not passed. Entity types of a few entities (cushions and others outside the pick lists) read minecraft:entity.",
+   "contract": "docs/mods.md#api-level-111-client-registrations-and-pick-item",
+   "fixture": "fixtures/ports/server-pick-item",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-client/src/game/client_register_extra_tests.rs::pick_item_packets_ask_the_mod",
+     "crates/horizon-mods/tests/client_register_extra.rs::pick_decisions_budget_and_trap"
     ]
    }
   },

@@ -7307,6 +7307,7 @@ impl Game<'_> {
             && self.mobs.len() >= self.settings.horizon.entity_culling_precheck as usize
             && !self.pack_shadow_casters.0
             && horizon_client::mod_api::mods().is_empty()
+            && !self.mod_has_entity_models()
         {
             self.mob_geometry_inner::<true>(camera, alpha, out);
         } else {

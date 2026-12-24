@@ -270,6 +270,12 @@ mod server_world_extra;
 mod server_data_sync;
 mod state_host;
 mod extra_events;
+mod client_register_extra;
+pub use client_register_extra::{
+    BOXES_PER_MODEL, DECORATIONS_PER_MOD, DecorationRender, MODEL_TYPES_PER_MOD, ModelBox,
+    PICK_CALLS_PER_PLAYER_TICK, PickDecision, PickEvent, PickTarget, TOOLTIPS_PER_MOD,
+    TooltipElement, TooltipImage, TooltipPaint,
+};
 mod server_player_extra;
 pub use server_player_extra::{
     PLAYER_EXTRA_OBSERVE_CALLS_PER_PLAYER_TICK, PLAYER_EXTRA_VETO_CALLS_PER_PLAYER_TICK,
@@ -1851,6 +1857,11 @@ struct State {
     client_fx: client_fx_host::ClientFxState,
     /// API 93: capability `client-render-registry`'s validated registrations.
     client_render_registry: crate::client_render_registry::ModRenderRegistry,
+    /// API 111: capability `client-register-extra`'s registrations.
+    register_extra: client_register_extra::RegisterState,
+    /// API 111: `server-pick-item`'s subscription (`None` without it) and budget.
+    pick_item_enabled: Option<bool>,
+    pick_item_budget: channel_host::PlayerBudget,
     /// API 103: capability `client-extras`' registrations.
     client_extras: client_extras_host::ClientExtrasState,
     /// API 80: capability `wearables` gate, persistent slots and call budget.
@@ -2710,6 +2721,12 @@ impl Mods {
                     .contains(&crate::Capability::ServerExtraEvents))
             .then_some(false),
             extra_events_budget: [(None, 0); 4],
+            register_extra: Default::default(),
+            pick_item_enabled: (server
+                && m.capabilities
+                    .contains(&crate::Capability::ServerPickItem))
+            .then_some(false),
+            pick_item_budget: Default::default(),
             player_extra_enabled: (server
                 && m.capabilities
                     .contains(&crate::Capability::ServerPlayerExtra))
@@ -3317,6 +3334,7 @@ impl Mods {
         self.clear_player_extra_edits(mod_id);
         self.clear_client_screen_input_edits(mod_id);
         self.clear_data_sync_edits(mod_id);
+        self.clear_pick_item_edits(mod_id);
         if let Ok(mut lookup) = self.lookup.lock() {
             lookup.retain(|_, (owner, _)| owner != mod_id);
         }
@@ -4274,6 +4292,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     client_fx_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     client_render_registry_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     client_extras_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    client_register_extra::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     wearables_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     screens_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
@@ -7373,6 +7392,9 @@ mod entity_tests {
             client_fx: Default::default(),
             client_render_registry: Default::default(),
             client_extras: Default::default(),
+            register_extra: Default::default(),
+            pick_item_enabled: None,
+            pick_item_budget: Default::default(),
             wearables_allowed: false,
             wearables: Default::default(),
             wearables_path: PathBuf::new(),

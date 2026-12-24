@@ -113,7 +113,7 @@ impl Game<'_> {
         self.mod_entity_draw(mob, partial, camera, light, out, |render, draw| {
             let mut drawn = false;
             self.native_mob_submit(render, draw, &mut drawn);
-            drawn
+            drawn || (!mob.invisible && self.mod_entity_renderer(render.kind, draw))
         })
     }
     /// `native_player_submit` for the player `mob` (`who` says which): true
@@ -131,13 +131,16 @@ impl Game<'_> {
         // Posing a player for the mods costs, each frame: only when one listens.
         let mut listened = false;
         self.native_player_render_listened(&mut listened);
-        if !listened {
+        let replaced = !mob.invisible && self.mod_replaces_model("minecraft:player");
+        if !listened && !replaced {
             return false;
         }
         self.mod_entity_draw(mob, partial, camera, light, out, |render, draw| {
             let mut drawn = false;
-            self.native_player_submit(render, &who, draw, &mut drawn);
-            drawn
+            if listened {
+                self.native_player_submit(render, &who, draw, &mut drawn);
+            }
+            drawn || (replaced && self.mod_entity_renderer("minecraft:player", draw))
         })
     }
     /// `native_mob_layer` for `mob` (`who` set for a player): what a mod adds
@@ -151,14 +154,25 @@ impl Game<'_> {
         light: u32,
         out: &mut Vec<Vertex>,
     ) {
-        // Every mob in view each frame: only when a mod listens.
+        // Every mob in view each frame: only when a mod listens or has boxes.
         let mut listened = false;
         self.native_player_render_listened(&mut listened);
-        if !listened {
+        let layered = !mob.invisible && self.mod_has_entity_models();
+        if !listened && !layered {
             return;
         }
         self.mod_entity_draw(mob, partial, camera, light, out, |render, draw| {
-            self.native_mob_layer(render, who.as_ref(), draw);
+            if listened {
+                self.native_mob_layer(render, who.as_ref(), draw);
+            }
+            if layered {
+                let kind = if who.is_some() {
+                    "minecraft:player"
+                } else {
+                    render.kind
+                };
+                self.mod_entity_layers(kind, draw);
+            }
             true
         });
     }

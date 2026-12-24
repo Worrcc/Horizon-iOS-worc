@@ -94,6 +94,32 @@ impl Game<'_> {
         Some(ItemStack::new(&item, 1))
     }
 
+    /// The type id of entity `id`, among those `entity_pick_result` answers
+    /// for; `minecraft:entity` for another.
+    #[cfg(feature = "mods")]
+    pub(super) fn picked_entity_type(&self, id: i32) -> String {
+        let Ok(id) = u32::try_from(id) else {
+            return "minecraft:entity".into();
+        };
+        if let Some(m) = self.mobs.iter().find(|m| m.id == id) {
+            m.kind.id.to_string()
+        } else if let Some(b) = self.boats.iter().find(|b| b.id == id) {
+            b.entity_type()
+        } else if let Some(c) = self.carts.iter().find(|c| c.id == id) {
+            c.kind.id().to_owned()
+        } else if self.armor_stands.iter().any(|a| a.id == id) {
+            "minecraft:armor_stand".into()
+        } else if let Some(f) = self.item_frames.iter().find(|f| f.id == id) {
+            f.kind().to_string()
+        } else if self.paintings.iter().any(|p| p.id == id) {
+            "minecraft:painting".into()
+        } else if self.crystals.iter().any(|c| c.id == id) {
+            "minecraft:end_crystal".into()
+        } else {
+            "minecraft:entity".into()
+        }
+    }
+
     /// `Player.isWithinEntityInteractionRange(entity, 3.0)`: the entity's box
     /// within the interaction range plus 3 of the eyes.
     pub(super) fn within_entity_range(&self, id: i32) -> bool {
