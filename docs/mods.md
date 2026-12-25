@@ -3305,11 +3305,37 @@ implements `server_loader_parity::Guest` (SDK feature
 A mod hears 32 clicks and 4 respawns per player per tick. Past that it keeps
 running, clicks are refused and respawns keep the game's position. The new
 position stays in the dimension the player was arriving in; rotation and
-dimension cannot be changed. The call always comes after the player clone
+dimension cannot be changed here (use API 116). The call always comes after the player clone
 event, and when the respawn waits for chunks also after the respawn event.
 Clicks sent during the
 configuration phase, and sign clicks (run by the server, not sent by a client),
 are not reported. Fixture: `fixtures/ports/server-loader-parity`.
+
+## API level 116: respawn destination, break speed and harvest check
+
+A server mod with capability and experimental opt-in `server-loader-parity-extra`
+implements `server_loader_parity_extra::Guest` (SDK feature
+`server-loader-parity-extra-mod`) and calls `server_loader_parity_extra::export!`.
+
+- `respawn-transition` is `PlayerRespawnPositionEvent`, before the clone: it
+  gets the configured respawn point (dimension, position, yaw, pitch) and may
+  return another, in any dimension the server has. None keeps the game's flow.
+  The stand-up spot beside a bed or the free world-spawn column is found later,
+  so it is not in `intended`; a returned target is used as given.
+- `break-speed` is `PlayerEvent.BreakSpeed`: the speed with tool, effects,
+  water and air applied. 0 or less, or a non-finite value, stops the dig.
+- `harvest-check` is `PlayerEvent.HarvestCheck`: asked for the dig's pace and
+  once more when a survival player breaks the block, which decides the drops.
+
+A mod hears 4 respawns, 64 `break-speed`, 64 pacing and 64 breaking
+`harvest-check` calls per player per tick. Past that it keeps running, and the
+respawn keeps the game's destination, the dig makes no progress and the harvest
+is refused.
+
+Only the server asks. A client predicts at its own speed: a slowed or cancelled
+block reappears until the server is done, and a faster dig is broken by the
+server without break particles for the digger. Fixture:
+`fixtures/ports/server-loader-parity-extra`.
 
 ## API level 111: client registrations and pick item
 

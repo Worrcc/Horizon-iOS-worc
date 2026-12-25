@@ -57,10 +57,11 @@ Level 111 adds the experimental client capability [`client-register-extra`](../m
 Level 105 adds [living entity events](../mods.md#api-level-105-living-entity-events).
 Level 106 adds [world and block events](../mods.md#api-level-106-world-and-block-events) under the experimental server capability `server-world-extra`.
 Level 110 adds the experimental server capability [`server-loader-parity`](../mods.md#api-level-110-custom-clicks-and-respawn-positions) for custom click actions from clients and respawn positions.
+Level 116 adds the experimental server capability [`server-loader-parity-extra`](../mods.md#api-level-116-respawn-destination-break-speed-and-harvest-check) for the respawn destination, break speed and harvest check.
 Level 107 adds the optional [`client-view-events`](../mods.md#api-level-107-client-view-events) export for camera angles, fog, block outline, framed items and tooltips.
 Level 108 adds the optional [`client-screen-input`](../mods.md#api-level-108-client-screen-input) export for screen keys, typing, mouse input, interaction keys and HUD layers.
 Level 109 adds [data and network events](../mods.md#api-level-109-data-and-network-events) under the experimental server capability `server-data-sync`.
-A mod needs the highest level among its imported functions and its `server-loader-parity`, `server-player-items`,
+A mod needs the highest level among its imported functions and its `server-loader-parity`, `server-loader-parity-extra`, `server-player-items`,
 `server-mob-lifecycle`, `client-render-events`, `client-view-events`, `client-screen-input`, `client-player-state` `server-entity-travel-attack-events` `client-sound-engine-events`, `client-world-events`, `server-player-extra-hooks` and `server-data-sync-hooks` callbacks. The registry counts these exports even when the component adds no imports.
 The level is read from the file,
 never declared:

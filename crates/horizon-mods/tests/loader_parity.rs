@@ -153,3 +153,11 @@ fn a_component_without_the_capability_hears_nothing() {
     );
     assert!(messages(&mut mods).is_empty());
 }
+
+#[test]
+fn the_largest_click_payload_does_not_stop_the_mod() {
+    let mut mods = load(false);
+    // 65536 bytes of NBT, the packet's cap, is a few hundred kB of SNBT.
+    assert!(!mods.loader_custom_click("Alex", "fixture:ok", || Some("1b,".repeat(131_072))));
+    assert_eq!(mods.entries()[0].status, Status::Running);
+}

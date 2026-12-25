@@ -4044,6 +4044,48 @@ impl Game<'_> {
         if !host.hub.guests[i].dead {
             return;
         }
+        // PlayerList.respawn: a server's player comes back in its respawn
+        // point's level: the Overworld, where the world spawn and beds are,
+        // or another one's anchor or forced point, which its block resolves
+        // once the level has loaded around it.
+        let server = self.options.dedicated.is_some();
+        let own = host.hub.guests[i]
+            .respawn_elsewhere
+            .as_ref()
+            .map(RespawnConfig::from_saved);
+        let mut elsewhere = own.filter(|_| server);
+        // In the window's world a guest has no level of its own to wait in:
+        // its bed is resolved at once when its chunk is there, else it
+        // comes back on the bed.
+        let mut in_frame_bed = own.filter(|c| !server && c.dim == super::Dim::Overworld);
+        let spawn = in_frame_bed.map_or(spawn, |c| {
+            [
+                f64::from(c.pos[0]) + 0.5,
+                f64::from(c.pos[1]) + 0.6,
+                f64::from(c.pos[2]) + 0.5,
+            ]
+        });
+        let level = elsewhere.map_or(super::Dim::Overworld, |c| c.dim);
+        let spawn = elsewhere.map_or(spawn, |c| {
+            [
+                f64::from(c.pos[0]) + 0.5,
+                f64::from(c.pos[1]),
+                f64::from(c.pos[2]) + 0.5,
+            ]
+        });
+        // NeoForge PlayerRespawnPositionEvent: before the new player exists. A
+        // mod's destination replaces the respawn point and its block checks.
+        let moved = self.mod_respawn_transition(
+            &host.hub.guests[i].name.clone(),
+            level,
+            spawn,
+            0.0,
+            false,
+        );
+        let (level, spawn) = moved.as_ref().map_or((level, spawn), |to| (to.dim, to.pos));
+        if moved.is_some() {
+            (elsewhere, in_frame_bed) = (None, None);
+        }
         // PlayerList.respawn replaces the player, retaining only opted-in data.
         let uuid = host.hub.guests[i].uuid;
         if let Some(attachments) = self.guest_attachments.get_mut(&uuid)
@@ -4064,35 +4106,6 @@ impl Game<'_> {
             play.equipment_heard = None;
             play.level_up_sound = Default::default();
         }
-        // PlayerList.respawn: a server's player comes back in its respawn
-        // point's level: the Overworld, where the world spawn and beds are,
-        // or another one's anchor or forced point, which its block resolves
-        // once the level has loaded around it.
-        let server = self.options.dedicated.is_some();
-        let own = host.hub.guests[i]
-            .respawn_elsewhere
-            .as_ref()
-            .map(RespawnConfig::from_saved);
-        let elsewhere = own.filter(|_| server);
-        // In the window's world a guest has no level of its own to wait in:
-        // its bed is resolved at once when its chunk is there, else it
-        // comes back on the bed.
-        let in_frame_bed = own.filter(|c| !server && c.dim == super::Dim::Overworld);
-        let spawn = in_frame_bed.map_or(spawn, |c| {
-            [
-                f64::from(c.pos[0]) + 0.5,
-                f64::from(c.pos[1]) + 0.6,
-                f64::from(c.pos[2]) + 0.5,
-            ]
-        });
-        let level = elsewhere.map_or(super::Dim::Overworld, |c| c.dim);
-        let spawn = elsewhere.map_or(spawn, |c| {
-            [
-                f64::from(c.pos[0]) + 0.5,
-                f64::from(c.pos[1]),
-                f64::from(c.pos[2]) + 0.5,
-            ]
-        });
         let back = self.dim;
         let left = super::Dim::from_id(&host.hub.guests[i].dimension);
         let away = server && host.hub.guests[i].dimension != level.id();
@@ -4171,7 +4184,7 @@ impl Game<'_> {
         }
         if let Some(config) = elsewhere {
             self.respawn_trip(conn, config);
-        } else if in_frame_bed.is_none() && host.hub.guests[i].spawn.is_none() {
+        } else if moved.is_none() && in_frame_bed.is_none() && host.hub.guests[i].spawn.is_none() {
             // TeleportTransition.createDefault: no point of its own, so the
             // world spawn's free column once its chunks have loaded.
             self.world_spawn_trip(conn);
@@ -4199,6 +4212,11 @@ impl Game<'_> {
                 self.world_spawn_trip(conn);
             }
             host.hub.teleport(i, Some(at));
+        }
+        if let Some(to) = &moved {
+            let g = &mut host.hub.guests[i];
+            (g.yaw, g.pitch) = (to.yaw, to.pitch);
+            host.hub.teleport(i, Some(to.pos));
         }
         // NeoForge PlayerRespawnPositionEvent: a trip still carrying the player
         // asks when it knows where they arrive (`arrive_server_trips`).
