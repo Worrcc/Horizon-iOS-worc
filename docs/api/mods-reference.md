@@ -6227,7 +6227,7 @@ Server data and network events. Payloads are bounded snapshots.
 | Case | Payload | |
 | --- | --- | --- |
 | `datapack-sync` | `tuple<string, string>` | Player uuid and name after the server sent its data tables and recipes to that joining player, and for each placed player after `/reload` sent the reloaded data. Observation only. |
-| `register-data-map-types` |  | Before the server loads its data map types for a world open or `/reload`. Return `register-data-maps` to add types; invalid or foreign entries and unsupported registries are left out. |
+| `register-data-map-types` |  | Before the server loads its data map types for a world open or `/reload`. Return `register-data-maps` to add types; invalid entries, unsupported registries and names in the `minecraft` namespace or another installed mod's are left out. |
 | `chat-decoration` | `tuple<string, string, string, string>` | Player uuid and name, message kind (`chat`, `say`, `me` or `msg`) and the displayed text. The dedicated server console's and RCON's `say` have an empty uuid and the name `Server` or `Rcon`. Return `replace(text)` to change what players see; signed chat bodies stay intact and only their displayed content changes. |
 | `tags-updated` | `bool` | The server's data tables were built: `false` on a world's first open, `true` after `/reload` (TagsUpdatedEvent SERVER_DATA_LOAD). Observation only. |
 

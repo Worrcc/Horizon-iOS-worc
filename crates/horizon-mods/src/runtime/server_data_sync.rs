@@ -227,12 +227,19 @@ impl Mods {
                     DataSyncEvent::RegisterDataMapTypes,
                     Some(DataSyncDecision::RegisterDataMaps(list)),
                 ) if list.len() <= MAX_DATA_MAP_TYPES_PER_CALL => {
+                    // No mod registers under another installed mod's name.
+                    let others: Vec<&str> = (self.entries.iter().enumerate())
+                        .filter(|&(j, _)| j != i)
+                        .filter_map(|(_, e)| e.manifest.as_ref().map(|m| m.id.as_str()))
+                        .collect();
                     for ty in list {
                         if added.len() >= MAX_DATA_MAP_TYPES_TOTAL {
                             break;
                         }
                         // A repeat must not use up the shared total.
                         if valid_data_map_type(&ty)
+                            && !(ty.id.split_once(':'))
+                                .is_some_and(|(ns, _)| others.contains(&ns))
                             && !added
                                 .iter()
                                 .any(|a| a.id == ty.id && a.registry == ty.registry)

@@ -77,7 +77,19 @@ fn load(name: &str, denied: bool) -> Mods {
     fs::create_dir(&dir).unwrap();
     let path = dir.join("test.hmod");
     fs::write(&path, Package::write(&manifest, &component).unwrap()).unwrap();
-    let mods = Mods::load_for(Runs::Server, &[path], |_| true, |_| false);
+    let mut paths = vec![path];
+    // A second mod that owns the fixture's data map namespace.
+    if name == "squatted" {
+        let other = include_str!("../../../fixtures/ports/server-use-legacy/horizon-mod.toml");
+        let other: String = (other.lines())
+            .map(|l| if l.starts_with("id =") { "id = \"fixture\"" } else { l })
+            .flat_map(|l| [l, "\n"])
+            .collect();
+        let path = dir.join("other.hmod");
+        fs::write(&path, Package::write(&other, &build("server-use-legacy")).unwrap()).unwrap();
+        paths.push(path);
+    }
+    let mods = Mods::load_for(Runs::Server, &paths, |_| true, |_| false);
     fs::remove_dir_all(dir).unwrap();
     mods
 }
@@ -330,4 +342,15 @@ fn data_maps_are_read_with_pages_and_a_call_budget() {
     );
     assert_eq!(ask(&mut mods, "count"), "2");
     assert_eq!(mods.entries()[0].status, Status::Running);
+}
+
+#[test]
+fn another_mods_data_map_namespace_is_refused() {
+    let mut mods = load("squatted", false);
+    assert_eq!(mods.entries().len(), 2);
+    assert!(mods.entries().iter().all(|e| e.status == Status::Running));
+    assert!(matches!(
+        mods.data_sync_event(0, "", RegisterDataMapTypes),
+        D::Allow
+    ));
 }

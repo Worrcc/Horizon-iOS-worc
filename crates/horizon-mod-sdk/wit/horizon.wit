@@ -6546,8 +6546,9 @@ interface server-data-sync-hooks {
         /// `/reload` sent the reloaded data. Observation only.
         datapack-sync(tuple<string, string>),
         /// Before the server loads its data map types for a world open or
-        /// `/reload`. Return `register-data-maps` to add types; invalid or
-        /// foreign entries and unsupported registries are left out.
+        /// `/reload`. Return `register-data-maps` to add types; invalid
+        /// entries, unsupported registries and names in the `minecraft` namespace
+        /// or another installed mod's are left out.
         register-data-map-types,
         /// Player uuid and name, message kind (`chat`, `say`, `me` or `msg`)
         /// and the displayed text. The dedicated server console's and RCON's

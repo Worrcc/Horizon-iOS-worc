@@ -464,4 +464,10 @@ fn screens83_cannot_close_or_press_the_mods_page() {
     assert!(game.screen == Screen::Options && game.ui.options.page() == Page::Mods);
     game.open_options(false);
     assert_eq!(game.mod_screen_snapshot().unwrap().id, "options");
+    // Mods read the pause and Options menus but cannot close them.
+    close(&mut game);
+    assert!(game.screen == Screen::Options);
+    game.screen = Screen::Paused;
+    close(&mut game);
+    assert!(game.screen == Screen::Paused);
 }

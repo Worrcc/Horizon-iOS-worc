@@ -1278,6 +1278,10 @@ impl Game<'_> {
         event_loop: &dyn super::event_loop::EventLoopCtl,
     ) {
         for action in std::mem::take(&mut self.mods.screen_actions) {
+            // The pause and Options menus are the player's way out: mods read them only.
+            if matches!(self.screen, Screen::Paused | Screen::Options) {
+                continue;
+            }
             let Some(current) = self.mod_screen_snapshot() else {
                 continue;
             };
@@ -2038,11 +2042,16 @@ impl Game<'_> {
                     continue;
                 }
                 Output::OpenScreen { owner } => {
-                    self.open_mod_screen(owner, false);
+                    // Not over the pause or Options menu, or a mod could hold the player there.
+                    if !matches!(self.screen, Screen::Paused | Screen::Options) {
+                        self.open_mod_screen(owner, false);
+                    }
                     continue;
                 }
                 Output::OpenChat { owner, text } => {
-                    self.open_mod_chat(owner, &text);
+                    if !matches!(self.screen, Screen::Paused | Screen::Options) {
+                        self.open_mod_chat(owner, &text);
+                    }
                     continue;
                 }
                 // API 66: the mod speaks as the player, through the player's
