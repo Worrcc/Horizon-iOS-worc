@@ -375,16 +375,16 @@ impl Game<'_> {
     }
     /// `BlockBehaviour.getDestroyProgress` with `Player.getDestroySpeed`.
     pub(super) fn destroy_progress(&mut self, pos: [i32; 3]) -> f32 {
-        self.destroy_progress_boosted(pos).0
+        self.destroy_paces(pos).0
     }
-    /// `destroy_progress`, and whether a mod made the dig faster than the
-    /// player's own client can know.
-    pub(super) fn destroy_progress_boosted(&mut self, pos: [i32; 3]) -> (f32, bool) {
+    /// `destroy_progress`, and what it is without the mods' answers: the pace
+    /// the player's own client digs at.
+    pub(super) fn destroy_paces(&mut self, pos: [i32; 3]) -> (f32, f32) {
         let block_break_speed = self.block_break_speed();
         let state = self.world.block(pos[0], pos[1], pos[2]);
-        let facts = self.res.facts().get(state).clone();
+        let facts = self.res.facts().get(state);
         if facts.hardness == -1.0 {
-            return (0.0, false);
+            return (0.0, 0.0);
         }
         let held = self.held();
         let mut speed = self.items().mining_speed(held, &facts.name);
@@ -417,16 +417,17 @@ impl Game<'_> {
             harvest = self.mod_harvest_check(pos, state, can, false);
             used = self.mod_break_speed(pos, state, speed);
         }
-        let pace = |speed: f32, harvest: bool| speed / if harvest { 30.0 } else { 100.0 };
-        let boosted = pace(used, harvest) > pace(speed, can);
-        let progress = if used <= 0.0 {
-            0.0
-        } else if hardness == 0.0 {
-            1.0
-        } else {
-            pace(used, harvest) / hardness
+        let pace = |speed: f32, harvest: bool| {
+            if speed <= 0.0 {
+                0.0
+            } else if hardness == 0.0 {
+                1.0
+            } else {
+                // In Java's order, for the same rounding.
+                speed / hardness / if harvest { 30.0 } else { 100.0 }
+            }
         };
-        (progress, boosted)
+        (pace(used, harvest), pace(speed, can))
     }
     /// A key for the main-hand stack (`destroyingItem`): its item and components.
     pub(super) fn main_hand_key(&self) -> String {

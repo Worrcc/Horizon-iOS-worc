@@ -7958,11 +7958,17 @@ impl Game<'_> {
             return Ok(());
         }
         // Player.getDestroySpeed / BlockBehaviour.getDestroyProgress.
-        let (progress, boosted) = self.destroy_progress_boosted(hit.pos);
-        let progress = progress.min(1.0);
+        let (progress, own) = self.destroy_paces(hit.pos);
+        let guest = self.lan_acting.is_some();
+        // The client took a block it breaks at once as broken and sends nothing
+        // more, so a dig a mod refuses ends here.
+        if guest && progress <= 0.0 && own >= 1.0 {
+            self.mining = None;
+            return Ok(());
+        }
         self.swing_arm();
         let m = self.mining.as_mut().ok_or("mining")?;
-        m.progress += progress;
+        m.progress += progress.min(1.0);
         m.ticks += 1;
         // An instant break at START sends no destroy events.
         if m.progress < 1.0 || m.ticks > 1 {
@@ -7975,13 +7981,33 @@ impl Game<'_> {
         // (`guest_stop_digging`), never breaking it on its own count. Breaking it here would
         // take the block from under the player's crack before the player's client predicts the
         // break, so it gets neither particles nor sound.
-        // A mod's faster dig is the server's alone to know, so it breaks the
-        // block itself. shortcut: the digger sees no break particles for it;
-        // sync mod break speeds to clients to fix that.
-        if m.progress >= 1.0 && (self.lan_acting.is_none() || m.ticks == 1 || boosted) {
+        // A mod's pace is the server's alone to know: no STOP comes in time for
+        // a faster dig, nor at all for a slowed one the client broke at once.
+        let alone = guest && (progress > own || (own >= 1.0 && progress < own));
+        if m.progress >= 1.0 && (!guest || m.ticks == 1 || alone) {
             let pos = m.pos;
             self.mining = None;
+            // The reach a STOP is held to (`may_reach_block`).
+            if alone
+                && !self.eye_position().is_some_and(|eye| {
+                    horizon_client::lan::guest::within_block_range(eye, self.reach() + 1.0, pos)
+                })
+            {
+                return Ok(());
+            }
+            let before = self.lan_events.len();
             self.break_block(pos)?;
+            // The digger's client has not predicted this break, so it gets the
+            // destroy event (particles and sound) as everyone else does.
+            // shortcut: a client that finishes the dig while the event is on its
+            // way shows it twice; sync mod break speeds to clients to fix that.
+            if alone && own < 1.0 {
+                for event in self.lan_events.iter_mut().skip(before) {
+                    if event.0 == 2001 {
+                        event.3 = None;
+                    }
+                }
+            }
             self.destroy_delay = 5;
         }
         Ok(())

@@ -43,13 +43,25 @@ fn stone(game: &mut crate::game::Game<'_>) -> crate::game::BlockStateId {
 }
 
 fn dig(game: &mut crate::game::Game<'_>, host: &mut LanHost, action: i32) {
+    dig_at(game, host, action, AT);
+}
+
+fn dig_at(game: &mut crate::game::Game<'_>, host: &mut LanHost, action: i32, pos: [i32; 3]) {
     let packet = S::PlayerAction(play::PlayerAction {
         action,
-        pos: AT,
+        pos,
         direction: 1,
         sequence: 1,
     });
     game.lan_guest_packet(host, 1, packet);
+}
+
+fn run(game: &mut crate::game::Game<'_>, host: &mut LanHost, ticks: u64) {
+    for _ in 0..ticks {
+        host.hub.ticks += 1;
+        game.ticks += 1;
+        game.tick_guests(host);
+    }
 }
 
 /// START, `ticks` server ticks, STOP, then as many ticks again; whether the
@@ -58,17 +70,9 @@ fn survives(game: &mut crate::game::Game<'_>, host: &mut LanHost, item: &str, ti
     let placed = stone(game);
     hold(game, host, item);
     dig(game, host, 0);
-    for _ in 0..ticks {
-        host.hub.ticks += 1;
-        game.ticks += 1;
-        game.tick_guests(host);
-    }
+    run(game, host, ticks);
     dig(game, host, 3);
-    for _ in 0..ticks {
-        host.hub.ticks += 1;
-        game.ticks += 1;
-        game.tick_guests(host);
-    }
+    run(game, host, ticks);
     let left = game.world.block(AT[0], AT[1], AT[2]) == placed;
     dig(game, host, 1);
     left
@@ -139,15 +143,103 @@ fn digs_and_respawns_ask_mods_from_the_server() {
     ));
     // Sped up fivefold: 150 ticks of bare hand become 30, and the server
     // breaks the block itself, with no STOP.
+    // The slowed dig above was left to finish alone; it must not break this one.
+    assert!(host.play.get_mut(&1).unwrap().delayed.take().is_some());
     let placed = stone(&mut game);
     hold(&mut game, &mut host, "minecraft:feather");
+    game.audio.capture = Some(Vec::new());
+    game.lan_events.clear();
     dig(&mut game, &mut host, 0);
-    for _ in 0..200 {
-        host.hub.ticks += 1;
-        game.ticks += 1;
-        game.tick_guests(&mut host);
+    run(&mut game, &mut host, 200);
+    assert_ne!(game.world.block(AT[0], AT[1], AT[2]), placed);
+    // The digger's client did not predict it, so it is told of the break.
+    let told: Vec<_> = game
+        .lan_events
+        .iter()
+        .filter(|e| e.0 == 2001 && e.1 == AT)
+        .map(|e| e.3)
+        .collect();
+    assert_eq!(told, [None]);
+    // A held client digs what refills the place and sends only the STOP.
+    let placed = stone(&mut game);
+    run(&mut game, &mut host, 150);
+    assert_eq!(game.world.block(AT[0], AT[1], AT[2]), placed);
+    dig(&mut game, &mut host, 3);
+    assert_ne!(game.world.block(AT[0], AT[1], AT[2]), placed);
+    // A break the client predicted leaves it out of the event.
+    hold(&mut game, &mut host, "minecraft:iron_pickaxe");
+    stone(&mut game);
+    game.lan_events.clear();
+    dig(&mut game, &mut host, 0);
+    // Off the ground: 38 ticks.
+    run(&mut game, &mut host, 40);
+    dig(&mut game, &mut host, 3);
+    let told = game.lan_events.iter().find(|e| e.0 == 2001 && e.1 == AT);
+    assert_eq!(told.map(|e| e.3), Some(Some(1)));
+    // A STOP still on its way does not take the refill at once.
+    hold(&mut game, &mut host, "minecraft:feather");
+    stone(&mut game);
+    dig(&mut game, &mut host, 0);
+    while game.world.block(AT[0], AT[1], AT[2]) == placed {
+        run(&mut game, &mut host, 1);
     }
-    assert_ne!(game.world.block(AT[0], AT[1], AT[2]), placed,);
+    stone(&mut game);
+    dig(&mut game, &mut host, 3);
+    assert_eq!(game.world.block(AT[0], AT[1], AT[2]), placed);
+    run(&mut game, &mut host, 160);
+    stone(&mut game);
+
+    // The server breaks nothing alone for a digger who has gone out of reach.
+    dig(&mut game, &mut host, 0);
+    host.hub.guests[0].position = [30.5, 64.0, 0.5];
+    run(&mut game, &mut host, 200);
+    assert_eq!(game.world.block(AT[0], AT[1], AT[2]), placed);
+    assert!(host.play[&1].digging.is_none());
+    host.hub.guests[0].position = [0.5, 64.0, 0.5];
+
+    // A refused dig is not left to finish with another tool.
+    hold(&mut game, &mut host, "minecraft:netherite_pickaxe");
+    dig(&mut game, &mut host, 0);
+    dig(&mut game, &mut host, 3);
+    assert!(host.play[&1].delayed.is_none());
+    hold(&mut game, &mut host, "minecraft:iron_pickaxe");
+    run(&mut game, &mut host, 40);
+    assert_eq!(game.world.block(AT[0], AT[1], AT[2]), placed);
+
+    // With haste the client breaks it at once and sends only STARTs, one each
+    // time the block comes back: a slowed dig still ends, a refused one stops.
+    game.as_guest(&mut host, 1, |g| {
+        let haste = horizon_client::effects::EffectInstance::new("haste", 10_000, 400);
+        g.potions.effects.add(haste);
+        assert!(g.destroy_paces(AT).1 >= 1.0);
+    });
+    hold(&mut game, &mut host, "minecraft:netherite_pickaxe");
+    dig(&mut game, &mut host, 0);
+    run(&mut game, &mut host, 2);
+    assert!(host.play[&1].digging.is_none());
+    assert_eq!(game.world.block(AT[0], AT[1], AT[2]), placed);
+    hold(&mut game, &mut host, "minecraft:diamond_pickaxe");
+    dig(&mut game, &mut host, 0);
+    run(&mut game, &mut host, 1);
+    assert_eq!(game.world.block(AT[0], AT[1], AT[2]), placed);
+    for _ in 0..20 {
+        dig(&mut game, &mut host, 0);
+        run(&mut game, &mut host, 1);
+    }
+    assert_ne!(game.world.block(AT[0], AT[1], AT[2]), placed);
+    // Another item halfway: no STOP will come, so the dig still ends. Beside
+    // the last block, whose own dig left its clock.
+    let beside = [AT[0], AT[1], AT[2] + 1];
+    game.world
+        .set(beside[0], beside[1], beside[2], placed)
+        .unwrap();
+    dig_at(&mut game, &mut host, 0, beside);
+    run(&mut game, &mut host, 1);
+    hold(&mut game, &mut host, "minecraft:stick");
+    run(&mut game, &mut host, 200);
+    assert!(host.play[&1].digging.is_none());
+    game.as_guest(&mut host, 1, |g| g.potions.effects.clear());
+    game.audio.capture = None;
     lines(&mut game);
 
     // HarvestCheck decides the drops, asked once per real break.
