@@ -52,6 +52,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-player-misc` | [`server-player-misc`](#server-player-misc) | observe player permissions, phantom spawns, client information, brewing and looted enchantments, adjust item attributes, falls, experience and enchantment levels, and refuse item breaks, respawns and clicks |
 | `server-loader-parity` | [`server-loader-parity`](#server-loader-parity) | see and cancel custom click actions, and change where players arrive when they respawn |
 | `server-loader-parity-extra` | [`server-loader-parity-extra`](#server-loader-parity-extra) | change where players respawn, how fast they break blocks and what they can harvest |
+| `server-block-actions` | [`server-block-actions`](#server-block-actions) | keep farmland from being trampled, and refuse or change what axes, shovels and hoes do to blocks |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
 | `server-world-events` | [`server-world-events`](#server-world-events) | observe rule changes, veto world and entity actions, and change notes and wake times |
 | `server-world-misc` | [`server-world-misc`](#server-world-misc) | observe chunks and loot, change statistic awards and veto level events, sounds, blast pushes and growth |
@@ -572,6 +573,16 @@ API 97 opt-in player misc hooks for SDK mods; legacy server components keep usin
 - Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-loader-parity-extra`, `server-events`, `net-events`, `server-reload-events`
 
+## World `server-block-actions-host`
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `server-block-actions`
+
+## World `server-block-actions-mod`
+
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-block-actions`, `server-events`, `net-events`, `server-reload-events`
+
 ## World `client-render-registry-host`
 
 - Imports (what the game offers): `client-render-registry`
@@ -630,7 +641,7 @@ Optional client screen, input and HUD layer callbacks, separate from the origina
 
 The game's side of capability `server-data-sync`.
 
-- Imports (what the game offers): `server-data-sync`
+- Imports (what the game offers): `server-data-maps`, `server-data-sync`
 - Exports (what the mod provides): `server-data-sync-hooks`
 
 ## World `server-data-sync-mod`
@@ -5927,6 +5938,62 @@ API level 116, experimental. Optional server callbacks for mods declaring `serve
 | `break-speed` | `func(player: string, item: string, block: string, pos: tuple<s32, s32, s32>, speed: f32) -> f32` | How fast a player digs `block` (a block state) at `pos` with `item` (empty for a bare hand): `speed` after tool, effects, water and air. Return the speed to use; 0 or less, or a value that is not finite, stops the dig. Asked on the server only, every tick of a dig. |
 | `harvest-check` | `func(player: string, item: string, block: string, pos: tuple<s32, s32, s32>, can-harvest: bool) -> bool` | Whether `item` harvests `block`: decides drops and the dig's pace. Return `can-harvest` to keep it. |
 
+## `server-block-actions`
+
+Access: exported by the mod: the game calls it.
+
+API level 121, experimental. Optional server callbacks for mods declaring `server-block-actions` in both `capabilities` and `experimental`. NeoForge BlockEvent.FarmlandTrampleEvent and BlockEvent.BlockToolModificationEvent. Each mod hears 16 tramples and 64 tool uses per player and tick, and 256 tramples by mobs; past that the block is left as it is and the mod keeps running. A trap lets the game continue.
+
+### record `trample`
+
+| Field | Type | |
+| --- | --- | --- |
+| `entity-id` | `s32` |  |
+| `entity-type` | `string` |  |
+| `player` | `option<string>` | The player's name when a player landed. |
+| `dimension` | `string` |  |
+| `pos` | `tuple<s32, s32, s32>` |  |
+| `block` | `string` | The farmland block's id. |
+| `fall-distance` | `f64` |  |
+
+### enum `tool-action`
+
+What the tool does (NeoForge `ItemAbilities`).
+
+| Case | |
+| --- | --- |
+| `axe-strip` |  |
+| `axe-scrape` |  |
+| `axe-wax-off` |  |
+| `shovel-flatten` |  |
+| `hoe-till` |  |
+| `other` | A data pack's own block transformer. |
+
+### record `tool-use`
+
+| Field | Type | |
+| --- | --- | --- |
+| `player` | `string` |  |
+| `dimension` | `string` |  |
+| `pos` | `tuple<s32, s32, s32>` |  |
+| `item` | `string` | The held item's id. |
+| `action` | `tool-action` |  |
+| `block` | `string` | The clicked block state, `minecraft:oak_log[axis=y]`. |
+| `becomes` | `string` | The state it is about to become. |
+
+### variant `tool-decision`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `allow` |  |  |
+| `cancel` |  | The tool does nothing to the block. |
+| `replace` | `string` | The block state it becomes instead; an unknown state is ignored. Sound, particles, drops and tool damage stay the game's. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `farmland-trample` | `func(event: trample) -> bool` | Farmland is about to turn to dirt under a landing player or mob, after the game's own chance, size and `mob_griefing` checks. Return false to keep it; the first refusal wins. |
+| `tool-modification` | `func(event: tool-use) -> tool-decision` | A player's axe, shovel or hoe is about to change a block. Mods hear it in load order, each with the state accepted so far; the first cancel wins. |
+
 ## `client-extras`
 
 Access: capability `client-extras`.
@@ -6177,6 +6244,17 @@ Decision for one data or network event.
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `on-event` | `func(event: data-sync-event) -> data-sync-decision` | Decides one event. A trap discards all outputs and vanilla continues. Mods hear events in load order; replacements and registrations chain. Observations and modifications keep separate per-player budgets of 256 calls per tick; past the observation budget that mod skips events, past the modification budget that mod's chat replacement or data map registration is refused. The mod keeps running. |
+
+## `server-data-maps`
+
+Access: capability `server-data-sync`.
+
+API level 120, experimental. Capability `server-data-sync`; no subscription needed. Reads the values data packs (and native mods) gave the data map types registered with `register-data-maps`. The values change together with the server's data tables: read them from `tags-updated` on, not while registering types. An id without a namespace means `minecraft:`. At most 4096 calls per mod and tick; past that a call returns an error.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `get` | `func(registry: string, type-id: string, entry: string) -> result<option<string>, string>` | The value, as JSON, that `entry` (`minecraft:coal`) has in data map type `type-id` (`mymod:fuel`) of `registry` (`minecraft:item`). None when the entry has no value or no such map is loaded. |
+| `entries` | `func(registry: string, type-id: string, offset: u32, limit: u32) -> result<list<tuple<string, string>>, string>` | Entries with a value and that value as JSON, in id order, from index `offset`; `limit` is 1 to 128. A page also ends once its values pass 1 MiB, so continue at `offset` plus the entries returned; an empty page is the end, or no such map is loaded. |
 
 ## `client-register-extra`
 

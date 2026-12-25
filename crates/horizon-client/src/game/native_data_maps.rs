@@ -191,6 +191,22 @@ impl DataMaps {
     }
 }
 
+#[cfg(feature = "mods")]
+impl DataMaps {
+    /// API 120: every value as JSON text, for `server-data-maps`.
+    pub(crate) fn values(&self) -> horizon_mods::DataMapValues {
+        let text = |map: &BTreeMap<String, Value>| {
+            map.iter()
+                .map(|(entry, value)| (entry.clone(), value.to_string()))
+                .collect()
+        };
+        self.maps
+            .iter()
+            .map(|(key, map)| (key.clone(), text(map)))
+            .collect()
+    }
+}
+
 // Native mods use these; nothing in Horizon does.
 #[allow(dead_code)]
 impl Game<'_> {

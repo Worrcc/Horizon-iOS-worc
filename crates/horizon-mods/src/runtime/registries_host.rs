@@ -168,7 +168,10 @@ pub struct ServerRegistries {
     pub loot_tables: BTreeSet<String>,
     /// API 50: each item's maximum stack size, for `loot-tables`.
     pub max_stacks: BTreeMap<String, u32>,
+    /// API 120: `(registry, map id)` to each entry's JSON value.
+    pub data_maps: Arc<DataMapValues>,
 }
+pub type DataMapValues = BTreeMap<(String, String), BTreeMap<String, String>>;
 impl ServerRegistries {
     fn get(&self, kind: RegistryKind) -> &RegistryReadData {
         match kind {

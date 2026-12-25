@@ -54,6 +54,85 @@ impl server_data_sync_bindings::horizon::mods::server_data_sync::Host for State 
     }
 }
 
+/// API 120: `server-data-maps` calls per mod and tick.
+pub const DATA_MAP_CALLS: usize = 4096;
+/// A page of entries ends once its values pass this many bytes.
+const DATA_MAP_PAGE_BYTES: usize = 1 << 20;
+
+/// `minecraft:` for an id written without a namespace.
+fn map_id(id: String) -> Result<String, String> {
+    let id = if id.contains(':') {
+        id
+    } else {
+        format!("minecraft:{id}")
+    };
+    resource_id(&id)
+        .then_some(id)
+        .ok_or_else(|| "invalid id".into())
+}
+
+impl State {
+    /// The loaded values and the key of one map, spending one call.
+    fn data_map(
+        &mut self,
+        registry: String,
+        map: String,
+    ) -> Result<(Arc<DataMapValues>, (String, String)), String> {
+        // None: the mod does not have the capability.
+        if self.data_sync_enabled.is_none() {
+            return Err("server-data-maps needs capability server-data-sync".into());
+        }
+        if !channel_host::allowance(&mut self.data_map_calls, self.snapshot.tick, DATA_MAP_CALLS) {
+            return Err("at most 4096 data map calls per mod per tick".into());
+        }
+        let maps = self
+            .registries
+            .lock()
+            .map_err(|_| "data maps unavailable")?
+            .as_ref()
+            .map(|data| data.data_maps.clone())
+            .unwrap_or_default();
+        Ok((maps, (map_id(registry)?, map_id(map)?)))
+    }
+}
+
+impl server_data_sync_bindings::horizon::mods::server_data_maps::Host for State {
+    fn get(
+        &mut self,
+        registry: String,
+        map: String,
+        entry: String,
+    ) -> Result<Option<String>, String> {
+        let (maps, key) = self.data_map(registry, map)?;
+        let entry = map_id(entry)?;
+        Ok(maps.get(&key).and_then(|map| map.get(&entry)).cloned())
+    }
+    fn entries(
+        &mut self,
+        registry: String,
+        map: String,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<(String, String)>, String> {
+        let (maps, key) = self.data_map(registry, map)?;
+        advancements_host::page_limit(limit)?;
+        let mut bytes = 0;
+        Ok(maps
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .skip(offset as usize)
+            .take(limit as usize)
+            .take_while(|(_, value)| {
+                let more = bytes <= DATA_MAP_PAGE_BYTES;
+                bytes += value.len();
+                more
+            })
+            .map(|(id, value)| (id.clone(), value.clone()))
+            .collect())
+    }
+}
+
 impl Mods {
     pub fn wants_data_sync(&self) -> bool {
         self.entries.iter().any(|entry| {

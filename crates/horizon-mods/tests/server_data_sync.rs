@@ -270,3 +270,64 @@ fn old_server_without_data_sync_hooks_still_runs() {
     assert!(messages(&mut mods).is_empty());
     assert_eq!(mods.entries()[0].status, Status::Running);
 }
+
+/// API 120: values, pages, bad ids and the call budget of `server-data-maps`.
+#[test]
+fn data_maps_are_read_with_pages_and_a_call_budget() {
+    let guest = build("server-data-maps");
+    let imports = api_level::imports(&guest).unwrap();
+    assert_eq!(api_level::needed(imports.iter().map(String::as_str)).0, 120);
+    let manifest = include_str!("../../../fixtures/ports/server-data-maps/horizon-mod.toml");
+    let path = std::env::temp_dir().join(format!("horizon-data-maps-{}.hmod", std::process::id()));
+    fs::write(&path, Package::write(manifest, &guest).unwrap()).unwrap();
+    let mut mods = Mods::load_for(
+        Runs::Server,
+        std::slice::from_ref(&path),
+        |_| true,
+        |_| false,
+    );
+    fs::remove_file(path).unwrap();
+    let mut tick = 0;
+    let mut ask = |mods: &mut Mods, text: &str| {
+        tick += 1;
+        mods.data_sync_event(tick, UUID, chat(UUID, "Alex", "chat", text));
+        messages(mods).pop().unwrap()
+    };
+    // Before the server's tables: no values, no error.
+    assert_eq!(ask(&mut mods, "second"), "Ok([])");
+    let mut fill = |mods: &mut Mods, values: &[(&str, String)]| {
+        let values = values
+            .iter()
+            .map(|(k, v)| ((*k).into(), v.clone()))
+            .collect();
+        let key = ("minecraft:item".to_owned(), "fixture:fuel".to_owned());
+        mods.set_server_registries(horizon_mods::ServerRegistries {
+            data_maps: std::sync::Arc::new([(key, values)].into()),
+            ..Default::default()
+        });
+    };
+    let coal = ("minecraft:coal", "{\"burn\":1600}".to_owned());
+    fill(&mut mods, &[coal, ("minecraft:stick", "100".into())]);
+    mods.data_sync_event(0, "", TagsUpdated(true));
+    let lines = messages(&mut mods);
+    assert_eq!(lines[0], r#"coal Ok(Some("{\"burn\":1600}"))"#);
+    assert_eq!(lines[1], "stone Ok(None)");
+    assert!(lines[2].contains("minecraft:stick"), "{lines:?}");
+    assert_eq!(
+        ask(&mut mods, "second"),
+        r#"Ok([("minecraft:stick", "100")])"#
+    );
+    assert_eq!(ask(&mut mods, "end"), "Ok([])");
+    assert!(ask(&mut mods, "zero").starts_with("Err"));
+    assert_eq!(ask(&mut mods, "unknown"), "Ok(None)");
+    assert!(ask(&mut mods, "bad").starts_with("Err"));
+    assert_eq!(ask(&mut mods, "flood"), "4096");
+    // A page ends once its values pass 1 MiB.
+    let big = "7".repeat(600 * 1024);
+    fill(
+        &mut mods,
+        &[("a:a", big.clone()), ("a:b", big.clone()), ("a:c", big)],
+    );
+    assert_eq!(ask(&mut mods, "count"), "2");
+    assert_eq!(mods.entries()[0].status, Status::Running);
+}

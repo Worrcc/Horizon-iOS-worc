@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 118,
+ "reviewed_api_level": 121,
  "rows": [
   {
    "id": "client-player-state",
@@ -2494,6 +2494,44 @@
    }
   },
   {
+   "id": "server-block-actions",
+   "group": "server",
+   "family": "Farmland trampling and tool block changes",
+   "java": [
+    "NeoForge BlockEvent.FarmlandTrampleEvent",
+    "NeoForge BlockEvent.BlockToolModificationEvent"
+   ],
+   "symbols": [
+    "server-block-actions.farmland-trample",
+    "server-block-actions.tool-modification"
+   ],
+   "side": "server",
+   "phase": "before action",
+   "powers": [
+    "observe",
+    "cancel",
+    "modify"
+   ],
+   "gates": [
+    "server-block-actions"
+   ],
+   "api_floor": 121,
+   "status": "partial",
+   "limitations": "Experimental server export. Past 16 tramples or 64 tool uses per player and tick, or 256 tramples by mobs, the block stays as it is and the mod keeps running. Tool changes cover axes, shovels and hoes used by a player; a replacement keeps the game's sound, particles, drops and tool damage. Only the server asks, so the player's client may already have played the tool's sound. The engine test (ignored; needs HORIZON_TEST_RESOURCES and --features mods) clicks and lands through a guest's packets and ticks, and a zombie through the mob tick.",
+   "residual": "Shears, shovel dousing, firestarter and honeycomb abilities, simulated tool queries and a client-side event are not offered.",
+   "contract": "docs/mods.md#api-level-121-farmland-trampling-and-tool-block-changes",
+   "fixture": "fixtures/ports/server-block-actions",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_block_actions.rs::tramples_and_tool_uses_deliver_and_answer",
+     "crates/horizon-mods/tests/server_block_actions.rs::floods_leave_the_block_alone_without_stopping_the_mod",
+     "crates/horizon-mods/tests/server_block_actions.rs::a_component_without_the_capability_hears_nothing",
+     "crates/horizon-client/src/game/block_actions_tests.rs::tools_and_landings_ask_mods_before_the_block_changes"
+    ]
+   }
+  },
+  {
    "id": "server-world-extra",
    "group": "server",
    "family": "World and block events: explosion start, fluid block placement, portal spawn, level load and unload, potential spawns, potion brew pre",
@@ -3016,6 +3054,39 @@
         "crates/horizon-mods/tests/client_screen_input.rs::denied_and_legacy_guests_load_without_callbacks",
         "crates/horizon-mods/src/api_level.rs::api108_client_screen_input_has_an_additive_level",
         "crates/horizon-mods/src/manifest.rs::client_screen_input_is_an_experimental_client_capability"
+    ]
+   }
+  },
+  {
+   "id": "server-data-maps",
+   "group": "server",
+   "family": "Data map reads",
+   "java": [
+    "NeoForge Holder.getData and Registry.getDataMap"
+   ],
+   "symbols": [
+    "server-data-maps.get",
+    "server-data-maps.entries"
+   ],
+   "side": "server",
+   "phase": "any server callback, from tags-updated on",
+   "powers": [
+    "observe"
+   ],
+   "gates": [
+    "server-data-sync"
+   ],
+   "api_floor": 120,
+   "status": "partial",
+   "limitations": "Experimental, under server-data-sync. Values are JSON text; 4096 calls per mod and tick, then an error. Filled by the world's data packs, registered pack finders and native mods; a .hmod's own data/ folder is not read for data maps. The engine test (ignored; needs HORIZON_TEST_RESOURCES and --features mods) reads a data pack's file on the first tables and after a reload.",
+   "residual": "No client-side values, no built-in NeoForge data maps, and no reads of maps for other registries.",
+   "contract": "docs/mods.md#api-level-120-reading-data-maps",
+   "fixture": "fixtures/ports/server-data-maps",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_data_sync.rs::data_maps_are_read_with_pages_and_a_call_budget",
+     "crates/horizon-client/src/game/server_data_sync109_tests.rs::mods_read_the_data_maps_a_pack_fills"
     ]
    }
   },

@@ -519,6 +519,18 @@ impl BlockLandingWorld for MotionWorld<'_, '_, '_> {
     fn mob_griefing(&mut self) -> Result<bool> {
         Ok(true)
     }
+    #[cfg(feature = "mods")]
+    fn may_trample(&mut self, state: BlockStateId, p: BlockPos, distance: f64) -> Result<bool> {
+        let block = self.assets.registry.state(state).map_or("", |s| &s.name);
+        Ok(self.player.replaying
+            || crate::server_damage::may_trample(
+                self.player.entity_id,
+                "minecraft:player",
+                block,
+                [p.x, p.y, p.z],
+                distance,
+            ))
+    }
     fn entity_dimensions(&self) -> (f32, f32) {
         (self.player.dimensions.width, self.player.dimensions.height)
     }
