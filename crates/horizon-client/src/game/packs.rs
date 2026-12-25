@@ -390,6 +390,7 @@ impl Game<'_> {
         {
             self.mods.entity_resources = None;
             self.mods.item_limits = None;
+            self.mods.item_modifiers = None;
         }
         self.pack = pack;
         self.gui = gui;

@@ -208,6 +208,11 @@ pub(super) struct ModsState {
     pub(super) use_fallbacks: std::collections::HashMap<(String, String), String>,
     #[cfg(feature = "mods")]
     pub(super) attacks: Vec<horizon_mods::PlayerAttack>,
+    /// API 122: what each server player was doing, by UUID, and foods eaten.
+    #[cfg(feature = "mods")]
+    pub(super) player_states: std::collections::HashMap<String, horizon_mods::PlayerState>,
+    #[cfg(feature = "mods")]
+    pub(super) foods_eaten: Vec<horizon_mods::FoodEaten>,
     #[cfg(feature = "mods")]
     pub(super) hurt_events: Vec<horizon_mods::HurtEvent>,
     #[cfg(feature = "mods")]
@@ -234,6 +239,8 @@ pub(super) struct ModsState {
     #[cfg(feature = "mods")]
     pub(super) last_attacks: std::sync::Arc<[horizon_mods::PlayerAttack]>,
     #[cfg(feature = "mods")]
+    pub(super) last_foods_eaten: std::sync::Arc<[horizon_mods::FoodEaten]>,
+    #[cfg(feature = "mods")]
     pub(super) item_tags: Option<
         std::sync::Arc<std::collections::HashMap<String, std::collections::HashSet<String>>>,
     >,
@@ -252,6 +259,13 @@ pub(super) struct ModsState {
     pub(super) crack_ids: std::collections::HashMap<String, i32>,
     #[cfg(feature = "mods")]
     pub(super) break_caller: Option<String>,
+    /// Items' own attribute modifiers, for stacks worn in extra slots.
+    #[cfg(feature = "mods")]
+    pub(super) item_modifiers: Option<
+        std::sync::Arc<
+            std::collections::HashMap<String, Vec<horizon_mods::wearables_sync::SyncedModifier>>,
+        >,
+    >,
     /// Valid item ids and stack sizes for player inventory calls.
     #[cfg(feature = "mods")]
     pub(super) item_limits: Option<std::sync::Arc<std::collections::HashMap<String, u32>>>,
@@ -1060,8 +1074,11 @@ impl Game<'_> {
         self.mods.item_uses.clear();
         self.mods.use_fallbacks.clear();
         self.mods.attacks.clear();
+        self.mods.foods_eaten.clear();
+        self.mods.player_states.clear();
         self.mods.last_item_uses = Default::default();
         self.mods.last_attacks = Default::default();
+        self.mods.last_foods_eaten = Default::default();
         let chosen = &self.settings.mods;
         self.mods.mods.set_bindings(|id| chosen.keys_of(id));
         // Entries were replaced wholesale: a screen's owner index is stale.
@@ -1495,6 +1512,11 @@ impl Game<'_> {
             player_death_drops: self.mods.claimed_death_drops.clone().into(),
             death_drop_claimant: self.mods.mods.death_drop_claimant(),
             player_vitals: Default::default(),
+            player_states: Default::default(),
+            item_modifiers: Default::default(),
+            dropped_items: Default::default(),
+            foods_eaten: self.mods.last_foods_eaten.clone(),
+            player_attributes: Default::default(),
             effect_ids: horizon_client::brewing::EFFECTS
                 .iter()
                 .map(|e| format!("minecraft:{}", e.id))
@@ -2034,6 +2056,10 @@ impl Game<'_> {
                 | Output::Explode { .. }
                 | Output::MakeBlockFall { .. }
                 | Output::EntityClass { .. }
+                | Output::HurtMobAs { .. }
+                | Output::IgniteMob { .. }
+                | Output::PlayerLightning { .. }
+                | Output::PushItem { .. }
                 | Output::EntityClassRemoved { .. }
                 | Output::RegistryEditsChanged
                 | Output::WearablesCleared { .. }

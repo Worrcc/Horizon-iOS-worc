@@ -91,6 +91,7 @@ Horizon has none. What carries over is the data and assets inside a jar ([modpac
 | `client-screen-input` | `client-screen-input` | API level 108, client mods: hear and cancel the keys, typing, mouse presses, releases, drags and scrolls of vanilla screens, the attack, use and pick interaction keys, and hide HUD layers. **Experimental:** `experimental = ["client-screen-input"]` |
 | `server-data-sync` | `server-data-sync` | API level 109, server mods: datapack sync to a player, data map type registration, chat message decoration and updated tags. API level 120 `server-data-maps`: read the registered data maps. **Experimental:** `experimental = ["server-data-sync"]` |
 | `server-block-actions` | `server-block-actions` | API level 121, server mods: refuse farmland trampling, and refuse or change what axes, shovels and hoes do to blocks. **Experimental:** `experimental = ["server-block-actions"]` |
+| `server-entity-control` | `server-entity-control` | API level 122, server mods: hurt, burn and strike any mob for a player, read player state, foods eaten and dropped items, push items, and keep attribute modifiers, enchantment levels and extra invulnerability on players. **Experimental:** `experimental = ["server-entity-control"]` |
 | `client-fx` | `client-fx` | API level 76 and 84, client mods: `register-particle`, `spawn-particle`: the mod's own particle kinds on loaded sprite sets of its pack; `register-sound`, `play-sound`, `set-ambient`: its own `sounds.json` events and one looping ambient layer; API 84 `register-particle-renderer`: host-owned particle rendering (bounded velocity, gravity, friction, lifetime, size/alpha curves, animation and full-bright light) applied by the game's engine with no guest code per particle; `set-mixer`: per-category sound gain multipliers 0..2 over the player's volume options (empty list clears; first running mod in load order wins). **Experimental:** `experimental = ["client-fx"]` |
 | `http` | `http` | API level 57, 67 and 82, client mods: `get(url, max-age-seconds)` fetches a page from a host the manifest lists in `http-hosts` (up to 16 public DNS names), answered through `http-events.response`. API 67 `fetch(request, max-age-seconds)` adds bounded GET/POST/PUT and streams successful bodies through `http-chunk-events.chunk`; `read(id, offset, len)` reads a slice inside the callback. API 82 `send(request, max-age-seconds)` adds arbitrary HTTP token methods (except CONNECT), up to 64 validated headers (Host/Content-Length/Accept-Encoding checked, hop-by-hop refused, Authorization/Cookie/User-Agent sent), bounded redirects that stay on declared HTTPS hosts and strip credentials across hosts, and host-controlled rustls options (extra DER roots, client certificate/key and minimum TLS version; verification cannot be disabled). Experimental: `experimental = ["http"]`. A changed `http-hosts` list turns the mod off until the player turns it on again (see below). |
 | `input` | `input` | `claim-items(ids)`: the use button on those items is the mod's (`use-start`, `use-stop` with the ticks held; the game doesn't place, eat or swing); `register-key(name, label, key)`: up to 16 keys (`key.keyboard.r`), heard while playing as `key-down` / `key-up` (the game's own mapping on that key still runs; a screen opening lets held keys up), mouse buttons as `key.mouse.4`. The player rebinds them on the mod's page in Options > Mods, where the game lists them first as Key Binds rows (click, then press a key or mouse button; Esc binds none), even for a mod without `ui`; the choice is kept in `horizon-mods.txt` (`key.<mod>.<name>:key.keyboard.z`) and wins over `register-key`'s default; `claim-wheel(on)`: the wheel's steps become `wheel` events and the hotbar doesn't move (the one input a mod takes from the game; a mod's keys never do); `held()`; `mapping(name)`: a movement or click mapping's key label and whether it is held; `clicks-per-second()`; `poll()` returns the events, at most 256 kept. API level 27: `set-aim-assist(config)` enables controller/touch aim assistance; `look-device()` reports the last look device (below). API level 55: `held-details()` returns the full main-hand stack, tooltip and components. **Experimental:** `experimental = ["input"]` |
@@ -2467,9 +2468,9 @@ saves it per player across reloads, and sends it to Horizon clients over the
 `horizon:wearables` custom payload channel whenever it changes. The inventory
 screen draws those slots beside the vanilla panel; a local host window's clicks
 take a worn stack to the cursor or put the carried stack into an empty slot
-through the kind's item-tag check. Extra-slot attribute modifiers are applied
-to the player's attribute map and rebuilt from the current sync on every
-equipment refresh, so unequipping, a slot kind removal, a mod stop or trap
+through the kind's item-tag check. The modifiers are the stack's component
+patch's, else the item's own. The server puts them on the player every tick,
+whatever slot group they name, so unequipping, a slot kind removal, a mod stop or trap
 clears both the modifiers and the synced UI entries (stored stacks return to
 their players on stop). Remote clients receive and draw the synced slots and
 their modifiers; slot-editing clicks stay with the host window's authoritative
@@ -3384,6 +3385,28 @@ A mod hears 16 tramples and 64 tool uses per player and tick, and 256 tramples b
 it is and the mod keeps running. Only the server asks: a player's own client may already have played the tool's sound,
 and gets the real block back. Shears, dousing a campfire with a shovel, and honeycomb waxing are not asked.
 Fixture: `fixtures/ports/server-block-actions`.
+
+## API level 122: acting on mobs, players and dropped items
+
+A server mod with capability and experimental opt-in `server-entity-control` calls
+`horizon_mod_sdk::server_entity_control`. No subscription or export is needed.
+
+- `hurt-mob(player, mob, amount, damage-type)` hurts any loaded mob, vanilla ones included, with that player as the
+  source: kill credit, anger and mod damage hooks are the game's. `ignite-mob` burns one, `lightning` strikes near a
+  player as Channeling does.
+- `state(player)` says whether they sprint, sneak, swim, glide, ride or stand in water or lava. For a conditional
+  bonus, read it every tick and call `set-modifier` or `remove-modifier`: repeating the same values costs nothing.
+- `set-modifier`, `set-enchantment-bonus` (Fortune, Looting, Lure, Luck of the Sea) and `set-invulnerability-bonus`
+  stay on the player through respawns until the mod takes them back or stops, or the player leaves. Nothing is saved:
+  set them again in `player-joined`.
+- `items-near` lists dropped items and `push-item` sets one's velocity, for magnets.
+- `foods-eaten` lists the foods players finished in the last tick with their nutrition.
+- `consume-worn` destroys items in one of the mod's extra slots (capability `wearables` too, and it counts toward that
+  capability's calls). A worn totem is `server-living-extra-hooks` `death`: consume it, then return `cancel`, which
+  leaves the player at 1 health.
+
+A mod gets 1024 calls a tick; past that a call returns an error and the mod keeps running. Changes happen after the
+hook. Fixture: `fixtures/ports/server-entity-control`.
 
 ## API level 111: client registrations and pick item
 

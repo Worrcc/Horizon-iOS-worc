@@ -368,10 +368,17 @@ fn wearables_register_equip_unequip_preserve_components_and_tags() {
         command(&mut mods, "wear slots"),
         "ok:1:0=minecraft:diamond_helmet x1 4:1;1:1="
     );
-    assert!(
-        command(&mut mods, "wear register charm 2 minecraft:head_armor 1")
-            .starts_with("err:slot kind charm holds items")
+    // The same kind again is what a restarting mod asks for while it is worn.
+    assert_eq!(
+        command(&mut mods, "wear register charm 2 minecraft:head_armor 1"),
+        "ok:1"
     );
+    for change in ["1 minecraft:head_armor 1", "2 none 1", "2 minecraft:head_armor 2"] {
+        assert!(
+            command(&mut mods, &format!("wear register charm {change}"))
+                .starts_with("err:slot kind charm holds items")
+        );
+    }
     assert!(
         command(&mut mods, "wear unregister charm").starts_with("err:slot kind charm holds items")
     );

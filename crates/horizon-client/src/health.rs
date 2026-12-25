@@ -317,6 +317,8 @@ pub struct PlayerHealth {
     pub ids: PlayerFloatIds,
     pub food: FoodData,
     pub hurt: State,
+    /// Ticks server mods add to the invulnerability a fresh hit gives.
+    pub cooldown_bonus: i32,
     /// Client hurt animation; fully blocked hits only refresh the server's hurt state.
     pub hurt_animation_time: i32,
     /// `Player.hurtDir` on a client: the yaw `ClientboundHurtAnimationPacket`
@@ -365,6 +367,7 @@ impl PlayerHealth {
             data,
             ids,
             food: FoodData::default(),
+            cooldown_bonus: 0,
             hurt: HurtState {
                 no_action_time: 0,
                 cooldown: 0,
@@ -505,6 +508,7 @@ impl PlayerMotion {
             entity: self.entity_id,
             causing,
             invulnerable,
+            cooldown_bonus: h.cooldown_bonus,
             client_loaded: self.client_loaded,
             rules,
             source,
@@ -617,6 +621,7 @@ pub(crate) struct Environment<'a> {
     pub(crate) causing: i32,
     /// Abilities.invulnerable.
     pub(crate) invulnerable: bool,
+    pub(crate) cooldown_bonus: i32,
     /// The player's client has loaded the world since its last respawn or
     /// level change (`ServerGamePacketListenerImpl.hasClientLoaded`).
     pub(crate) client_loaded: bool,
@@ -920,6 +925,9 @@ impl HurtWorld for Environment<'_> {
         let canceled = hurt_server_canceled(Hurting::Player(self.entity, source), damage);
         self.canceled |= canceled;
         Ok(canceled)
+    }
+    fn cooldown_bonus(&self) -> i32 {
+        self.cooldown_bonus
     }
     fn sleeping(&mut self, _: &mut State) -> io::Result<bool> {
         Ok(false)

@@ -191,6 +191,14 @@ impl Levels {
         self.parked.iter().map(|(d, p)| (*d, p.mobs.as_slice()))
     }
     #[cfg(feature = "mods")]
+    pub(super) fn all_parked_items(&self) -> impl Iterator<Item = (Dim, &ItemEntity)> {
+        (self.parked.iter()).flat_map(|(d, p)| p.dropped.iter().map(|i| (*d, i)))
+    }
+    #[cfg(feature = "mods")]
+    pub(super) fn all_parked_items_mut(&mut self) -> impl Iterator<Item = &mut ItemEntity> {
+        self.parked.values_mut().flat_map(|p| p.dropped.iter_mut())
+    }
+    #[cfg(feature = "mods")]
     pub(super) fn all_parked_mobs_mut(&mut self) -> impl Iterator<Item = &mut Mob> {
         self.parked.values_mut().flat_map(|p| p.mobs.iter_mut())
     }

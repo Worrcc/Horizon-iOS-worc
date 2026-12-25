@@ -1697,6 +1697,7 @@ pub(super) mod run {
                 self.mods.item_uses.clear();
                 self.mods.use_fallbacks.clear();
                 self.mods.attacks.clear();
+                self.mods.foods_eaten.clear();
                 self.mods.hurt_events.clear();
                 self.mods.deaths.clear();
                 self.mods.player_damage.clear();
@@ -1720,6 +1721,7 @@ pub(super) mod run {
             self.mods.last_item_uses = std::mem::take(&mut self.mods.item_uses).into();
             self.mods.use_fallbacks.clear();
             self.mods.last_attacks = std::mem::take(&mut self.mods.attacks).into();
+            self.mods.last_foods_eaten = std::mem::take(&mut self.mods.foods_eaten).into();
             let players = self.server_players(None);
             self.tell_score_changes(&players);
             let mut snapshot = self.server_snapshot(players.clone(), None);
@@ -1734,6 +1736,7 @@ pub(super) mod run {
                 .filter(|p| !players.iter().any(|q| q.id == p.id))
             {
                 self.with_machine_mods(None, |mods| mods.player_left(p));
+                self.mods.mods.forget_kept(Some(&p.id));
             }
             for p in players
                 .iter()
@@ -2107,6 +2110,27 @@ pub(super) mod run {
             snapshot.player_looks = self.player_looks(host).into();
             if self.mods.mods.wants_players() {
                 snapshot.player_vitals = self.player_vitals(host).into();
+            }
+            if self.mods.mods.wants_wearables() {
+                let items = self.res.items();
+                let modifiers = self.mods.item_modifiers.get_or_insert_with(|| {
+                    let own = items.items.iter().filter(|(_, i)| !i.modifiers.is_empty());
+                    let list = own.map(|(id, info)| {
+                        let list = info.modifiers.iter().map(|(attribute, _, amount, op, _)| {
+                            horizon_mods::wearables_sync::SyncedModifier {
+                                attribute: attribute.clone(),
+                                amount: *amount,
+                                operation: op.clone(),
+                            }
+                        });
+                        (id.to_string(), list.collect())
+                    });
+                    std::sync::Arc::new(list.collect())
+                });
+                snapshot.item_modifiers = modifiers.clone();
+            }
+            if self.mods.mods.wants_entity_control() {
+                self.entity_control_snapshot(&mut snapshot);
             }
             let host = host.or(self.lan.as_ref());
             snapshot.player_permissions = snapshot
@@ -3693,6 +3717,10 @@ pub(super) mod run {
                         );
                     }
                 }
+                op @ (Output::HurtMobAs { .. }
+                | Output::IgniteMob { .. }
+                | Output::PlayerLightning { .. }
+                | Output::PushItem { .. }) => self.apply_entity_control(host, op),
                 Output::EntityClass { mod_id, class } => {
                     self.apply_mod_entity_class(&mod_id, &class);
                 }
@@ -4053,6 +4081,7 @@ impl Game<'_> {
         self.mods.mods.clear_player_misc();
         self.mods.mods.clear_player_extra();
         self.mods.mods.clear_data_sync();
+        self.mods.mods.forget_kept(None);
         self.mods.mods.clear_server_block_ticks();
         self.mods.mods.clear_server_use();
         self.mods.mods.clear_entity_travel_attack();

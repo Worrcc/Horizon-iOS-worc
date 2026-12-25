@@ -52,8 +52,8 @@ pub(super) struct Hook {
     fish_angle: f32,
     out_of_water: i32,
     open_water: bool,
-    luck: i32,
-    lure: i32,
+    pub(super) luck: i32,
+    pub(super) lure: i32,
     /// The position a server's update put it heading for.
     lerp: HookLerp,
 }
@@ -252,8 +252,12 @@ impl Game<'_> {
                 pitch,
             );
             // FishingHook(player, level, luck, lureSpeed)
-            let lure = stack.enchantment_level("minecraft:lure") as i32 * 5 * 20;
-            let luck = stack.enchantment_level("minecraft:luck_of_the_sea") as i32;
+            let lure = stack.enchantment_level("minecraft:lure") as i32;
+            // More than Lure 5 keeps fish from ever biting.
+            let lure = lure.max((lure + self.mod_enchantment_bonus("minecraft:lure")).min(5));
+            let lure = lure * 5 * 20;
+            let luck = stack.enchantment_level("minecraft:luck_of_the_sea") as i32
+                + self.mod_enchantment_bonus("minecraft:luck_of_the_sea");
             let (yaw, pitch) = (self.yaw, self.pitch);
             let (y_sin, y_cos, dir_y) = cast_direction(yaw, pitch);
             let eye_y = p.position.y + f64::from(p.dimensions.eye_height);

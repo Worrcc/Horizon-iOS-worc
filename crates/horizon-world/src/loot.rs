@@ -475,6 +475,8 @@ pub struct LootEntity {
     /// Worn and held items by `EquipmentSlot` name (mainhand, offhand,
     /// feet, legs, chest, head, body, saddle).
     pub equipment: Vec<(String, LootStack)>,
+    /// Looting levels server mods add to what its weapon has.
+    pub looting_bonus: i32,
 }
 impl LootEntity {
     pub fn new(kind: &str) -> Self {
@@ -994,6 +996,11 @@ impl LootData {
             .map(|stack| item_level(stack, enchantment))
             .max()
             .unwrap_or(0)
+            + if enchantment == "minecraft:looting" {
+                entity.looting_bonus
+            } else {
+                0
+            }
     }
     /// Whether an item carries an enchantment with `prevent_equipment_drop`.
     pub fn prevents_equipment_drop(&self, stack: &LootStack) -> bool {

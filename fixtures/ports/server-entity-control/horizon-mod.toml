@@ -1,0 +1,7 @@
+id = "entity_control_fixture"
+name = "Entity control fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-entity-control", "server-living-extra", "storage", "wearables"]
+experimental = ["players", "server-entity-control", "server-living-extra", "storage", "wearables"]

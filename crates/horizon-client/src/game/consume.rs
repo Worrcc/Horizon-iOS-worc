@@ -62,6 +62,8 @@ impl Game<'_> {
                 food.food = (food.food + nutrition as i32).clamp(0, 20);
                 food.saturation = (food.saturation + saturation).clamp(0.0, food.food as f32);
             }
+            #[cfg(feature = "mods")]
+            self.mod_food_eaten(&stack.item, nutrition as i32, saturation);
             // Mth.randomBetween(random, 0.9, 1.0)
             let pitch = self.world.random.next_float() * (1.0f32 - 0.9f32) + 0.9;
             self.audio

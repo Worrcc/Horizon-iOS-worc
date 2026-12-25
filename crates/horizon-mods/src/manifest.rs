@@ -200,6 +200,9 @@ pub enum Capability {
     ServerLoaderParityExtra,
     /// API 121: farmland trampling and tool block changes.
     ServerBlockActions,
+    /// API 122: hurt, ignite and strike mobs for a player, per-player modifiers
+    /// and bonuses, player state and dropped items.
+    ServerEntityControl,
     /// API 68: observe watched block ticks and shorten their pending delays.
     ServerBlockTicks,
     /// API 89: synchronous decisions on server world events.
@@ -282,7 +285,7 @@ pub enum Capability {
     ServerPickItem,
 }
 impl Capability {
-    pub const ALL: [Capability; 73] = [
+    pub const ALL: [Capability; 74] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -329,6 +332,7 @@ impl Capability {
         Capability::ServerLoaderParity,
         Capability::ServerLoaderParityExtra,
         Capability::ServerBlockActions,
+        Capability::ServerEntityControl,
         Capability::ServerBlockTicks,
         Capability::ServerWorldEvents,
         Capability::ServerWorldMisc,
@@ -394,6 +398,7 @@ impl Capability {
                 | Capability::ServerLoaderParity
                 | Capability::ServerLoaderParityExtra
                 | Capability::ServerBlockActions
+                | Capability::ServerEntityControl
                 | Capability::ServerBlockTicks
                 | Capability::ServerWorldEvents
                 | Capability::ServerWorldMisc
@@ -460,6 +465,7 @@ impl Capability {
             Capability::ServerLoaderParity => "server-loader-parity",
             Capability::ServerLoaderParityExtra => "server-loader-parity-extra",
             Capability::ServerBlockActions => "server-block-actions",
+            Capability::ServerEntityControl => "server-entity-control",
             Capability::ServerBlockTicks => "server-block-ticks",
             Capability::ServerWorldEvents => "server-world-events",
             Capability::ServerWorldMisc => "server-world-misc",
@@ -532,6 +538,7 @@ impl Capability {
                 | Capability::ServerLoaderParity
                 | Capability::ServerLoaderParityExtra
                 | Capability::ServerBlockActions
+                | Capability::ServerEntityControl
                 | Capability::ServerBlockTicks
                 | Capability::ServerWorldEvents
                 | Capability::ServerWorldMisc
@@ -641,6 +648,9 @@ impl Capability {
             }
             Capability::ServerPlayerMisc => {
                 "observe player permissions, phantom spawns, client information, brewing and looted enchantments, adjust item attributes, falls, experience and enchantment levels, and refuse item breaks, respawns and clicks"
+            }
+            Capability::ServerEntityControl => {
+                "hurt, burn and strike mobs with lightning for a player, move dropped items, and change players' attributes, enchantment levels and invulnerability"
             }
             Capability::ServerBlockActions => {
                 "keep farmland from being trampled, and refuse or change what axes, shovels and hoes do to blocks"
@@ -881,6 +891,7 @@ impl fmt::Display for Capability {
             Capability::ServerLoaderParity => "server-loader-parity",
             Capability::ServerLoaderParityExtra => "server-loader-parity-extra",
             Capability::ServerBlockActions => "server-block-actions",
+            Capability::ServerEntityControl => "server-entity-control",
             Capability::ServerBlockTicks => "server-block-ticks",
             Capability::ServerWorldEvents => "server-world-events",
             Capability::ServerWorldMisc => "server-world-misc",

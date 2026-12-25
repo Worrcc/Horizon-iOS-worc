@@ -130,6 +130,8 @@ mod dragon;
 mod dynamic_lights;
 mod enchant_effects;
 mod mining_events;
+#[cfg(feature = "mods")]
+mod server_entity_control;
 mod end;
 mod entity;
 mod entity_culling;
@@ -4467,23 +4469,22 @@ impl Game<'_> {
         let registry = self.pack.assets.registry;
         let dynamic = self.pending.dynamic(pos);
         let place = self.loot_place_at(pos.map(|v| f64::from(v) + 0.5), block_entity);
+        let fortune = self.mod_enchantment_bonus("minecraft:fortune");
+        let mut roll = || match world_items!(self).block_loot_sequence(registry, state) {
+            Some(sequence) => {
+                let random = self.rand_sequences.get(&sequence, self.level.seed);
+                world_items!(self).block_drops_by_player(registry, state, held, &dynamic, random)
+            }
+            None => world_items!(self).block_drops_by_player(
+                registry,
+                state,
+                held,
+                &dynamic,
+                &mut self.world.random,
+            ),
+        };
         let mut drops =
-            place.run(
-                || match world_items!(self).block_loot_sequence(registry, state) {
-                    Some(sequence) => {
-                        let random = self.rand_sequences.get(&sequence, self.level.seed);
-                        world_items!(self)
-                            .block_drops_by_player(registry, state, held, &dynamic, random)
-                    }
-                    None => world_items!(self).block_drops_by_player(
-                        registry,
-                        state,
-                        held,
-                        &dynamic,
-                        &mut self.world.random,
-                    ),
-                },
-            );
+            place.run(|| horizon_client::items::with_fortune_bonus(fortune, &mut roll));
         let player = self.native_acting_id();
         self.native_block_drops(pos, state, Some(player), held, None, &mut drops);
         drops
