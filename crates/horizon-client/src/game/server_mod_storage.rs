@@ -525,6 +525,13 @@ impl Game<'_> {
             .get(plan.from_slot as usize)
             .and_then(Option::as_ref)
             .ok_or("source slot missing")?;
+        if let StorageLocation::Container { pos, .. } = &plan.to
+            && let Some(BlockEntity::Mod(m)) = self.world.block_entities.get(pos)
+            && horizon_client::containers::content_container(&m.id)
+                .is_some_and(|c| !c.takes(&stack.item))
+        {
+            return Err("the container does not take this item".into());
+        }
         let max = Menu::item_max_stack(self.res.items(), stack);
         if plan.from == plan.to {
             // Mask the source from the destination's capacity, then restore its remainder.

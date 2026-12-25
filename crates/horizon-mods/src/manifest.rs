@@ -817,7 +817,11 @@ impl Capability {
         }
         if matches!(
             interface,
-            "server-hooks" | "server-lifecycle" | "block-watch-ext" | "menus"
+            "server-hooks"
+                | "server-lifecycle"
+                | "block-watch-ext"
+                | "menus"
+                | "server-container-upgrade"
         ) {
             return Ok(Some(Capability::World));
         }

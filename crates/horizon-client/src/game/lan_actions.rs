@@ -1439,7 +1439,7 @@ impl Game<'_> {
                     None => return false,
                 };
                 if let Some(c) = horizon_client::containers::content_container(name) {
-                    horizon_protocol::text::translatable(&c.title, &[])
+                    horizon_client::containers::display_name(custom(k), &c.title)
                 } else {
                     horizon_client::containers::display_name(custom(k), &key)
                 }

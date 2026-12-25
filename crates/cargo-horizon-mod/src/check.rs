@@ -356,6 +356,12 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
                     stack.count, stack.item
                 )
             }
+            Output::ContainerUpgrade(plan) => {
+                format!(
+                    "queued container upgrade to {} at {:?}",
+                    plan.to_state, plan.pos
+                )
+            }
             Output::MachineStackWrite(plan) => {
                 format!("queued {} machine slot write(s)", plan.changes.len())
             }

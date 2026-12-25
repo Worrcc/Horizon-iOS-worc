@@ -104,7 +104,7 @@ pub const HOPPER_SLOTS: usize = 5;
 pub fn default_name_key(block: &str) -> Option<&'static str> {
     Some(match block {
         "minecraft:chest" | "minecraft:trapped_chest" => "container.chest",
-        n if n.ends_with("copper_chest") => "container.chest",
+        n if is_chest_block(n) => "container.chest",
         "minecraft:barrel" => "container.barrel",
         n if n.ends_with("shulker_box") => "container.shulkerBox",
         "minecraft:dispenser" => "container.dispenser",
@@ -268,7 +268,7 @@ impl SkullSkin {
 fn container_size(name: &str) -> Option<usize> {
     match name {
         "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" => Some(27),
-        n if n.ends_with("copper_chest") => Some(27),
+        n if is_chest_block(n) => Some(27),
         "minecraft:hopper" => Some(HOPPER_SLOTS),
         "minecraft:dispenser" | "minecraft:dropper" => Some(9),
         n if n.ends_with("shulker_box") => Some(27),
@@ -640,7 +640,9 @@ pub use crate::providers::Providers;
 /// or not (`CopperChestBlock` extends `ChestBlock`). Ender chests are
 /// `EnderChestBlock`s and always single.
 pub fn is_chest_block(name: &str) -> bool {
-    matches!(name, "minecraft:chest" | "minecraft:trapped_chest") || name.ends_with("copper_chest")
+    // A content mod's `ruby:copper_chest` is its own block, not a `CopperChestBlock`.
+    matches!(name, "minecraft:chest" | "minecraft:trapped_chest")
+        || (name.starts_with("minecraft:") && name.ends_with("copper_chest"))
 }
 
 /// A chest block's name with its `type` and `facing` properties.
@@ -714,7 +716,7 @@ pub fn block_menu_type(block: &str) -> Option<&'static str> {
         "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" => {
             "minecraft:generic_9x3"
         }
-        n if n.ends_with("copper_chest") => "minecraft:generic_9x3",
+        n if is_chest_block(n) => "minecraft:generic_9x3",
         n if n.ends_with("shulker_box") => "minecraft:shulker_box",
         "minecraft:dispenser" | "minecraft:dropper" => "minecraft:generic_3x3",
         "minecraft:hopper" => "minecraft:hopper",
@@ -878,6 +880,17 @@ pub struct ContentContainer {
     pub container: ModContainer,
     pub title: String,
     pub results: Vec<usize>,
+    /// API 124: its own screen, the items it takes and its chest look.
+    pub screen: Option<horizon_mods::content::ContainerScreen>,
+    pub accepts: Option<Vec<String>>,
+    pub chest: Option<horizon_mods::content::ContainerChest>,
+}
+impl ContentContainer {
+    pub fn takes(&self, item: &str) -> bool {
+        self.accepts
+            .as_ref()
+            .is_none_or(|a| a.iter().any(|i| i == item))
+    }
 }
 static CONTENT_CONTAINERS: std::sync::OnceLock<HashMap<String, ContentContainer>> =
     std::sync::OnceLock::new();
@@ -893,4 +906,12 @@ pub fn register_content_containers(containers: Vec<ContentContainer>) -> bool {
 }
 pub fn content_container(block: &str) -> Option<&'static ContentContainer> {
     CONTENT_CONTAINERS.get()?.get(block)
+}
+/// How content block `block` looks and signals as a chest, if it is one.
+pub fn content_chest(block: &str) -> Option<&'static horizon_mods::content::ContainerChest> {
+    content_container(block)?.chest.as_ref()
+}
+/// A chest whose open count is a redstone signal (`TrappedChestBlock`).
+pub fn is_trapped_chest(block: &str) -> bool {
+    block == "minecraft:trapped_chest" || content_chest(block).is_some_and(|c| c.trapped)
 }

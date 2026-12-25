@@ -140,7 +140,9 @@ impl Game<'_> {
             }
             // The ender chest only looks at the block above (no cat check).
             "minecraft:ender_chest" => self.conductor_above(key),
-            _ => false,
+            n => {
+                horizon_client::containers::content_chest(n).is_some() && self.chest_blocked_at(key)
+            }
         }
     }
     /// Closing it copies the items back and leaves no block-entity contents.

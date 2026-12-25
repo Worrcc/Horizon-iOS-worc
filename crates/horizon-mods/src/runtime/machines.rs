@@ -99,6 +99,7 @@ pub(super) struct MachineState {
     pub destroy_budget: (Option<u64>, usize),
     pub fake_use_budget: (Option<u64>, usize),
     pub machine_write_budget: (Option<u64>, usize),
+    pub container_upgrade_budget: (Option<u64>, usize),
     /// API 53: transfer calls per tick, and the items they may move per tick.
     pub transfer_group_budget: (Option<u64>, usize),
     pub item_transfer_budget: (Option<u64>, usize),

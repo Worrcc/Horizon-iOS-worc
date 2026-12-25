@@ -1004,7 +1004,7 @@ impl ItemRenderer {
     pub fn item_id(&self, item: &str) -> i32 {
         self.item_ids.get(item).copied().unwrap_or(0)
     }
-    pub(crate) fn part(&self, key: &str) -> Option<&ModelPart> {
+    pub fn part(&self, key: &str) -> Option<&ModelPart> {
         self.parts.get(key)
     }
 }

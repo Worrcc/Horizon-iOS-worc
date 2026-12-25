@@ -108,7 +108,11 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                     // and the recheck repeats while anyone has it open.
                     if let Some((previous, count)) = self.level.recheck_container_openers(pos) {
                         self.block_event(pos, block, 1, count);
-                        if previous != count && b.data(state).is(Class::TrappedChest) {
+                        // A content mod's trapped chest is a source by its declaration.
+                        if previous != count
+                            && (b.data(state).is(Class::TrappedChest)
+                                || self.level.adjust_signal_source(state, false))
+                        {
                             self.trapped_chest_update_neighbors(pos, state);
                         }
                         if count > 0 {

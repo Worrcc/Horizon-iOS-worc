@@ -1391,7 +1391,7 @@ fn can_sit_on(w: &MobWorld, p: [i32; 3]) -> bool {
         "minecraft:furnace" => f.emission > 0,
         // `ChestBlockEntity.getOpenCount(level, pos) < 1`: players' openers
         // and the copper golems' own count.
-        "minecraft:chest" => {
+        n if n == "minecraft:chest" || crate::containers::content_chest(n).is_some() => {
             let key = (p[0], p[1], p[2]);
             !w.lid_openers.contains_key(&key)
                 && w.world.chest_openers.get(&key).is_none_or(|o| o.0 < 1)

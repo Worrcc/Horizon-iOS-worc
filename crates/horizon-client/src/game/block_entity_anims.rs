@@ -169,7 +169,8 @@ impl Game<'_> {
         // (`TrappedChestBlock.getSignal`), so the blocks around it and
         // below it hear of a change.
         let state = self.world.block(pos[0], pos[1], pos[2]);
-        if before != count && self.res.facts().get(state).name.as_ref() == "minecraft:trapped_chest"
+        if before != count
+            && horizon_client::containers::is_trapped_chest(&self.res.facts().get(state).name)
         {
             let p = BlockPos::new(pos[0], pos[1], pos[2]);
             self.with_level(|b, level, ticks| {

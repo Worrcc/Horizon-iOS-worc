@@ -683,6 +683,11 @@ API 111 optional server pick events; earlier server worlds remain instantiable.
 The game's side of capability `server-entity-control` (imports only).
 
 - Imports (what the game offers): `server-entity-control`
+## World `server-container-upgrade-host`
+
+The game's side of `server-container-upgrade`.
+
+- Imports (what the game offers): `server-container-upgrade`
 - Exports (what the mod provides): none
 
 ## `log`
@@ -6580,3 +6585,20 @@ Food a player finished eating or drinking.
 | `set-invulnerability-bonus` | `func(player: string, ticks: u32) -> result<_, string>` | Extra invulnerable ticks, 0 to 200, after each fresh hit the player takes (vanilla gives 20, of which the first 10 protect). Mods add up, to 200 at most. 0 removes it; kept as `set-modifier` is. |
 | `foods-eaten` | `func() -> list<food-eaten>` | Foods finished during the last tick, oldest first, at most 256. Reading does not consume them. |
 | `consume-worn` | `func(player: string, kind: string, index: u32, count: u32) -> result<u32, string>` | Destroys up to `count` of the stack in one of this mod's extra slots, as a used-up totem; returns how many. Needs capability `wearables` too. Works inside callbacks, such as `server-living-extra-hooks` `death`. |
+## `server-container-upgrade`
+
+Access: capability `world`.
+
+API level 124. Requires server capability `world`.
+
+### record `container-pos`
+
+| Field | Type | |
+| --- | --- | --- |
+| `x` | `s32` |  |
+| `y` | `s32` |  |
+| `z` | `s32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `upgrade-container` | `func(player: string, item: string, dimension: string, pos: container-pos, from-state: string, to-state: string) -> result<_, string>` | Turn the placed container at `pos` (a chest, barrel, or a content block that declares a `container`) into block state `to-state`, a content block that declares one with room for the items. Every stack with all its components, the custom name and generated loot are kept, and one `item` is taken from the player's main hand (none from a creative player's). `from-state` is the state the block must still have, as `block-interacted` gives it. Queued and applied after the hook, all or nothing: it is refused (logged) with nothing changed when the player is a spectator, out of reach or not holding the item, or the container is open, locked or changed. At most 16 calls per mod per tick. |

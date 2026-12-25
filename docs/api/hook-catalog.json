@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 123,
+ "reviewed_api_level": 124,
  "rows": [
   {
    "id": "client-player-state",
@@ -3257,6 +3257,37 @@
     "state": "verified",
     "refs": [
      "crates/horizon-client/src/game/client_register_extra_tests.rs::player_movement_and_worn_items_reach_mods_and_guests"
+}
+
+   "id": "server-container-upgrade",
+   "group": "server",
+   "family": "Turn a placed container into a bigger one with its items kept",
+   "java": [
+    "Iron Chests ChestUpgradeItem.useOn (Level.removeBlockEntity, setBlock, setBlockEntity)"
+   ],
+   "symbols": [
+    "server-container-upgrade.upgrade-container"
+   ],
+   "side": "server",
+   "phase": "queued during a hook, applied after it, all or nothing",
+   "powers": [
+    "modify"
+   ],
+   "gates": [
+    "world"
+   ],
+   "api_floor": 124,
+   "status": "supported",
+   "limitations": "Queued: a refusal at apply time is logged, not returned. The new block must be a content block that declares a container with room for the items. At most 16 calls per mod and tick. The engine tests (ignored; need HORIZON_TEST_RESOURCES and --features mods) upgrade through a guest.",
+   "residual": "",
+   "contract": "docs/mods.md#api-level-124-declared-chests-and-container-upgrades",
+   "fixture": "fixtures/ports/server-container-upgrade",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/server_container_upgrade.rs::upgrades_are_queued_bounded_and_need_the_world_capability",
+     "crates/horizon-client/src/game/content_chest_tests.rs::a_full_chest_upgrades_twice_without_losing_a_stack",
+     "crates/horizon-client/src/game/content_chest_tests.rs::a_refused_upgrade_changes_nothing"
     ]
    }
   }

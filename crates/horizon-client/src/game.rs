@@ -106,6 +106,7 @@ mod command_minecarts;
 mod commands;
 mod composter;
 mod consume;
+mod content_chest;
 mod control;
 mod copper_golems;
 mod cosmetics;
@@ -1556,7 +1557,7 @@ impl LevelAccess for GameLevel<'_> {
         !canceled
     }
     fn adjust_signal_source(&self, state: BlockStateId, vanilla: bool) -> bool {
-        let mut source = vanilla;
+        let mut source = vanilla || self.content_trapped_chest(state);
         if self.native_authoritative {
             self.native_is_signal_source(state, &mut source);
         }
@@ -1571,6 +1572,13 @@ impl LevelAccess for GameLevel<'_> {
         vanilla: i32,
     ) -> i32 {
         let mut signal = vanilla;
+        // TrappedChestBlock.getSignal / getDirectSignal, for a content mod's.
+        if (!direct || direction == Direction::Up) && self.content_trapped_chest(state) {
+            signal = self
+                .lid_openers
+                .get(&(pos.x, pos.y, pos.z))
+                .map_or(0, |count| (*count).clamp(0, 15));
+        }
         if self.native_authoritative {
             let face = direction.opposite();
             self.native_block_signal(self.dimension, pos, state, face, direct, &mut signal);
@@ -6327,6 +6335,10 @@ impl Game<'_> {
         } else if self.open_mod_menu(key) {
             // A mod block's container (`native_block_entity_container`).
             self.container = Some(key);
+            // A guest is counted when its menu opens (`lan_open_container`).
+            if self.lan_acting.is_none() && self.container_opener_event(key, true) {
+                self.container_edge_sound(key, true);
+            }
         } else if self.open_station(pos, &name) {
             // Workstation menus: game/stations.rs.
         } else {

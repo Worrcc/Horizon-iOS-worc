@@ -248,6 +248,9 @@ impl BlockEntityDraw {
             *pose *= m;
         }
     }
+    pub(super) fn lights(&self) -> (Vec3, Vec3) {
+        self.lights
+    }
     pub(super) fn pose(&self) -> Mat4 {
         self.poses.last().copied().unwrap_or(Mat4::IDENTITY)
     }

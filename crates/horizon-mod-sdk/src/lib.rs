@@ -522,6 +522,12 @@ pub mod server_data_sync {
     pub use horizon::mods::server_data_sync::subscribe;
 }
 
+/// API 124: turn a placed container into a bigger one with its items kept.
+pub mod server_container_upgrade {
+    wit_bindgen::generate!({ path: "wit", world: "server-container-upgrade-host" });
+    pub use horizon::mods::server_container_upgrade::{ContainerPos, upgrade_container};
+}
+
 /// API 68 server block-tick imports and callbacks, isolated from legacy server worlds.
 pub mod server_block_ticks_api {
     wit_bindgen::generate!({

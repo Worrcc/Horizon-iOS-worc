@@ -1553,6 +1553,9 @@ impl Menu {
         let mut may_place = self.slots[s].role == Role::Mod;
         let mut max_stack = CONTAINER_MAX;
         let index = self.slots[s].index;
+        if crate::containers::content_container(t.id).is_some_and(|c| !c.takes(&stack.item)) {
+            may_place = false;
+        }
         native_menu_slot_rules(t.id, index, stack, &mut may_place, &mut max_stack);
         (may_place, max_stack.clamp(1, CONTAINER_MAX))
     }

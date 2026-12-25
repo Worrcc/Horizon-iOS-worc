@@ -160,6 +160,7 @@ impl Slots {
             items.extend_from_slice(shown(world, k)?);
             if let Some(BlockEntity::Mod(m)) = world.block_entities.get(&k)
                 && let Some(c) = crate::containers::content_container(&m.id)
+                && c.screen.is_none()
             {
                 items.resize(c.container.slots.div_ceil(9) * 9, None);
             }

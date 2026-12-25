@@ -1,0 +1,7 @@
+id = "container_upgrade_fixture"
+name = "Container upgrade fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["world", "players"]
+experimental = ["world", "players"]

@@ -90,7 +90,7 @@ fn name_at(w: &MobWorld, p: [i32; 3]) -> String {
         .to_string()
 }
 fn is_chest_block(name: &str) -> bool {
-    matches!(name, "minecraft:chest" | "minecraft:trapped_chest") || name.ends_with("copper_chest")
+    crate::containers::is_chest_block(name)
 }
 /// `CopperGolemAi.TRANSPORT_ITEM_SOURCE_BLOCK` / `_DESTINATION_BLOCK`.
 fn wanted(w: &MobWorld, m: &Mob, name: &str) -> bool {
