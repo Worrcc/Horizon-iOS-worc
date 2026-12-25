@@ -308,6 +308,13 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
     mods.player_left(&steve);
     for out in mods.drain() {
         report.output.push(match out {
+            Output::PlayerVelocity { player, .. } => format!("queued a velocity for {player}"),
+            Output::HurtMobAs { player, mob, amount, .. } => {
+                format!("queued {amount} damage on mob {mob} by {player}")
+            }
+            Output::IgniteMob { mob, ticks } => format!("queued {ticks} fire ticks on mob {mob}"),
+            Output::PlayerLightning { player, .. } => format!("queued lightning by {player}"),
+            Output::PushItem { item, .. } => format!("queued a push for item {item}"),
             Output::PlayerSetHealth { player, health } => {
                 format!("queued health {health} for {player}")
             }
