@@ -763,6 +763,12 @@ impl Capability {
         if interface == "container-server-clicks" {
             return Ok(Some(Capability::Container));
         }
+        if interface == "client-register-extra-motion" {
+            return Ok(Some(Capability::ClientRegisterExtra));
+        }
+        if interface == "server-pick-item-stack" {
+            return Ok(Some(Capability::ServerPickItem));
+        }
         if interface == "audio-mix" {
             return Ok(Some(Capability::GameRead));
         }

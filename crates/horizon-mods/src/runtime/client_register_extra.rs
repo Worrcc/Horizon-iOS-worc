@@ -25,6 +25,7 @@ pub(super) mod server {
     });
 }
 use client::horizon::mods::client_register_extra as wit;
+use client::horizon::mods::client_register_extra_motion as motion_wit;
 pub use server::exports::horizon::mods::server_pick_item_hooks::{
     PickDecision, PickEvent, PickTarget,
 };
@@ -42,6 +43,8 @@ pub const TOOLTIP_HEIGHT: u32 = 128;
 const ID_CHARS: usize = 128;
 /// Times one mod is asked about one player's picks in a tick.
 pub const PICK_CALLS_PER_PLAYER_TICK: usize = 16;
+/// Largest component patch of a replacement stack.
+const PICK_COMPONENT_BYTES: usize = 65536;
 
 /// A box of a registered entity renderer or layer, in texels.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,6 +53,15 @@ pub struct ModelBox {
     pub to: [f32; 3],
     pub sprite: String,
     pub tint: u32,
+    /// API 115: how it moves with the entity, and about which point (texels).
+    pub motion: Option<([f32; 3], BoxMotion)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BoxMotion {
+    Head,
+    /// Phase and amplitude in degrees.
+    Swing(f32, f32),
 }
 
 /// What a map decoration type draws instead of vanilla's icon.
@@ -150,6 +162,7 @@ fn set_model(
                 to,
                 sprite: name,
                 tint: b.tint & 0xFF_FFFF,
+                motion: None,
             })
         })
         .collect::<Result<_, String>>()?;
@@ -255,6 +268,61 @@ impl wit::Host for State {
     }
 }
 
+impl motion_wit::Host for State {
+    fn set_box_motions(
+        &mut self,
+        entity_type: String,
+        layer: bool,
+        motions: Vec<motion_wit::BoxMotion>,
+    ) -> Result<(), String> {
+        let models = if layer {
+            &mut self.register_extra.layers
+        } else {
+            &mut self.register_extra.renderers
+        };
+        let boxes = models
+            .get_mut(&entity_type)
+            .ok_or("set the entity's boxes first")?;
+        if motions.len() > boxes.len() {
+            return Err("at most one motion a box".into());
+        }
+        // All or nothing: a refused list leaves the old motions.
+        let mut next = boxes.clone();
+        next.iter_mut().for_each(|b| b.motion = None);
+        for m in motions {
+            let pivot = <[f32; 3]>::from(m.pivot);
+            if !pivot.iter().all(|v| v.is_finite() && v.abs() <= BOX_REACH) {
+                return Err("pivot must be within 256 texels".into());
+            }
+            let motion = match m.motion {
+                motion_wit::Motion::Head => BoxMotion::Head,
+                motion_wit::Motion::Swing((phase, degrees)) => {
+                    if !(phase.abs() <= 360.0 && degrees.abs() <= 360.0) {
+                        return Err("swing angles must be within 360 degrees".into());
+                    }
+                    BoxMotion::Swing(phase, degrees)
+                }
+            };
+            next.get_mut(m.index as usize)
+                .ok_or("no box at that index")?
+                .motion = Some((pivot, motion));
+        }
+        *boxes = next;
+        Ok(())
+    }
+}
+
+impl server::horizon::mods::server_pick_item_stack::Host for State {
+    fn set_components(&mut self, components: Vec<u8>) -> Result<(), String> {
+        let slot = self.pick_components.as_mut().ok_or("only inside on-pick")?;
+        if components.len() > PICK_COMPONENT_BYTES {
+            return Err("components are at most 64 KiB".into());
+        }
+        *slot = Some(components);
+        Ok(())
+    }
+}
+
 impl server::horizon::mods::server_pick_item::Host for State {
     fn subscribe(&mut self, enabled: bool) {
         if let Some(active) = &mut self.pick_item_enabled {
@@ -265,6 +333,11 @@ impl server::horizon::mods::server_pick_item::Host for State {
 
 pub(super) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> {
     wit::add_to_linker::<State, HasSelf<State>>(linker, |s| s)?;
+    motion_wit::add_to_linker::<State, HasSelf<State>>(linker, |s| s)?;
+    server::horizon::mods::server_pick_item_stack::add_to_linker::<State, HasSelf<State>>(
+        linker,
+        |s| s,
+    )?;
     server::horizon::mods::server_pick_item::add_to_linker::<State, HasSelf<State>>(linker, |s| s)
 }
 
@@ -320,6 +393,15 @@ impl Mods {
     /// The first cancel or replacement wins. A trap leaves vanilla's result;
     /// a mod over its budget refuses the pick and keeps running.
     pub fn pick_item(&mut self, tick: u64, event: PickEvent) -> PickDecision {
+        self.pick_item_stack(tick, event).0
+    }
+
+    /// [`Self::pick_item`] with the component patch of a replacement (API 115).
+    pub fn pick_item_stack(
+        &mut self,
+        tick: u64,
+        event: PickEvent,
+    ) -> (PickDecision, Option<Vec<u8>>) {
         for i in 0..self.entries.len() {
             let Some(run) = self.entries[i].run.as_mut() else {
                 continue;
@@ -341,19 +423,25 @@ impl Mods {
                 tick,
                 PICK_CALLS_PER_PLAYER_TICK,
             ) {
-                return PickDecision::Cancel;
+                return (PickDecision::Cancel, None);
             }
+            state.pick_components = Some(None);
             self.set_event_tick(tick);
             let decision = self.call(i, super::FUEL_EVENT, |run| {
                 let (decision,) = callback.call(&mut run.store, (event.clone(),))?;
                 Ok(decision)
             });
+            let components = self.entries[i]
+                .run
+                .as_mut()
+                .and_then(|run| run.store.data_mut().pick_components.take())
+                .flatten();
             match decision {
                 None | Some(PickDecision::Allow) => {}
-                Some(decided) => return decided,
+                Some(decided) => return (decided, components),
             }
         }
-        PickDecision::Allow
+        (PickDecision::Allow, None)
     }
 
     /// API 111 clean-up through `clear_mod_edits`: a stopped mod's pick

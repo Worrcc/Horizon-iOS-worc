@@ -633,12 +633,12 @@ API 109 opt-in server data and network hooks for SDK mods; earlier server worlds
 
 The game's side of capability `client-register-extra` (imports only).
 
-- Imports (what the game offers): `client-register-extra`
+- Imports (what the game offers): `client-register-extra`, `client-register-extra-motion`
 - Exports (what the mod provides): none
 
 ## World `server-pick-item-host`
 
-- Imports (what the game offers): `server-pick-item`
+- Imports (what the game offers): `server-pick-item-stack`, `server-pick-item`
 - Exports (what the mod provides): `server-pick-item-hooks`
 
 ## World `server-pick-item-mod`
@@ -6206,6 +6206,41 @@ A rectangle in the component, in GUI pixels from its top left.
 | `set-entity-layer` | `func(entity-type: string, boxes: list<model-box>) -> result<_, string>` | Draw these boxes over every entity of this type, after its vanilla model; no boxes removes it. One layer per mod and type, same limits. |
 | `set-map-decoration-renderer` | `func(decoration: string, render: decoration-render) -> result<_, string>` | `decoration` is a decoration type id (`minecraft:red_x`). The last mod in load order wins. At most 64. |
 | `set-tooltip-component` | `func(item: string, component: option<tooltip-component>) -> result<_, string>` | The image component of `item`'s tooltip, under its text; none removes it. The first mod in load order wins. At most 64 items. |
+
+## `client-register-extra-motion`
+
+Access: capability `client-register-extra`.
+
+API level 115, experimental. Capability `client-register-extra`: makes boxes of this mod's renderers and layers move with the entity.
+
+### variant `motion`
+
+| Case | Payload | |
+| --- | --- | --- |
+| `head` |  | Turns as the head does: yaw, then pitch. |
+| `swing` | `tuple<f32, f32>` | Phase and amplitude in degrees. Swings about the left axis as a vanilla leg: amplitude * walk speed * cos(walk * 0.6662 + phase). |
+
+### record `box-motion`
+
+| Field | Type | |
+| --- | --- | --- |
+| `index` | `u32` | Index in the list given to `set-entity-renderer` or `-layer`. |
+| `pivot` | `tuple<f32, f32, f32>` | The point it turns about, in texels, as box corners are. |
+| `motion` | `motion` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `set-box-motions` | `func(entity-type: string, layer: bool, motions: list<box-motion>) -> result<_, string>` | Replaces the motions of this mod's renderer (or layer) for this type; an empty list stills it. Setting its boxes again also stills them. |
+
+## `server-pick-item-stack`
+
+Access: capability `server-pick-item`.
+
+API level 115, experimental. Capability `server-pick-item`.
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `set-components` | `func(components: list<u8>) -> result<_, string>` | Inside `on-pick` only: the component patch (lossless network NBT, as `stacks` carry, at most 64 KiB) of the replacement that call returns. |
 
 ## `server-pick-item`
 

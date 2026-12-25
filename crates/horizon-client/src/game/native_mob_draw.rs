@@ -113,7 +113,7 @@ impl Game<'_> {
         self.mod_entity_draw(mob, partial, camera, light, out, |render, draw| {
             let mut drawn = false;
             self.native_mob_submit(render, draw, &mut drawn);
-            drawn || (!mob.invisible && self.mod_entity_renderer(render.kind, draw))
+            drawn || (!mob.invisible && self.mod_entity_renderer(render.kind, render, draw))
         })
     }
     /// `native_player_submit` for the player `mob` (`who` says which): true
@@ -140,7 +140,7 @@ impl Game<'_> {
             if listened {
                 self.native_player_submit(render, &who, draw, &mut drawn);
             }
-            drawn || (replaced && self.mod_entity_renderer("minecraft:player", draw))
+            drawn || (replaced && self.mod_entity_renderer("minecraft:player", render, draw))
         })
     }
     /// `native_mob_layer` for `mob` (`who` set for a player): what a mod adds
@@ -171,7 +171,7 @@ impl Game<'_> {
                 } else {
                     render.kind
                 };
-                self.mod_entity_layers(kind, draw);
+                self.mod_entity_layers(kind, render, draw);
             }
             true
         });
