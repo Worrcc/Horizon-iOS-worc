@@ -691,6 +691,8 @@ API 111 optional server pick events; earlier server worlds remain instantiable.
 The game's side of capability `server-entity-control` (imports only).
 
 - Imports (what the game offers): `server-entity-control`
+- Exports (what the mod provides): none
+
 ## World `server-container-upgrade-host`
 
 The game's side of `server-container-upgrade`.
@@ -6667,6 +6669,7 @@ Food a player finished eating or drinking.
 | `set-invulnerability-bonus` | `func(player: string, ticks: u32) -> result<_, string>` | Extra invulnerable ticks, 0 to 200, after each fresh hit the player takes (vanilla gives 20, of which the first 10 protect). Mods add up, to 200 at most. 0 removes it; kept as `set-modifier` is. |
 | `foods-eaten` | `func() -> list<food-eaten>` | Foods finished during the last tick, oldest first, at most 256. Reading does not consume them. |
 | `consume-worn` | `func(player: string, kind: string, index: u32, count: u32) -> result<u32, string>` | Destroys up to `count` of the stack in one of this mod's extra slots, as a used-up totem; returns how many. Needs capability `wearables` too. Works inside callbacks, such as `server-living-extra-hooks` `death`. |
+
 ## `server-container-upgrade`
 
 Access: capability `world`.

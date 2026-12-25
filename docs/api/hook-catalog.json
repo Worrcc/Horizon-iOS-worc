@@ -2545,8 +2545,10 @@
      "crates/horizon-client/src/game/server_entity_control_tests.rs::dropped_items_are_listed_and_pushed",
      "crates/horizon-client/src/game/server_entity_control_tests.rs::mods_read_what_a_player_does_and_eats",
      "crates/horizon-client/src/game/server_entity_control_tests.rs::a_worn_charm_is_used_up_in_place_of_a_death"
-}
-
+    ]
+   }
+  },
+  {
    "id": "server-bags",
    "group": "server",
    "family": "Bag items",
@@ -3298,8 +3300,10 @@
     "state": "verified",
     "refs": [
      "crates/horizon-client/src/game/client_register_extra_tests.rs::player_movement_and_worn_items_reach_mods_and_guests"
-}
-
+    ]
+   }
+  },
+  {
    "id": "server-container-upgrade",
    "group": "server",
    "family": "Turn a placed container into a bigger one with its items kept",
