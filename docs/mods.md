@@ -3244,9 +3244,18 @@ none for interaction-key and gui-layer-pre. `button` is 0 attack, 1 use or
 2 pick; `hand` is `main` or `off`. The modifiers are GLFW's bits (shift 1,
 control 2, alt 4, super 8).
 
+On the screens that lead to turning a mod off, screen input can be heard but not
+cancelled, from the keyboard, mouse, controller, control socket or typed text: the
+view ids `title` (and `onboarding` and `ban_notice` before it), `paused`, `options`
+(every options page, Mods included) and `mod` (a mod's settings page or own
+screen). Later mods hear the event as after an allow. HUD layers are not part of
+these screens, so hiding one never hides the way there.
+
 Mods hear callbacks in load order and the first cancel wins. Noisy screen
 input events and vetoes have separate per-player budgets of 256 calls a player
-and tick for each event kind. Past a noisy budget that event is skipped and
+and client tick for each event kind. The budgets start over each client tick, also
+on the title screen and while the game is paused, and the HUD layer budget each
+frame. Past a noisy budget that event is skipped and
 vanilla proceeds; past an interaction-key or HUD layer budget the veto is
 refused (the action is cancelled or the layer hidden) and the mod keeps
 running. A trap discards that call's answer, stops only that mod through
@@ -3255,10 +3264,16 @@ running. A trap discards that call's answer, stops only that mod through
 Coverage is partial and deliberately does not repeat the existing client
 interfaces: `input`, `screens`, `ui-events`, `client-hud`,
 `client-render-stages` and `client-world-events` keep their own callbacks.
-The title screen's own text boxes and the control socket's key text are not
-routed through `char-typed`; the control socket's release fires nothing; F1
-hidden layers and debug overlays fire no HUD layer callback; synthetic gamepad
-and keyboard-focus input fires none of these callbacks. See the
+The title screen's own text boxes fire `char-typed` too. The control socket's
+`key` fires presses and releases, its `type` fires `char-typed`; a `key` carries
+no text. A controller's clicks, drags and scrolls fire the mouse callbacks; B or
+Start is a press and release of `key.keyboard.escape`, View or the left stick in
+an inventory of `key.keyboard.q`; the on-screen keyboard fires `char-typed` and
+the Backspace and Enter keys. A bumper's tab change and a D-pad step on a slider are clicks there too.
+Moving the focus, and the click the keyboard's focus makes on a widget, fire no
+mouse callback. F1 hidden layers and debug overlays fire no HUD layer callback. A native mod
+that cancels an event first ends it, as a cancelled NeoForge event does: the
+callbacks don't hear it. See the
 `client-screen-input` row of the [hook catalog](api/hook-catalog.md) for the
 exact limits.
 

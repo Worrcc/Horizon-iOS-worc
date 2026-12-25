@@ -308,7 +308,7 @@ pub use client_extras_host::TransitionBackdrop;
 pub use client_fx_host::{ClientFxParticleAnimation, ClientFxParticleStyle};
 pub use client_view::FogPlanes;
 pub use client_screen_input::{
-    SCREEN_INPUT_NOISY_CALLS_PER_PLAYER_TICK, SCREEN_INPUT_VETO_CALLS_PER_PLAYER_TICK,
+    SCREEN_INPUT_NO_CANCEL, SCREEN_INPUT_NOISY_CALLS_PER_PLAYER_TICK, SCREEN_INPUT_VETO_CALLS_PER_PLAYER_TICK,
     ScreenInputView,
 };
 

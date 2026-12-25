@@ -6094,7 +6094,7 @@ Decision for one screen, input or HUD layer event.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
-| `on-event` | `func(view: option<screen-view>, event: screen-event) -> screen-decision` | Decides one event. `view` is none for interaction and HUD layer events. A trap discards this call and stops only that mod; vanilla continues. Mods hear events in load order and the first cancel wins. Each screen input event has a separate per-player budget of 256 calls a tick; past it that event is skipped and vanilla proceeds. Interaction and HUD layer vetoes have their own per-player budgets of 256 calls a tick each; past one the veto is refused (the action is cancelled or the layer hidden) and the mod keeps running. |
+| `on-event` | `func(view: option<screen-view>, event: screen-event) -> screen-decision` | Decides one event. `view` is none for interaction and HUD layer events. A trap discards this call and stops only that mod; vanilla continues. Mods hear events in load order and the first cancel wins. A cancel of screen input has no effect on the screens that lead to turning a mod off (view ids `onboarding`, `ban_notice`, `title`, `paused`, `options` and `mod`); mods still hear it. Each screen input event has a separate per-player budget of 256 calls a tick; past it that event is skipped and vanilla proceeds. Interaction and HUD layer vetoes have their own per-player budgets of 256 calls a tick each; past one the veto is refused (the action is cancelled or the layer hidden) and the mod keeps running. |
 
 ## `server-data-sync`
 

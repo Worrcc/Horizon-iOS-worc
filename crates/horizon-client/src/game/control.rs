@@ -269,10 +269,8 @@ impl Game<'_> {
         }
         // The title's screens: the world name, the seed, a server's address.
         // A screen opened over the title (Options, say) keeps its own text.
-        if title_owns_text(&self.screen, self.title.is_some())
-            && let Some(title) = &mut self.title
-        {
-            title.type_text(text);
+        if title_owns_text(&self.screen, self.title.is_some()) {
+            self.title_edit(Some(text), false);
             return Ok(());
         }
         match self.screen {
@@ -317,6 +315,10 @@ impl Game<'_> {
         let released = released_modifier(line);
         let result = self.control_command_inner(line, reply, event_loop);
         if let Some(key) = released {
+            // A tap has already let go of its key, so a cancel stops nothing.
+            if result.is_ok() && line.split_whitespace().nth(2) == Some("tap") {
+                self.screen_key_released(key);
+            }
             self.press_modifier_key(key, false);
         }
         result
@@ -640,6 +642,14 @@ impl Game<'_> {
                         self.physical_keys.remove(&physical);
                         self.native_key_event(physical, false, false);
                     }
+                    return ok();
+                }
+                // ScreenEvent.KeyReleased.Pre, as the window's: a cancelled
+                // release still lets go of the held mapping. A tap's fires
+                // once the press has acted (`control_command`).
+                if action == "up" && self.screen_key_released(physical) {
+                    self.keys.remove(&physical);
+                    self.mapped_key_event(physical, false, false)?;
                     return ok();
                 }
                 self.native_key_event(physical, action != "up", action == "repeat");

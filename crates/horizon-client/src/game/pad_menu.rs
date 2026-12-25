@@ -105,7 +105,7 @@ pub(super) struct MenuCursor {
     stick_scroll: bool,
     /// The wheel event being handled is a focus step past a list's edge: it
     /// scrolls what the pointer is over, and changes no value.
-    step_scroll: bool,
+    pub(super) step_scroll: bool,
     stick_scrolled: Option<StickScrolled>,
     /// The held D-pad direction and when it last stepped.
     repeat: Option<(Button, Instant, bool)>,
@@ -142,7 +142,7 @@ pub(super) struct MenuCursor {
     /// A shortcut put the focus here: not where the screen reopens.
     shortcut_focus: Option<Rect>,
     /// A pointer event the pad or the keyboard sends is being handled.
-    synthetic: bool,
+    pub(super) synthetic: bool,
     /// Where the real mouse last moved the pointer (window pixels).
     real_pointer: Option<PhysicalPosition<f64>>,
     /// The screen the keyboard's focus is on (`Game::key_screen`), and the
@@ -462,7 +462,7 @@ impl Game<'_> {
     /// A click (press and release) at a point, the pointer staying there.
     /// A pointer event of the pad's or the keyboard's, as the window would
     /// send it (marked, so it isn't taken for the real mouse).
-    fn pad_synthetic_event(
+    pub(super) fn pad_synthetic_event(
         &mut self,
         event_loop: &dyn EventLoopCtl,
         id: WindowId,
@@ -476,9 +476,18 @@ impl Game<'_> {
     /// The event being handled is one the pad or the keyboard's focus made
     /// up (`pad_synthetic_event`), not the window's. A controller's click or
     /// a focused widget's is not the mouse, so the native mods' mouse hooks
-    /// skip it.
+    /// skip it (Wasm mods' API 108 callbacks hear the controller's).
     pub(super) fn pad_synthetic_input(&self) -> bool {
         self.pad.menu.synthetic
+    }
+
+    /// The pointer button the pad holds down.
+    pub(super) fn pad_held_button(&self) -> Option<MouseButton> {
+        match self.pad.menu.held {
+            [true, _] => Some(MouseButton::Left),
+            [_, true] => Some(MouseButton::Right),
+            _ => None,
+        }
     }
 
     fn pad_click_at(&mut self, event_loop: &dyn EventLoopCtl, at: (f32, f32), right: bool) {
@@ -741,10 +750,14 @@ impl Game<'_> {
                 self.pad_take_pointer(event_loop);
                 if button == Button::LeftStick {
                     self.pad_with_modifier(KeyCode::ControlLeft, |game| {
-                        game.key_pressed(KeyCode::KeyQ, KeyCode::KeyQ)
+                        game.pad_screen_key(KeyCode::KeyQ, |game| {
+                            game.key_pressed(KeyCode::KeyQ, KeyCode::KeyQ)
+                        })
                     })?;
                 } else {
-                    self.key_pressed(KeyCode::KeyQ, KeyCode::KeyQ)?;
+                    self.pad_screen_key(KeyCode::KeyQ, |game| {
+                        game.key_pressed(KeyCode::KeyQ, KeyCode::KeyQ)
+                    })?;
                 }
             }
             Button::DPadUp | Button::DPadDown | Button::DPadLeft | Button::DPadRight => {
@@ -1979,7 +1992,28 @@ impl Game<'_> {
     }
 
     /// Shared by controller and touch keyboards. Returns whether to close it.
+    /// The open screen hears of the text and keys first, as of a keyboard's.
     pub(super) fn osk_output(&mut self, out: osk::Output) -> bool {
+        use osk::Output;
+        let key = match &out {
+            Output::Text(text) => {
+                return self
+                    .screen_text_typed(text)
+                    .is_some_and(|text| self.osk_type(Output::Text(text)));
+            }
+            Output::Backspace => KeyCode::Backspace,
+            Output::Enter => KeyCode::Enter,
+            Output::Close => return true,
+        };
+        let mut close = false;
+        let _ = self.pad_screen_key(key, |game| {
+            close = game.osk_type(out);
+            Ok(())
+        });
+        close
+    }
+
+    fn osk_type(&mut self, out: osk::Output) -> bool {
         use osk::Output;
         let (key, text) = match &out {
             Output::Text(t) => (None, Some(t.as_str())),

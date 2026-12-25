@@ -2,6 +2,9 @@
 //! buttons, left drags, positive wheel scrolls and the crosshair layer;
 //! cancels attacks without a swing, use with a swing and allows pick. Key V
 //! cancels only for the exact screen view the tests pass, and key Z traps.
+//! Escape is cancelled too. A release of key K and a mouse press, release or
+//! scroll with the modifiers 12 (alt and super) trap: a test sees that an
+//! event it can't cancel was delivered. The layer `test:spin` never returns.
 use horizon_mod_sdk::{
     Mod, Registration,
     client_screen_input::{self, ScreenDecision, ScreenEvent, ScreenView},
@@ -39,14 +42,24 @@ impl client_screen_input::Guest for Port {
                         _ => Allow,
                     };
                 }
-                if key == "key.keyboard.x" { Cancel } else { Allow }
+                if matches!(key.as_str(), "key.keyboard.x" | "key.keyboard.escape") {
+                    Cancel
+                } else {
+                    Allow
+                }
             }
             KeyReleased((key, _modifiers)) => {
+                if key == "key.keyboard.k" {
+                    panic!("trap");
+                }
                 if key == "key.keyboard.x" { Cancel } else { Allow }
             }
             CharTyped((c, _modifiers)) => {
                 if c == 'q' { Cancel } else { Allow }
             }
+            MouseButtonPressed((_, 12))
+            | MouseButtonReleased((_, 12))
+            | MouseScrolled((_, _, 12)) => panic!("trap"),
             MouseButtonPressed((button, _modifiers)) => {
                 if button == 1 { Cancel } else { Allow }
             }
@@ -69,6 +82,9 @@ impl client_screen_input::Guest for Port {
                 }
             }
             GuiLayerPre(layer) => {
+                while layer == "test:spin" {
+                    std::hint::spin_loop();
+                }
                 if layer == "minecraft:crosshair" { Cancel } else { Allow }
             }
         }
