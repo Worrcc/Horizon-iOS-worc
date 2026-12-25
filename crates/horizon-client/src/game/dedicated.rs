@@ -1617,6 +1617,24 @@ impl Game<'_> {
         out
     }
 
+    /// SayCommand from the console: an unsigned system chat message of type
+    /// say_command, logged as not secure.
+    pub(super) fn console_say(&mut self, message: &str) {
+        // An RCON client's `say` is `[Rcon] message`, and its reply stays empty: the line is
+        // the console's own log, not a message to the source.
+        let name = if self.rcon_source { "Rcon" } else { "Server" };
+        let held = self.rcon_source.then(|| CAPTURE.take());
+        let decorated = self.wasm_chat_decoration(None, name, "say", message);
+        let message = decorated.as_deref().unwrap_or(message);
+        log("INFO", &format!("[Not Secure] [{name}] {message}"));
+        if let Some(held) = held {
+            CAPTURE.set(held);
+        }
+        if let Some(h) = &self.lan {
+            h.hub.say(name, message);
+        }
+    }
+
     /// DedicatedServer.handleConsoleInputs: one console line, run as the
     /// server (permission level 4). The dedicated-only commands are here;
     /// everything else goes to the game's dispatcher.
@@ -1989,22 +2007,7 @@ impl Game<'_> {
                     ],
                 ));
             }
-            "say" if !rest.is_empty() => {
-                // SayCommand from the console: an unsigned system chat
-                // message of type say_command, logged as not secure.
-                let message = rest.join(" ");
-                // An RCON client's `say` is `[Rcon] message`, and its reply stays empty: the line is
-                // the console's own log, not a message to the source.
-                let name = if self.rcon_source { "Rcon" } else { "Server" };
-                let held = self.rcon_source.then(|| CAPTURE.take());
-                log("INFO", &format!("[Not Secure] [{name}] {message}"));
-                if let Some(held) = held {
-                    CAPTURE.set(held);
-                }
-                if let Some(h) = &self.lan {
-                    h.hub.say(name, &message);
-                }
-            }
+            "say" if !rest.is_empty() => self.console_say(&rest.join(" ")),
             _ => {
                 // The game's dispatcher, captured for the console.
                 self.chat_capture = Some(Vec::new());

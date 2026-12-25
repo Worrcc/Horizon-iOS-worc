@@ -21313,27 +21313,6 @@ impl Game<'_> {
         let _recipe_files = horizon_client::json_folder::read(&root.join("data/minecraft/recipe"));
         let recipes = Recipes::load(root, &items, &overlay)?;
         let stations = horizon_client::stations::StationData::load(root, &items, &overlay);
-        let mut data_map_types = Vec::new();
-        self.native_data_map_types(&mut data_map_types);
-        #[cfg(feature = "mods")]
-        self.wasm_data_map_types(&mut data_map_types);
-        let data_maps = native_data_maps::DataMaps::load(
-            &data_map_types,
-            &files,
-            &items.item_tags,
-            &items.block_tags,
-        );
-        let causes_suffocation = items
-            .block_tags
-            .get("minecraft:causes_suffocation")
-            .into_iter()
-            .flatten()
-            .cloned()
-            .collect();
-        let suffocation = horizon_client::mobs::suffocation::bind(
-            self.res.core.collision.clone(),
-            &causes_suffocation,
-        )?;
         // A registry whose pack tags don't load keeps the game's own tags
         // (`in_tag` falls back to them), rather than matching no tag at all.
         let pack_tags = WorldTables::PACK_TAG_REGISTRIES
@@ -21348,6 +21327,28 @@ impl Game<'_> {
                 }
             })
             .collect();
+        let mut data_map_types = Vec::new();
+        self.native_data_map_types(&mut data_map_types);
+        #[cfg(feature = "mods")]
+        self.wasm_data_map_types(&mut data_map_types);
+        let data_maps = native_data_maps::DataMaps::load(
+            &data_map_types,
+            &files,
+            &items.item_tags,
+            &items.block_tags,
+            &pack_tags,
+        );
+        let causes_suffocation = items
+            .block_tags
+            .get("minecraft:causes_suffocation")
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        let suffocation = horizon_client::mobs::suffocation::bind(
+            self.res.core.collision.clone(),
+            &causes_suffocation,
+        )?;
         Ok((
             Some(WorldTables {
                 suffocation,

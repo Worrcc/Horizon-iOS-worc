@@ -2417,7 +2417,7 @@ impl Game<'_> {
     /// `native_data_pack_files` (a world's first open and every `/reload`):
     /// push the data map types your mod registers (NeoForge's
     /// `RegisterDataMapTypesEvent`). A type is an `id` (`mod_id:name`, not in
-    /// `minecraft`) for a `registry`, `minecraft:item` or `minecraft:block`
+    /// `minecraft`) for a `registry`, `minecraft:item`, `block`, `entity_type`, `worldgen/biome` or `damage_type`
     /// so far. Its values come from the world's data packs'
     /// `data/<mod_id>/data_maps/<registry path>/<name>.json`, and from files
     /// you push through `native_data_pack_files` under the key
