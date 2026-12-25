@@ -2126,9 +2126,12 @@ impl Game<'_> {
                             Some(tag) => horizon_protocol::text::plain(tag, &Default::default()),
                             None => message.content.clone(),
                         };
-                        if let Some(decorated) =
-                            self.wasm_chat_decoration(message.sender, &name, "chat", &displayed)
-                            && decorated != displayed
+                        if let Some(decorated) = self.wasm_chat_decoration(
+                            Some(message.sender),
+                            &name,
+                            "chat",
+                            &displayed,
+                        ) && decorated != displayed
                         {
                             message.unsigned_content =
                                 Some(horizon_protocol::text::literal(&decorated));

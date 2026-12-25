@@ -21,7 +21,14 @@ const MAX_DATA_MAP_TYPES_PER_CALL: usize = 64;
 const MAX_DATA_MAP_TYPES_TOTAL: usize = 256;
 
 fn valid_data_map_type(ty: &DataMapType) -> bool {
-    if !matches!(ty.registry.as_str(), "minecraft:item" | "minecraft:block") {
+    if !matches!(
+        ty.registry.as_str(),
+        "minecraft:item"
+            | "minecraft:block"
+            | "minecraft:entity_type"
+            | "minecraft:worldgen/biome"
+            | "minecraft:damage_type"
+    ) {
         return false;
     }
     let valid = |s: &str| {
@@ -36,8 +43,7 @@ fn valid_data_map_type(ty: &DataMapType) -> bool {
 }
 
 fn valid_chat_replacement(text: &str) -> bool {
-    text.chars().count() <= MAX_CHAT_REPLACE
-        && text.chars().all(|c| c >= ' ' && c != '\u{7f}')
+    text.chars().count() <= MAX_CHAT_REPLACE && text.chars().all(|c| c >= ' ' && c != '\u{7f}')
 }
 
 impl server_data_sync_bindings::horizon::mods::server_data_sync::Host for State {
@@ -78,7 +84,12 @@ impl Mods {
             &event,
             DataSyncEvent::RegisterDataMapTypes | DataSyncEvent::ChatDecoration(_)
         );
-        let callback_name = if modify {
+        // The console's `say` has its own allowance: registration also has no
+        // player, and a console flood must not refuse it.
+        let console = player.is_empty() && matches!(&event, DataSyncEvent::ChatDecoration(_));
+        let callback_name = if console {
+            "data-sync-console"
+        } else if modify {
             "data-sync-modify"
         } else {
             "data-sync-observe"
@@ -126,20 +137,27 @@ impl Mods {
                 Ok(decision)
             });
             match (&mut event, decision) {
-                (DataSyncEvent::ChatDecoration((_, _, _, text)), Some(DataSyncDecision::Replace(s)))
-                    if valid_chat_replacement(&s) =>
-                {
+                (
+                    DataSyncEvent::ChatDecoration((_, _, _, text)),
+                    Some(DataSyncDecision::Replace(s)),
+                ) if valid_chat_replacement(&s) => {
                     *text = s;
                     replaced = true;
                 }
-                (DataSyncEvent::RegisterDataMapTypes, Some(DataSyncDecision::RegisterDataMaps(list)))
-                    if list.len() <= MAX_DATA_MAP_TYPES_PER_CALL =>
-                {
+                (
+                    DataSyncEvent::RegisterDataMapTypes,
+                    Some(DataSyncDecision::RegisterDataMaps(list)),
+                ) if list.len() <= MAX_DATA_MAP_TYPES_PER_CALL => {
                     for ty in list {
                         if added.len() >= MAX_DATA_MAP_TYPES_TOTAL {
                             break;
                         }
-                        if valid_data_map_type(&ty) {
+                        // A repeat must not use up the shared total.
+                        if valid_data_map_type(&ty)
+                            && !added
+                                .iter()
+                                .any(|a| a.id == ty.id && a.registry == ty.registry)
+                        {
                             added.push(ty);
                         }
                     }

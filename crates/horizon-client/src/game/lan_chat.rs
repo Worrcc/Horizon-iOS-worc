@@ -182,7 +182,7 @@ impl Game<'_> {
             "say" => "say",
             _ => "me",
         };
-        if let Some(decorated) = self.wasm_chat_decoration(uuid, &name, kind, &text)
+        if let Some(decorated) = self.wasm_chat_decoration(Some(uuid), &name, kind, &text)
             && decorated != text
         {
             text = decorated;

@@ -19,13 +19,21 @@ pub struct NativeDataMapType {
     /// `mod_id:name`: not in the `minecraft` namespace. Its files are
     /// `data/<mod_id>/data_maps/<registry path>/<name>.json`.
     pub id: String,
-    /// The registry it is for: `minecraft:item` or `minecraft:block`.
+    /// The registry it is for: `minecraft:item`, `block`, `entity_type`,
+    /// `worldgen/biome` or `damage_type`.
     pub registry: String,
 }
 
 /// The registries data maps can be attached to so far, with their folder
 /// (the registry's path: `minecraft` registries have no namespace folder).
-const REGISTRIES: [(&str, &str); 2] = [("minecraft:item", "item"), ("minecraft:block", "block")];
+/// All but item and block are `WorldTables::PACK_TAG_REGISTRIES`.
+const REGISTRIES: [(&str, &str); 5] = [
+    ("minecraft:item", "item"),
+    ("minecraft:block", "block"),
+    ("minecraft:entity_type", "entity_type"),
+    ("minecraft:worldgen/biome", "worldgen/biome"),
+    ("minecraft:damage_type", "damage_type"),
+];
 
 /// The merged values of every registered type: `(registry, type id)` to the
 /// value of each entry that has one.
@@ -119,7 +127,9 @@ impl DataMaps {
         files: &[(String, Vec<Vec<u8>>)],
         item_tags: &HashMap<String, HashSet<String>>,
         block_tags: &HashMap<String, HashSet<String>>,
+        pack_tags: &HashMap<&'static str, HashMap<String, HashSet<String>>>,
     ) -> Self {
+        let no_tags = HashMap::new();
         let mut maps: HashMap<(String, String), BTreeMap<String, Value>> = HashMap::new();
         for ty in types {
             let Some((_, dir)) = REGISTRIES.iter().find(|(r, _)| *r == ty.registry) else {
@@ -154,10 +164,10 @@ impl DataMaps {
                 );
                 continue;
             }
-            let tags = if *dir == "item" {
-                item_tags
-            } else {
-                block_tags
+            let tags = match *dir {
+                "item" => item_tags,
+                "block" => block_tags,
+                dir => pack_tags.get(dir).unwrap_or(&no_tags),
             };
             let (ns, path) = ty.id.split_once(':').unwrap_or_default();
             let wanted = format!("data_maps/{ns}:{dir}/{path}");
@@ -199,7 +209,7 @@ impl Game<'_> {
     }
     /// `Holder.getData(type)`: the value the data pack and mod files gave
     /// `entry` (`minecraft:coal`) in data map `type_id` for `registry`
-    /// (`minecraft:item`, `minecraft:block`), as the JSON the file held. None
+    /// (`minecraft:item`, `minecraft:entity_type`, ...), as the JSON the file held. None
     /// when the entry has none, the type isn't registered for that registry
     /// (`native_data_map_types`), or this isn't a server whose tables hold
     /// files.
@@ -271,6 +281,7 @@ mod tests {
             &[ty("mymod:fuel", "minecraft:item")],
             files,
             &items,
+            &HashMap::new(),
             &HashMap::new(),
         )
     }
@@ -380,6 +391,7 @@ mod tests {
             &[],
             &HashMap::new(),
             &HashMap::new(),
+            &HashMap::new(),
         );
         // Only the one good type, registered once, empty.
         assert_eq!(maps.maps.len(), 1);
@@ -401,8 +413,33 @@ mod tests {
             &f,
             &HashMap::new(),
             &blocks,
+            &HashMap::new(),
         );
         let map = &maps.maps[&("minecraft:block".to_owned(), "mymod:hardness".to_owned())];
         assert_eq!(map.get("minecraft:oak_log"), Some(&json!(2)));
+    }
+
+    #[test]
+    fn pack_tag_registries_resolve_their_own_tags_and_nested_folders() {
+        let pack = HashMap::from([(
+            "worldgen/biome",
+            tags(&[("minecraft:is_forest", &["minecraft:forest"])]),
+        )]);
+        let f = files(&[(
+            "data_maps/mymod:worldgen/biome/heat",
+            &[json!({"values": {"#minecraft:is_forest": 3}})],
+        )]);
+        let maps = DataMaps::load(
+            &[ty("mymod:heat", "minecraft:worldgen/biome")],
+            &f,
+            &HashMap::new(),
+            &HashMap::new(),
+            &pack,
+        );
+        let map = &maps.maps[&(
+            "minecraft:worldgen/biome".to_owned(),
+            "mymod:heat".to_owned(),
+        )];
+        assert_eq!(map.get("minecraft:forest"), Some(&json!(3)));
     }
 }

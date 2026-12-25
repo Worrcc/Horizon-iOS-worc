@@ -6425,7 +6425,8 @@ interface server-data-sync-hooks {
     record data-map-type {
         /// `mod_id:name`, not in the `minecraft` namespace.
         id: string,
-        /// `minecraft:item` or `minecraft:block`.
+        /// `minecraft:item`, `minecraft:block`, `minecraft:entity_type`,
+        /// `minecraft:worldgen/biome` or `minecraft:damage_type`.
         registry: string,
     }
     /// Server data and network events. Payloads are bounded snapshots.
@@ -6439,7 +6440,8 @@ interface server-data-sync-hooks {
         /// foreign entries and unsupported registries are left out.
         register-data-map-types,
         /// Player uuid and name, message kind (`chat`, `say`, `me` or `msg`)
-        /// and the displayed text. Return `replace(text)` to change what
+        /// and the displayed text. The dedicated server console's and RCON's
+        /// `say` have an empty uuid and the name `Server` or `Rcon`. Return `replace(text)` to change what
         /// players see; signed chat bodies stay intact and only their displayed
         /// content changes.
         chat-decoration(tuple<string, string, string, string>),

@@ -53,14 +53,17 @@ impl Game<'_> {
     /// Signed chat bodies stay intact; only the displayed text changes.
     pub(super) fn wasm_chat_decoration(
         &mut self,
-        sender: u128,
+        // None: the server console or RCON.
+        sender: Option<u128>,
         name: &str,
         kind: &str,
         text: &str,
     ) -> Option<String> {
         #[cfg(feature = "mods")]
         if self.mods.server && self.remote.is_none() && self.mods.mods.wants_data_sync() {
-            let uuid = horizon_protocol::crypto::uuid_string(sender);
+            let uuid = sender
+                .map(horizon_protocol::crypto::uuid_string)
+                .unwrap_or_default();
             let event = DataSyncEvent::ChatDecoration((
                 uuid.clone(),
                 name.to_owned(),

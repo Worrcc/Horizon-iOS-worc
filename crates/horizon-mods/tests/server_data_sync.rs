@@ -48,9 +48,7 @@ fn load(name: &str, denied: bool) -> Mods {
         let guest = GUEST.get_or_init(|| build("server-data-sync"));
         let imports = api_level::imports(guest).unwrap();
         assert!(
-            imports
-                .iter()
-                .any(|s| s == "server-data-sync.subscribe"),
+            imports.iter().any(|s| s == "server-data-sync.subscribe"),
             "{imports:?}"
         );
         assert!(
@@ -95,12 +93,7 @@ fn messages(mods: &mut Mods) -> Vec<String> {
 }
 
 fn chat(player: &str, name: &str, kind: &str, text: &str) -> horizon_mods::DataSyncEvent {
-    ChatDecoration((
-        player.into(),
-        name.into(),
-        kind.into(),
-        text.into(),
-    ))
+    ChatDecoration((player.into(), name.into(), kind.into(), text.into()))
 }
 
 #[test]
@@ -146,9 +139,16 @@ fn data_sync_events_deliver_payloads_and_apply_only_valid_decisions() {
         "ChatDecoration",
         "TagsUpdated",
     ] {
-        assert!(lines.iter().any(|line| line.contains(event)), "{event} in {lines:?}");
+        assert!(
+            lines.iter().any(|line| line.contains(event)),
+            "{event} in {lines:?}"
+        );
     }
-    assert!(lines.iter().any(|line| line.contains("Alex") && line.contains(UUID)));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("Alex") && line.contains(UUID))
+    );
     assert!(lines.iter().any(|line| line.contains("TagsUpdated(true)")));
 
     // Unsubscribing stops delivery; the mod stays running.
@@ -207,6 +207,22 @@ fn observation_and_modify_budgets_are_per_player_and_refuse_on_overrun() {
         D::Replace(text) if text == "hello [chat]"
     ));
     assert_eq!(mods.entries()[0].status, Status::Running);
+}
+
+#[test]
+fn console_say_flood_leaves_the_registration_budget() {
+    let mut mods = load("console", false);
+    for _ in 0..256 {
+        mods.data_sync_event(0, "", chat("", "Server", "say", "x"));
+    }
+    assert!(matches!(
+        mods.data_sync_event(0, "", chat("", "Server", "say", "x")),
+        D::Allow
+    ));
+    assert!(matches!(
+        mods.data_sync_event(0, "", RegisterDataMapTypes),
+        D::RegisterDataMaps(_)
+    ));
 }
 
 #[test]

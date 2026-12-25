@@ -3273,21 +3273,22 @@ See the [fixture](../fixtures/ports/server-data-sync/src/lib.rs) and the
 | Event | When | Decisions |
 |---|---|---|
 | `datapack-sync(uuid, name)` | after the server sent its data tables and recipes to a joining player, and for each placed player after `/reload` sent the reloaded data | observation only |
-| `register-data-map-types` | before the server loads its data map types for a world open or `/reload` | `register-data-maps` adds valid item or block types; foreign, unknown-registry and malformed entries are left out |
-| `chat-decoration(uuid, name, kind, text)` | before a player's chat message or their `/say`, `/me` or `/msg` is shown; `kind` is `chat`, `say`, `me` or `msg` | `replace(text)` changes what players see (at most 1024 printable characters); signed chat bodies stay intact |
+| `register-data-map-types` | before the server loads its data map types for a world open or `/reload` | `register-data-maps` adds valid item, block, entity type, biome or damage type types; foreign, unknown-registry and malformed entries are left out |
+| `chat-decoration(uuid, name, kind, text)` | before a player's chat message or their `/say`, `/me` or `/msg`, or the dedicated server console's or RCON's `say` (empty uuid), is shown; `kind` is `chat`, `say`, `me` or `msg` | `replace(text)` changes what players see (at most 1024 printable characters); signed chat bodies stay intact |
 | `tags-updated(reload)` | after the server built its data tables: `false` on a world open, `true` after `/reload` (NeoForge `TagsUpdatedEvent` server data load) | observation only |
 
 Mods hear events in load order. A chat replacement is what later mods see; data map registrations
 from every mod are collected, with at most 64 per mod and call and 256 in total. Observations and
 modifications each keep a separate per-player budget of 256 calls per tick: past the observation
 budget that mod skips events, past the modification budget its chat replacement or data map
-registration is refused. A trap discards that mod's outputs and vanilla continues; the mod is stopped
+registration is refused. The console's and RCON's `say` spend an allowance of their own. A trap discards that mod's outputs and vanilla continues; the mod is stopped
 alone and never takes other mods or the game down. Stopping a mod clears its subscription and budgets.
 
 Limitations: datapack sync and tags updated do not offer vetoes or payload edits; data map
-registration supports only `minecraft:item` and `minecraft:block` and cannot remove or override
-existing types; chat decoration cannot cancel a message or change its signed body, and does not
-run on system or server-console messages; tags updated is fired once when the server builds the
+registration supports only `minecraft:item`, `block`, `entity_type`, `worldgen/biome` and
+`damage_type`, cannot remove or override existing types, and server mods cannot read the values
+back (only native mods can); chat decoration cannot cancel a message or change its signed body, and does not
+run on system messages (join, death, command feedback) or command-block commands; tags updated is fired once when the server builds the
 tables rather than once per player.
 
 ## API level 110: custom clicks and respawn positions

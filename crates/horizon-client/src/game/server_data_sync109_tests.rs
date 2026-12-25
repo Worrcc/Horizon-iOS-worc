@@ -52,6 +52,18 @@ fn data_sync_engine_call_sites_deliver_and_decorate() {
     game.wasm_datapack_sync(&uuid, "Alex");
     game.wasm_replay_server_data_sync();
 
+    // The console's `say` is decorated too, as a sender without a uuid.
+    let mut console = LanHost::engine_test_host(true);
+    let console_rx = console.connect_engine_test_guest(1, "Alex", 2);
+    game.lan = Some(console);
+    game.console_say("notice");
+    game.lan = None;
+    let said: Vec<_> = packets(&console_rx).iter().map(|p| readable(p)).collect();
+    assert!(
+        said.iter().any(|packet| packet.contains("notice [say]")),
+        "{said:?}"
+    );
+
     // Chat decoration through the real guest chat path (BehaviourChat).
     let mut host = LanHost::engine_test_host(true);
     let rx = host.connect_engine_test_guest(1, "Alex", 2);
