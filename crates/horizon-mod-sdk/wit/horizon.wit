@@ -6681,6 +6681,61 @@ world client-register-extra-host {
     import client-register-extra;
     import client-register-extra-motion;
     import client-register-extra-faces;
+    import client-worn-layers;
+}
+
+/// API level 123, experimental. Capability `client-register-extra`: boxes
+/// drawn on the players who wear an item in an extra slot (`wearables`).
+interface client-worn-layers {
+    use client-register-extra.{model-box};
+    use client-register-extra-motion.{motion};
+    use client-register-extra-faces.{box-side};
+    record worn-box {
+        box: model-box,
+        /// How it moves with the player, about which point in texels.
+        motion: option<tuple<tuple<f32, f32, f32>, motion>>,
+        /// Chosen faces' UVs, as `box-face`; at most six.
+        faces: list<tuple<box-side, tuple<f32, f32, f32, f32>>>,
+    }
+    /// Draws these boxes over every player wearing `item` in an extra slot,
+    /// the local one in third person too; no boxes removes them. Worn twice,
+    /// it draws once. One layer per mod and item: at most 128 items of 32
+    /// boxes. The first person arm does not show them.
+    set-worn-layer: func(item: string, boxes: list<worn-box>) -> result<_, string>;
+}
+
+/// API level 123. Capability `players`: how a player moves and what keys
+/// they hold, and setting their velocity (a double jump, a sneak effect).
+interface server-player-movement {
+    /// As the server knew it at the start of the tick.
+    record movement {
+        /// The keys held, as the client last sent them. A press shorter than
+        /// a tick can be missed.
+        jump-key: bool,
+        sneak-key: bool,
+        on-ground: bool,
+        in-water: bool,
+        sprinting: bool,
+        /// Creative or spectator flight.
+        flying: bool,
+        /// Elytra flight.
+        gliding: bool,
+        /// Blocks fallen so far.
+        fall-distance: f64,
+        /// What they moved in the last tick, in blocks.
+        velocity: tuple<f64, f64, f64>,
+    }
+    /// None when the player is offline.
+    get-movement: func(player: string) -> option<movement>;
+    /// Replaces the player's velocity, blocks per tick, each axis -4..4;
+    /// their client receives it. `players.push` adds to the server's own
+    /// copy instead, which does not follow a player's walking or falling.
+    set-velocity: func(player: string, velocity: tuple<f64, f64, f64>) -> result<_, string>;
+}
+
+/// API 123 import for SDK mods; earlier server worlds are unchanged.
+world server-player-movement-host {
+    import server-player-movement;
 }
 
 /// API level 115, experimental. Capability `client-register-extra`: makes

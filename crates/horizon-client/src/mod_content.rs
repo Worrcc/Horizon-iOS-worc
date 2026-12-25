@@ -2045,6 +2045,9 @@ pub use horizon_items::content_namespaces::{namespaces, tag_namespaces};
 #[path = "mod_content_ore_tests.rs"]
 mod ore_tests;
 #[cfg(test)]
+#[path = "mod_content_loot_tests.rs"]
+mod loot_tests;
+#[cfg(test)]
 #[path = "mod_content_tree_tests.rs"]
 mod tree_tests;
 /// Block states a world can hold. Chunk sections widen their global palette
@@ -2310,6 +2313,8 @@ fn place_in_biomes(
 
 #[path = "mod_content_biomes.rs"]
 mod biomes;
+#[path = "mod_content_loot.rs"]
+mod loot;
 
 /// The overlay being written: `out` mirrors `base` through links, and a
 /// directory becomes real only when something inside it is written.
@@ -2686,6 +2691,7 @@ pub fn build(base: &Path, mods: &[ContentMod], out: &Path) -> Result<Vec<String>
     let mut worldgen: BTreeMap<&str, Vec<(String, String)>> = BTreeMap::new();
     let mut additions: BTreeMap<&str, Vec<Addition>> = BTreeMap::new();
     let mut modifiers = Vec::new();
+    let mut loot_modifiers = Vec::new();
     let mut atlases: BTreeMap<String, Vec<J>> = BTreeMap::new();
     for m in mods {
         let declarations = format!("data/{}/horizon/", m.id);
@@ -2717,6 +2723,9 @@ pub fn build(base: &Path, mods: &[ContentMod], out: &Path) -> Result<Vec<String>
                 if biomes::is_modifier(file) {
                     let text = String::from_utf8(bytes).map_err(|e| format!("{file}: {e}"))?;
                     modifiers.extend(biomes::Modifier::read(&m.id, file, &text, &mut warnings)?);
+                } else if loot::is_modifier(file) {
+                    let text = String::from_utf8(bytes).map_err(|e| format!("{file}: {e}"))?;
+                    loot_modifiers.extend(loot::Modifier::read(&m.id, file, &text, &mut warnings)?);
                 } else if let Some((bundle, id)) = worldgen_entry(file) {
                     let text = String::from_utf8(bytes).map_err(|e| format!("{file}: {e}"))?;
                     let entries = worldgen.entry(bundle).or_default();
@@ -2736,6 +2745,7 @@ pub fn build(base: &Path, mods: &[ContentMod], out: &Path) -> Result<Vec<String>
             }
         }
     }
+    loot::apply(&overlay, &mut loot_modifiers, &mut warnings)?;
     // A reload appends every pack's sources for an atlas to the ones below it.
     for (file, sources) in &atlases {
         let vanilla = fs::read_to_string(base.join(file)).ok();

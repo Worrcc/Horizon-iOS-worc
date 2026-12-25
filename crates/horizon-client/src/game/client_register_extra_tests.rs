@@ -384,3 +384,113 @@ fn pick_replacements_keep_their_components() {
     };
     assert_eq!(damage(click(&mut game, "Alex", false, Some(damaged))), 5);
 }
+
+/// API 123: only a player told to wear the item has its boxes.
+#[test]
+#[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+fn worn_layers_draw_on_their_wearer() {
+    let mut game = client_game();
+    game.world
+        .chunks
+        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+    let path = package("client-worn-layers", None);
+    game.mods.mods = horizon_mods::Mods::load_for(
+        Runs::Client,
+        std::slice::from_ref(&path),
+        |_| true,
+        |_| false,
+    );
+    fs::remove_file(path).unwrap();
+    let at = horizon_core::geometry::Vec3::new(8.5, 200.0, 8.5);
+    let kind = game.res.player_type().clone().unwrap();
+    let mob = Mob::new(7, kind, at, 0.0);
+    let draw = |game: &Game<'static>, name: &str| {
+        let who = super::native_mob_draw::NativePlayerRender { name, local: false };
+        let mut out: Vec<Vertex> = Vec::new();
+        let camera = glam::DVec3::new(8.5, 200.0, 8.5);
+        game.mod_mob_layer_geometry(&mob, Some(who), 0.0, camera, 0, &mut out);
+        out
+    };
+    assert!(draw(&game, "Ann").is_empty());
+    let now = [("Ann".to_owned(), vec!["minecraft:diamond".to_owned()])].into();
+    for bytes in horizon_mods::wearables_sync::worn_changes(&Default::default(), &now) {
+        horizon_mods::wearables_sync::apply_worn(&mut game.mods.worn, &bytes).unwrap();
+    }
+    let out = draw(&game, "Ann");
+    assert_eq!(out.len(), 48);
+    assert!(out.iter().any(|v| (v.pos[1] - 2.25).abs() < 1e-4), "the hat's top");
+    assert!(draw(&game, "Bob").is_empty());
+}
+
+/// API 123: a guest's keys reach the server mod, its velocity reaches the
+/// guest, and other clients are told what each player wears.
+#[test]
+#[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+fn player_movement_and_worn_items_reach_mods_and_guests() {
+    use horizon_client::lan::Out;
+    let path = package("server-player-movement", None);
+    let mut game = server_game_with(ExecutionRole::DedicatedServer, std::slice::from_ref(&path));
+    fs::remove_file(path).unwrap();
+    game.world
+        .chunks
+        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+    let mut host = super::lan::LanHost::engine_test_host(true);
+    let _ann = host.connect_engine_test_guest(1, "Ann", 2);
+    let bob = host.connect_engine_test_guest(2, "Bob", 2);
+    for g in &mut host.hub.guests {
+        g.brand = "horizon".into();
+        g.on_ground = true;
+        g.input = 0;
+    }
+    host.hub.guests[0].inventory[0] = Some(ItemStack::new("minecraft:diamond", 1));
+    for conn in [1, 2] {
+        game.as_guest(&mut host, conn, |_| ()).unwrap();
+    }
+    game.lan = Some(host);
+    // Ann's keys and ground for one tick; her server velocity after it.
+    let tick = |game: &mut Game<'static>, on_ground: bool, input: u8| {
+        let g = &mut game.lan.as_mut().unwrap().hub.guests[0];
+        g.on_ground = on_ground;
+        g.input = input;
+        g.known_movement = [0.2, -0.4, 0.1];
+        let motion = g.motion.as_mut().unwrap();
+        motion.velocity = horizon_core::geometry::Vec3::ZERO;
+        motion.health.sync_velocity = false;
+        game.tick_server_mods();
+        let g = &game.lan.as_ref().unwrap().hub.guests[0];
+        let motion = g.motion.as_ref().unwrap();
+        let v = motion.velocity;
+        (motion.health.sync_velocity, [v.x, v.y, v.z])
+    };
+    let still = (false, [0.0; 3]);
+    assert_eq!(game.mods.mods.entries()[0].status, horizon_mods::Status::Running);
+    const JUMP: u8 = 16;
+    assert_eq!(tick(&mut game, true, 0), still);
+    assert_eq!(tick(&mut game, true, JUMP), still, "a jump from the ground is the game's");
+    assert_eq!(tick(&mut game, false, JUMP), still, "still held");
+    assert_eq!(tick(&mut game, false, 0), still);
+    assert_eq!(tick(&mut game, false, JUMP), (true, [0.2, 0.5, 0.1]), "the second jump");
+    assert_eq!(tick(&mut game, false, 0), still);
+    assert_eq!(tick(&mut game, false, JUMP), still, "one a flight");
+
+    // Bob was told once that Ann wears the diamond, and that she left.
+    let ann_wears = |list: &str| format!("[\"Ann\",[{list}]]");
+    let worn = |rx: &std::sync::mpsc::Receiver<Out>| -> Vec<String> {
+        rx.try_iter()
+            .flat_map(|out| match out {
+                Out::Packet(p) => vec![p],
+                Out::Packets(list) => list,
+                Out::Disconnect(_) => vec![],
+            })
+            .filter_map(|p| {
+                let text = String::from_utf8_lossy(&p).into_owned();
+                let (_, message) = text.split_once("horizon:worn")?;
+                Some(message.to_owned())
+            })
+            .collect()
+    };
+    assert_eq!(worn(&bob), [ann_wears("\"minecraft:diamond\"")]);
+    game.lan.as_mut().unwrap().hub.guests.remove(0);
+    game.tick_server_mods();
+    assert_eq!(worn(&bob), [ann_wears("")]);
+}

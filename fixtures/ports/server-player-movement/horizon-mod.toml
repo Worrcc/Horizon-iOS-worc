@@ -1,0 +1,7 @@
+id = "server_player_movement123"
+name = "Server player movement 123"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "wearables"]
+experimental = ["players", "wearables"]

@@ -27,6 +27,7 @@ pub(super) mod server {
 use client::horizon::mods::client_register_extra as wit;
 use client::horizon::mods::client_register_extra_faces as faces_wit;
 use client::horizon::mods::client_register_extra_motion as motion_wit;
+use client::horizon::mods::client_worn_layers as worn_wit;
 pub use server::exports::horizon::mods::server_pick_item_hooks::{
     PickDecision, PickEvent, PickTarget,
 };
@@ -34,6 +35,8 @@ pub use server::exports::horizon::mods::server_pick_item_hooks::{
 /// Entity types one mod may give a renderer, and as many a layer.
 pub const MODEL_TYPES_PER_MOD: usize = 16;
 pub const BOXES_PER_MODEL: usize = 32;
+/// Items one mod may give a worn layer.
+pub const WORN_ITEMS_PER_MOD: usize = 128;
 /// Furthest a box corner may be from the feet, in texels.
 const BOX_REACH: f32 = 256.0;
 pub const DECORATIONS_PER_MOD: usize = 64;
@@ -103,6 +106,8 @@ pub struct TooltipImage {
 pub(super) struct RegisterState {
     renderers: BTreeMap<String, Vec<ModelBox>>,
     layers: BTreeMap<String, Vec<ModelBox>>,
+    /// API 123: by worn item.
+    worn: BTreeMap<String, Vec<ModelBox>>,
     decorations: BTreeMap<String, DecorationRender>,
     tooltips: BTreeMap<String, TooltipImage>,
 }
@@ -136,6 +141,7 @@ fn set_model(
     models: &mut BTreeMap<String, Vec<ModelBox>>,
     entity_type: String,
     boxes: Vec<wit::ModelBox>,
+    limit: usize,
 ) -> Result<(), String> {
     id(&entity_type)?;
     if boxes.is_empty() {
@@ -145,8 +151,8 @@ fn set_model(
     if boxes.len() > BOXES_PER_MODEL {
         return Err("at most 32 boxes".into());
     }
-    if models.len() >= MODEL_TYPES_PER_MOD && !models.contains_key(&entity_type) {
-        return Err("at most 16 entity types".into());
+    if models.len() >= limit && !models.contains_key(&entity_type) {
+        return Err(format!("at most {limit} models"));
     }
     let boxes = boxes
         .into_iter()
@@ -181,7 +187,12 @@ impl wit::Host for State {
         entity_type: String,
         boxes: Vec<wit::ModelBox>,
     ) -> Result<(), String> {
-        set_model(&mut self.register_extra.renderers, entity_type, boxes)
+        set_model(
+            &mut self.register_extra.renderers,
+            entity_type,
+            boxes,
+            MODEL_TYPES_PER_MOD,
+        )
     }
 
     fn set_entity_layer(
@@ -189,7 +200,12 @@ impl wit::Host for State {
         entity_type: String,
         boxes: Vec<wit::ModelBox>,
     ) -> Result<(), String> {
-        set_model(&mut self.register_extra.layers, entity_type, boxes)
+        set_model(
+            &mut self.register_extra.layers,
+            entity_type,
+            boxes,
+            MODEL_TYPES_PER_MOD,
+        )
     }
 
     fn set_map_decoration_renderer(
@@ -273,6 +289,67 @@ impl wit::Host for State {
     }
 }
 
+fn box_motion(
+    pivot: (f32, f32, f32),
+    motion: motion_wit::Motion,
+) -> Result<([f32; 3], BoxMotion), String> {
+    let pivot = <[f32; 3]>::from(pivot);
+    if !pivot.iter().all(|v| v.is_finite() && v.abs() <= BOX_REACH) {
+        return Err("pivot must be within 256 texels".into());
+    }
+    let motion = match motion {
+        motion_wit::Motion::Head => BoxMotion::Head,
+        motion_wit::Motion::Swing((phase, degrees)) => {
+            if !(phase.abs() <= 360.0 && degrees.abs() <= 360.0) {
+                return Err("swing angles must be within 360 degrees".into());
+            }
+            BoxMotion::Swing(phase, degrees)
+        }
+    };
+    Ok((pivot, motion))
+}
+
+fn face_uv(uv: (f32, f32, f32, f32)) -> Result<[f32; 4], String> {
+    let uv = <[f32; 4]>::from(uv);
+    if !uv.iter().all(|v| (0.0..=16.0).contains(v)) {
+        return Err("uv must be within 0 to 16".into());
+    }
+    Ok(uv)
+}
+
+impl worn_wit::Host for State {
+    fn set_worn_layer(
+        &mut self,
+        item: String,
+        boxes: Vec<worn_wit::WornBox>,
+    ) -> Result<(), String> {
+        if boxes.len() > BOXES_PER_MODEL {
+            return Err("at most 32 boxes".into());
+        }
+        let mut poses = Vec::new();
+        let mut plain = Vec::new();
+        for b in boxes {
+            let motion = b.motion.map(|(p, m)| box_motion(p, m)).transpose()?;
+            if b.faces.len() > 6 {
+                return Err("at most six faces a box".into());
+            }
+            let mut uv = [None; 6];
+            for (side, face) in b.faces {
+                uv[side as usize] = Some(face_uv(face)?);
+            }
+            poses.push((motion, uv));
+            plain.push(b.box_);
+        }
+        let worn = &mut self.register_extra.worn;
+        set_model(worn, item.clone(), plain, WORN_ITEMS_PER_MOD)?;
+        for (b, (motion, uv)) in worn.get_mut(&item).into_iter().flatten().zip(poses) {
+            b.motion = motion;
+            b.uv = uv;
+        }
+        Ok(())
+    }
+}
+
 impl motion_wit::Host for State {
     fn set_box_motions(
         &mut self,
@@ -295,22 +372,10 @@ impl motion_wit::Host for State {
         let mut next = boxes.clone();
         next.iter_mut().for_each(|b| b.motion = None);
         for m in motions {
-            let pivot = <[f32; 3]>::from(m.pivot);
-            if !pivot.iter().all(|v| v.is_finite() && v.abs() <= BOX_REACH) {
-                return Err("pivot must be within 256 texels".into());
-            }
-            let motion = match m.motion {
-                motion_wit::Motion::Head => BoxMotion::Head,
-                motion_wit::Motion::Swing((phase, degrees)) => {
-                    if !(phase.abs() <= 360.0 && degrees.abs() <= 360.0) {
-                        return Err("swing angles must be within 360 degrees".into());
-                    }
-                    BoxMotion::Swing(phase, degrees)
-                }
-            };
+            let motion = box_motion(m.pivot, m.motion)?;
             next.get_mut(m.index as usize)
                 .ok_or("no box at that index")?
-                .motion = Some((pivot, motion));
+                .motion = Some(motion);
         }
         *boxes = next;
         Ok(())
@@ -339,10 +404,7 @@ impl faces_wit::Host for State {
         let mut next = boxes.clone();
         next.iter_mut().for_each(|b| b.uv = [None; 6]);
         for f in faces {
-            let uv = <[f32; 4]>::from(f.uv);
-            if !uv.iter().all(|v| (0.0..=16.0).contains(v)) {
-                return Err("uv must be within 0 to 16".into());
-            }
+            let uv = face_uv(f.uv)?;
             next.get_mut(f.index as usize)
                 .ok_or("no box at that index")?
                 .uv[f.side as usize] = Some(uv);
@@ -375,6 +437,7 @@ pub(super) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> 
     wit::add_to_linker::<State, HasSelf<State>>(linker, |s| s)?;
     motion_wit::add_to_linker::<State, HasSelf<State>>(linker, |s| s)?;
     faces_wit::add_to_linker::<State, HasSelf<State>>(linker, |s| s)?;
+    worn_wit::add_to_linker::<State, HasSelf<State>>(linker, |s| s)?;
     server::horizon::mods::server_pick_item_stack::add_to_linker::<State, HasSelf<State>>(
         linker,
         |s| s,
@@ -392,7 +455,7 @@ impl Mods {
     /// Whether any mod replaces or adds to an entity's model.
     pub fn wants_entity_models(&self) -> bool {
         self.register_extra()
-            .any(|x| !x.renderers.is_empty() || !x.layers.is_empty())
+            .any(|x| !x.renderers.is_empty() || !x.layers.is_empty() || !x.worn.is_empty())
     }
 
     /// The boxes drawn instead of `entity_type`; the last mod in load order wins.
@@ -407,6 +470,13 @@ impl Mods {
     pub fn entity_layers(&self, entity_type: &str) -> impl Iterator<Item = &ModelBox> {
         self.register_extra()
             .filter_map(move |x| x.layers.get(entity_type))
+            .flatten()
+    }
+
+    /// API 123: every mod's boxes for `item` worn in an extra slot, in load order.
+    pub fn worn_layers(&self, item: &str) -> impl Iterator<Item = &ModelBox> {
+        self.register_extra()
+            .filter_map(move |x| x.worn.get(item))
             .flatten()
     }
 

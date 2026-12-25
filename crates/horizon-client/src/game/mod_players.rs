@@ -255,6 +255,7 @@ impl Game<'_> {
     /// client sync up to date with the running `wearables` mods.
     pub(super) fn sync_mod_wearables(&mut self) {
         self.refresh_local_wearables_ui();
+        self.sync_worn_items();
         let guests: Vec<(u32, String)> = self
             .lan
             .as_ref()
@@ -297,6 +298,57 @@ impl Game<'_> {
                 );
             }
         }
+    }
+
+    /// API 123: what every player wears, for this window's drawing and told
+    /// to each guest's client as it changes.
+    fn sync_worn_items(&mut self) {
+        let mut worn = horizon_mods::wearables_sync::Worn::new();
+        if self.mods.mods.wants_wearables() {
+            let mut players: Vec<(String, String)> = (self.lan.iter())
+                .flat_map(|h| &h.hub.guests)
+                .filter(|g| g.placed)
+                .map(|g| (uuid_string(g.uuid), g.name.clone()))
+                .collect();
+            if self.options.execution_role.is_client() && self.player.is_some() {
+                players.push((self.player_uuid_string(), self.own_profile_name().to_string()));
+            }
+            for (id, name) in players {
+                let items = (self.mods.mods.wearables_sync_for(&id))
+                    .map(|sync| horizon_mods::wearables_sync::worn_items(&sync))
+                    .unwrap_or_default();
+                if !items.is_empty() {
+                    worn.insert(name, items);
+                }
+            }
+        }
+        if let Some(host) = &self.lan {
+            let sent = &mut self.mods.worn_sent;
+            sent.retain(|conn, _| host.hub.guests.iter().any(|g| g.conn == *conn));
+            for g in &host.hub.guests {
+                if !g.placed || !g.reads_attachment_sync() {
+                    continue;
+                }
+                let told = sent.entry(g.conn).or_default();
+                if *told == worn {
+                    continue;
+                }
+                for data in horizon_mods::wearables_sync::worn_changes(told, &worn) {
+                    g.send(
+                        &horizon_protocol::packets::play::Clientbound::CustomPayload(
+                            horizon_protocol::packets::configuration::CustomPayload {
+                                channel: horizon_mods::wearables_sync::WORN_CHANNEL.into(),
+                                data,
+                            },
+                        ),
+                    );
+                }
+                told.clone_from(&worn);
+            }
+        } else {
+            self.mods.worn_sent.clear();
+        }
+        self.mods.worn = worn;
     }
 
     fn refresh_local_wearables_ui(&mut self) {

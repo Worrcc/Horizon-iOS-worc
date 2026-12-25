@@ -1,0 +1,6 @@
+id = "client_worn_layers123"
+name = "Client worn layers 123"
+version = "0.1.0"
+api = "0.1"
+capabilities = ["client-register-extra"]
+experimental = ["client-register-extra"]

@@ -101,6 +101,10 @@ pub(super) struct ModsState {
     /// API 87: the last synced extra-slot payload sent to each LAN guest.
     #[cfg(feature = "mods")]
     pub(super) wearables_sent: std::collections::HashMap<u32, Vec<u8>>,
+    /// API 123: the items each player wears in extra slots, by player name,
+    /// and what each guest was last told of them.
+    pub(super) worn: horizon_mods::wearables_sync::Worn,
+    pub(super) worn_sent: std::collections::HashMap<u32, horizon_mods::wearables_sync::Worn>,
     #[cfg(feature = "mods")]
     pub(super) consumed_uses: std::collections::HashMap<u32, u64>,
     #[cfg(feature = "mods")]
@@ -1495,6 +1499,7 @@ impl Game<'_> {
             player_death_drops: self.mods.claimed_death_drops.clone().into(),
             death_drop_claimant: self.mods.mods.death_drop_claimant(),
             player_vitals: Default::default(),
+            player_movements: Default::default(),
             effect_ids: horizon_client::brewing::EFFECTS
                 .iter()
                 .map(|e| format!("minecraft:{}", e.id))
@@ -2014,6 +2019,7 @@ impl Game<'_> {
                 | Output::Strike { .. }
                 | Output::PlayerKnockback { .. }
                 | Output::PlayerPush { .. }
+                | Output::PlayerVelocity { .. }
                 | Output::PlayerTeleport { .. }
                 | Output::PlaySound { .. }
                 | Output::MobEffect { .. }

@@ -794,6 +794,33 @@ content mods ("content mods not loaded: ..." in the log). Feature tags are vanil
 doesn't read a mod's `placed_feature` tags yet); a world's data pack that replaces a biome replaces the mods' changes to
 it too.
 
+A mod's loot reaches tables it does not own (chests, mobs, archaeology, blocks, gameplay) through loot modifiers, files in
+`data/<ns>/loot_modifiers/`. `neoforge:add_table` rolls its `table` besides the original, as NeoForge's does;
+`horizon:replace_with_table` rolls its `table` instead of the whole original when its conditions hold (archaeology, which
+gives one stack). The table changed is the `loot_table_id` of the one `neoforge:loot_table_id` condition; the other
+conditions are any the loot engine reads (`minecraft:random_chance`, `minecraft:killed_by_player`, ...), under `conditions`
+or 26.3's `condition`:
+
+```json
+{ "type": "horizon:replace_with_table", "priority": 500,
+  "conditions": [
+    { "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:archaeology/desert_well" },
+    { "condition": "minecraft:random_chance", "chance": 0.1 } ],
+  "table": "mymod:inject/desert_well" }
+```
+
+They rewrite the tables when the content root builds, lower `priority` first (1000 by default), then in mod and file
+order. A modifier of another type, with a mod's own condition, or naming a table nobody has is skipped with a warning. The
+tables a mod ships must be in 26.3's shape (`condition`, `modifier`, `type`): older `conditions` and `functions` inside a
+loot table are not read by the chest and mob engine, so the loot would drop always and unchanged. `horizon-port-pack carry`
+converts both folders. A world data pack that replaces a table replaces the mods' changes to it too. To add an item's
+chance from code, or while a world runs, use `loot-tables.set-table-edit`.
+
+A structure's template may be a feature: `minecraft:template` (a weighted list of the mod's `.nbt` templates) places one
+with its block entities, loot tables and entities, the mod's own mobs included.
+Placements are 26.3's: `minecraft:random_offset` is now `minecraft:offset` (`x`, `y`, `z`), and a placed feature with an
+unknown placement type places nothing.
+
 A pool element may be one of Lithostitched's: `lithostitched:limited` (`delegate`, `limit`, `min_depth`) places its
 `delegate` at most `limit` times in one structure start, and `lithostitched:guaranteed` (`delegate`, `count`,
 `min_depth`) is tried before its pool's other elements at each jigsaw that reaches that pool (as target or fallback)
@@ -3384,6 +3411,23 @@ A mod hears 16 tramples and 64 tool uses per player and tick, and 256 tramples b
 it is and the mod keeps running. Only the server asks: a player's own client may already have played the tool's sound,
 and gets the real block back. Shears, dousing a campfire with a shovel, and honeycomb waxing are not asked.
 Fixture: `fixtures/ports/server-block-actions`.
+
+## API level 123: worn item layers and player movement
+
+A client mod with `client-register-extra` (in `capabilities` and `experimental`) calls
+`client_register_extra::set_worn_layer(item, boxes)`: those boxes are drawn on every player who wears `item` in an extra
+slot (`wearables`), the local one in third person too. Each `WornBox` holds the box, an optional pivot and motion (`Head`,
+or `Swing` as a leg or arm) and up to six chosen faces' UVs, as levels 111, 115 and 118 describe them. No boxes removes the
+layer; at most 128 items of 32 boxes. The server tells each Horizon client which item ids every player wears, when that
+changes. Not drawn: the first person arm, arm poses other than the swing, and a LAN host's guests in the host's own window.
+See `fixtures/ports/client-worn-layers`.
+
+A server mod with `players` uses `horizon_mod_sdk::server_player_movement`. `get_movement(player)` gives the jump and sneak
+keys held, `on_ground`, `in_water`, `sprinting`, `flying`, `gliding`, `fall_distance` and the blocks moved in the last tick
+(`velocity`), as at the start of the tick; compare it with the tick before to see a press. `set_velocity(player, velocity)`
+replaces the player's motion, each axis within 4 blocks a tick, and sends it to their client. Together they make a double
+jump without a client mod; it starts when the packet arrives. It leaves the fall distance alone: change the landing with the
+fall hooks. See `fixtures/ports/server-player-movement`.
 
 ## API level 111: client registrations and pick item
 
