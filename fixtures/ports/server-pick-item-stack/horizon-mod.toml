@@ -1,0 +1,7 @@
+id = "server_pick_item115"
+name = "Server pick item stack 115"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-pick-item"]
+experimental = ["players", "server-pick-item"]

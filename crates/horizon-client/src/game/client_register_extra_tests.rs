@@ -225,3 +225,107 @@ fn pick_item_packets_ask_the_mod() {
         "{lines:?}"
     );
 }
+
+/// API 115: the boxes turn with the head and swing with the walk.
+#[test]
+#[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+fn box_motions_move_the_drawn_boxes() {
+    let mut game = client_game();
+    game.world
+        .chunks
+        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+    let path = package("client-register-extra-motion", None);
+    game.mods.mods = horizon_mods::Mods::load_for(
+        Runs::Client,
+        std::slice::from_ref(&path),
+        |_| true,
+        |_| false,
+    );
+    fs::remove_file(path).unwrap();
+    let at = horizon_core::geometry::Vec3::new(8.5, 200.0, 8.5);
+    let camera = glam::DVec3::new(8.5, 200.0, 8.5);
+    let draw = |game: &mut Game<'static>, yaw: f32, pitch: f32, walk: f32| {
+        let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+        let mut mob = Mob::new(7, kind, at, 0.0);
+        (mob.head_yaw, mob.previous_head_yaw) = (yaw, yaw);
+        (mob.head_pitch, mob.previous_head_pitch) = (pitch, pitch);
+        (mob.limb_speed, mob.previous_limb_speed) = (walk, walk);
+        // The drawn walk position is one speed behind at partial 0.
+        mob.limb_position = walk;
+        game.mobs.clear();
+        game.mobs.push(mob);
+        let mut out: Vec<Vertex> = Vec::new();
+        game.mob_geometry(camera, 0.0, &mut out);
+        // Two boxes of six quads; the centre of each.
+        let centre = |v: &[Vertex]| {
+            v.iter()
+                .map(|v| glam::Vec3::from(v.pos))
+                .sum::<glam::Vec3>()
+                / v.len() as f32
+        };
+        let half = out.len() / 2;
+        [centre(&out[..half]), centre(&out[half..])]
+    };
+    let close = |a: glam::Vec3, x: f32, y: f32, z: f32| {
+        assert!(a.distance(glam::Vec3::new(x, y, z)) < 1e-3, "{a:?}");
+    };
+    let [head, leg] = draw(&mut game, 0.0, 0.0, 0.0);
+    close(head, 0.0, 0.25, 0.5);
+    close(leg, 0.0, 0.25, 0.5);
+    // Yaw 90 from a body facing +z looks toward -x, as entity yaw does.
+    close(draw(&mut game, 90.0, 0.0, 0.0)[0], -0.5, 0.25, 0.0);
+    // Pitch 90 looks down: ahead goes below the pivot, below goes behind it.
+    close(draw(&mut game, 0.0, 90.0, 0.0)[0], 0.0, 0.0, -0.25);
+    // At walk position 0 the leg is at its full 80 degrees times the speed.
+    let [_, leg] = draw(&mut game, 0.0, 0.0, 1.0);
+    let (s, c) = 80_f32.to_radians().sin_cos();
+    close(leg, 0.0, 0.5 - 0.25 * c, 0.5 - 0.25 * s);
+}
+
+/// API 115: a replacement keeps its components.
+#[test]
+#[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+fn pick_replacements_keep_their_components() {
+    let path = package("server-pick-item-stack", None);
+    let mut game = server_game_with(ExecutionRole::IntegratedServer, std::slice::from_ref(&path));
+    fs::remove_file(path).unwrap();
+    game.world
+        .chunks
+        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+    let click = |game: &mut Game<'static>, name: &str, creative: bool, held: Option<ItemStack>| {
+        let mut host = super::lan::LanHost::engine_test_host(true);
+        let _rx = host.connect_engine_test_guest(1, name, 2);
+        let guest = &mut host.hub.guests[0];
+        guest.position = [1.5, 64.0, 3.0];
+        guest.game_mode = i32::from(creative);
+        guest.inventory.iter_mut().for_each(|s| *s = None);
+        guest.inventory[3] = held;
+        guest.selected = 0;
+        let packet = S::PickItemFromBlock(play::PickItemFromBlock {
+            pos: [1, 64, 1],
+            include_data: false,
+        });
+        game.lan_guest_packet(&mut host, 1, packet);
+        let guest = &host.hub.guests[0];
+        guest.inventory[guest.selected].clone()
+    };
+    let damage = |s: Option<ItemStack>| {
+        let s = s.unwrap();
+        assert_eq!(s.item.as_ref(), "minecraft:diamond_sword");
+        s.damage
+    };
+    assert_eq!(damage(click(&mut game, "Alex", true, None)), 5);
+    assert_eq!(damage(click(&mut game, "plain", true, None)), 0);
+    assert_eq!(damage(click(&mut game, "huge", true, None)), 0);
+    // Bytes that do not decode leave vanilla's result: nothing for air.
+    assert_eq!(click(&mut game, "garbage", true, None), None);
+    // Survival selects only a held stack with the same components.
+    let plain = ItemStack::new("minecraft:diamond_sword", 1);
+    assert_eq!(click(&mut game, "Alex", false, Some(plain.clone())), None);
+
+    let damaged = ItemStack {
+        damage: 5,
+        ..plain
+    };
+    assert_eq!(damage(click(&mut game, "Alex", false, Some(damaged))), 5);
+}

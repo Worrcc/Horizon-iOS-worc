@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 111,
+ "reviewed_api_level": 115,
  "rows": [
   {
    "id": "client-player-state",
@@ -2695,7 +2695,7 @@
    "api_floor": 111,
    "status": "partial",
    "limitations": "Experimental client capability, plain data only. Entity models are up to 32 textured boxes on 16 entity types (mobs and players). A map decoration renderer swaps a vanilla type's sprite or hides it. A tooltip component is up to 32 sprites and fills.",
-   "residual": "Boxes follow the feet and body yaw only: no head, limb, baby or death pose, and no baked models or animation. Invisible entities keep vanilla drawing. No block entity renderers, non-mob entity renderers, or layers on a model a native mod drew. No custom map decoration types. The tooltip component draws after all text (vanilla puts it under the title).",
+   "residual": "Boxes follow the feet and body yaw (head and leg motion: client-register-extra-motion); no other animation, baby or death pose, or baked models. Invisible entities keep vanilla drawing. No block entity renderers, non-mob entity renderers, or layers on a model a native mod drew. No custom map decoration types. The tooltip component draws after all text (vanilla puts it under the title).",
    "contract": "docs/mods.md#api-level-111-client-registrations-and-pick-item",
    "fixture": "fixtures/ports/client-register-extra",
    "test": {
@@ -2703,6 +2703,38 @@
     "refs": [
      "crates/horizon-client/src/game/client_register_extra_tests.rs::client_register_engine_call_sites_draw_the_mod_registrations",
      "crates/horizon-mods/tests/client_register_extra.rs::client_registrations_are_kept_and_bounded"
+    ]
+   }
+  },
+  {
+   "id": "client-register-extra-motion",
+   "group": "client",
+   "family": "Animated parts of mod entity renderers and layers",
+   "java": [
+    "NeoForge EntityRenderersEvent.RegisterRenderers"
+   ],
+   "symbols": [
+    "client-register-extra-motion.set-box-motions"
+   ],
+   "side": "client",
+   "phase": "registered at any time; read each frame",
+   "powers": [
+    "modify"
+   ],
+   "gates": [
+    "client-register-extra (experimental)"
+   ],
+   "api_floor": 115,
+   "status": "partial",
+   "limitations": "Experimental client capability. A box of a renderer or layer turns with the head or swings as a vanilla leg about a pivot.",
+   "residual": "No other animation, per-part rotation, baby or death pose, or baked models.",
+   "contract": "docs/mods.md#api-level-111-client-registrations-and-pick-item",
+   "fixture": "fixtures/ports/client-register-extra-motion",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/client_register_extra.rs::box_motions_are_kept_and_bounded",
+     "crates/horizon-client/src/game/client_register_extra_tests.rs::box_motions_move_the_drawn_boxes"
     ]
    }
   },
@@ -2774,7 +2806,7 @@
    ],
    "api_floor": 111,
    "status": "partial",
-   "limitations": "Experimental server subscription, 16 calls per mod, player and tick; past it the pick is refused. A replacement is an item id and count, without components.",
+   "limitations": "Experimental server subscription, 16 calls per mod, player and tick; past it the pick is refused. A replacement is an item id and count (components: server-pick-item-stack).",
    "residual": "Block properties and entity data are not passed. Entity types of a few entities (cushions and others outside the pick lists) read minecraft:entity.",
    "contract": "docs/mods.md#api-level-111-client-registrations-and-pick-item",
    "fixture": "fixtures/ports/server-pick-item",
@@ -2783,6 +2815,39 @@
     "refs": [
      "crates/horizon-client/src/game/client_register_extra_tests.rs::pick_item_packets_ask_the_mod",
      "crates/horizon-mods/tests/client_register_extra.rs::pick_decisions_budget_and_trap"
+    ]
+   }
+  },
+  {
+   "id": "server-pick-item-stack",
+   "group": "server",
+   "family": "Item components on a picked replacement",
+   "java": [
+    "Fabric PlayerPickItemEvents.BLOCK and PlayerPickItemEvents.ENTITY"
+   ],
+   "symbols": [
+    "server-pick-item-stack.set-components"
+   ],
+   "side": "server",
+   "phase": "intercept, before the picked stack is worked out",
+   "powers": [
+    "modify",
+    "cancel"
+   ],
+   "gates": [
+    "server-pick-item (experimental)"
+   ],
+   "api_floor": 115,
+   "status": "partial",
+   "limitations": "Experimental server capability. The replacement's component patch is at most 64 KiB; bytes that do not decode leave vanilla's result.",
+   "residual": "Block properties and entity data are still not passed to the event.",
+   "contract": "docs/mods.md#api-level-111-client-registrations-and-pick-item",
+   "fixture": "fixtures/ports/server-pick-item-stack",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/client_register_extra.rs::pick_replacements_carry_components",
+     "crates/horizon-client/src/game/client_register_extra_tests.rs::pick_replacements_keep_their_components"
     ]
    }
   },

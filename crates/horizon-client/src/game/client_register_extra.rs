@@ -3,9 +3,12 @@
 //! `server-pick-item`.
 use super::Game;
 use super::native_block_entity_draw::BlockEntityDraw;
+use super::native_mob_draw::NativeMobRender;
 use horizon_client::{hud::HudBatch, items::ItemStack};
 #[cfg(feature = "mods")]
-use horizon_mods::{DecorationRender, ModelBox, PickDecision, PickEvent, PickTarget, TooltipPaint};
+use horizon_mods::{
+    BoxMotion, DecorationRender, ModelBox, PickDecision, PickEvent, PickTarget, TooltipPaint,
+};
 
 /// What the mods decided about a pick.
 #[cfg_attr(not(feature = "mods"), allow(dead_code))]
@@ -21,6 +24,7 @@ impl Game<'_> {
         &self,
         draw: &mut BlockEntityDraw,
         boxes: impl IntoIterator<Item = &'a ModelBox>,
+        render: &NativeMobRender<'_>,
     ) {
         use super::native_block_entity_draw::CubeFace;
         for b in boxes {
@@ -30,7 +34,24 @@ impl Game<'_> {
                     uv: None,
                 })
             };
+            draw.push();
+            if let Some((pivot, motion)) = b.motion {
+                // Pivots are texels; the pose is in blocks. +x is the left.
+                let pivot = pivot.map(|v| v / 16.0);
+                match motion {
+                    BoxMotion::Head => {
+                        draw.rotate_about([0.0, 1.0, 0.0], -render.head_yaw, pivot);
+                        draw.rotate_about([1.0, 0.0, 0.0], render.pitch, pivot);
+                    }
+                    BoxMotion::Swing(phase, degrees) => {
+                        let at = render.walk_position * 0.6662 + phase.to_radians();
+                        let angle = at.cos() * degrees * render.walk_speed;
+                        draw.rotate_about([1.0, 0.0, 0.0], angle, pivot);
+                    }
+                }
+            }
             self.native_draw_cube(draw, b.from, b.to, std::array::from_fn(|_| face()), b.tint);
+            draw.pop();
         }
     }
 
@@ -59,22 +80,28 @@ impl Game<'_> {
     pub(super) fn mod_entity_renderer(
         &self,
         entity_type: &str,
+        render: &NativeMobRender<'_>,
         draw: &mut BlockEntityDraw,
     ) -> bool {
         #[cfg(feature = "mods")]
         if let Some(boxes) = self.mods.mods.entity_renderer(entity_type) {
-            self.draw_boxes(draw, boxes);
+            self.draw_boxes(draw, boxes, render);
             return true;
         }
-        let _ = (entity_type, draw);
+        let _ = (entity_type, render, draw);
         false
     }
 
     /// `EntityRenderersEvent.AddLayers`: the mods' boxes over `entity_type`.
-    pub(super) fn mod_entity_layers(&self, entity_type: &str, draw: &mut BlockEntityDraw) {
+    pub(super) fn mod_entity_layers(
+        &self,
+        entity_type: &str,
+        render: &NativeMobRender<'_>,
+        draw: &mut BlockEntityDraw,
+    ) {
         #[cfg(feature = "mods")]
-        self.draw_boxes(draw, self.mods.mods.entity_layers(entity_type));
-        let _ = (entity_type, draw);
+        self.draw_boxes(draw, self.mods.mods.entity_layers(entity_type), render);
+        let _ = (entity_type, render, draw);
     }
 
     /// `RegisterMapDecorationRenderersEvent`: the sprite a vanilla decoration
@@ -163,14 +190,24 @@ impl Game<'_> {
                 target,
                 include_data,
             };
-            return match self.mods.mods.pick_item(self.ticks, event) {
+            let (decision, components) = self.mods.mods.pick_item_stack(self.ticks, event);
+            return match decision {
                 PickDecision::Allow => ModPick::Vanilla,
                 PickDecision::Cancel | PickDecision::Replace((_, 0)) => ModPick::Cancel,
                 PickDecision::Replace((item, count)) => {
                     match self.items().get(&item).map(|i| i.max_stack) {
-                        Some(max) if count <= max => {
-                            ModPick::Replace(ItemStack::new(&item, count))
-                        }
+                        // A patch that does not decode leaves vanilla's result.
+                        Some(max) if count <= max => match components {
+                            None => ModPick::Replace(ItemStack::new(&item, count)),
+                            components => super::server_mod_machines::decode_machine_stack(
+                                &horizon_mods::MachineStack {
+                                    item,
+                                    count,
+                                    components,
+                                },
+                            )
+                            .map_or(ModPick::Vanilla, ModPick::Replace),
+                        },
                         _ => ModPick::Vanilla,
                     }
                 }

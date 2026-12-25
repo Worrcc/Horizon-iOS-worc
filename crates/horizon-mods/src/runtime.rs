@@ -272,6 +272,7 @@ mod state_host;
 mod extra_events;
 mod client_register_extra;
 pub use client_register_extra::{
+    BoxMotion,
     BOXES_PER_MODEL, DECORATIONS_PER_MOD, DecorationRender, MODEL_TYPES_PER_MOD, ModelBox,
     PICK_CALLS_PER_PLAYER_TICK, PickDecision, PickEvent, PickTarget, TOOLTIPS_PER_MOD,
     TooltipElement, TooltipImage, TooltipPaint,
@@ -1862,6 +1863,8 @@ struct State {
     /// API 111: `server-pick-item`'s subscription (`None` without it) and budget.
     pick_item_enabled: Option<bool>,
     pick_item_budget: channel_host::PlayerBudget,
+    /// API 115: `Some` only while `on-pick` runs.
+    pick_components: Option<Option<Vec<u8>>>,
     /// API 103: capability `client-extras`' registrations.
     client_extras: client_extras_host::ClientExtrasState,
     /// API 80: capability `wearables` gate, persistent slots and call budget.
@@ -2727,6 +2730,7 @@ impl Mods {
                     .contains(&crate::Capability::ServerPickItem))
             .then_some(false),
             pick_item_budget: Default::default(),
+            pick_components: None,
             player_extra_enabled: (server
                 && m.capabilities
                     .contains(&crate::Capability::ServerPlayerExtra))
@@ -7395,6 +7399,7 @@ mod entity_tests {
             register_extra: Default::default(),
             pick_item_enabled: None,
             pick_item_budget: Default::default(),
+            pick_components: None,
             wearables_allowed: false,
             wearables: Default::default(),
             wearables_path: PathBuf::new(),

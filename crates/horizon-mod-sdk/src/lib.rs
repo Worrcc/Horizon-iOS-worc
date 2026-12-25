@@ -426,6 +426,7 @@ pub mod server_extra_events {
 pub mod client_register_extra {
     wit_bindgen::generate!({ path: "wit", world: "client-register-extra-host" });
     pub use horizon::mods::client_register_extra::*;
+    pub use horizon::mods::client_register_extra_motion::*;
 }
 
 /// API 111 (experimental capability `server-pick-item`): the cancellable and
@@ -444,6 +445,7 @@ pub mod server_pick_item {
         Guest, PickDecision, PickEvent, PickTarget,
     };
     pub use horizon::mods::server_pick_item::subscribe;
+    pub use horizon::mods::server_pick_item_stack::set_components;
 }
 
 /// API 104 extra server player events. Call `subscribe(true)` in server init.

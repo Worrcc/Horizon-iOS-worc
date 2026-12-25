@@ -6547,6 +6547,36 @@ interface client-register-extra {
 /// The game's side of capability `client-register-extra` (imports only).
 world client-register-extra-host {
     import client-register-extra;
+    import client-register-extra-motion;
+}
+
+/// API level 115, experimental. Capability `client-register-extra`: makes
+/// boxes of this mod's renderers and layers move with the entity.
+interface client-register-extra-motion {
+    variant motion {
+        /// Turns as the head does: yaw, then pitch.
+        head,
+        /// Phase and amplitude in degrees. Swings about the left axis as a
+        /// vanilla leg: amplitude * walk speed * cos(walk * 0.6662 + phase).
+        swing(tuple<f32, f32>),
+    }
+    record box-motion {
+        /// Index in the list given to `set-entity-renderer` or `-layer`.
+        index: u32,
+        /// The point it turns about, in texels, as box corners are.
+        pivot: tuple<f32, f32, f32>,
+        motion: motion,
+    }
+    /// Replaces the motions of this mod's renderer (or layer) for this type;
+    /// an empty list stills it. Setting its boxes again also stills them.
+    set-box-motions: func(entity-type: string, layer: bool, motions: list<box-motion>) -> result<_, string>;
+}
+
+/// API level 115, experimental. Capability `server-pick-item`.
+interface server-pick-item-stack {
+    /// Inside `on-pick` only: the component patch (lossless network NBT, as
+    /// `stacks` carry, at most 64 KiB) of the replacement that call returns.
+    set-components: func(components: list<u8>) -> result<_, string>;
 }
 
 /// API level 111, experimental. Requires server capability `server-pick-item`
@@ -6589,6 +6619,7 @@ interface server-pick-item-hooks {
 }
 
 world server-pick-item-host {
+    import server-pick-item-stack;
     import server-pick-item;
     export server-pick-item-hooks;
 }

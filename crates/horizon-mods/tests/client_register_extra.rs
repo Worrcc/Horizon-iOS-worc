@@ -1,7 +1,7 @@
 //! Real SDK components for API 111 through the runtime.
 #![cfg(all(feature = "runtime", feature = "pack"))]
 use horizon_mods::{
-    DecorationRender, Mods, Output, Package, PickDecision, PickEvent, PickTarget, Runs, Status,
+    BoxMotion, DecorationRender, Mods, Output, Package, PickDecision, PickEvent, PickTarget, Runs, Status,
     api_level, manifest::componentize,
 };
 use std::fs;
@@ -99,4 +99,70 @@ fn pick_decisions_budget_and_trap() {
     let denied = load("server-pick-item", Runs::Server, Some("server-pick-item"));
     assert_ne!(denied.entries()[0].status, Status::Running);
     assert!(!denied.wants_pick_item());
+}
+
+fn load_115(fixture: &str, runs: Runs, denied: Option<&str>) -> Mods {
+    let dir = format!("fixtures/ports/{fixture}");
+    let wasm = componentize(&test_support::build_wasm(&dir, None)).unwrap();
+    let mut manifest =
+        fs::read_to_string(test_support::root().join(&dir).join("horizon-mod.toml")).unwrap();
+    if let Some(capability) = denied {
+        manifest = manifest
+            .replace(&format!(", \"{capability}\""), "")
+            .replace(&format!("\"{capability}\""), "");
+    }
+    let symbols = api_level::imports(&wasm).unwrap();
+    assert_eq!(
+        api_level::needed(symbols.iter().map(String::as_str)).0,
+        115,
+        "{symbols:?}"
+    );
+    let path = std::env::temp_dir().join(format!(
+        "{fixture}-{}-{}.hmod",
+        denied.is_some(),
+        std::process::id()
+    ));
+    fs::write(&path, Package::write(&manifest, &wasm).unwrap()).unwrap();
+    let mods = Mods::load_for(runs, std::slice::from_ref(&path), |_| true, |_| false);
+    fs::remove_file(path).unwrap();
+    mods
+}
+
+#[test]
+fn box_motions_are_kept_and_bounded() {
+    let mods = load_115("client-register-extra-motion", Runs::Client, None);
+    // The fixture's init traps if a refused motion list is accepted.
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    let boxes = mods.entity_renderer("minecraft:cow").unwrap();
+    // The refused lists left the accepted one.
+    assert_eq!(boxes[0].motion, Some(([0.0, 8.0, 0.0], BoxMotion::Head)));
+    assert_eq!(
+        boxes[1].motion,
+        Some(([0.0, 8.0, 8.0], BoxMotion::Swing(0.0, 80.0)))
+    );
+    let denied = load_115(
+        "client-register-extra-motion",
+        Runs::Client,
+        Some("client-register-extra"),
+    );
+    assert_ne!(denied.entries()[0].status, Status::Running);
+}
+
+#[test]
+fn pick_replacements_carry_components() {
+    let mut mods = load_115("server-pick-item-stack", Runs::Server, None);
+    let (decision, components) = mods.pick_item_stack(0, pick("Alex"));
+    assert!(matches!(decision, PickDecision::Replace(_)));
+    assert!(components.is_some_and(|c| c.starts_with(&[0x0a, 0x03])));
+    // One call's components never carry into the next.
+    assert_eq!(mods.pick_item_stack(0, pick("plain")).1, None);
+    assert_eq!(mods.pick_item_stack(0, pick("huge")).1, None);
+    for _ in 0..horizon_mods::PICK_CALLS_PER_PLAYER_TICK {
+        mods.pick_item_stack(1, pick("Alex"));
+    }
+    assert!(matches!(
+        mods.pick_item_stack(1, pick("Alex")),
+        (PickDecision::Cancel, None)
+    ));
+    assert_eq!(mods.entries()[0].status, Status::Running);
 }

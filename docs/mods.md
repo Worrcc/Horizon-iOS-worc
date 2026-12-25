@@ -3318,7 +3318,10 @@ A client mod that declares `client-register-extra` in both `capabilities` and `e
 
 - `set-entity-renderer(type, boxes)` draws a mob type or `minecraft:player` as textured boxes instead
   of its model; `set-entity-layer` adds boxes over the vanilla model. Boxes are in texels from the
-  feet, turned with the body; they do not follow the head or limbs.
+  feet, turned with the body. Since level 115,
+  `set-box-motions(type, layer, motions)` makes chosen boxes turn with the head, or swing as a leg by
+  `degrees * walk speed * cos(walk * 0.6662 + phase)` about the left axis, each around a pivot in texels.
+  Setting the boxes again stills them. See `fixtures/ports/client-register-extra-motion`.
 - `set-map-decoration-renderer(type, render)` swaps the sprite of a vanilla decoration type or hides it.
 - `set-tooltip-component(item, component)` adds sprites and fills under an item's tooltip text.
 
@@ -3328,3 +3331,7 @@ A server mod that declares `server-pick-item` in both `capabilities` and `experi
 replace the picked item and count: a count of 0 picks nothing, and an
 unknown item or a count past its stack limit leaves vanilla's result. Each mod is asked 16 times per player and tick; past that the pick
 is refused. A trap stops the mod and vanilla's result stands.
+
+Since level 115, `server_pick_item::set_components(bytes)` inside `on-pick` gives the replacement that
+call returns a component patch: lossless network NBT of at most 64 KiB, as the other stack calls carry.
+Bytes that do not decode leave vanilla's result. See `fixtures/ports/server-pick-item-stack`.
