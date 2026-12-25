@@ -97,6 +97,48 @@ pub enum Slots {
     /// A native mod's menu (`Guest::native_menu`): items to look at, which no
     /// click moves; the clicks go to the mod.
     Native,
+    /// A bag item's contents (`Guest::bag_menu`), kept on the bag's own stack.
+    Bag,
+}
+
+/// The bag at `place`, wherever the guest or the world has it.
+pub fn bag_at<'a>(
+    place: crate::bag::Place,
+    world: &'a World,
+    guest: &'a Guest,
+) -> Option<&'a ItemStack> {
+    use crate::bag::Place;
+    match place {
+        Place::Inventory(i) => guest.inventory.get(i)?.as_ref(),
+        Place::Offhand => guest.offhand.as_ref(),
+        Place::Worn => guest.armor[1].as_ref(),
+        Place::Block(k) => world.block_entities.get(&k)?.slots().first()?.as_ref(),
+    }
+}
+
+/// As [`bag_at`], to change it.
+pub fn bag_at_mut<'a>(
+    place: crate::bag::Place,
+    world: &'a mut World,
+    guest: &'a mut Guest,
+) -> Option<&'a mut ItemStack> {
+    use crate::bag::Place;
+    match place {
+        Place::Inventory(i) => guest.inventory.get_mut(i)?.as_mut(),
+        Place::Offhand => guest.offhand.as_mut(),
+        Place::Worn => guest.armor[1].as_mut(),
+        Place::Block(k) => world.block_entities.get_mut(&k)?.slots_mut().first_mut()?.as_mut(),
+    }
+}
+
+/// The guest's open bag menu with the bag, while the same item is still there.
+fn open_bag<'a>(
+    world: &'a World,
+    guest: &'a Guest,
+) -> Option<(&'a crate::bag::Open, &'a ItemStack)> {
+    let open = guest.bag_menu.as_ref()?;
+    let bag = bag_at(open.place, world, guest)?;
+    (bag.item == open.item && bag.count == 1).then_some((open, bag))
 }
 
 impl Slots {
@@ -104,7 +146,7 @@ impl Slots {
         match self {
             Slots::Block(k) => vec![k],
             Slots::Double(a, b) => vec![a, b],
-            Slots::Ender | Slots::Native => Vec::new(),
+            Slots::Ender | Slots::Native | Slots::Bag => Vec::new(),
         }
     }
     /// Whether the block entities behind the slots are still there
@@ -121,6 +163,13 @@ impl Slots {
         let blocks = match self {
             Slots::Ender => at.into_iter().collect(),
             Slots::Native => Vec::new(),
+            Slots::Bag => match open_bag(world, guest) {
+                Some((open, _)) => match open.place {
+                    crate::bag::Place::Block(k) => vec![k],
+                    _ => Vec::new(),
+                },
+                None => return false,
+            },
             _ => self.halves(),
         };
         // A vehicle's container is kept under a key, not a block: the game
@@ -138,6 +187,9 @@ impl Slots {
         if self == Slots::Native {
             return guest.native_menu.get(n).cloned().flatten();
         }
+        if self == Slots::Bag {
+            return self.read(world, guest)?.get(n).cloned().flatten();
+        }
         for k in self.halves() {
             let slots = shown(world, k)?;
             if n < slots.len() {
@@ -154,6 +206,9 @@ impl Slots {
         }
         if self == Slots::Native {
             return Some(guest.native_menu.clone());
+        }
+        if self == Slots::Bag {
+            return open_bag(world, guest).map(|(open, bag)| open.view(bag));
         }
         let mut items = Vec::new();
         for k in self.halves() {
@@ -175,6 +230,15 @@ impl Slots {
         }
         if self == Slots::Native {
             // Only the mod changes what it shows.
+            return;
+        }
+        if self == Slots::Bag {
+            if open_bag(world, guest).is_some()
+                && let Some(open) = guest.bag_menu.clone()
+                && let Some(bag) = bag_at_mut(open.place, world, guest)
+            {
+                open.store(bag, items);
+            }
             return;
         }
         let mut rest = items.into_iter();
@@ -215,6 +279,8 @@ pub struct View<'a> {
     /// Container slots that do not exist in this menu (see [`Menu::hidden`]).
     pub hidden: &'a [usize],
     pub take_only: &'a [usize],
+    /// The open bag's menu and what its stack upgrades multiply stacks by.
+    pub bag: Option<(crate::bag::Open, u32)>,
 }
 
 impl View<'_> {
@@ -249,8 +315,46 @@ impl View<'_> {
             None => self.guest.set_menu_slot(i, item),
         }
     }
+    /// What slot `i` is in an open bag's menu; None for any other slot.
+    fn bag_cell(&self, i: usize) -> Option<(crate::bag::Cell, u32)> {
+        let (open, multiplier) = self.bag.as_ref()?;
+        (i < open.size()).then(|| (open.cell(i), *multiplier))
+    }
+    /// Most of `stack` a take from slot `i` moves: a bag's slot may hold more
+    /// than a stack.
+    fn take_max(&self, i: usize, stack: &ItemStack, rules: &dyn Rules) -> u32 {
+        match self.bag_cell(i) {
+            Some(_) => stack.count.min(rules.max_stack(&stack.item).max(1)),
+            None => stack.count,
+        }
+    }
+    /// A bag's slot swaps whole normal stacks only, both ways.
+    fn swap_refused(
+        &self,
+        i: usize,
+        out: Option<&ItemStack>,
+        into: Option<&ItemStack>,
+        rules: &dyn Rules,
+    ) -> bool {
+        self.bag_cell(i).is_some()
+            && (out.is_some_and(|s| s.count > self.take_max(i, s, rules))
+                || into.is_some_and(|s| s.count > self.slot_max(i, s, rules)))
+    }
     /// Whether the slot takes part in clicks at all.
     fn enabled(&self, i: usize) -> bool {
+        use crate::bag::{Cell, Place};
+        match self.bag_cell(i) {
+            Some((Cell::Storage(_) | Cell::Upgrade(_), _)) => return true,
+            Some(_) => return false,
+            None => {}
+        }
+        // The open bag itself stays where it is.
+        if let Some((open, _)) = &self.bag
+            && let Place::Inventory(at) = open.place
+            && player_slot(i - open.size()) == at
+        {
+            return false;
+        }
         (self.container.is_some() || i >= 5) && !self.hidden.contains(&i)
     }
     fn may_place(&self, i: usize, stack: &ItemStack, rules: &dyn Rules) -> bool {
@@ -263,13 +367,26 @@ impl View<'_> {
         {
             return false;
         }
+        if let Some((cell, _)) = self.bag_cell(i) {
+            use crate::bag::Cell;
+            return match cell {
+                Cell::Storage(_) => crate::bag::accepts(rules.items(), stack),
+                Cell::Upgrade(_) => (rules.items().get(&stack.item))
+                    .is_some_and(|i| i.bag_upgrade.is_some()),
+                _ => false,
+            };
+        }
         self.enabled(i) && !self.take_only.contains(&i)
     }
     fn slot_max(&self, i: usize, stack: &ItemStack, rules: &dyn Rules) -> u32 {
         if self.container.is_none() && (5..=8).contains(&i) {
             return 1;
         }
-        rules.max_stack(&stack.item).max(1)
+        match self.bag_cell(i) {
+            Some((crate::bag::Cell::Upgrade(_), _)) => 1,
+            Some((_, multiplier)) => crate::bag::slot_max(rules.items(), multiplier, stack),
+            None => rules.max_stack(&stack.item).max(1),
+        }
     }
     /// `Slot.mayPickup`: whether menu slot `i` gives its stack up. The
     /// armour slots refuse while a survival player wears a binding curse
@@ -360,6 +477,28 @@ fn quick_move(view: &mut View, i: usize, rules: &dyn Rules) {
     if !view.enabled(i) {
         return;
     }
+    let moving = view.take_max(i, &stack, rules);
+    let kept = stack.count - moving;
+    let mut stack = ItemStack { count: moving, ..stack };
+    let whole = stack.clone();
+    // Upgrades go to their own slots first.
+    if let Some((open, _)) = &view.bag
+        && i >= open.size()
+    {
+        let cells = (0..open.size())
+            .filter(|&c| matches!(open.cell(c), crate::bag::Cell::Upgrade(_)))
+            .collect::<Vec<_>>();
+        for c in cells {
+            if stack.count > 0 && view.get(c).is_none() && view.may_place(c, &stack, rules) {
+                view.set(c, Some(ItemStack { count: 1, ..stack.clone() }));
+                stack.count -= 1;
+            }
+        }
+        if stack.count == 0 {
+            view.set(i, None);
+            return;
+        }
+    }
     let (main, hotbar) = view.player_ranges();
     let rest = if let Some(c) = &view.container {
         let n = c.len();
@@ -416,6 +555,8 @@ fn quick_move(view: &mut View, i: usize, rules: &dyn Rules) {
             move_to(view, stack, 9..45, false, rules)
         }
     };
+    let left = kept + rest.map_or(0, |s| s.count);
+    let rest = (left > 0).then_some(ItemStack { count: left, ..whole });
     view.set(i, rest);
 }
 
@@ -512,7 +653,11 @@ pub fn click(
                 {
                     // doClick's THROW takes one item for button 0 and the
                     // whole stack for any other button.
-                    let amount = if button == 0 { 1 } else { stack.count };
+                    let amount = if button == 0 {
+                        1
+                    } else {
+                        view.take_max(i, &stack, rules)
+                    };
                     if amount >= stack.count {
                         drops.push(stack);
                         view.set(i, None);
@@ -569,7 +714,8 @@ fn pickup(view: &mut View, slot: i32, button: i32, rules: &dyn Rules) {
             if !view.may_pickup(i, rules) {
                 return;
             }
-            let take = if right { s.count.div_ceil(2) } else { s.count };
+            let most = view.take_max(i, &s, rules);
+            let take = if right { s.count.div_ceil(2).min(most) } else { most };
             let taken = ItemStack {
                 count: take,
                 ..s.clone()
@@ -605,7 +751,9 @@ fn pickup(view: &mut View, slot: i32, button: i32, rules: &dyn Rules) {
                 c.count -= moved;
                 view.set(i, Some(s));
                 view.guest.carried = (c.count > 0).then_some(c);
-            } else if c.count <= view.slot_max(i, &c, rules) {
+            } else if c.count <= view.slot_max(i, &c, rules)
+                && s.count == view.take_max(i, &s, rules)
+            {
                 view.set(i, Some(c));
                 view.guest.carried = Some(s);
             }
@@ -706,6 +854,11 @@ fn swap(view: &mut View, slot: i32, button: i32, rules: &dyn Rules) {
     // off-hand slot, so F swaps with `Guest.offhand` (Inventory slot 40).
     if button == 40 && view.container.is_some() {
         let (clicked, off) = (view.get(i), view.guest.offhand.clone());
+        if view.swap_refused(i, clicked.as_ref(), off.as_ref(), rules)
+            || (view.bag.as_ref()).is_some_and(|(open, _)| open.place == crate::bag::Place::Offhand)
+        {
+            return;
+        }
         // The stack coming out of the slot is a take like any other, and the
         // one going in must fit.
         if (clicked.is_some() && !view.may_pickup(i, rules))
@@ -731,6 +884,10 @@ fn swap(view: &mut View, slot: i32, button: i32, rules: &dyn Rules) {
         return;
     }
     let (a, b) = (view.get(i), view.get(other));
+    if !view.enabled(other) && view.bag.is_some() || view.swap_refused(i, a.as_ref(), b.as_ref(), rules)
+    {
+        return;
+    }
     // `doClick`'s SWAP arm asks the clicked slot before anything moves: the
     // stack it holds only comes out while `Slot.mayPickup` allows it, and the
     // hotbar's stack only goes in where the slot takes it.
@@ -949,6 +1106,7 @@ mod tests {
             shulker: false,
             hidden: &[2, 3, 4, 5, 6, 7, 8],
             take_only: &[1],
+            bag: None,
         };
         quick_move(&mut view, 9, &PlainRules);
         assert_eq!(view.get(0).unwrap().count, 12);
@@ -1049,6 +1207,7 @@ mod tests {
             shulker: false,
             hidden: &[],
             take_only: &[],
+            bag: None,
         };
         // `doClick` only starts the collect when the carried stack is not
         // empty and the clicked slot has no item or may not be taken
@@ -1090,6 +1249,7 @@ mod tests {
             shulker: false,
             hidden: &[],
             take_only: &[],
+            bag: None,
         };
         view.guest.carried = Some(ItemStack::new("minecraft:bundle", 1));
         // Left click with the bundle: the stone goes in.
@@ -1162,6 +1322,7 @@ mod tests {
             shulker: false,
             hidden: &[],
             take_only: &[],
+            bag: None,
         };
         // Left click with stone in hand over the refused bundle: nothing goes in.
         view.guest.carried = Some(ItemStack::new("minecraft:stone", 5));
@@ -1226,6 +1387,7 @@ mod tests {
                 shulker: false,
                 hidden: &[],
                 take_only: &[],
+            bag: None,
             };
             click(&mut view, &mut drag, 5 + 27, 0, input::QUICK_MOVE, &rules);
             assert_eq!(view.get(0).map(|s| s.item), Some("minecraft:dirt".into()));
@@ -1264,6 +1426,7 @@ mod tests {
             shulker: false,
             hidden: &hidden,
             take_only: &[],
+            bag: None,
         };
         // The hotbar's first slot (menu slot 3 + 27) lands in the one slot shown.
         click(&mut view, &mut drag, 3 + 27, 0, input::QUICK_MOVE, &rules);
@@ -1290,6 +1453,7 @@ mod tests {
             shulker: false,
             hidden: &[],
             take_only: &[],
+            bag: None,
         };
         view.guest.carried = Some(ItemStack::new("minecraft:stone", 64));
         // Start, two slots, end, for the two types a survival guest may not
@@ -1407,6 +1571,7 @@ mod tests {
             shulker: false,
             hidden: &[],
             take_only: &[],
+            bag: None,
         };
         // Key 1 over the refused slot moves neither stack.
         click(&mut view, &mut drag, 0, 0, input::SWAP, &rules);
@@ -1459,6 +1624,7 @@ mod tests {
             shulker: false,
             hidden: &[],
             take_only: &[],
+            bag: None,
         };
         click(&mut view, &mut drag, 0, 40, input::SWAP, &rules);
         assert_eq!(
@@ -1505,6 +1671,7 @@ mod tests {
                 shulker,
                 hidden: &[],
                 take_only: &[],
+            bag: None,
             };
             // Carried onto an empty slot, shift-clicked from the hotbar
             // (menu slot 27 + 27) and swapped in with the number key 1.
@@ -1557,6 +1724,7 @@ mod tests {
             shulker: false,
             hidden: &[],
             take_only: &[],
+            bag: None,
         };
         // Menu slot 9 is the first main-inventory slot, 45 the off hand.
         view.guest.inventory[9] = Some(ItemStack::new("minecraft:shield", 1));
@@ -1636,6 +1804,7 @@ mod tests {
             shulker: false,
             hidden: &[],
             take_only: &[],
+            bag: None,
         };
         // The refused slot takes no click and gives nothing to the cursor.
         click(&mut view, &mut drag, 0, 0, input::PICKUP, &rules);
@@ -1677,6 +1846,7 @@ mod tests {
             shulker: false,
             hidden: &[],
             take_only: &[],
+            bag: None,
         };
         // One stone short of a full stack, over a slot that holds stone.
         view.guest.carried = Some(ItemStack::new("minecraft:stone", 63));
@@ -1714,6 +1884,7 @@ mod tests {
             shulker: false,
             hidden: &[],
             take_only: &[],
+            bag: None,
         };
         let (drops, _) = click(&mut view, &mut drag, 0, 0, input::THROW, &rules);
         assert!(drops.is_empty());
@@ -1746,6 +1917,7 @@ mod tests {
                     shulker: false,
                     hidden: &[],
                     take_only: &[],
+            bag: None,
                 };
                 // Menu slot 6 is the chest slot.
                 click(&mut view, &mut drag, 6, 0, mode, &rules);
@@ -1778,6 +1950,7 @@ mod tests {
                     shulker: false,
                     hidden: &[],
                     take_only: &[],
+            bag: None,
                 };
                 // Menu slot 6 is the chest slot. A drop click throws the
                 // stack out; number key 1 puts it in the first hotbar slot
@@ -1825,6 +1998,7 @@ mod tests {
             shulker: false,
             hidden: &[],
             take_only: &[],
+            bag: None,
         };
         // Menu slot 45 is the off hand; 5 to 8 are the armour slots, head first.
         view.guest.offhand = Some(ItemStack::new("minecraft:iron_helmet", 1));
@@ -1881,6 +2055,7 @@ mod tests {
             shulker: false,
             hidden: &[],
             take_only: &[],
+            bag: None,
         };
         // A container's quick move fills the inventory from its end: 16
         // snowballs in the last hotbar slot (menu slot 36), 16 in the one
@@ -1928,6 +2103,7 @@ mod tests {
             shulker: false,
             hidden: &[],
             take_only: &[],
+            bag: None,
         };
         // Menu slot 9 stands for inventory index 9, 36 for the hotbar's first.
         view.guest.inventory[9] = Some(ItemStack::new("minecraft:diamond", 3));

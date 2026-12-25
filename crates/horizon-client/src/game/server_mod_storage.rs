@@ -135,7 +135,7 @@ fn describe_data(
 }
 /// Ordinary bulk containers have no slot-specific item rules. Special machine
 /// slots are read-only until the API can express their rules faithfully.
-fn transferable(entity: &BlockEntity) -> bool {
+pub(super) fn transferable(entity: &BlockEntity) -> bool {
     matches!(entity, BlockEntity::Chest(_))
         || matches!(entity, BlockEntity::Mod(m) if horizon_client::containers::content_container(&m.id).is_some())
 }
@@ -495,7 +495,7 @@ impl Game<'_> {
         }
         Ok(())
     }
-    fn storage_changed(&mut self, loc: &StorageLocation) {
+    pub(super) fn storage_changed(&mut self, loc: &StorageLocation) {
         if let StorageLocation::Container { pos, .. } = loc {
             if let Some(chunk) = self.world.chunks.get_mut(&(pos.0 >> 4, pos.2 >> 4)) {
                 let chunk = std::sync::Arc::make_mut(chunk);

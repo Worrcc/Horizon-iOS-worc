@@ -1445,7 +1445,7 @@ impl Game<'_> {
                 }
             }
             // Opened by a mod (`native_open_menu`), never here.
-            Slots::Native => return false,
+            Slots::Native | Slots::Bag => return false,
         };
         let Some(items) = host
             .hub
@@ -2822,6 +2822,10 @@ impl Game<'_> {
                     host.hub.resend_menu(conn, p.container, &self.world);
                     // A veto is the server's complete handling of this predicted
                     // click: do not enter the menu engine or run drop callbacks.
+                    return;
+                }
+                if let Some(station) = host.hub.bag_station(gi, &p, &self.world, rules.0) {
+                    self.open_bag_station(host, conn, &station);
                     return;
                 }
                 let slots = host.hub.guests[gi]
@@ -4282,6 +4286,8 @@ impl Game<'_> {
 
     /// Per tick, for every guest: dig, use items, pick up drops, die.
     pub(super) fn tick_guests(&mut self, host: &mut LanHost) {
+        #[cfg(feature = "mods")]
+        self.run_bag_ops(host);
         self.tick_guest_cameras(host);
         self.lan_merchant_tick(host);
         self.lan_stations_tick(host);

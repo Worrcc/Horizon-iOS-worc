@@ -41,6 +41,11 @@ pub(super) struct GuestLectern {
     sent: Option<(Option<ItemStack>, i32)>,
 }
 
+/// Where a workstation opened from a bag is: at no block. It stays open while
+/// its player carries a bag.
+pub(super) const BAG_STATION: [i32; 3] =
+    [i32::MAX - 16, horizon_client::lan::menu::VEHICLE_KEY_Y, 0];
+
 /// The `MenuType`, the engine's menu and the input slots
 /// (`clearContainer`'s container) of a station a guest can use.
 pub(super) fn menu_of(kind: StationKind) -> Option<(&'static str, Kind, std::ops::Range<usize>)> {
@@ -58,6 +63,29 @@ pub(super) fn menu_of(kind: StationKind) -> Option<(&'static str, Kind, std::ops
 }
 
 impl Game<'_> {
+    pub(super) fn carries_bag(&self, g: &horizon_client::lan::guest::Guest) -> bool {
+        let items = self.res.items();
+        (g.inventory.iter().flatten())
+            .chain(&g.offhand)
+            .chain(&g.armor[1])
+            .any(|s| horizon_client::bag::is_bag(items, s))
+    }
+
+    /// Opens the menu of the workstation block `station` from a bag.
+    pub(super) fn open_bag_station(&mut self, host: &mut LanHost, conn: u32, station: &str) {
+        match station {
+            "minecraft:crafting_table" => self.lan_open_crafting(host, conn, BAG_STATION),
+            // Not the block-bound ones: a beacon's or bookshelves' power is the block's.
+            "minecraft:stonecutter" | "minecraft:smithing_table" | "minecraft:anvil"
+            | "minecraft:grindstone" | "minecraft:loom" | "minecraft:cartography_table" => {
+                if let Some(kind) = StationKind::from_block(station) {
+                    let pos = BAG_STATION;
+                    self.lan_open_station(host, conn, &Station::new(kind, pos));
+                }
+            }
+            _ => log::warn!("Horizon: a bag upgrade opens unknown workstation {station}"),
+        }
+    }
     /// A workstation a guest's use opened (`ServerPlayer.openMenu`); false
     /// when guests can't use that one yet.
     pub(super) fn lan_open_station(
@@ -856,6 +884,9 @@ impl Game<'_> {
         g: &horizon_client::lan::guest::Guest,
         gs: &GuestStation,
     ) -> bool {
+        if gs.pos == BAG_STATION {
+            return self.carries_bag(g);
+        }
         let [x, y, z] = gs.pos;
         let name = &self.res.facts().get(self.world.block(x, y, z)).name;
         StationKind::from_block(name) == Some(gs.kind) && g.within_block_range(gs.pos, 4.0)

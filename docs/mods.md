@@ -90,6 +90,7 @@ Horizon has none. What carries over is the data and assets inside a jar ([modpac
 | `server-world-extra` | `server-world-extra` | API level 106, server mods: explosion start, fluid block placement, portal spawn, level load and unload, potential spawns and potion brew pre. **Experimental:** `experimental = ["server-world-extra"]` |
 | `client-screen-input` | `client-screen-input` | API level 108, client mods: hear and cancel the keys, typing, mouse presses, releases, drags and scrolls of vanilla screens, the attack, use and pick interaction keys, and hide HUD layers. **Experimental:** `experimental = ["client-screen-input"]` |
 | `server-data-sync` | `server-data-sync` | API level 109, server mods: datapack sync to a player, data map type registration, chat message decoration and updated tags. API level 120 `server-data-maps`: read the registered data maps. **Experimental:** `experimental = ["server-data-sync"]` |
+| `server-bags` | `server-bags` | API level 125, server mods: open the bag items players carry and move items between them, the inventory, containers and the ground. **Experimental**. |
 | `server-block-actions` | `server-block-actions` | API level 121, server mods: refuse farmland trampling, and refuse or change what axes, shovels and hoes do to blocks. **Experimental:** `experimental = ["server-block-actions"]` |
 | `server-entity-control` | `server-entity-control` | API level 122, server mods: hurt, burn and strike any mob for a player, read player state, foods eaten and dropped items, push items, and keep attribute modifiers, enchantment levels and extra invulnerability on players. **Experimental:** `experimental = ["server-entity-control"]` |
 | `client-fx` | `client-fx` | API level 76 and 84, client mods: `register-particle`, `spawn-particle`: the mod's own particle kinds on loaded sprite sets of its pack; `register-sound`, `play-sound`, `set-ambient`: its own `sounds.json` events and one looping ambient layer; API 84 `register-particle-renderer`: host-owned particle rendering (bounded velocity, gravity, friction, lifetime, size/alpha curves, animation and full-bright light) applied by the game's engine with no guest code per particle; `set-mixer`: per-category sound gain multipliers 0..2 over the player's volume options (empty list clears; first running mod in load order wins). **Experimental:** `experimental = ["client-fx"]` |
@@ -3485,6 +3486,24 @@ stack, the custom name and generated loot, then takes one `item` from the player
 applied after the hook, all or nothing: with the container open, locked or changed, too many items, or a player out of
 reach or without the item, nothing changes and the reason is logged. 16 calls per mod and tick.
 Fixture: `fixtures/ports/server-container-upgrade`.
+### API level 125: bags
+
+A content item is a bag when its `components` declare `"horizon:bag": {"slots": 27, "upgrades": 1}` (1 to 180
+storage slots, 0 to 7 upgrade slots; give it `max_stack_size` 1). An item with `"horizon:bag_upgrade": {"stack": 2}`
+fits a bag's upgrade slots; `stack` (1 to 16, default 1) multiplies what one slot holds, the first three such upgrades
+together. `"opens": "minecraft:crafting_table"` (or `stonecutter`, `smithing_table`, `anvil`, `grindstone`, `loom`,
+`cartography_table`) opens that workstation when the installed upgrade is right clicked with an empty cursor. What a bag holds is saved on its own stack (`minecraft:container`; storage from slot 0, upgrades from 200),
+so it drops, moves, saves and is lost with the bag, never apart from it. Any crafting that keeps components
+(`crafting_transmute`, `smithing_transform`) keeps the contents.
+
+A server mod with capability and experimental opt-in `server-bags` imports `server_bags`: `open` shows the bag's menu
+(a chest menu of 45 slots a page, then a row with the upgrade slots and page buttons), `carried` and `stacks` read the
+bags a player carries, and `collect`, `exchange`, `take`, `store`, `move-block` and `eat` queue moves that the server
+checks again and carries out on the players' next turn. The server applies the players' own clicks. The open bag can't
+leave its slot; a click that would leave more in a bag than its upgrades or the 64 KiB limit allow is taken back whole.
+Bags don't go into bags. 64 moves and 256 reads per mod, player and tick; more are errors, never a stop.
+
+Fixture: `fixtures/ports/server-bags`.
 
 ## API level 111: client registrations and pick item
 

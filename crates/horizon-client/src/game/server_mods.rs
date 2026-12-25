@@ -2181,6 +2181,7 @@ pub(super) mod run {
                 self.entity_control_snapshot(&mut snapshot);
             }
             let host = host.or(self.lan.as_ref());
+            self.bags_snapshot(&mut snapshot, host);
             snapshot.player_permissions = snapshot
                 .players
                 .iter()
@@ -3714,6 +3715,7 @@ pub(super) mod run {
                         self.mods.world_operations.push(operation);
                     }
                 }
+                Output::Bag(op) => self.queue_bag_op(op),
                 Output::Menu(operation) => {
                     self.apply_wasm_menu(host, operation);
                 }

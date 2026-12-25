@@ -118,6 +118,9 @@ mod server_entity_control_bindings {
 pub use server_entity_control_bindings::horizon::mods::server_entity_control::{
     DroppedItem, FoodEaten, ModifierOperation, PlayerState, Point as ControlPoint,
 };
+mod server_bags_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-bags-host" });
+}
 mod server_data_sync_bindings {
     wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-data-sync-host" });
 }
@@ -194,6 +197,8 @@ mod server_player_items;
 mod server_player_misc;
 mod loader_parity;
 mod loader_parity_extra;
+mod server_bags;
+pub use server_bags::{BagAction, BagFilter, BagOp, BagPlace, BagStack, CarriedBag};
 mod server_block_actions;
 pub use server_block_actions::{ToolAction, ToolUse, Trample};
 pub use loader_parity_extra::{HarvestAsk, RespawnTarget};
@@ -846,6 +851,8 @@ pub struct Snapshot {
     pub dropped_items: Arc<[(String, DroppedItem)]>,
     pub foods_eaten: Arc<[FoodEaten]>,
     pub player_attributes: Arc<std::collections::HashSet<String>>,
+    /// API 125: (uuid, their bags), filled only while a running mod has capability server-bags.
+    pub bags: Arc<[(String, Vec<CarriedBag>)]>,
     /// API 31: (uuid, vitals, effects <= 64), filled only while a running mod has capability players.
     pub player_vitals: Arc<[(String, PlayerVitals, Vec<ActiveEffect>)]>,
     /// Status effects from the game registry, including for players-only mods.
@@ -1052,6 +1059,8 @@ pub enum Output {
         data: Option<String>,
     },
     Menu(MenuOperation),
+    /// API 125: `server-bags`, applied once no player's state is borrowed.
+    Bag(BagOp),
     /// API 37: a preimage-checked machine slot write, applied after hooks.
     MachineStackWrite(MachineStackWrite),
     /// API 124: a container turned into another with its items, applied after hooks.
@@ -1989,6 +1998,9 @@ struct State {
     /// API 122: `None` without the capability.
     entity_control: Option<server_entity_control::EntityControl>,
     /// Separate per-player budgets: noisy observations and modification vetoes.
+    /// API 125: `server-bags`.
+    bags_enabled: bool,
+    bag_budget: channel_host::PlayerBudget,
     data_sync_observe_budget: channel_host::PlayerBudget,
     data_sync_modify_budget: channel_host::PlayerBudget,
     server_use_subscriptions: (bool, bool, bool),
@@ -2810,6 +2822,8 @@ impl Mods {
                 && m.capabilities
                     .contains(&crate::Capability::ServerEntityControl))
             .then(Default::default),
+            bags_enabled: (server && m.capabilities.contains(&crate::Capability::ServerBags)),
+            bag_budget: Default::default(),
             data_map_calls: Default::default(),
             data_sync_enabled: (server
                 && m.capabilities
@@ -4305,6 +4319,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
         State,
         HasSelf<State>,
     >(&mut linker, |s| s)
+    .map_err(|e| e.to_string())?;
+    server_bags_bindings::horizon::mods::server_bags::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
     .map_err(|e| e.to_string())?;
     server_data_sync_bindings::horizon::mods::server_data_maps::add_to_linker::<
         State,
@@ -7527,6 +7546,8 @@ mod entity_tests {
             world_extra_budget: Default::default(),
             data_sync_enabled: None,
             entity_control: None,
+            bags_enabled: false,
+            bag_budget: Default::default(),
             data_map_calls: Default::default(),
             data_sync_observe_budget: Default::default(),
             data_sync_modify_budget: Default::default(),

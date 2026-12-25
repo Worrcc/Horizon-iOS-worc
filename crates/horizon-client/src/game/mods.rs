@@ -210,6 +210,9 @@ pub(super) struct ModsState {
     /// A block/entity click can fall through to a second Item packet in the same tick.
     #[cfg(feature = "mods")]
     pub(super) use_fallbacks: std::collections::HashMap<(String, String), String>,
+    /// API 125: bag work waiting for the guests' turn.
+    #[cfg(feature = "mods")]
+    pub(super) bag_ops: Vec<horizon_mods::BagOp>,
     #[cfg(feature = "mods")]
     pub(super) attacks: Vec<horizon_mods::PlayerAttack>,
     /// API 122: what each server player was doing, by UUID, and foods eaten.
@@ -1087,6 +1090,7 @@ impl Game<'_> {
         self.mods.attacks.clear();
         self.mods.foods_eaten.clear();
         self.mods.player_states.clear();
+        self.mods.bag_ops.clear();
         self.mods.last_item_uses = Default::default();
         self.mods.last_attacks = Default::default();
         self.mods.last_foods_eaten = Default::default();
@@ -1529,6 +1533,7 @@ impl Game<'_> {
             foods_eaten: self.mods.last_foods_eaten.clone(),
             player_attributes: Default::default(),
             player_movements: Default::default(),
+            bags: Default::default(),
             effect_ids: horizon_client::brewing::EFFECTS
                 .iter()
                 .map(|e| format!("minecraft:{}", e.id))
@@ -2027,6 +2032,7 @@ impl Game<'_> {
                 | Output::GiveItemWithData { .. }
                 | Output::GiveItemWithComponents { .. }
                 | Output::Menu(_)
+                | Output::Bag(_)
                 | Output::MachineStackWrite(_)
                 | Output::ContainerUpgrade(_)
                 | Output::ItemTransfer(_)

@@ -387,6 +387,8 @@ mod server_living_extra;
 #[cfg(feature = "mods")]
 mod server_registration_events;
 mod server_travel;
+#[cfg(feature = "mods")]
+mod server_bags;
 mod server_data_sync;
 mod server_world_events;
 mod shader_packs;

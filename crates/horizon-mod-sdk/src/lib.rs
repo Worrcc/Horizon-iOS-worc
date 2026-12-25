@@ -309,6 +309,16 @@ pub mod server_entity_control_api {
     });
 }
 pub use server_entity_control_api::horizon::mods::server_entity_control;
+/// API 125 imports. Requires the experimental server capability
+/// `server-bags`; use [`server_bags`].
+pub mod server_bags_api {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "server-bags-host",
+        default_bindings_module: "horizon_mod_sdk::server_bags_api",
+    });
+}
+pub use server_bags_api::horizon::mods::server_bags;
 
 /// Encodes the full `wearables-mod` world for component metadata. Kept behind
 /// a feature so older server components don't inherit this world's metadata.
