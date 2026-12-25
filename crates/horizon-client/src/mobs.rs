@@ -1255,6 +1255,9 @@ pub struct Extra {
     pub armor: [Option<crate::items::ItemStack>; 4],
     pub using_item: i32,
     pub using_off_hand: bool,
+    /// `LivingEntity.useItemRemaining` of a use `startUsingItem` began. None
+    /// for what only counts `using_item`: a witch's drink, a piglin admiring.
+    pub use_left: Option<i32>,
     /// `LivingEntity.recentKineticEnemies`: when the entities this mob's
     /// spear stabbed in the current use were stabbed (game time). It exists
     /// only while a kinetic weapon is in use.

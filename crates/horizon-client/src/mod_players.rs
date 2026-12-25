@@ -92,7 +92,7 @@ impl Inventories {
     }
 }
 
-fn encode_machine_stack(stack: &ItemStack) -> Option<horizon_mods::MachineStack> {
+pub(crate) fn encode_machine_stack(stack: &ItemStack) -> Option<horizon_mods::MachineStack> {
     let components = crate::item_data::encode_components(stack)
         .map(|tag| {
             horizon_world::nbt::write_network(

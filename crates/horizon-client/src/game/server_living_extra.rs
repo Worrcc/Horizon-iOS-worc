@@ -161,6 +161,29 @@ impl Game<'_> {
         )
     }
 
+    /// `LivingEntity.die`: the death veto, then the killer's event. True keeps
+    /// `victim` alive.
+    #[cfg(feature = "mods")]
+    pub(super) fn wasm_dies(
+        &mut self,
+        victim: horizon_mods::LivingActor,
+        damage_type: &str,
+        attacker: u32,
+    ) -> bool {
+        if self.wasm_death_canceled(victim.clone(), damage_type, attacker) {
+            return true;
+        }
+        let guests: Vec<_> = self.lan.as_ref().map_or_else(Vec::new, |host| {
+            host.hub
+                .guests
+                .iter()
+                .map(|g| (g.entity_id, g.uuid))
+                .collect()
+        });
+        self.wasm_killed_other(attacker, &guests, victim, damage_type);
+        false
+    }
+
     /// NeoForge's `LivingEntity.killedEntity` side of a death, after the veto.
     /// `guests` are the server's players, `(entity id, uuid)`.
     #[cfg(feature = "mods")]

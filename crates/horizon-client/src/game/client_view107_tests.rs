@@ -159,4 +159,37 @@ fn client_view_engine_call_sites_apply_mod_decisions() {
     game.draw_tooltip_lines(&mut batch, &[("text", u32::MAX)], 100.0, 100.0);
     let background = horizon_client::hud::rgba(0x11, 0x22, 0x33, 0xff);
     assert!(batch.vertices.iter().any(|v| v.color == background));
+
+    // A widget's tooltip (F3+F6's Text Scale button), through the frame's own
+    // drawing: recoloured, then hidden with the pointer in the top left pixels
+    // of the screen, which this fixture vetoes.
+    game.toggle_debug_options();
+    let size = [800, 600];
+    let mut asked = 0;
+    for y in 0..38 {
+        for x in 0..50 {
+            game.cursor = (x as f32 * 8.0, y as f32 * 8.0);
+            let batch = game.hud(size);
+            assert!(batch.held_tooltips.is_some_and(|held| held.is_empty()));
+            asked += usize::from(batch.vertices.iter().any(|v| v.color == background));
+        }
+    }
+    assert!(
+        asked > 0,
+        "the hovered button's tooltip took the mod's colour"
+    );
+    let tip = [horizon_client::text::Text::literal("tip")];
+    for (at, shown) in [((100.0, 100.0), true), ((1.0, 1.0), false)] {
+        let mut batch = game.gui_batch(size);
+        horizon_client::ui::tooltip(&mut batch, &game.gui.atlas, &tip, at);
+        assert!(batch.vertices.is_empty(), "held for the mods");
+        game.draw_held_tooltips(&mut batch);
+        assert_eq!(!batch.vertices.is_empty(), shown, "{at:?}");
+    }
+    // Without a listening mod it draws at once, in vanilla's own sprites.
+    game.mods.mods = Default::default();
+    let mut batch = game.gui_batch(size);
+    horizon_client::ui::tooltip(&mut batch, &game.gui.atlas, &tip, (1.0, 1.0));
+    assert!(!batch.vertices.is_empty());
+    assert!(!batch.vertices.iter().any(|v| v.color == background));
 }
