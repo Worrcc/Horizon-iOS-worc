@@ -10,9 +10,13 @@
 //!
 //! Noisy client-triggerable screen input callbacks and vetoes have separate
 //! per-player budgets per tick. Each event kind is budgeted on its own, at
-//! 256 calls per player and tick. Past the noisy budget that event is skipped
+//! 256 calls per player and client step (steps go on while the game is paused
+//! or on the title screen); HUD layers start over each frame. Past the noisy budget that event is skipped
 //! and vanilla proceeds; past a veto budget the veto is refused (the action is
 //! cancelled or the layer hidden) and the mod keeps running.
+//!
+//! A cancel has no effect on [`SCREEN_INPUT_NO_CANCEL`]: whatever a mod does,
+//! the player can reach the Mods page and turn it off.
 use super::*;
 
 wasmtime::component::bindgen!({
@@ -26,6 +30,13 @@ use exports::horizon::mods::client_screen_input::{ScreenDecision, ScreenEvent, S
 pub const SCREEN_INPUT_NOISY_CALLS_PER_PLAYER_TICK: usize = 256;
 /// Calls per player and tick for each veto event (interaction key, HUD layer).
 pub const SCREEN_INPUT_VETO_CALLS_PER_PLAYER_TICK: usize = 256;
+
+/// Screens (`ScreenView.id`) a player goes through to turn a mod off, from the
+/// title or the pause menu: the first-start screens before the title, Options
+/// with its Mods page, and a mod's settings page. Mods hear their input but
+/// can't cancel it.
+pub const SCREEN_INPUT_NO_CANCEL: [&str; 6] =
+    ["onboarding", "ban_notice", "title", "paused", "options", "mod"];
 
 /// The open screen as the engine hands it to the host: bounded owned copy of
 /// the screen view a native hook also receives.
@@ -131,6 +142,28 @@ impl Mods {
         }
     }
 
+    /// A client step began: every mod's callback budgets start over, also on
+    /// the title screen and while paused, where the game tick stands still.
+    pub(super) fn reset_screen_input_budgets(&mut self) {
+        for run in self.entries.iter_mut().filter_map(|e| e.run.as_mut()) {
+            let state = run.store.data_mut();
+            state.client_screen_input_noisy_budget = Default::default();
+            state.client_screen_input_veto_budget = Default::default();
+        }
+    }
+
+    /// A HUD frame began: the layer budget starts over. A frame asks once a
+    /// layer, so a high frame rate must not spend it and hide the HUD.
+    pub fn begin_gui_layers(&mut self) {
+        for run in self.entries.iter_mut().filter_map(|e| e.run.as_mut()) {
+            run.store
+                .data_mut()
+                .client_screen_input_veto_budget
+                .1
+                .retain(|(callback, _), _| *callback != Kind::GuiLayerPre.callback());
+        }
+    }
+
     fn screen_input_dispatch(
         &mut self,
         tick: u64,
@@ -146,6 +179,7 @@ impl Mods {
         } else {
             SCREEN_INPUT_NOISY_CALLS_PER_PLAYER_TICK
         };
+        let no_cancel = view.is_some_and(|v| SCREEN_INPUT_NO_CANCEL.contains(&v.id.as_str()));
         let view = view.map(ScreenInputView::to_wit);
         let mut decision = ScreenDecision::Allow;
         for i in 0..self.entries.len() {
@@ -188,7 +222,13 @@ impl Mods {
             self.set_event_tick(tick);
             let event_for_call = event.clone();
             let view_for_call = view.clone();
-            let outcome = self.call(i, FUEL_EVENT, |run| {
+            // Layers run every frame, as the other frame hooks do.
+            let fuel = if kind == Kind::GuiLayerPre {
+                FUEL_FRAME
+            } else {
+                FUEL_EVENT
+            };
+            let outcome = self.call(i, fuel, |run| {
                 run.client_screen_input
                     .as_ref()
                     .unwrap()
@@ -199,6 +239,8 @@ impl Mods {
                 Some(ScreenDecision::CancelNoSwing) if kind != Kind::InteractionKey => {
                     ScreenDecision::Cancel
                 }
+                // The next mod hears it too, as after an allow.
+                Some(_) if no_cancel => continue,
                 Some(d) => d,
                 None => continue,
             };

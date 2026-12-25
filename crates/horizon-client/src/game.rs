@@ -9316,6 +9316,7 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         {
             self.mods.hud_bars = Some((self.gui_size(), Vec::new()));
+            self.mods.mods.begin_gui_layers();
         }
         // max(Hud.leftHeight, Hud.rightHeight) after the bars: the item name and
         // the action bar sit above it.
@@ -18691,7 +18692,11 @@ impl Game<'_> {
             && let Some(text) = key_event.text.as_deref()
         {
             let text: String = text.chars().filter(|c| !c.is_control()).collect();
-            if !text.is_empty() && self.text_field_focused() && self.types_text() {
+            if !text.is_empty()
+                && self.text_field_focused()
+                && self.types_text()
+                && let Some(text) = self.screen_text_typed(&text)
+            {
                 let _ = self.type_chars_into_screen(&text);
             }
             return;
@@ -18880,40 +18885,38 @@ impl Game<'_> {
         // text between its boxes and its key-bind capture, and no key that
         // carries text closes that screen or moves its focus. The title's
         // screens keep theirs for the same reason: their key path types into
-        // the world name, the seed and a server's address.
+        // the world name, the seed and a server's address. Both hear of the
+        // characters right after the key instead (`in_place`).
         let mut typed: Option<String> = None;
         if let WindowEvent::KeyboardInput {
             event: key_event, ..
         } = &mut event
             && key_event.state == ElementState::Pressed
         {
-            if self.screen_hooks_open()
-                && self.screen != Screen::Options
-                && !control::title_owns_text(&self.screen, self.title.is_some())
-            {
+            let in_place = self.screen == Screen::Options
+                || control::title_owns_text(&self.screen, self.title.is_some());
+            if self.screen_hooks_open() && !in_place {
                 typed = key_event.text.take().map(|text| text.to_string());
             }
             let canceled = match key_event.physical_key {
                 PhysicalKey::Code(key) => self.screen_key_pressed(key, key_event.repeat),
                 PhysicalKey::Unidentified(_) => false,
             };
-            if self.screen == Screen::Options && self.screen_hooks_open() {
+            if in_place {
                 // The hook after the key's own, then the text the key path
                 // types in place (its own routing keeps it).
-                if let Some(text) = key_event.text.as_deref() {
-                    let left = self.screen_text_typed(text);
-                    if left.as_deref() != Some(text) {
-                        key_event.text = left.map(Into::into);
-                    }
+                let left = self.key_text_in_place(key_event.text.as_deref());
+                if left.as_deref() != key_event.text.as_deref() {
+                    key_event.text = left.map(Into::into);
                 }
             }
             if canceled {
                 // charTyped is a separate callback: the characters still
                 // reach the text box, without the key's own effects. Options'
-                // characters already passed the hook in place.
+                // and the title's characters already passed the hook in place.
                 if let Some(text) = typed.as_deref() {
                     self.screen_chars_typed(Some(text));
-                } else if self.screen == Screen::Options
+                } else if in_place
                     && let Some(text) = key_event.text.as_deref()
                     && self.types_text()
                 {
@@ -18964,16 +18967,34 @@ impl Game<'_> {
             // a cancelled one goes no further — no hotbar key, no slot, no
             // button, no sort, no drag. First in the event, so none of the
             // arms below (which hold the container hotkey and the sort and
-            // header buttons too) see it. A click the pad or the keyboard's
-            // focus made up is not the mouse: it fires nothing.
+            // header buttons too) see it. A click the keyboard's focus made up
+            // fires nothing (its key was heard); the pad's is not the mouse,
+            // so only the Wasm callbacks (API 108) hear it.
             if let WindowEvent::MouseInput { state, button, .. } = &event
-                && !self.pad_synthetic_input()
+                && !self.key_focus_quiet()
                 && let Some(owned) = self.owned_screen_view_now()
             {
                 let screen = owned.view();
                 let (button, modifiers) = (glfw_button(*button), glfw_modifiers(self.modifiers));
                 let mut canceled = false;
-                if *state == ElementState::Pressed {
+                let pressed = *state == ElementState::Pressed;
+                if self.pad_synthetic_input() {
+                    if pressed {
+                        self.mod_screen_mouse_button_pressed(
+                            &screen,
+                            button,
+                            modifiers,
+                            &mut canceled,
+                        );
+                    } else {
+                        self.mod_screen_mouse_button_released(
+                            &screen,
+                            button,
+                            modifiers,
+                            &mut canceled,
+                        );
+                    }
+                } else if pressed {
                     self.native_screen_mouse_button_pressed_pre(
                         &screen,
                         button,
@@ -19129,20 +19150,31 @@ impl Game<'_> {
                     // the wheel before anything scrolls, and a cancelled turn
                     // scrolls nothing — no bundle, no list, slider or
                     // scrollbar. The hotbar below reads the wheel only while
-                    // playing, which the gate excludes. A wheel the pad or the
-                    // keyboard's focus made up is not the mouse: it fires
-                    // nothing.
-                    if !self.pad_synthetic_input()
+                    // playing, which the gate excludes. A focus step past a
+                    // list's edge fires nothing; only the Wasm callbacks
+                    // (API 108) hear the pad's stick.
+                    if !self.pad_step_scroll()
                         && let Some(owned) = self.owned_screen_view_now()
                     {
                         let screen = owned.view();
                         let mut canceled = false;
-                        self.native_screen_mouse_scrolled_pre(
-                            &screen,
-                            [scaled(raw_x), scaled(raw_y)],
-                            glfw_modifiers(self.modifiers),
-                            &mut canceled,
-                        );
+                        let scroll = [scaled(raw_x), scaled(raw_y)];
+                        let modifiers = glfw_modifiers(self.modifiers);
+                        if self.pad_synthetic_input() {
+                            self.mod_screen_mouse_scrolled(
+                                &screen,
+                                scroll,
+                                modifiers,
+                                &mut canceled,
+                            );
+                        } else {
+                            self.native_screen_mouse_scrolled_pre(
+                                &screen,
+                                scroll,
+                                modifiers,
+                                &mut canceled,
+                            );
+                        }
                         if canceled {
                             return Ok(());
                         }

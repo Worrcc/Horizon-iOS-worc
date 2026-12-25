@@ -2,7 +2,7 @@
 //! through real SDK components and the runtime host.
 #![cfg(all(feature = "runtime", feature = "pack"))]
 use horizon_mods::{
-    Mods, Output, Runs, SCREEN_INPUT_NOISY_CALLS_PER_PLAYER_TICK,
+    Mods, Output, Runs, SCREEN_INPUT_NO_CANCEL, SCREEN_INPUT_NOISY_CALLS_PER_PLAYER_TICK,
     SCREEN_INPUT_VETO_CALLS_PER_PLAYER_TICK, ScreenInputView, Status, api_level,
     manifest::componentize,
 };
@@ -244,4 +244,63 @@ fn denied_and_legacy_guests_load_without_callbacks() {
     assert!(!old.wants_client_screen_input());
     assert!(!old.screen_key_pressed(0, p, &v, "key.keyboard.x", false, 0));
     assert_eq!(old.entries()[0].status, Status::Running);
+}
+
+/// The game tick stands still on the title screen and while paused, where
+/// screens still take input and the HUD still draws.
+#[test]
+fn budgets_start_over_while_the_game_tick_stands_still() {
+    let mut mods = load(false, true);
+    let v = view();
+    let p = "00000000-0000-0000-0000-000000000001";
+    let mut swing = true;
+    for _ in 0..=SCREEN_INPUT_NOISY_CALLS_PER_PLAYER_TICK {
+        mods.screen_key_pressed(0, p, &v, "key.keyboard.x", false, 0);
+        mods.interaction_key(0, p, 2, "key.pickItem", "main", &mut swing);
+        mods.gui_layer_pre(0, p, "minecraft:hotbar");
+    }
+    assert!(!mods.screen_key_pressed(0, p, &v, "key.keyboard.x", false, 0));
+    assert!(mods.interaction_key(0, p, 2, "key.pickItem", "main", &mut swing));
+    assert!(mods.gui_layer_pre(0, p, "minecraft:hotbar"));
+    // A HUD frame gives back the layers' allowance only.
+    mods.begin_gui_layers();
+    assert!(!mods.gui_layer_pre(0, p, "minecraft:hotbar"));
+    assert!(mods.gui_layer_pre(0, p, "minecraft:crosshair"));
+    assert!(mods.interaction_key(0, p, 2, "key.pickItem", "main", &mut swing));
+    assert!(!mods.screen_key_pressed(0, p, &v, "key.keyboard.x", false, 0));
+    // A client step, with the same game tick, gives back the rest.
+    mods.client_start_tick(0);
+    assert!(mods.screen_key_pressed(0, p, &v, "key.keyboard.x", false, 0));
+    assert!(!mods.interaction_key(0, p, 2, "key.pickItem", "main", &mut swing));
+    assert_eq!(mods.entries()[0].status, Status::Running);
+}
+
+#[test]
+fn a_hud_layer_call_has_a_frame_hooks_allowance() {
+    let mut mods = load(false, true);
+    let p = "00000000-0000-0000-0000-000000000001";
+    assert!(!mods.gui_layer_pre(0, p, "test:spin"));
+    assert_eq!(mods.last_fuel_used(0), Some(10_000_000));
+    assert!(matches!(&mods.entries()[0].status, Status::Failed(_)));
+}
+
+#[test]
+fn screens_that_turn_a_mod_off_are_observe_only() {
+    let mut mods = load(false, true);
+    let p = "00000000-0000-0000-0000-000000000001";
+    let on = |id: &str| ScreenInputView {
+        id: id.into(),
+        ..view()
+    };
+    for id in ["title", "paused", "options"] {
+        assert!(SCREEN_INPUT_NO_CANCEL.contains(&id));
+    }
+    for id in SCREEN_INPUT_NO_CANCEL {
+        assert!(!mods.screen_key_pressed(0, p, &on(id), "key.keyboard.x", false, 0), "{id}");
+        assert!(!mods.screen_char_typed(0, p, &on(id), 'q', 0), "{id}");
+    }
+    assert!(mods.screen_key_pressed(0, p, &on("world_select"), "key.keyboard.x", false, 0));
+    // Still delivered: key Z traps.
+    mods.screen_key_pressed(0, p, &on("title"), "key.keyboard.z", false, 0);
+    assert!(matches!(&mods.entries()[0].status, Status::Failed(_)));
 }

@@ -103,6 +103,9 @@ impl Mods {
 
     /// Before the client tick; no server mods are called.
     pub fn client_start_tick(&mut self, tick: u64) {
+        // `tick` stands still on the title screen and while paused; API 108's
+        // callbacks run there too, so each client step is their new allowance.
+        self.reset_screen_input_budgets();
         self.observation(|c| c.start_tick, (tick,));
     }
     /// After a successful client tick, including the ordinary mod tick.

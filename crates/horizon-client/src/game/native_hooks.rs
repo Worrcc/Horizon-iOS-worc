@@ -3620,7 +3620,7 @@ impl Game<'_> {
     /// typing by the key itself, no `native_key`.
     ///
     /// It fires for the window's presses and their repeats, and for the
-    /// control socket's `key` (a release fires nothing), after the window's
+    /// control socket's `key`, after the window's
     /// own shortcuts have run — the fullscreen and screenshot keys, the debug
     /// keys and the narrator — and while a screen of the game's or the title's
     /// is open (Options and the pack list opened from the title screen count,
@@ -3691,7 +3691,7 @@ impl Game<'_> {
     /// cancelled `KeyPressed.Pre`: the characters left reach the text box
     /// without the key's own effects. Cancelling one character drops only that
     /// one. The control socket's `type` fires it too, but not for its `\b`
-    /// backspace. Same screens as the key press, and it fires with no text box
+    /// backspace, and so does the on-screen keyboard's text. Same screens as the key press, and it fires with no text box
     /// focused (there is nothing to take the character then).
     /// API 104.
     pub(super) fn native_screen_char_typed_pre(
@@ -3767,37 +3767,42 @@ impl Game<'_> {
         self.drag_button = pressed.then_some(button);
     }
     pub(super) fn screen_mouse_dragged(&mut self, previous: (f32, f32)) -> bool {
-        if self.pad_synthetic_input() || self.cursor == previous {
+        if self.key_focus_quiet() || self.cursor == previous {
             return false;
         }
-        let Some(button) = self
-            .drag_button
-            .filter(|b| self.physical_buttons.contains(b))
-        else {
+        let pad = self.pad_synthetic_input();
+        let button = if pad {
+            self.pad_held_button()
+        } else {
+            self.drag_button
+                .filter(|b| self.physical_buttons.contains(b))
+        };
+        let Some(button) = button else {
             return false;
         };
         let Some(owned) = self.owned_screen_view_now() else {
             return false;
         };
         let screen = owned.view();
+        let button = super::glfw_button(button);
+        let delta = [self.cursor.0 - previous.0, self.cursor.1 - previous.1];
+        let modifiers = super::glfw_modifiers(self.modifiers);
         let mut canceled = false;
-        self.native_screen_mouse_dragged_pre(
-            &screen,
-            super::glfw_button(button),
-            [self.cursor.0 - previous.0, self.cursor.1 - previous.1],
-            super::glfw_modifiers(self.modifiers),
-            &mut canceled,
-        );
+        if pad {
+            self.mod_screen_mouse_dragged(&screen, button, delta, modifiers, &mut canceled);
+        } else {
+            self.native_screen_mouse_dragged_pre(&screen, button, delta, modifiers, &mut canceled);
+        }
         canceled
     }
-    /// A screen the native mods' input hooks are for is open: the window has a
-    /// renderer, either the title's own (`title`, `world_select`,
+    /// A screen the native mods' input hooks are for is open: the client draws
+    /// (or is `--headless`, driven by the control socket), either the title's own (`title`, `world_select`,
     /// `world_create`, `multiplayer`…) or a screen over the world
     /// (`Screen::Playing` behind it, so not a book, a sign editor, a server
     /// dialog or a prompt drawn over gameplay), and no connect or world load
     /// is in progress. The one gate they all ask before they fire.
     pub(super) fn screen_hooks_open(&self) -> bool {
-        self.renderer.is_some()
+        (self.renderer.is_some() || self.options.headless)
             && !self.screen_over_playing()
             && !self.remote_loading()
             && (self.screen != Screen::Playing || self.title.is_some())
@@ -3812,8 +3817,11 @@ impl Game<'_> {
         if !self.screen_hooks_open() {
             return None;
         }
-        let renderer = self.renderer.as_ref()?;
-        let batch = HudBatch::new([renderer.config.width, renderer.config.height]);
+        let batch = HudBatch::new(
+            self.renderer
+                .as_ref()
+                .map_or([1280, 720], |r| [r.config.width, r.config.height]),
+        );
         if self.screen != Screen::Playing {
             return Some(self.screen_view(&batch, self.screen));
         }
@@ -3889,6 +3897,11 @@ impl Game<'_> {
             self.native_screen_char_typed_pre(&screen, c, modifiers, &mut canceled);
             canceled
         })
+    }
+    /// Text the Options and title screens' own key paths type in place, after
+    /// the character hooks: what the key event carries on (`None`: no text).
+    pub(super) fn key_text_in_place(&mut self, text: Option<&str>) -> Option<String> {
+        self.screen_text_typed(text?)
     }
     /// A key press's characters (`ScreenEvent.CharacterTyped.Pre`, vanilla's
     /// `KeyboardHandler.charTyped`), dispatched once the screen has acted on

@@ -2,8 +2,9 @@
 //! and HUD layer callbacks. Each hook asks nothing and copies nothing while no
 //! mod exports `client-screen-input`; a canceled result composes with native
 //! mods (either cancelling stops the action).
-use super::{Game, native_hooks::NativeScreenView};
-use horizon_client::first_person::Hand;
+use super::{Game, Result, native_hooks::NativeScreenView};
+use horizon_client::{first_person::Hand, keybinds};
+use winit::keyboard::KeyCode;
 
 impl Game<'_> {
     #[cfg(feature = "mods")]
@@ -17,6 +18,28 @@ impl Game<'_> {
             mouse: screen.mouse,
             partial_tick: screen.partial_tick,
         }
+    }
+
+    /// A controller button (or an on-screen keyboard key) that does what
+    /// `key` does: the Wasm callbacks hear the press before `act` and the
+    /// release after it. Native mods' key hooks are the keyboard's only.
+    pub(super) fn pad_screen_key(
+        &mut self,
+        key: KeyCode,
+        act: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        let name = keybinds::key_name(key).unwrap_or_default();
+        let modifiers = super::glfw_modifiers(self.modifiers);
+        let mut canceled = false;
+        if let Some(owned) = self.owned_screen_view_now() {
+            self.mod_screen_key_pressed(&owned.view(), name, false, modifiers, &mut canceled);
+        }
+        let result = if canceled { Ok(()) } else { act(self) };
+        // On the screen open now; nothing is held, so a cancel stops nothing.
+        if let Some(owned) = self.owned_screen_view_now() {
+            self.mod_screen_key_released(&owned.view(), name, modifiers, &mut false);
+        }
+        result
     }
 
     /// `ScreenEvent.KeyPressed.Pre` on the open vanilla screen (API 108).
