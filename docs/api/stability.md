@@ -65,6 +65,7 @@ Level 108 adds the optional [`client-screen-input`](../mods.md#api-level-108-cli
 Level 109 adds [data and network events](../mods.md#api-level-109-data-and-network-events) under the experimental server capability `server-data-sync`.
 Level 120 adds [`server-data-maps`](../mods.md#api-level-120-reading-data-maps) under `server-data-sync`.
 Level 121 adds the experimental server capability [`server-block-actions`](../mods.md#api-level-121-farmland-trampling-and-tool-block-changes).
+Level 124 adds [`server-container-upgrade`](../mods.md#api-level-124-declared-chests-and-container-upgrades) under `world`, and declared chests to content block files.
 A mod needs the highest level among its imported functions and its `server-loader-parity`, `server-loader-parity-extra`, `server-block-actions`, `server-player-items`, `server-player-misc`, `server-mob-lifecycle`, `client-render-events`, `client-render-pipeline`, `client-view-events`, `client-screen-input`, `client-player-state`, `server-entity-travel-attack-events`, `client-sound-engine-events`, `client-world-events`, `server-player-extra-hooks`, `server-living-extra-hooks`, `server-world-extra-hooks`, `server-extra-event-hooks`, `server-data-sync-hooks` and `server-pick-item-hooks` callbacks. The registry counts these exports even when the component adds no imports.
 The level is read from the file,
 never declared:

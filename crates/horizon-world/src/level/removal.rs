@@ -41,7 +41,7 @@ pub fn pre_remove(name: &str) -> PreRemove {
     };
     match n {
         "chest" | "trapped_chest" | "barrel" => contents(27),
-        _ if n.ends_with("copper_chest") => contents(27),
+        _ if n.ends_with("copper_chest") && !n.contains(':') => contents(27),
         _ if n.ends_with("shulker_box") => PreRemove::ShulkerBox,
         "hopper" => contents(5),
         "dispenser" | "dropper" | "crafter" => contents(9),

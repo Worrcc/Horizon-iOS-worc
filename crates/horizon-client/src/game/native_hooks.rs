@@ -3236,6 +3236,9 @@ impl Game<'_> {
         entity: &ModBlockEntity,
         tag: &mut Option<Compound>,
     ) {
+        if horizon_client::containers::content_chest(&entity.id).is_some_and(|c| c.display_items) {
+            *tag = Some(super::content_chest::display_tag(&entity.items));
+        }
         mod_api::dispatch_block_entity_update_tag(mod_api::mods(), pos, entity, tag);
     }
     /// May `stack` go into slot `slot` of the mod block entity at `pos`
@@ -3288,6 +3291,9 @@ impl Game<'_> {
         entity: &ModBlockEntity,
         draw: &mut BlockEntityDraw,
     ) {
+        if let Some(chest) = horizon_client::containers::content_chest(block) {
+            self.draw_content_chest(chest, pos, state, entity, draw);
+        }
         mod_api::dispatch_block_entity_submit(
             self,
             mod_api::mods(),
@@ -3420,6 +3426,11 @@ impl Game<'_> {
     /// draws it). The server asks it too: a slot it hides is not in the menu
     /// there either, so shift-clicks never fill it. API 19.
     pub(super) fn native_screen(&self, block: &str, screen: &mut Option<NativeScreen>) {
+        if let Some(c) = horizon_client::containers::content_container(block)
+            && let Some(s) = &c.screen
+        {
+            *screen = Some(super::content_chest::layout(s, c.container.slots));
+        }
         mod_api::dispatch_screen(self, mod_api::mods(), block, screen);
     }
     /// Draw block `block`'s screen at `origin` (its top left, GUI pixels),
@@ -3436,6 +3447,11 @@ impl Game<'_> {
         batch: &mut HudBatch,
         origin: [f32; 2],
     ) {
+        if let Some(s) =
+            horizon_client::containers::content_container(block).and_then(|c| c.screen.as_ref())
+        {
+            self.draw_content_screen(s, batch, origin);
+        }
         mod_api::dispatch_screen_draw(self, mod_api::mods(), block, data, batch, origin);
     }
     /// A screen was observed opening, at most once per frame.

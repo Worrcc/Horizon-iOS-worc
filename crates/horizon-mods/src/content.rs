@@ -240,11 +240,77 @@ pub struct BlockContainer {
     pub extract: Option<Vec<u8>>,
     #[serde(default)]
     pub results: Vec<u8>,
+    /// API 124: the menu's own screen. Its menu type is the block's id with exactly `slots`
+    /// slots (up to 255), in place of a stock chest menu.
+    pub screen: Option<ContainerScreen>,
+    /// API 124: the only items its slots take, from players, hoppers and mods; missing: any.
+    pub accepts: Option<Vec<String>>,
+    /// API 124: the block is a single chest: vanilla's chest model and lid with its own texture.
+    pub chest: Option<ContainerChest>,
+}
+/// API 124: a declared container's screen, in GUI pixels.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ContainerScreen {
+    /// `<namespace>:<path>` for `assets/<namespace>/textures/<path>.png`, drawn unscaled from
+    /// its top left corner.
+    pub background: String,
+    pub width: u16,
+    pub height: u16,
+    /// Slots in a row; the rows are 18 pixels apart, as the columns are.
+    pub columns: u8,
+    /// The first slot's item.
+    pub slots_at: [u16; 2],
+    /// The item of the player inventory's first slot; the hotbar is 58 below it.
+    pub inventory_at: [u16; 2],
+}
+/// API 124: how a declared container that is a chest looks and signals. Its block needs a
+/// template with a `facing` and an animated render shape: `minecraft:ender_chest`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ContainerChest {
+    /// `<namespace>:<path>`, laid out as `minecraft:entity/chest/normal`.
+    pub texture: String,
+    /// Gives a redstone signal of its open count, as a trapped chest.
+    #[serde(default)]
+    pub trapped: bool,
+    /// Shows its eight most numerous stacks turning inside it to every player.
+    #[serde(default)]
+    pub display_items: bool,
 }
 impl BlockContainer {
     pub fn check(&self) -> Result<(), String> {
-        if !(1..=54).contains(&self.slots) || self.title.len() > 256 {
-            return Err("container slots must be 1..=54; title at most 256 bytes".into());
+        if self.slots == 0 || (self.slots > 54 && self.screen.is_none()) || self.title.len() > 256 {
+            return Err(
+                "container slots must be 1..=54, or up to 255 with a screen; title at most 256 bytes"
+                    .into(),
+            );
+        }
+        if let Some(s) = &self.screen
+            && (!s.background.contains(':')
+                || !(1..=self.slots).contains(&s.columns)
+                || !(1..=512).contains(&s.width)
+                || !(1..=512).contains(&s.height)
+                || s.slots_at.iter().chain(&s.inventory_at).any(|v| *v > 512))
+        {
+            return Err(
+                "container screen needs a namespaced background, 1..=slots columns and sizes up to 512"
+                    .into(),
+            );
+        }
+        if self
+            .accepts
+            .as_ref()
+            .is_some_and(|a| a.is_empty() || a.len() > 256 || a.iter().any(|i| !i.contains(':')))
+        {
+            return Err("container accepts 1..=256 namespaced item ids".into());
+        }
+        if self
+            .chest
+            .as_ref()
+            .is_some_and(|c| !c.texture.contains(':'))
+        {
+            return Err("container chest needs a namespaced texture".into());
         }
         if let Some(faces) = &self.faces
             && faces
@@ -1441,6 +1507,24 @@ impl Content {
                 }
             }
             self.menu_types.push(MenuType { id: menu, ..file });
+        }
+        // A container with its own screen is a menu type of its own, named after its block.
+        for b in &self.blocks {
+            let Some(c) = b.container.as_ref().filter(|c| c.screen.is_some()) else {
+                continue;
+            };
+            if self.menu_types.iter().any(|m| m.id == b.id) {
+                return Err(format!(
+                    "{}: its screen's menu type is declared twice",
+                    b.id
+                ));
+            }
+            self.menu_types.push(MenuType {
+                id: b.id.clone(),
+                slots: c.slots.into(),
+                data_slots: 0,
+                results: c.results.iter().map(|r| u16::from(*r)).collect(),
+            });
         }
         Ok(())
     }

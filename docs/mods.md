@@ -1797,7 +1797,8 @@ copies: the host never moves inventory or cursor stacks on a display click.
 There are 64 menu writes and 64 clicks per mod per server tick; block-origin
 menus enforce 8-block reach. Only online server players can receive them.
 
-Content block JSON may declare a real `container` with 1–54 slots, title,
+Content block JSON may declare a real `container` with 1–54 slots (255 with a
+[screen](#api-level-124-declared-chests-and-container-upgrades)), title,
 `faces`, `insert`, `extract` and `results`. Its default chest-like menu uses the
 engine's real container rules, hoppers/droppers honor its sides, results are
 take-only, and comparators measure fullness. Existing storage/stack-data calls
@@ -3384,6 +3385,40 @@ A mod hears 16 tramples and 64 tool uses per player and tick, and 256 tramples b
 it is and the mod keeps running. Only the server asks: a player's own client may already have played the tool's sound,
 and gets the real block back. Shears, dousing a campfire with a shovel, and honeycomb waxing are not asked.
 Fixture: `fixtures/ports/server-block-actions`.
+
+## API level 124: declared chests and container upgrades
+
+A content block's `container` ([API level 30](#api-level-30-server-menus-and-machines)) takes three more keys.
+A Horizon before level 124 refuses a file that has them.
+
+```json
+{ "template": "minecraft:ender_chest",
+  "container": {
+    "slots": 108, "title": "container.ruby_chest",
+    "accepts": ["ruby:ruby"],
+    "screen": { "background": "ruby:gui/ruby_chest", "width": 238, "height": 276, "columns": 12,
+                "slots_at": [12, 18], "inventory_at": [39, 194] },
+    "chest": { "texture": "ruby:entity/chest/ruby", "trapped": false, "display_items": false } } }
+```
+
+- `screen` gives the block a menu type of its own, named after the block, with up to 255 slots. `background` is
+  `assets/ruby/textures/gui/ruby_chest.png`, drawn unscaled from its top left corner; positions are GUI pixels of the
+  first slot's item, 18 apart. Vanilla clients cannot open it.
+- `accepts` lists the only items its slots take from players, hoppers and `container-move`. A mod that writes slots
+  directly (`set-container`, `set-machine-stacks`) is not checked.
+- `chest` draws vanilla's single chest and lid with the block's texture, with a chest's sounds, a solid block or sitting
+  cat keeping it shut. `trapped` gives a redstone signal of its open count. `display_items` shows its eight most
+  numerous stacks turning inside to every player near. Use template `minecraft:ender_chest`: it has `facing` and
+  `waterlogged`, and does not pair as `minecraft:chest` does. Set its `light`, `sounds` and `hardness` yourself.
+
+A custom name on any declared container is now its title.
+
+Server capability `world` adds `server_container_upgrade::upgrade_container(player, item, dimension, pos, from_state,
+to_state)` for an upgrade item: it swaps a placed chest, barrel or declared container for a declared one and keeps every
+stack, the custom name and generated loot, then takes one `item` from the player's main hand (none in creative). It is
+applied after the hook, all or nothing: with the container open, locked or changed, too many items, or a player out of
+reach or without the item, nothing changes and the reason is logged. 16 calls per mod and tick.
+Fixture: `fixtures/ports/server-container-upgrade`.
 
 ## API level 111: client registrations and pick item
 

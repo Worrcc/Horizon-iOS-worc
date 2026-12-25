@@ -670,6 +670,13 @@ API 111 optional server pick events; earlier server worlds remain instantiable.
 - Imports (what the game offers): `server-pick-item`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-pick-item-hooks`, `server-events`, `net-events`, `server-reload-events`
 
+## World `server-container-upgrade-host`
+
+The game's side of `server-container-upgrade`.
+
+- Imports (what the game offers): `server-container-upgrade`
+- Exports (what the mod provides): none
+
 ## `log`
 
 Access: always granted.
@@ -6427,3 +6434,21 @@ API 111 callbacks of server-pick-item (Fabric `PlayerPickItemEvents`).
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `on-pick` | `func(event: pick-event) -> pick-decision` | A middle click in reach, before the result is worked out. The first cancel or replace wins. Each mod is asked 16 times per player and tick; past that the pick is refused. A trap leaves vanilla's result. |
+
+## `server-container-upgrade`
+
+Access: capability `world`.
+
+API level 124. Requires server capability `world`.
+
+### record `container-pos`
+
+| Field | Type | |
+| --- | --- | --- |
+| `x` | `s32` |  |
+| `y` | `s32` |  |
+| `z` | `s32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `upgrade-container` | `func(player: string, item: string, dimension: string, pos: container-pos, from-state: string, to-state: string) -> result<_, string>` | Turn the placed container at `pos` (a chest, barrel, or a content block that declares a `container`) into block state `to-state`, a content block that declares one with room for the items. Every stack with all its components, the custom name and generated loot are kept, and one `item` is taken from the player's main hand (none from a creative player's). `from-state` is the state the block must still have, as `block-interacted` gives it. Queued and applied after the hook, all or nothing: it is refused (logged) with nothing changed when the player is a spectator, out of reach or not holding the item, or the container is open, locked or changed. At most 16 calls per mod per tick. |

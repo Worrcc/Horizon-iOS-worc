@@ -6783,3 +6783,24 @@ world server-pick-item-mod {
     import server-pick-item;
     export server-pick-item-hooks;
 }
+
+/// API level 124. Requires server capability `world`.
+interface server-container-upgrade {
+    record container-pos { x: s32, y: s32, z: s32 }
+    /// Turn the placed container at `pos` (a chest, barrel, or a content block
+    /// that declares a `container`) into block state `to-state`, a content
+    /// block that declares one with room for the items. Every stack with all
+    /// its components, the custom name and generated loot are kept, and one
+    /// `item` is taken from the player's main hand (none from a creative
+    /// player's). `from-state` is the state the block must still have, as
+    /// `block-interacted` gives it. Queued and applied after the hook, all or
+    /// nothing: it is refused (logged) with nothing changed when the player is
+    /// a spectator, out of reach or not holding the item, or the container is
+    /// open, locked or changed. At most 16 calls per mod per tick.
+    upgrade-container: func(player: string, item: string, dimension: string, pos: container-pos, from-state: string, to-state: string) -> result<_, string>;
+}
+
+/// The game's side of `server-container-upgrade`.
+world server-container-upgrade-host {
+    import server-container-upgrade;
+}

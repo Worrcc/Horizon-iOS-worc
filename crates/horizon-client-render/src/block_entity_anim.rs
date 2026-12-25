@@ -860,6 +860,7 @@ pub fn ticker(name: &str, prop: impl Fn(&str) -> Option<String>) -> Option<Ticke
         "conduit" => Ticker::Conduit,
         "decorated_pot" => Ticker::Pot,
         "end_gateway" => Ticker::Gateway,
+        _ if crate::containers::content_chest(name).is_some() => Ticker::Lid,
         "dragon_head" | "dragon_wall_head" | "piglin_head" | "piglin_wall_head" => Ticker::Skull {
             powered: prop("powered").as_deref() == Some("true"),
         },

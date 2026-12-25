@@ -782,7 +782,7 @@ fn register_entity_types(mods: &[horizon_client::mod_content::ContentMod]) {
 
 /// the mods' menu types, as their entity types: set once, from the startup
 /// root.
-fn register_menu_types(mods: &[horizon_client::mod_content::ContentMod]) {
+pub(super) fn register_menu_types(mods: &[horizon_client::mod_content::ContentMod]) {
     use horizon_client::containers;
     let declarations = mods
         .iter()
@@ -811,6 +811,9 @@ fn register_menu_types(mods: &[horizon_client::mod_content::ContentMod]) {
                     block: b.id.clone(),
                     title: c.title.clone(),
                     results,
+                    screen: c.screen.clone(),
+                    accepts: c.accepts.clone(),
+                    chest: c.chest.clone(),
                     container: containers::ModContainer {
                         slots: c.slots.into(),
                         faces,
@@ -819,7 +822,11 @@ fn register_menu_types(mods: &[horizon_client::mod_content::ContentMod]) {
                             .extract
                             .as_ref()
                             .map_or(all, |s| s.iter().map(|s| usize::from(*s)).collect()),
-                        menu: Some(format!("minecraft:generic_9x{}", c.slots.div_ceil(9))),
+                        menu: Some(if c.screen.is_some() {
+                            b.id.clone()
+                        } else {
+                            format!("minecraft:generic_9x{}", c.slots.div_ceil(9))
+                        }),
                     },
                 }
             })
@@ -1994,6 +2001,7 @@ impl Game<'_> {
                 | Output::GiveItemWithComponents { .. }
                 | Output::Menu(_)
                 | Output::MachineStackWrite(_)
+                | Output::ContainerUpgrade(_)
                 | Output::ItemTransfer(_)
                 | Output::TransferGroup(_)
                 | Output::FluidChange(_)

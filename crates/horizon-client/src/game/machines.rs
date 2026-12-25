@@ -573,6 +573,11 @@ impl Game<'_> {
         ) {
             self.mark_block_entity_updated(pos);
         }
+        if matches!(self.world.block_entities.get(&pos), Some(BlockEntity::Mod(m))
+            if horizon_client::containers::content_chest(&m.id).is_some_and(|c| c.display_items))
+        {
+            self.native_block_entity_sync([pos.0, pos.1, pos.2]);
+        }
         // A double chest's other half changes with it.
         let halves: Vec<Pos> = std::iter::once(pos)
             .chain(self.chest_other_half(pos))
@@ -603,7 +608,8 @@ impl Game<'_> {
         let Some(BlockEntity::Mod(entity)) = self.world.block_entities.get(&pos) else {
             return false;
         };
-        let mut cancel = false;
+        let mut cancel = horizon_client::containers::content_container(&entity.id)
+            .is_some_and(|c| !c.takes(&stack.item));
         self.native_container_accepts([pos.0, pos.1, pos.2], entity, i, stack, face, &mut cancel);
         !cancel
     }

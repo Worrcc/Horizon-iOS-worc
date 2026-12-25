@@ -271,7 +271,9 @@ mod net_host;
 mod player_world;
 mod server_living_extra;
 mod server_world_extra;
+mod container_upgrade_host;
 mod server_data_sync;
+pub use container_upgrade_host::ContainerUpgrade;
 mod state_host;
 mod extra_events;
 mod client_register_extra;
@@ -1031,6 +1033,8 @@ pub enum Output {
     Menu(MenuOperation),
     /// API 37: a preimage-checked machine slot write, applied after hooks.
     MachineStackWrite(MachineStackWrite),
+    /// API 124: a container turned into another with its items, applied after hooks.
+    ContainerUpgrade(ContainerUpgrade),
     /// API 53: a hopper-style item move between two containers, applied after hooks.
     ItemTransfer(ItemTransfer),
     TransferGroup(Vec<ItemTransfer>),
@@ -4251,6 +4255,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     >(&mut linker, |s| s)
     .map_err(|e| e.to_string())?;
     block_ticks_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    container_upgrade_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 
     lifecycle_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     entity_ai_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;

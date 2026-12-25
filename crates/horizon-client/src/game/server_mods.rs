@@ -2963,6 +2963,7 @@ pub(super) mod run {
                     Output::BlockDataWrite(plan) => plan.dimension == dim,
                     Output::BlockEntityWrite(plan) => plan.dimension == dim,
                     Output::MachineStackWrite(plan) => plan.dimension == dim,
+                    Output::ContainerUpgrade(plan) => plan.dimension == dim,
                     Output::ItemTransfer(plan) => plan.dimension == dim,
                     Output::TransferGroup(legs) => legs.iter().all(|p| p.dimension == dim),
                     Output::EnergyChange(plan) => plan.dimension == dim,
@@ -3067,6 +3068,9 @@ pub(super) mod run {
                     }
                     Output::ItemTransfer(plan) => {
                         self.apply_mod_item_transfer(plan, host.as_deref_mut())
+                    }
+                    Output::ContainerUpgrade(plan) => {
+                        self.apply_mod_container_upgrade(&plan, host.as_deref_mut())
                     }
                     Output::MachineStackWrite(plan) => {
                         self.apply_mod_machine_stacks(plan, host.as_deref_mut())
@@ -3606,6 +3610,7 @@ pub(super) mod run {
                 operation @ (Output::BlockDataWrite(_)
                 | Output::BlockEntityWrite(_)
                 | Output::MachineStackWrite(_)
+                | Output::ContainerUpgrade(_)
                 | Output::ItemTransfer(_)
                 | Output::TransferGroup(_)
                 | Output::EnergyChange(_)
@@ -4365,6 +4370,14 @@ pub(in crate::game) mod engine_test_support {
     ) -> Game<'static> {
         let root =
             PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").expect("prepared resources"));
+        server_game_at(role, root, packages)
+    }
+    /// [`server_game_with`] over another resource root (a content mod's).
+    pub(in crate::game) fn server_game_at(
+        role: ExecutionRole,
+        root: PathBuf,
+        packages: &[PathBuf],
+    ) -> Game<'static> {
         let settings = Settings::default();
         let loaded = load_resources(
             root.clone(),
@@ -4399,9 +4412,13 @@ pub(in crate::game) mod engine_test_support {
         game.level.ensure_player_uuid();
         game.mods.mods =
             horizon_mods::Mods::load_for(horizon_mods::Runs::Server, packages, |_| true, |_| false);
-        assert_eq!(
-            game.mods.mods.entries()[0].status,
-            horizon_mods::Status::Running
+        assert!(
+            game.mods
+                .mods
+                .entries()
+                .iter()
+                .take(1)
+                .all(|e| e.status == horizon_mods::Status::Running)
         );
         game.mods.server = game.mods.mods.runs_server();
         game
