@@ -297,9 +297,12 @@ fn screens_that_turn_a_mod_off_are_observe_only() {
     }
     for id in SCREEN_INPUT_NO_CANCEL {
         assert!(!mods.screen_key_pressed(0, p, &on(id), "key.keyboard.x", false, 0), "{id}");
+        // cancel-no-swing is a cancel here too, and gets past no guard.
+        assert!(!mods.screen_key_pressed(0, p, &on(id), "key.keyboard.n", false, 0), "{id}");
         assert!(!mods.screen_char_typed(0, p, &on(id), 'q', 0), "{id}");
     }
     assert!(mods.screen_key_pressed(0, p, &on("world_select"), "key.keyboard.x", false, 0));
+    assert!(mods.screen_key_pressed(0, p, &on("world_select"), "key.keyboard.n", false, 0));
     // Still delivered: key Z traps.
     mods.screen_key_pressed(0, p, &on("title"), "key.keyboard.z", false, 0);
     assert!(matches!(&mods.entries()[0].status, Status::Failed(_)));

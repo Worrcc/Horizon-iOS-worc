@@ -236,11 +236,11 @@ impl Mods {
                     .call_on_event(&mut run.store, view_for_call.as_ref(), &event_for_call)
             });
             let next = match outcome {
+                // The next mod hears it too, as after an allow.
+                Some(_) if no_cancel => continue,
                 Some(ScreenDecision::CancelNoSwing) if kind != Kind::InteractionKey => {
                     ScreenDecision::Cancel
                 }
-                // The next mod hears it too, as after an allow.
-                Some(_) if no_cancel => continue,
                 Some(d) => d,
                 None => continue,
             };

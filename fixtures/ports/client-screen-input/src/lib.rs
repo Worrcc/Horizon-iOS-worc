@@ -2,9 +2,10 @@
 //! buttons, left drags, positive wheel scrolls and the crosshair layer;
 //! cancels attacks without a swing, use with a swing and allows pick. Key V
 //! cancels only for the exact screen view the tests pass, and key Z traps.
-//! Escape is cancelled too. A release of key K and a mouse press, release or
-//! scroll with the modifiers 12 (alt and super) trap: a test sees that an
-//! event it can't cancel was delivered. The layer `test:spin` never returns.
+//! Escape is cancelled too; key N answers cancel-no-swing. A release of key K
+//! and a mouse press, release or scroll with the modifiers 12 (alt and super)
+//! trap: a test sees that an event it can't cancel was delivered. The layer
+//! `test:spin` never returns.
 use horizon_mod_sdk::{
     Mod, Registration,
     client_screen_input::{self, ScreenDecision, ScreenEvent, ScreenView},
@@ -25,6 +26,9 @@ impl client_screen_input::Guest for Port {
             KeyPressed((key, _repeat, _modifiers)) => {
                 if key == "key.keyboard.z" {
                     panic!("trap");
+                }
+                if key == "key.keyboard.n" {
+                    return CancelNoSwing;
                 }
                 if key == "key.keyboard.v" {
                     return match view {
