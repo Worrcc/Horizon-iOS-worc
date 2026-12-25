@@ -50,6 +50,8 @@ pub(super) struct Trip {
     /// A respawn whose position mods hear on arrival; true when the player is
     /// leaving the End.
     pub(super) respawn_event: Option<bool>,
+    /// The yaw and pitch of a mod's respawn destination, used as given.
+    pub(super) facing: Option<(f32, f32)>,
 }
 
 /// A vehicle a player rides: an animal, a boat or a minecart. It travels
@@ -301,7 +303,7 @@ impl Game<'_> {
                 .get(&conn)
                 .is_some_and(|play| play.respawn_requested)
             {
-                let Some(target) =
+                let Some(mut target) =
                     self.server_player_portal_target(host, conn, Dim::Overworld, "end_portal")
                 else {
                     return;
@@ -309,6 +311,22 @@ impl Game<'_> {
                 if let Some(play) = host.play.get_mut(&conn) {
                     play.respawn_requested = false;
                     play.won_game = false;
+                }
+                // PlayerRespawnPositionEvent, asked with the configured point.
+                self.end_portal_travel = true;
+                let point = self
+                    .as_guest(host, conn, |g| g.end_destination(target))
+                    .flatten();
+                self.end_portal_travel = false;
+                let moved = match (point, host.hub.guest(conn)) {
+                    (Some(p), Some(g)) => {
+                        let (name, yaw) = (g.name.clone(), g.yaw);
+                        self.mod_respawn_transition(&name, target, [p.x, p.y, p.z], yaw, true)
+                    }
+                    _ => None,
+                };
+                if let Some(to) = &moved {
+                    target = to.dim;
                 }
                 // PlayerList.respawn(keepAllPlayerData = true), CHANGED_DIMENSION:
                 // PlayerEvent.Clone with `wasDeath` false.
@@ -319,6 +337,16 @@ impl Game<'_> {
                 }
                 let plan = self.player_plan(target, BlockPos::containing(at), at);
                 self.start_server_trip(host, conn, target, plan);
+                if let Some(to) = moved
+                    && let Some(i) = host.hub.guests.iter().position(|g| g.conn == conn)
+                    && let Some(trip) = self.server_trips.iter_mut().find(|t| t.is(conn))
+                {
+                    trip.target = Vec3::new(to.pos[0], to.pos[1], to.pos[2]);
+                    (trip.end, trip.plan) = (false, None);
+                    trip.facing = Some((to.yaw, to.pitch));
+                    // The client loads around where it stands.
+                    host.hub.teleport(i, Some(to.pos));
+                }
                 #[cfg(feature = "mods")]
                 if self.mods.mods.wants_loader_parity()
                     && let Some(trip) = self.server_trips.iter_mut().find(|t| t.is(conn))
@@ -600,6 +628,7 @@ impl Game<'_> {
             placed: false,
             left: Some(source),
             respawn_event: None,
+            facing: None,
         });
         if let Err(e) = self.enter_level(Some(host), source) {
             log::error!("could not reopen {}: {e}", source.id());
@@ -625,6 +654,7 @@ impl Game<'_> {
             placed: false,
             left: None,
             respawn_event: None,
+            facing: None,
         });
     }
 
@@ -694,6 +724,7 @@ impl Game<'_> {
             placed: false,
             left: None,
             respawn_event: None,
+            facing: None,
         });
     }
 
@@ -749,6 +780,7 @@ impl Game<'_> {
             placed: false,
             left: None,
             respawn_event: None,
+            facing: None,
         });
     }
 
@@ -784,10 +816,12 @@ impl Game<'_> {
                 continue;
             }
             // A portal's trip (`start_server_trip`): its client waits to land.
-            let portal = trip.end || trip.plan.is_some();
+            let portal = trip.end || trip.plan.is_some() || trip.facing.is_some();
             self.resolve_arrivals();
             let yaw = host.hub.guests[i].yaw;
-            let (position, yaw) = if let Some(config) = trip.respawn {
+            let (position, yaw) = if let Some((yaw, _)) = trip.facing {
+                (trip.target, yaw)
+            } else if let Some(config) = trip.respawn {
                 match self.as_guest(host, trip.conn, |g| g.resolve_server_respawn(config)) {
                     Some(Some(found)) => found,
                     _ => {
@@ -895,6 +929,9 @@ impl Game<'_> {
             host.play.entry(trip.conn).or_default().portal.cooldown = 10;
             let g = &mut host.hub.guests[i];
             g.yaw = yaw;
+            if let Some((_, pitch)) = trip.facing {
+                g.pitch = pitch;
+            }
             // A new body at the exit: no fall distance or motion carried over,
             // but the player's attributes (ServerPlayer.teleport keeps the entity).
             g.new_body(true);
@@ -1045,6 +1082,7 @@ impl Game<'_> {
                 placed: true,
                 left: Some(source),
                 respawn_event: None,
+            facing: None,
             });
             if let Err(e) = self.enter_level(Some(host), source) {
                 log::error!("could not reopen {}: {e}", source.id());

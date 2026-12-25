@@ -1,0 +1,7 @@
+id = "server_loader_parity_extra_fixture"
+name = "Server loader parity extra fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-loader-parity-extra"]
+experimental = ["players", "server-loader-parity-extra"]

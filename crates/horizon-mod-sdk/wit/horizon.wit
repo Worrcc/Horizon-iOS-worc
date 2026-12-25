@@ -6104,6 +6104,46 @@ world server-loader-parity-mod {
     export server-loader-parity;
 }
 
+/// API level 116, experimental. Optional server callbacks for mods declaring
+/// `server-loader-parity-extra` in both `capabilities` and `experimental`.
+/// NeoForge PlayerRespawnPositionEvent, PlayerEvent.BreakSpeed and
+/// PlayerEvent.HarvestCheck. Past a player's per-tick budget (4 respawns, 64
+/// of each mining question) the mod keeps running: a respawn keeps the game's
+/// destination, the dig makes no progress and the harvest is refused.
+interface server-loader-parity-extra {
+    record respawn-target {
+        dimension: string,
+        pos: tuple<f64, f64, f64>,
+        yaw: f32,
+        pitch: f32,
+    }
+    /// A player is about to respawn (after death, or leaving the End after
+    /// the credits), before their data is copied to the new player.
+    /// `intended` is the configured respawn point: the stand-up spot beside a
+    /// bed or anchor, or the free column at the world spawn, is found later.
+    /// None keeps the game's flow. A target is used as given; one with an
+    /// unknown dimension or a number that is not finite or is outside the
+    /// world is ignored.
+    respawn-transition: func(player: string, intended: respawn-target, from-end-fight: bool) -> option<respawn-target>;
+    /// How fast a player digs `block` (a block state) at `pos` with `item`
+    /// (empty for a bare hand): `speed` after tool, effects, water and air.
+    /// Return the speed to use; 0 or less, or a value that is not finite,
+    /// stops the dig. Asked on the server only, every tick of a dig.
+    break-speed: func(player: string, item: string, block: string, pos: tuple<s32, s32, s32>, speed: f32) -> f32;
+    /// Whether `item` harvests `block`: decides drops and the dig's pace.
+    /// Return `can-harvest` to keep it.
+    harvest-check: func(player: string, item: string, block: string, pos: tuple<s32, s32, s32>, can-harvest: bool) -> bool;
+}
+
+world server-loader-parity-extra-host {
+    export server-loader-parity-extra;
+}
+
+world server-loader-parity-extra-mod {
+    include horizon-server-mod;
+    export server-loader-parity-extra;
+}
+
 world client-render-registry-host {
     import client-render-registry;
 }

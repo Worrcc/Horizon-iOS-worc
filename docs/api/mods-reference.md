@@ -51,6 +51,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-mob-lifecycle` | [`server-mob-lifecycle`](#server-mob-lifecycle) | observe and change mob conversion, splitting, spawning, despawn, taming, anger, armor, equipment, sieges, griefing, invulnerability and item expiry |
 | `server-player-misc` | [`server-player-misc`](#server-player-misc) | observe player permissions, phantom spawns, client information, brewing and looted enchantments, adjust item attributes, falls, experience and enchantment levels, and refuse item breaks, respawns and clicks |
 | `server-loader-parity` | [`server-loader-parity`](#server-loader-parity) | see and cancel custom click actions, and change where players arrive when they respawn |
+| `server-loader-parity-extra` | [`server-loader-parity-extra`](#server-loader-parity-extra) | change where players respawn, how fast they break blocks and what they can harvest |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
 | `server-world-events` | [`server-world-events`](#server-world-events) | observe rule changes, veto world and entity actions, and change notes and wake times |
 | `server-world-misc` | [`server-world-misc`](#server-world-misc) | observe chunks and loot, change statistic awards and veto level events, sounds, blast pushes and growth |
@@ -560,6 +561,16 @@ API 97 opt-in player misc hooks for SDK mods; legacy server components keep usin
 
 - Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-loader-parity`, `server-events`, `net-events`, `server-reload-events`
+
+## World `server-loader-parity-extra-host`
+
+- Imports (what the game offers): none
+- Exports (what the mod provides): `server-loader-parity-extra`
+
+## World `server-loader-parity-extra-mod`
+
+- Imports (what the game offers): `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
+- Exports (what the mod provides): `server-loader-parity-extra`, `server-events`, `net-events`, `server-reload-events`
 
 ## World `client-render-registry-host`
 
@@ -5894,6 +5905,27 @@ API level 110, experimental. Optional server callbacks for mods declaring `serve
 | --- | --- | --- |
 | `custom-click-action` | `func(player: string, id: string, payload: option<string>) -> bool` | Before the server handles a custom click action a client sent (a dialog's answer, a chat or book click). `payload` is the NBT as SNBT, none when the packet carries none. True cancels the default handling. |
 | `respawn-position` | `func(player: string, dimension: string, pos: tuple<f64, f64, f64>, from-end-fight: bool) -> tuple<f64, f64, f64>` | A player is respawning (after death, or leaving the End after the credits) and will arrive at `pos` in `dimension`. Return where they arrive, in that dimension; `pos` keeps it. A position that is not finite or is outside the world is ignored. |
+
+## `server-loader-parity-extra`
+
+Access: exported by the mod: the game calls it.
+
+API level 116, experimental. Optional server callbacks for mods declaring `server-loader-parity-extra` in both `capabilities` and `experimental`. NeoForge PlayerRespawnPositionEvent, PlayerEvent.BreakSpeed and PlayerEvent.HarvestCheck. Past a player's per-tick budget (4 respawns, 64 of each mining question) the mod keeps running: a respawn keeps the game's destination, the dig makes no progress and the harvest is refused.
+
+### record `respawn-target`
+
+| Field | Type | |
+| --- | --- | --- |
+| `dimension` | `string` |  |
+| `pos` | `tuple<f64, f64, f64>` |  |
+| `yaw` | `f32` |  |
+| `pitch` | `f32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `respawn-transition` | `func(player: string, intended: respawn-target, from-end-fight: bool) -> option<respawn-target>` | A player is about to respawn (after death, or leaving the End after the credits), before their data is copied to the new player. `intended` is the configured respawn point: the stand-up spot beside a bed or anchor, or the free column at the world spawn, is found later. None keeps the game's flow. A target is used as given; one with an unknown dimension or a number that is not finite or is outside the world is ignored. |
+| `break-speed` | `func(player: string, item: string, block: string, pos: tuple<s32, s32, s32>, speed: f32) -> f32` | How fast a player digs `block` (a block state) at `pos` with `item` (empty for a bare hand): `speed` after tool, effects, water and air. Return the speed to use; 0 or less, or a value that is not finite, stops the dig. Asked on the server only, every tick of a dig. |
+| `harvest-check` | `func(player: string, item: string, block: string, pos: tuple<s32, s32, s32>, can-harvest: bool) -> bool` | Whether `item` harvests `block`: decides drops and the dig's pace. Return `can-harvest` to keep it. |
 
 ## `client-extras`
 

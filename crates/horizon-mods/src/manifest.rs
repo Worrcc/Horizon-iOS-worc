@@ -196,6 +196,8 @@ pub enum Capability {
     ServerPlayerMisc,
     /// API 110: custom click and respawn position events.
     ServerLoaderParity,
+    /// API 116: respawn destination, break speed and harvest check events.
+    ServerLoaderParityExtra,
     /// API 68: observe watched block ticks and shorten their pending delays.
     ServerBlockTicks,
     /// API 89: synchronous decisions on server world events.
@@ -278,7 +280,7 @@ pub enum Capability {
     ServerPickItem,
 }
 impl Capability {
-    pub const ALL: [Capability; 71] = [
+    pub const ALL: [Capability; 72] = [
         Capability::GameRead,
         Capability::Chat,
         Capability::Hud,
@@ -323,6 +325,7 @@ impl Capability {
         Capability::ServerMobLifecycle,
         Capability::ServerPlayerMisc,
         Capability::ServerLoaderParity,
+        Capability::ServerLoaderParityExtra,
         Capability::ServerBlockTicks,
         Capability::ServerWorldEvents,
         Capability::ServerWorldMisc,
@@ -386,6 +389,7 @@ impl Capability {
                 | Capability::ServerMobLifecycle
                 | Capability::ServerPlayerMisc
                 | Capability::ServerLoaderParity
+                | Capability::ServerLoaderParityExtra
                 | Capability::ServerBlockTicks
                 | Capability::ServerWorldEvents
                 | Capability::ServerWorldMisc
@@ -450,6 +454,7 @@ impl Capability {
             Capability::ServerMobLifecycle => "server-mob-lifecycle",
             Capability::ServerPlayerMisc => "server-player-misc",
             Capability::ServerLoaderParity => "server-loader-parity",
+            Capability::ServerLoaderParityExtra => "server-loader-parity-extra",
             Capability::ServerBlockTicks => "server-block-ticks",
             Capability::ServerWorldEvents => "server-world-events",
             Capability::ServerWorldMisc => "server-world-misc",
@@ -520,6 +525,7 @@ impl Capability {
                 | Capability::ServerMobLifecycle
                 | Capability::ServerPlayerMisc
                 | Capability::ServerLoaderParity
+                | Capability::ServerLoaderParityExtra
                 | Capability::ServerBlockTicks
                 | Capability::ServerWorldEvents
                 | Capability::ServerWorldMisc
@@ -629,6 +635,9 @@ impl Capability {
             }
             Capability::ServerPlayerMisc => {
                 "observe player permissions, phantom spawns, client information, brewing and looted enchantments, adjust item attributes, falls, experience and enchantment levels, and refuse item breaks, respawns and clicks"
+            }
+            Capability::ServerLoaderParityExtra => {
+                "change where players respawn, how fast they break blocks and what they can harvest"
             }
             Capability::ServerLoaderParity => {
                 "see and cancel custom click actions, and change where players arrive when they respawn"
@@ -849,6 +858,7 @@ impl fmt::Display for Capability {
             Capability::ServerMobLifecycle => "server-mob-lifecycle",
             Capability::ServerPlayerMisc => "server-player-misc",
             Capability::ServerLoaderParity => "server-loader-parity",
+            Capability::ServerLoaderParityExtra => "server-loader-parity-extra",
             Capability::ServerBlockTicks => "server-block-ticks",
             Capability::ServerWorldEvents => "server-world-events",
             Capability::ServerWorldMisc => "server-world-misc",
