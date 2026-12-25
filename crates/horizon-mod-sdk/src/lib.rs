@@ -497,6 +497,8 @@ pub mod server_data_sync {
     pub use exports::horizon::mods::server_data_sync_hooks::{
         DataMapType, DataSyncDecision, DataSyncEvent, Guest,
     };
+    /// API 120: read data map values, `data_maps::get` and `data_maps::entries`.
+    pub use horizon::mods::server_data_maps as data_maps;
     pub use horizon::mods::server_data_sync::subscribe;
 }
 
@@ -2680,6 +2682,24 @@ pub mod server_loader_parity_extra {
     });
     pub use export_loader_parity_extra as export;
     pub use exports::horizon::mods::server_loader_parity_extra::{Guest, RespawnTarget};
+}
+
+/// API 121. Implement [`server_block_actions::Guest`] and call
+/// `server_block_actions::export!(MyHooks)` alongside [`export_server_mod!`].
+/// Requires capability and experimental opt-in `server-block-actions`.
+#[cfg(feature = "server-block-actions-mod")]
+pub mod server_block_actions {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "server-block-actions-host",
+        pub_export_macro: true,
+        export_macro_name: "export_server_block_actions",
+        default_bindings_module: "horizon_mod_sdk::server_block_actions",
+    });
+    pub use export_server_block_actions as export;
+    pub use exports::horizon::mods::server_block_actions::{
+        Guest, ToolAction, ToolDecision, ToolUse, Trample,
+    };
 }
 
 /// API 110. Implement [`server_loader_parity::Guest`] and call

@@ -158,3 +158,65 @@ fn data_sync_engine_call_sites_deliver_and_decorate() {
         horizon_mods::Status::Running
     );
 }
+
+/// API 120: a data pack's file through the table build to a mod's read, on a
+/// world's first tables and after `/reload`.
+#[test]
+#[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+fn mods_read_the_data_maps_a_pack_fills() {
+    let fixture = "fixtures/ports/server-data-maps";
+    let wasm = componentize(&test_support::build_wasm(fixture, None)).unwrap();
+    let manifest =
+        fs::read_to_string(test_support::root().join(fixture).join("horizon-mod.toml")).unwrap();
+    let path = std::env::temp_dir().join(format!("data-maps-{}.hmod", std::process::id()));
+    fs::write(&path, Package::write(&manifest, &wasm).unwrap()).unwrap();
+    let mut game = server_game_with(ExecutionRole::DedicatedServer, std::slice::from_ref(&path));
+    fs::remove_file(path).unwrap();
+    game.options.dedicated = Some(Vec::new());
+    game.world_root =
+        std::env::temp_dir().join(format!("horizon-data-maps-{}", std::process::id()));
+    let pack = game.world_root.join("datapacks/fuels");
+    let maps = pack.join("data/fixture/data_maps/item");
+    fs::create_dir_all(&maps).unwrap();
+    fs::write(
+        pack.join("pack.mcmeta"),
+        r#"{"pack":{"description":"","min_format":1,"max_format":9999}}"#,
+    )
+    .unwrap();
+    let fill = |burn: u32| {
+        let file = format!(r#"{{"values":{{"minecraft:coal":{{"burn":{burn}}}}}}}"#);
+        fs::write(maps.join("fuel.json"), file).unwrap();
+    };
+    let read = |game: &mut crate::game::Game<'_>| -> Vec<String> {
+        let texts = game.mods.mods.drain().into_iter();
+        texts
+            .filter_map(|o| match o {
+                Output::Broadcast { text, .. } => Some(text),
+                Output::Stopped { .. } => panic!("fixture stopped"),
+                _ => None,
+            })
+            .collect()
+    };
+    let says = |burn: u32| {
+        [
+            format!(r#"coal Ok(Some("{{\"burn\":{burn}}}"))"#),
+            "stone Ok(None)".into(),
+            format!(r#"all Ok([("minecraft:coal", "{{\"burn\":{burn}}}")])"#),
+        ]
+    };
+    fill(1600);
+    game.wasm_replay_server_data_sync();
+    assert_eq!(read(&mut game), says(1600));
+    fill(800);
+    // `/reload` runs with players on, who are sent the broadcasts at once.
+    let mut host = LanHost::engine_test_host(true);
+    let rx = host.connect_engine_test_guest(1, "Alex", 2);
+    game.lan = Some(host);
+    game.reload_world_tables();
+    let mut seen = read(&mut game);
+    seen.extend(packets(&rx).iter().map(|p| readable(p)));
+    for line in says(800) {
+        assert!(seen.iter().any(|s| s.contains(&line)), "{line} in {seen:?}");
+    }
+    fs::remove_dir_all(&game.world_root).unwrap();
+}

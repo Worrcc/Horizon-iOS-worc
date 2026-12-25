@@ -6144,6 +6144,72 @@ world server-loader-parity-extra-mod {
     export server-loader-parity-extra;
 }
 
+/// API level 121, experimental. Optional server callbacks for mods declaring
+/// `server-block-actions` in both `capabilities` and `experimental`. NeoForge
+/// BlockEvent.FarmlandTrampleEvent and BlockEvent.BlockToolModificationEvent.
+/// Each mod hears 16 tramples and 64 tool uses per player and tick, and 256
+/// tramples by mobs; past that the block is left as it is and the mod keeps
+/// running. A trap lets the game continue.
+interface server-block-actions {
+    record trample {
+        entity-id: s32,
+        entity-type: string,
+        /// The player's name when a player landed.
+        player: option<string>,
+        dimension: string,
+        pos: tuple<s32, s32, s32>,
+        /// The farmland block's id.
+        block: string,
+        fall-distance: f64,
+    }
+    /// What the tool does (NeoForge `ItemAbilities`).
+    enum tool-action {
+        axe-strip,
+        axe-scrape,
+        axe-wax-off,
+        shovel-flatten,
+        hoe-till,
+        /// A data pack's own block transformer.
+        other,
+    }
+    record tool-use {
+        player: string,
+        dimension: string,
+        pos: tuple<s32, s32, s32>,
+        /// The held item's id.
+        item: string,
+        action: tool-action,
+        /// The clicked block state, `minecraft:oak_log[axis=y]`.
+        block: string,
+        /// The state it is about to become.
+        becomes: string,
+    }
+    variant tool-decision {
+        allow,
+        /// The tool does nothing to the block.
+        cancel,
+        /// The block state it becomes instead; an unknown state is ignored.
+        /// Sound, particles, drops and tool damage stay the game's.
+        replace(string),
+    }
+    /// Farmland is about to turn to dirt under a landing player or mob, after
+    /// the game's own chance, size and `mob_griefing` checks. Return false to
+    /// keep it; the first refusal wins.
+    farmland-trample: func(event: trample) -> bool;
+    /// A player's axe, shovel or hoe is about to change a block. Mods hear it
+    /// in load order, each with the state accepted so far; the first cancel wins.
+    tool-modification: func(event: tool-use) -> tool-decision;
+}
+
+world server-block-actions-host {
+    export server-block-actions;
+}
+
+world server-block-actions-mod {
+    include horizon-server-mod;
+    export server-block-actions;
+}
+
 world client-render-registry-host {
     import client-render-registry;
 }
@@ -6513,8 +6579,27 @@ interface server-data-sync-hooks {
     on-event: func(event: data-sync-event) -> data-sync-decision;
 }
 
+/// API level 120, experimental. Capability `server-data-sync`; no subscription
+/// needed. Reads the values data packs (and native mods) gave the data map types
+/// registered with `register-data-maps`. The values change together with the
+/// server's data tables: read them from `tags-updated` on, not while
+/// registering types. An id without a namespace means `minecraft:`. At most
+/// 4096 calls per mod and tick; past that a call returns an error.
+interface server-data-maps {
+    /// The value, as JSON, that `entry` (`minecraft:coal`) has in data map
+    /// type `type-id` (`mymod:fuel`) of `registry` (`minecraft:item`). None when the
+    /// entry has no value or no such map is loaded.
+    get: func(registry: string, type-id: string, entry: string) -> result<option<string>, string>;
+    /// Entries with a value and that value as JSON, in id order, from index
+    /// `offset`; `limit` is 1 to 128. A page also ends once its values pass
+    /// 1 MiB, so continue at `offset` plus the entries returned; an empty page
+    /// is the end, or no such map is loaded.
+    entries: func(registry: string, type-id: string, offset: u32, limit: u32) -> result<list<tuple<string, string>>, string>;
+}
+
 /// The game's side of capability `server-data-sync`.
 world server-data-sync-host {
+    import server-data-maps;
     import server-data-sync;
     export server-data-sync-hooks;
 }

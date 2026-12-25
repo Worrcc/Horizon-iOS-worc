@@ -1,4 +1,5 @@
-//! API 116: what mods say about digs and respawn destinations.
+//! API 116 and 121: what mods say about digs, respawn destinations and tools
+//! that change a block.
 use super::Dim;
 use super::{BlockStateId, Game};
 
@@ -63,6 +64,56 @@ impl Game<'_> {
             .loader_harvest_check(kind, &name, &item, &block, pos, can)
     }
 
+    /// NeoForge BlockToolModificationEvent: the state the acting player's tool
+    /// leaves, None when it does nothing.
+    pub(super) fn mod_tool_modification(
+        &mut self,
+        stack: &horizon_client::items::ItemStack,
+        pos: [i32; 3],
+        new: BlockStateId,
+        particle: &str,
+    ) -> Option<BlockStateId> {
+        use horizon_mods::ToolAction as A;
+        if !self.hears_players() || !self.mods.mods.wants_block_actions() {
+            return Some(new);
+        }
+        // The per-tick budgets count against this tick.
+        self.mods.mods.set_event_tick(self.ticks);
+        let transformer = self
+            .res
+            .items()
+            .get(&stack.item)
+            .and_then(|i| i.block_transformer.as_deref());
+        let action = match (transformer, particle) {
+            (Some("minecraft:axe"), "scrape") => A::AxeScrape,
+            (Some("minecraft:axe"), "wax_off") => A::AxeWaxOff,
+            (Some("minecraft:axe"), _) => A::AxeStrip,
+            (Some("minecraft:shovel"), _) => A::ShovelFlatten,
+            (Some("minecraft:hoe"), _) => A::HoeTill,
+            _ => A::Other,
+        };
+        let registry = self.pack.assets.registry;
+        let parse = |text: &str| super::render_control::parse_state(registry, text).ok();
+        let becomes = self.state_string(new);
+        let event = horizon_mods::ToolUse {
+            player: self.acting_player_name().to_owned(),
+            dimension: self.dim.id().into(),
+            pos: pos.into(),
+            item: stack.item.to_string(),
+            action,
+            block: self.state_string(self.world.block(pos[0], pos[1], pos[2])),
+            becomes: becomes.clone(),
+        };
+        let state = self
+            .mods
+            .mods
+            .tool_modification(event, |text| parse(text).is_some())?;
+        if state == becomes {
+            return Some(new);
+        }
+        parse(&state)
+    }
+
     /// NeoForge PlayerRespawnPositionEvent, before the clone.
     pub(super) fn mod_respawn_transition(
         &mut self,
@@ -114,6 +165,15 @@ impl Game<'_> {
     ) -> bool {
         can
     }
+    pub(super) fn mod_tool_modification(
+        &mut self,
+        _: &horizon_client::items::ItemStack,
+        _: [i32; 3],
+        new: BlockStateId,
+        _: &str,
+    ) -> Option<BlockStateId> {
+        Some(new)
+    }
     pub(super) fn mod_respawn_transition(
         &mut self,
         _: &str,
@@ -129,3 +189,7 @@ impl Game<'_> {
 #[cfg(all(test, feature = "mods"))]
 #[path = "mining_events_tests.rs"]
 mod tests;
+
+#[cfg(all(test, feature = "mods"))]
+#[path = "block_actions_tests.rs"]
+mod block_actions_tests;

@@ -188,6 +188,8 @@ mod server_player_items;
 mod server_player_misc;
 mod loader_parity;
 mod loader_parity_extra;
+mod server_block_actions;
+pub use server_block_actions::{ToolAction, ToolUse, Trample};
 pub use loader_parity_extra::{HarvestAsk, RespawnTarget};
 use server_callbacks::ServerCallbacks as HorizonServerMod;
 pub use server_entity_travel_attack_host::{
@@ -233,7 +235,7 @@ pub use registration_host::{
     RegistrationKind, ServerRegistrationEntry, ServerRegistrationSnapshot,
 };
 pub use registries_host::{
-    RegistryEditSnapshot, RegistryKind, RegistryOverlaySnapshot, RegistryReadData, ServerRegistries,
+    DataMapValues, RegistryEditSnapshot, RegistryKind, RegistryOverlaySnapshot, RegistryReadData, ServerRegistries,
 };
 mod displays_host;
 pub use displays_host::{
@@ -1934,6 +1936,7 @@ struct State {
     world_extra_budget: channel_host::PlayerBudget,
     /// API 109: `None` without the capability, else whether subscribed.
     data_sync_enabled: Option<bool>,
+    data_map_calls: (Option<u64>, usize),
     /// Separate per-player budgets: noisy observations and modification vetoes.
     data_sync_observe_budget: channel_host::PlayerBudget,
     data_sync_modify_budget: channel_host::PlayerBudget,
@@ -2751,6 +2754,7 @@ impl Mods {
                     .contains(&crate::Capability::ServerWorldExtra))
             .then_some(false),
             world_extra_budget: Default::default(),
+            data_map_calls: Default::default(),
             data_sync_enabled: (server
                 && m.capabilities
                     .contains(&crate::Capability::ServerDataSync))
@@ -3015,6 +3019,12 @@ impl Mods {
                 exports.loader_extra =
                     loader_parity_extra::ServerLoaderParityExtraHost::new(&mut store, &instance)
                         .ok();
+            }
+            if m.capabilities
+                .contains(&crate::Capability::ServerBlockActions)
+            {
+                exports.block_actions =
+                    server_block_actions::ServerBlockActionsHost::new(&mut store, &instance).ok();
             }
             let r = exports
                 .horizon_mods_server_events()
@@ -4231,6 +4241,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     >(&mut linker, |s| s)
     .map_err(|e| e.to_string())?;
     server_data_sync_bindings::horizon::mods::server_data_sync::add_to_linker::<
+        State,
+        HasSelf<State>,
+    >(&mut linker, |s| s)
+    .map_err(|e| e.to_string())?;
+    server_data_sync_bindings::horizon::mods::server_data_maps::add_to_linker::<
         State,
         HasSelf<State>,
     >(&mut linker, |s| s)
@@ -7448,6 +7463,7 @@ mod entity_tests {
             world_extra_enabled: None,
             world_extra_budget: Default::default(),
             data_sync_enabled: None,
+            data_map_calls: Default::default(),
             data_sync_observe_budget: Default::default(),
             data_sync_modify_budget: Default::default(),
             server_use_subscriptions: (false, false, false),

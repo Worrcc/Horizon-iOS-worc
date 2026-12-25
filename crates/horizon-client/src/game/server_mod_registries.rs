@@ -69,6 +69,9 @@ impl super::Game<'_> {
             max_stacks: (items.items.iter())
                 .map(|(id, info)| (id.to_string(), info.max_stack))
                 .collect(),
+            data_maps: (self.world_tables.as_ref())
+                .map(|t| std::sync::Arc::new(t.data_maps.values()))
+                .unwrap_or_default(),
         };
         self.mods.mods.set_server_registries(data);
         self.apply_mod_registry_overlay();

@@ -122,6 +122,31 @@ pub fn living<T>(call: impl FnOnce(&mut Mods, &str) -> T) -> Option<T> {
     })
 }
 
+/// API 121: whether mods let `entity` turn the farmland at `pos` to dirt.
+pub fn may_trample(entity: i32, kind: &str, block: &str, pos: [i32; 3], distance: f64) -> bool {
+    CURRENT.with(|slot| {
+        if let Ok(mut current) = slot.try_borrow_mut()
+            && let Some((mods, dimension, player)) = current.as_mut()
+            && mods.wants_block_actions()
+        {
+            let player = player
+                .as_ref()
+                .filter(|(id, _)| *id == entity)
+                .map(|(_, player)| player.name.clone());
+            return mods.farmland_trample(&horizon_mods::Trample {
+                entity_id: entity,
+                entity_type: kind.into(),
+                player,
+                dimension: dimension.clone(),
+                pos: pos.into(),
+                block: block.into(),
+                fall_distance: distance,
+            });
+        }
+        true
+    })
+}
+
 pub fn heal(entity: u32, kind: &str, amount: &mut f32) -> bool {
     living(|mods, dim| {
         apply(

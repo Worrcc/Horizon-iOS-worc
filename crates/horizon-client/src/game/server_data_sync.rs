@@ -102,6 +102,8 @@ impl Game<'_> {
                 Ok((tables, health)) => {
                     self.world_tables = tables;
                     self.health_resources = health;
+                    // The data maps registered just now, for `server-data-maps`.
+                    self.refresh_mod_registries();
                 }
                 Err(e) => {
                     log::warn!("Horizon: the world's data packs are not applied: {e}");

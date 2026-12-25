@@ -91,6 +91,22 @@ impl BlockLandingWorld for MobLanding<'_, '_> {
     fn mob_griefing(&mut self) -> Result<bool, String> {
         Ok(self.w.mob_griefing)
     }
+    #[cfg(feature = "mods")]
+    fn may_trample(
+        &mut self,
+        state: BlockStateId,
+        p: BlockPos,
+        distance: f64,
+    ) -> Result<bool, String> {
+        let block = self.w.registry.state(state).map_or("", |s| &s.name);
+        Ok(crate::server_damage::may_trample(
+            self.mob.id as i32,
+            &self.mob.kind.id,
+            block,
+            [p.x, p.y, p.z],
+            distance,
+        ))
+    }
     fn entity_dimensions(&self) -> (f32, f32) {
         (self.mob.width(), self.mob.height())
     }

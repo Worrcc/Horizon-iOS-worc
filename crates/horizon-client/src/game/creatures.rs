@@ -1037,7 +1037,9 @@ impl Game<'_> {
             use super::server_mod_events::damage;
             (damage::available()
                 && self.hears_players()
-                && (self.mods.mods.wants_world_events() || self.mods.mods.wants_living_extra()))
+                && (self.mods.mods.wants_world_events()
+                    || self.mods.mods.wants_living_extra()
+                    || self.mods.mods.wants_block_actions()))
                 .then(|| {
                 self.mods.mods.set_event_tick(self.ticks);
                     damage::enter(

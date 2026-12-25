@@ -1,0 +1,7 @@
+id = "block_actions_fixture"
+name = "Block actions fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-block-actions"]
+experimental = ["players", "server-block-actions"]

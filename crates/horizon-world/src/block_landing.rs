@@ -91,6 +91,15 @@ pub trait BlockLandingWorld: BlockPushWorld {
     fn random_int(&mut self, bound: i32) -> Result<i32, Self::Error>;
     fn under_spawn_protection(&mut self, position: BlockPos) -> Result<bool, Self::Error>;
     fn mob_griefing(&mut self) -> Result<bool, Self::Error>;
+    /// Whether mods let the landing entity turn the farmland at `position` to dirt.
+    fn may_trample(
+        &mut self,
+        _state: BlockStateId,
+        _position: BlockPos,
+        _distance: f64,
+    ) -> Result<bool, Self::Error> {
+        Ok(true)
+    }
     fn entity_dimensions(&self) -> (f32, f32);
     fn suppressing_bounce(&mut self) -> Result<bool, Self::Error>;
     fn damage_source(
@@ -419,7 +428,11 @@ impl BlockLandingRegistry {
                     };
                     if allowed {
                         let (width, height) = world.entity_dimensions();
-                        if width * width * height > 0.512f32 {
+                        if width * width * height > 0.512f32
+                            && world
+                                .may_trample(state, position, distance)
+                                .map_err(LandingError::World)?
+                        {
                             let next = push_entities_up(world, state, base, position)
                                 .map_err(LandingError::Push)?;
                             world
