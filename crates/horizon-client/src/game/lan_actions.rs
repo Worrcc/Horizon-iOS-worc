@@ -69,7 +69,7 @@ pub(super) struct GuestPlay {
     attack_item: Option<std::sync::Arc<str>>,
     swing: horizon_client::first_person::SwingState,
     /// The block being dug and the face the client aimed at.
-    digging: Option<([i32; 3], [i32; 3])>,
+    pub(super) digging: Option<([i32; 3], [i32; 3])>,
     /// The server tick the digging started (ServerPlayerGameMode.destroyProgressStart).
     dig_start: u64,
     /// The block that clock is for (ServerPlayerGameMode.destroyPos). A START is the only writer
@@ -79,7 +79,7 @@ pub(super) struct GuestPlay {
     destroy_pos: Option<[i32; 3]>,
     /// A block the client stopped digging before the server's time was up: it breaks once
     /// its progress since `dig_start` is complete (ServerPlayerGameMode.hasDelayedDestroy).
-    delayed: Option<([i32; 3], u64)>,
+    pub(super) delayed: Option<([i32; 3], u64)>,
     last_progress: i32,
     /// Swings the guest's actions started this tick, for the players around
     /// (`LivingEntity.swing` sends ClientboundSwingAnimationPacket).
@@ -2136,35 +2136,39 @@ impl Game<'_> {
                         // attacks the block at once, so a tap released in the same tick
                         // still plays a note. The dig is marked begun for tick_mining.
                         let pos = a.pos;
-                        let destroyed = self.as_guest(host, conn, |g| {
+                        let own = self.as_guest(host, conn, |g| {
                             if g.creative {
                                 let _ = g.break_block(pos);
-                                return true;
+                                return None;
                             }
-                            if !g.block_action_restricted(pos) {
+                            let restricted = g.block_action_restricted(pos);
+                            if !restricted {
                                 let _ = g.attack_block(pos);
+                            }
+                            let (progress, own) = g.destroy_paces(pos);
+                            // A client that breaks the block at once starts again each
+                            // time the ack puts it back: a dig a mod slowed goes on.
+                            let goes_on = own >= 1.0
+                                && progress < own
+                                && g.mining.as_ref().is_some_and(|m| m.pos == pos);
+                            if !restricted && !goes_on {
                                 g.mining = Some(Mining {
                                     pos,
                                     progress: 0.0,
                                     ticks: 0,
                                 });
                             }
-                            false
+                            Some(own)
                         });
-                        if destroyed == Some(true)
-                            && let Some(play) = host.play.get_mut(&conn)
-                        {
-                            play.digging = None;
-                        }
                         // ServerPlayerGameMode.handleBlockBreakAction writes `destroyPos`
                         // only for a dig that takes more than one hit: a creative START
-                        // and an instant one leave no block behind for a later STOP.
-                        if destroyed != Some(true) {
-                            let one_hit = self
-                                .as_guest(host, conn, |g| g.destroy_progress(pos))
-                                .is_some_and(|p| p >= 1.0);
-                            if !one_hit && let Some(play) = host.play.get_mut(&conn) {
-                                play.destroy_pos = Some(pos);
+                        // and an instant one leave no block behind for a later STOP. The
+                        // client's own pace says whether a STOP comes.
+                        if let Some(play) = host.play.get_mut(&conn) {
+                            match own.flatten() {
+                                None => play.digging = None,
+                                Some(own) if own < 1.0 => play.destroy_pos = Some(pos),
+                                Some(_) => {}
                             }
                         }
                     }
@@ -4359,11 +4363,33 @@ impl Game<'_> {
                 // instant survival STARTs finish without a STOP from the client.
                 // tick_mining clears mining on completion; forget the START too,
                 // so a flower or crop planted here later is not broken again.
+                if let Some((pos, _)) = digging
+                    && let Some(play) = host.play.get_mut(&conn)
+                    && play.destroy_pos != Some(pos)
+                    && play.mining.as_ref().is_some_and(|m| m.progress >= 1.0)
+                {
+                    // The client broke it at once at the START, so no STOP ends a dig
+                    // that then slowed down (another item, off the ground).
+                    play.mining = None;
+                }
                 if digging.is_some()
                     && let Some(play) = host.play.get_mut(&conn)
                     && (host.hub.guests[gi].creative() || play.mining.is_none())
                 {
                     play.digging = None;
+                    let cracked = std::mem::replace(&mut play.last_progress, -1) >= 0;
+                    if let Some((pos, _)) = digging {
+                        // The server broke it alone. A held client digs what refills
+                        // the place with no new START, so the clock starts again here:
+                        // a STOP on its way does not take the refill at once.
+                        let state = self.world.block(pos[0], pos[1], pos[2]);
+                        if play.destroy_pos == Some(pos) && self.res.facts().is_air(state) {
+                            play.dig_start = host.hub.ticks;
+                        }
+                        if cracked {
+                            self.guest_crack_gone(host, conn, pos);
+                        }
+                    }
                 }
             }
             // Player.tick's ItemCooldowns.tick, once a tick for each player
@@ -5559,9 +5585,9 @@ impl Game<'_> {
             .res
             .facts()
             .is_air(self.world.block(pos[0], pos[1], pos[2]));
-        let per_tick = self
-            .as_guest(host, conn, |g| g.destroy_progress(pos))
-            .unwrap_or(0.0);
+        let (per_tick, own) = self
+            .as_guest(host, conn, |g| g.destroy_paces(pos))
+            .unwrap_or_default();
         let decision = {
             let play = host.play.entry(conn).or_default();
             play.dig_ended();
@@ -5572,6 +5598,10 @@ impl Game<'_> {
             // Already broken (the guest's own tick dug it out): only the crack goes.
             StopDig::Gone => self.guest_crack_gone(host, conn, pos),
             StopDig::Break => self.guest_destroy(host, conn, pos),
+            // A dig a mod refuses is not left to finish once it no longer does.
+            StopDig::Delay(_) if per_tick <= 0.0 && own > 0.0 => {
+                self.guest_crack_gone(host, conn, pos);
+            }
             StopDig::Delay(start) => {
                 let play = host.play.entry(conn).or_default();
                 if play.delayed.is_none() {
@@ -5592,8 +5622,10 @@ impl Game<'_> {
         let progress = if self.res.facts().is_air(state) {
             None
         } else {
-            self.as_guest(host, conn, |g| g.destroy_progress(pos))
-                .map(|p| p * (ticks - start + 1) as f32)
+            self.as_guest(host, conn, |g| g.destroy_paces(pos))
+                // A mod refuses it now: given up, as at the STOP.
+                .filter(|(p, own)| *p > 0.0 || *own <= 0.0)
+                .map(|(p, _)| p * (ticks - start + 1) as f32)
         };
         match progress {
             Some(p) if p < 1.0 => {}
@@ -5603,6 +5635,8 @@ impl Game<'_> {
                 }
                 if done.is_some() {
                     self.guest_destroy(host, conn, pos);
+                } else {
+                    self.guest_crack_gone(host, conn, pos);
                 }
             }
         }
