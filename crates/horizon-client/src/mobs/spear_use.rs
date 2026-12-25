@@ -1,5 +1,5 @@
-//! Mobs using a spear (`KineticWeapon`): `startUsingItem` of the main hand,
-//! the stab of every tick of the use (`KineticWeapon.damageEntities`) and
+//! Mobs using an item (`LivingEntity.startUsingItem` and its ticks), and a
+//! spear (`KineticWeapon`): the stab of every tick of the use (`KineticWeapon.damageEntities`) and
 //! what makes a mob use it: `SpearUseGoal` of zombies and zombified piglins,
 //! and the fight activity's `SpearApproach`, `SpearAttack` and `SpearRetreat`
 //! of piglins.
@@ -23,18 +23,94 @@ pub fn main_hand_kinetic(m: &Mob) -> Option<Kinetic> {
 /// `LivingEntity.isUsingItem`. A piglin admiring what it holds in its off
 /// hand counts `using_item` down as well; vanilla keeps that in a memory.
 pub fn is_using_item(m: &Mob) -> bool {
-    m.extra.using_item > 0 && !(m.species() == Species::Piglin && m.extra.off_hand.is_some())
+    m.extra.using_item > 0
+        && (m.extra.use_left.is_some()
+            || !(m.species() == Species::Piglin && m.extra.off_hand.is_some()))
 }
 
-/// `LivingEntity.startUsingItem(MAIN_HAND)`: the use of a kinetic weapon
-/// starts with a new `recentKineticEnemies`.
-pub fn start_using_item(m: &mut Mob) {
-    if m.extra.main_hand.is_none() || is_using_item(m) {
+/// `Item.getUseDuration` of what mobs use: a drink, else held until let go.
+const HELD: i32 = 72_000;
+fn use_duration(m: &Mob) -> i32 {
+    let item = if m.extra.using_off_hand {
+        &m.extra.off_hand
+    } else {
+        &m.extra.main_hand
+    };
+    match item.as_deref() {
+        Some("minecraft:potion" | "minecraft:milk_bucket") => 32,
+        _ => HELD,
+    }
+}
+
+/// `LivingEntity.getTicksUsingItem`; a mod may have moved the ticks left.
+pub fn ticks_using_item(m: &Mob) -> i32 {
+    m.extra
+        .use_left
+        .filter(|_| is_using_item(m))
+        .map_or(0, |left| use_duration(m).saturating_sub(left))
+}
+
+enum UsePhase {
+    Start,
+    Tick,
+    Stop,
+}
+
+/// `LivingEntityUseItemEvent.Start`, `Tick` and `Stop` (API 105) for the hand
+/// in use, with `left` ticks: the ticks a mod leaves, None when it cancels.
+fn use_event(m: &Mob, _phase: UsePhase, left: i32) -> Option<i32> {
+    #[cfg(feature = "mods")]
+    {
+        use horizon_mods::{LivingExtraDecision as D, LivingExtraEvent as E};
+        let decision = crate::server_damage::living(|mods, dim| {
+            if !mods.wants_living_extra() {
+                return D::Allow;
+            }
+            let stack = super::render::held_item_stack(&m.extra, m.extra.using_off_hand)
+                .and_then(|s| crate::mod_players::encode_machine_stack(&s));
+            let Some(s) = stack else { return D::Allow };
+            let stack = horizon_mods::LivingStack {
+                item: s.item,
+                count: s.count,
+                components: s.components,
+            };
+            let actor = crate::motion::mob_actor(m.id, &m.kind.id);
+            let payload = (actor, stack, left);
+            let event = match _phase {
+                UsePhase::Start => E::UseStart(payload),
+                UsePhase::Tick => E::UseTick(payload),
+                UsePhase::Stop => E::UseStop(payload),
+            };
+            mods.living_extra(dim, event)
+        });
+        match decision {
+            Some(D::Cancel) => return None,
+            Some(D::Duration(n)) => return Some(n),
+            _ => {}
+        }
+    }
+    let _ = m;
+    Some(left)
+}
+
+/// `LivingEntity.startUsingItem`: the use of a kinetic weapon starts with a
+/// new `recentKineticEnemies`. Nothing starts when a mod refuses.
+pub fn start_using_item(m: &mut Mob, off_hand: bool) {
+    let hand = if off_hand {
+        &m.extra.off_hand
+    } else {
+        &m.extra.main_hand
+    };
+    if hand.is_none() || is_using_item(m) {
         return;
     }
+    m.extra.using_off_hand = off_hand;
+    let Some(left) = use_event(m, UsePhase::Start, use_duration(m)) else {
+        return;
+    };
     m.extra.using_item = 1;
-    m.extra.using_off_hand = false;
-    if main_hand_kinetic(m).is_some() {
+    m.extra.use_left = Some(left);
+    if !off_hand && main_hand_kinetic(m).is_some() {
         m.extra.stabbed = Some(Vec::new());
     }
 }
@@ -44,26 +120,57 @@ pub fn stop_using_item(m: &mut Mob) {
     if is_using_item(m) {
         m.extra.using_item = 0;
     }
+    m.extra.use_left = None;
     m.extra.stabbed = None;
 }
 
-/// `LivingEntity.updatingUsingItem` of a kinetic weapon, in `LivingEntity.tick`
-/// before the AI: the stab of this tick, then one more tick used. A use whose
-/// weapon left the main hand ends. `known_speed` is what the mob moved last
-/// tick (`Entity.lastKnownSpeed`).
+/// `LivingEntity.releaseUsingItem`: whether the item's own release runs,
+/// which a mod may skip.
+pub fn release_using_item(m: &mut Mob) -> bool {
+    let left = m.extra.use_left.unwrap_or(0);
+    let released = use_event(m, UsePhase::Stop, left).is_some();
+    stop_using_item(m);
+    released
+}
+
+/// `LivingEntity.updatingUsingItem`, in `LivingEntity.tick` before the AI:
+/// the stab of a kinetic weapon, then one more tick used. A use whose item
+/// left the hand ends. `known_speed` is what the mob moved last tick
+/// (`Entity.lastKnownSpeed`).
 pub fn update_using_item(m: &mut Mob, w: &MobWorld, known_speed: Vec3, events: &mut Vec<MobEvent>) {
-    if m.extra.stabbed.is_none() {
+    let Some(left) = m.extra.use_left else {
+        return;
+    };
+    let kinetic = main_hand_kinetic(m);
+    let held = if m.extra.using_off_hand {
+        m.extra.off_hand.is_some()
+    } else {
+        m.extra.main_hand.is_some()
+    };
+    if !is_using_item(m) || !held || m.extra.stabbed.is_some() && kinetic.is_none() {
+        stop_using_item(m);
         return;
     }
-    let Some(kinetic) = main_hand_kinetic(m).filter(|_| is_using_item(m)) else {
+    let Some(left) = use_event(m, UsePhase::Tick, left) else {
         stop_using_item(m);
         return;
     };
-    // `ItemStack.onUseTick` gets the ticks left; the use began at 1.
-    let ticks_used = m.extra.using_item - 1;
-    damage_entities(m, &kinetic, ticks_used, w, known_speed, events);
+    m.extra.use_left = Some(left);
+    if let Some(kinetic) = kinetic.filter(|_| m.extra.stabbed.is_some() && left > 0) {
+        // `ItemStack.onUseTick` gets the ticks left.
+        damage_entities(m, &kinetic, ticks_using_item(m), w, known_speed, events);
+    }
     if is_using_item(m) {
         m.extra.using_item += 1;
+        m.extra.use_left = Some(left - 1);
+        // `completeUsingItem` of an item held until let go gives it back; a
+        // drink is finished by its goal, a crossbow (`useOnRelease`) goes on.
+        if left <= 1
+            && use_duration(m) == HELD
+            && m.extra.main_hand.as_deref() != Some("minecraft:crossbow")
+        {
+            stop_using_item(m);
+        }
     }
 }
 
@@ -432,7 +539,7 @@ impl SpearUse {
                 return;
             }
             state.start_engagement(Self::kinetic_weapon_use_duration(m));
-            start_using_item(m);
+            start_using_item(m, false);
         }
         if state.tick_and_check_engagement() {
             stop_using_item(m);
@@ -606,7 +713,7 @@ fn attack_start(m: &mut Mob) {
     m.ai.aggressive = true;
     m.extra.piglin.spear.engage_time = Some(attack_kinetic_weapon_use_duration(m));
     m.extra.piglin.spear.charge_position = None;
-    start_using_item(m);
+    start_using_item(m, false);
 }
 
 /// `SpearAttack.canStillUse`: time left to charge and able to attack.

@@ -1399,6 +1399,8 @@ impl Game<'_> {
             return Hurt::Refused;
         };
         let was_down = d.down();
+        #[cfg(feature = "mods")]
+        let phase = d.phase.clone();
         let (cooldown, last_hurt) = (d.invulnerable, d.last_hurt);
         let hurt = super::server_world_events::damage_call(
             &mut self.mods,
@@ -1415,7 +1417,25 @@ impl Game<'_> {
         {
             d.hurt_by_player = Some((who, d.ticks));
         }
-        if !was_down && d.down() {
+        // `LivingEntity.die`, at the killing blow: before the death flight.
+        #[cfg(feature = "mods")]
+        if !was_down
+            && d.down()
+            && let Some(source) = source
+        {
+            let victim = horizon_mods::LivingActor {
+                id: d.id as i32,
+                kind: "minecraft:ender_dragon".into(),
+                player: None,
+            };
+            if self.wasm_dies(victim, source.damage_type, source.causing as u32)
+                && let Some(d) = self.dragon.as_mut()
+            {
+                d.health = 1.0;
+                d.phase = phase;
+            }
+        }
+        if !was_down && self.dragon.as_ref().is_some_and(Dragon::down) {
             self.fight.last_blow = Some((kind, by.is_some()));
             self.credit_dragon_kill();
         }

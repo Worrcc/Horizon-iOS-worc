@@ -2481,7 +2481,7 @@
    ],
    "api_floor": 106,
    "status": "partial",
-   "limitations": "Experimental server subscription, at most 256 events of each kind per mod, player and tick; past that vetoes refuse and other events are skipped, so past 256 spawn lookups in a tick the vanilla list applies again and a cancel or replacement stops working until the next tick. Explosion start covers server explosions and wind bursts, not the dragon's own block breaking. Fluid place block covers lava and water conversions and lava random-tick fire. Potion brew pre can cancel but not edit the items. Level load and unload are told on the server only; single player replays the first level load after its mods start, a path compiled but not tested. The engine test (ignored; needs HORIZON_TEST_RESOURCES and --features mods) asks for potential spawns through the natural spawning lookup rather than a whole spawn pass.",
+   "limitations": "Experimental server subscription, at most 256 events of each kind per mod, player and tick; past that vetoes refuse and other events are skipped, so past 256 spawn lookups in a tick the vanilla list applies again and a cancel or replacement stops working until the next tick. Explosion start covers server explosions and wind bursts, not the dragon's own block breaking. Fluid place block covers lava and water conversions and lava random-tick fire. Potion brew pre can cancel but not edit the items. Level load and unload are told on the server only; single player replays the first level load once its mods have started. The engine test (ignored; needs HORIZON_TEST_RESOURCES and --features mods) asks for potential spawns through the natural spawning lookup rather than a whole spawn pass.",
    "residual": "Client-side level load and unload are not offered. PotionBrewEvent.Pre item edits are not offered.",
    "contract": "docs/mods.md#api-level-106-world-and-block-events",
    "fixture": "fixtures/ports/server-world-extra",
@@ -2493,7 +2493,8 @@
      "crates/horizon-mods/tests/server_world_extra.rs::world_extra_trap_discards_broadcast_and_stops_guest",
      "crates/horizon-mods/tests/server_world_extra.rs::world_extra_import_requires_capability",
      "crates/horizon-mods/tests/server_world_extra.rs::old_server_without_world_extra_hooks_still_runs",
-     "crates/horizon-client/src/game/extra106_tests.rs::extra106_engine_call_sites_apply_mod_decisions"
+     "crates/horizon-client/src/game/extra106_tests.rs::extra106_engine_call_sites_apply_mod_decisions",
+     "crates/horizon-client/src/game/integrated_load_tests.rs::single_player_tells_the_first_level_load_once"
     ]
    }
   },
@@ -2566,8 +2567,8 @@
    ],
    "api_floor": 105,
    "status": "partial",
-   "limitations": "Experimental server subscription. Per tick, each player has 64 callbacks of each event and all mobs together 256 of each; past it a player's use start, use stop and ammunition search are refused and everything else is skipped. Jumps: mobs in the level's mob tick, and server players whose movement left the ground upwards. Use start, tick and stop: players only; the client still predicts a refused use. Ammunition: player bows and crossbows, skeleton-style bow shots and pillager or piglin crossbows; only arrows, or rockets for a crossbow, are accepted, and a cancelled skeleton shot still flies. Kills and the death veto: mobs through the common death path and server players; the ender dragon's own death is not covered. Effects: mobs inside the server tick's damage scope and server players; the Bad Omen to Trial Omen swap is not asked. The ignored engine test drives use, ammunition, effects, mob death, kills and a mob jump; the guest jump and guest death sites are compiled, not exercised.",
-   "residual": "Mob item use, the ender dragon's death and the native-mod events this does not repeat.",
+   "limitations": "Experimental server subscription. Per tick, each player has 64 callbacks of each event and all mobs together 256 of each; past it a player's use start, use stop and ammunition search are refused and everything else is skipped. Jumps: mobs in the level's mob tick, and server players whose movement left the ground upwards. Use start, tick and stop: players (the client still predicts a refused use) and the mobs that use an item in Java: bows, crossbows, a drowned's trident, spears and the wandering trader's drinks. A mob's stop is told only for a crossbow, and a witch's drink is not a use, as in Java. Ammunition: player bows and crossbows, skeleton-style bow shots and pillager or piglin crossbows; only arrows, or rockets for a crossbow, are accepted, and a cancelled skeleton shot still flies. Kills and the death veto: mobs through the common death path, server players, and the ender dragon at its killing blow (before the death flight; /kill asks nobody, as in Java). Effects: mobs inside the server tick's damage scope and server players; the Bad Omen to Trial Omen swap is not asked. The ignored engine test drives player and mob use, ammunition, effects, mob and dragon death, kills and a mob jump; the guest jump and guest death sites are compiled, not exercised.",
+   "residual": "The native-mod events this does not repeat.",
    "contract": "docs/mods.md#api-level-105-living-entity-events",
    "fixture": "fixtures/ports/server-living-extra",
    "test": {
@@ -2818,7 +2819,7 @@
     "api_floor": 107,
     "status": "partial",
     "limitations": "Experimental client export. Camera angles turn the view before the third-person pull-back, plus the sound listener and billboards; the sky gradient and sunrise do not roll, and a subscriber hears all seven events. The game asks about 256 framed items a frame.",
-    "residual": "Widget tooltips drawn by ui::tooltip (option hovers, advancements, dialogs, server links, native gui tooltips) call neither tooltip event. Tooltip events carry the item id only, with no line or font changes, and custom outline rendering is not offered.",
+    "residual": "Tooltips of the startup menu, drawn before any mod runs, call neither tooltip event. Tooltip events carry the item id only, with no line or font changes, and custom outline rendering is not offered.",
     "contract": "docs/mods.md#api-level-107-client-view-events",
     "fixture": "fixtures/ports/client-view-events",
     "test": {

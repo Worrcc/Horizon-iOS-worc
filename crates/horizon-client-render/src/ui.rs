@@ -991,7 +991,7 @@ pub fn tooltip(batch: &mut HudBatch, atlas: &HudAtlas, lines: &[Text], cursor: (
     if y + h + 3.0 > batch.height {
         y = batch.height - h - 3.0;
     }
-    tooltip_box(batch, atlas, lines, x, y, w, h);
+    tooltip_box(batch, atlas, lines, cursor, [x, y, w, h]);
 }
 /// `WidgetTooltipHolder.createTooltipPositioner`'s focused branch
 /// (`MenuTooltipPositioner`): a widget with the keyboard focus keeps the
@@ -1013,7 +1013,7 @@ pub fn tooltip_menu(
         rect.map(|v| v as i32),
         (w.ceil() as i32, h.ceil() as i32),
     );
-    tooltip_box(batch, atlas, lines, x as f32, y as f32, w, h);
+    tooltip_box(batch, atlas, lines, cursor, [x as f32, y as f32, w, h]);
 }
 /// A widget's tooltip while the controller's focus is on it (Horizon's: vanilla has no gamepad
 /// input, and the hidden pointer mid-widget would put it over the widget).
@@ -1023,7 +1023,7 @@ pub fn tooltip_under(batch: &mut HudBatch, atlas: &HudAtlas, lines: &[Text], rec
     }
     let (w, h) = tooltip_size(atlas, lines);
     let (x, y) = tooltip_under_position((batch.width, batch.height), rect, (w, h));
-    tooltip_box(batch, atlas, lines, x, y, w, h);
+    tooltip_box(batch, atlas, lines, (rect[0], rect[1]), [x, y, w, h]);
 }
 /// Where `tooltip_under` puts lines of `size`: the frame's top left a pixel under the widget's
 /// bottom left, over the widget when the screen ends first, and always on the screen.
@@ -1089,16 +1089,34 @@ fn tooltip_size(atlas: &HudAtlas, lines: &[Text]) -> (f32, f32) {
     };
     (w, h)
 }
+/// A tooltip laid out and not drawn yet: `cursor` is where it was asked for,
+/// `area` the x, y, width and height of its text.
+pub struct HeldTooltip {
+    pub lines: Vec<Text>,
+    pub cursor: (f32, f32),
+    pub area: [f32; 4],
+}
 fn tooltip_box(
     batch: &mut HudBatch,
     atlas: &HudAtlas,
     lines: &[Text],
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
+    cursor: (f32, f32),
+    area: [f32; 4],
 ) {
     crate::widgets::frame_tooltip(lines);
+    if let Some(held) = &mut batch.held_tooltips {
+        held.push(HeldTooltip {
+            lines: lines.to_vec(),
+            cursor,
+            area,
+        });
+        return;
+    }
+    tooltip_sprites(batch, atlas, area);
+    tooltip_lines(batch, atlas, lines, area);
+}
+/// The background and frame around a tooltip's text.
+pub fn tooltip_sprites(batch: &mut HudBatch, atlas: &HudAtlas, [x, y, w, h]: [f32; 4]) {
     nine_slice(
         batch,
         atlas,
@@ -1119,6 +1137,9 @@ fn tooltip_box(
         h + 24.0,
         u32::MAX,
     );
+}
+/// A tooltip's text.
+pub fn tooltip_lines(batch: &mut HudBatch, atlas: &HudAtlas, lines: &[Text], [x, y, ..]: [f32; 4]) {
     let mut ly = y;
     for (i, line) in lines.iter().enumerate() {
         batch.text_styled(atlas, line, x, ly, u32::MAX, true);

@@ -4,7 +4,7 @@ use crate::game::{
 use horizon_client::{
     chunk::Chunk,
     items::ItemStack,
-    mobs::{Damage, Mob, Who},
+    mobs::{Damage, DamageKind, Mob, Who},
     motion::PlayerMotion,
     server_damage,
 };
@@ -129,6 +129,63 @@ fn living105_engine_call_sites_apply_mod_decisions() {
     assert!(pig.damage(1000., blow));
     game.mob_died(&pig);
 
+    // Mobs' uses: refused, shortened, stopped by a tick and let go of.
+    let mut user = mob(&game, 22, "minecraft:zombie");
+    let mut held_by_mob = |item: &str, uses: &mut dyn FnMut(&mut Mob)| {
+        user.extra.set_main_hand(Some(item.into()));
+        crate::game::server_world_events::damage_call(
+            &mut game.mods,
+            game.dim.id(),
+            game.ticks,
+            || uses(&mut user),
+        );
+    };
+    use horizon_client::mobs::spear_use;
+    held_by_mob("minecraft:shield", &mut |m| {
+        spear_use::start_using_item(m, false);
+        assert!(!spear_use::is_using_item(m));
+    });
+    held_by_mob("minecraft:golden_apple", &mut |m| {
+        spear_use::start_using_item(m, false);
+        assert_eq!(m.extra.use_left, Some(40));
+        spear_use::stop_using_item(m);
+    });
+    held_by_mob("minecraft:bow", &mut |m| {
+        spear_use::start_using_item(m, false);
+        assert_eq!(m.extra.use_left, Some(72_000));
+        assert!(!spear_use::release_using_item(m), "the release is skipped");
+        assert!(!spear_use::is_using_item(m));
+    });
+
+    // The dragon: a vetoed killing blow leaves it flying on 1 health, the
+    // next one kills it.
+    let part = crate::game::dragon::SPECIAL;
+    game.spawn_remote_dragon(500, [0.5, 90., 0.5], 0.);
+    // Strafing: in the air, where a killing blow starts the death flight.
+    let strafing = horizon_protocol::entity_data::Value::Int(1);
+    game.remote_dragon_data(500, &[(16, 0, strafing)]);
+    let state = |game: &super::Game| {
+        let dragon = game.dragon_status()["dragon"].clone();
+        (dragon["health"].as_f64(), dragon["phase"].as_i64())
+    };
+    let flying = state(&game).1;
+    game.hit_special(part, 1000., true, DamageKind::Explosion, None);
+    assert_eq!(state(&game), (Some(1.), flying));
+    let mut lines = broadcasts(&mut game);
+    let dragon_lines = |lines: &[String], event: &str| {
+        let of = |l: &&String| l.contains(event) && l.contains("minecraft:ender_dragon");
+        lines.iter().filter(of).count()
+    };
+    assert_eq!(dragon_lines(&lines, "Death("), 1);
+    assert_eq!(dragon_lines(&lines, "KilledOther("), 0);
+    // Past the first hit's cooldown (more than it did gets through).
+    game.hit_special(part, 2000., true, DamageKind::PlayerAttack, None);
+    assert_ne!(state(&game).1, flying, "the death flight");
+    lines.extend(broadcasts(&mut game));
+    assert_eq!(dragon_lines(&lines, "Death("), 2);
+    assert_eq!(dragon_lines(&lines, "KilledOther("), 1);
+    game.remove_remote_dragon(500);
+
     // A mob's jump, from the ticking of the level.
     game.mobs.clear();
     let stone = game
@@ -144,15 +201,10 @@ fn living105_engine_call_sites_apply_mod_decisions() {
     }
     let slime = mob(&game, 21, "minecraft:slime");
     game.mobs.push(slime);
-    let mut lines = Vec::new();
     for _ in 0..400 {
         game.ticks += 1;
         game.tick_creatures().unwrap();
-        lines.extend(game.mods.mods.drain().into_iter().filter_map(|o| match o {
-            Output::Broadcast { text, .. } => Some(text),
-            Output::Stopped { .. } => panic!("fixture stopped"),
-            _ => None,
-        }));
+        lines.extend(broadcasts(&mut game));
         if lines.iter().any(|l| l.contains("Jump(")) {
             break;
         }
@@ -172,4 +224,59 @@ fn living105_engine_call_sites_apply_mod_decisions() {
             "{event} in {lines:?}"
         );
     }
+
+    // Mobs' own AI: a pillager loads its crossbow at a villager (start, ticks
+    // and release), a wandering trader drinks (no release, as in Java), and a
+    // witch's drink is no `startUsingItem`.
+    game.mobs.clear();
+    let mut pillager = mob(&game, 31, "minecraft:pillager");
+    pillager
+        .extra
+        .set_main_hand_stack(Some(ItemStack::new("minecraft:crossbow", 1)));
+    let mut villager = mob(&game, 32, "minecraft:villager");
+    villager.position = Vec3::new(8.5, 64., 8.5);
+    let mut trader = mob(&game, 33, "minecraft:wandering_trader");
+    trader.position = Vec3::new(14.5, 64., 1.5);
+    // By day an invisible one drinks milk.
+    trader.add_effect("minecraft:invisibility", 6000, 0);
+    let mut witch = mob(&game, 34, "minecraft:witch");
+    witch.position = Vec3::new(1.5, 64., 14.5);
+    witch.health = 1.;
+    game.mobs.extend([pillager, villager, trader, witch]);
+    let mut lines = Vec::new();
+    let mut drank = false;
+    let uses = |lines: &[String], event: &str, kind: &str| {
+        let kind = format!("\"minecraft:{kind}\"");
+        let of = |l: &&String| l.contains(event) && l.contains(&kind);
+        lines.iter().filter(of).count()
+    };
+    for _ in 0..1200 {
+        game.ticks += 1;
+        game.tick_creatures().unwrap();
+        lines.extend(broadcasts(&mut game));
+        drank |= game.mobs.iter().any(|m| m.id == 34 && m.extra.flag);
+        let visible = |m: &Mob| m.id == 33 && !m.has_effect("minecraft:invisibility");
+        if drank && game.mobs.iter().any(visible) && uses(&lines, "UseStop(", "pillager") > 0 {
+            break;
+        }
+    }
+    for event in ["UseStart(", "UseTick(", "UseStop("] {
+        assert!(uses(&lines, event, "pillager") > 0, "{event}");
+        assert_eq!(uses(&lines, event, "witch"), 0, "{event}");
+    }
+    assert!(drank, "the witch drank");
+    assert_eq!(uses(&lines, "UseStart(", "wandering_trader"), 1);
+    assert_eq!(uses(&lines, "UseTick(", "wandering_trader"), 32);
+    assert_eq!(uses(&lines, "UseStop(", "wandering_trader"), 0);
+}
+
+fn broadcasts(game: &mut super::Game) -> Vec<String> {
+    let outputs = game.mods.mods.drain().into_iter();
+    outputs
+        .filter_map(|o| match o {
+            Output::Broadcast { text, .. } => Some(text),
+            Output::Stopped { .. } => panic!("fixture stopped"),
+            _ => None,
+        })
+        .collect()
 }
