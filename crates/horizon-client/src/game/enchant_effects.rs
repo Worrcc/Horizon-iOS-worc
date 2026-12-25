@@ -62,6 +62,15 @@ pub(super) fn keep_enchanted_item(
 }
 
 impl Game<'_> {
+    /// API 122: the levels server mods add to `enchantment` for the acting player.
+    pub(super) fn mod_enchantment_bonus(&self, _enchantment: &str) -> i32 {
+        #[cfg(feature = "mods")]
+        if let Some(uuid) = self.lan_acting_uuid {
+            let uuid = super::server_mods::run::uuid_string(uuid);
+            return self.mods.mods.enchantment_bonus(&uuid, _enchantment) as i32;
+        }
+        0
+    }
     #[cfg(feature = "mods")]
     pub(super) fn player_loot(&mut self, mut items: Vec<ItemStack>) -> Vec<ItemStack> {
         if let Some(name) = &self.lan_acting_name {

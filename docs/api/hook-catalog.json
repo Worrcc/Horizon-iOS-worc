@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 121,
+ "reviewed_api_level": 122,
  "rows": [
   {
    "id": "client-player-state",
@@ -2490,6 +2490,61 @@
      "crates/horizon-mods/tests/loader_parity_extra.rs::a_flood_refuses_without_stopping_the_mod",
      "crates/horizon-mods/tests/loader_parity_extra.rs::a_component_without_the_capability_hears_nothing",
      "crates/horizon-client/src/game/mining_events_tests.rs::digs_and_respawns_ask_mods_from_the_server"
+    ]
+   }
+  },
+  {
+   "id": "server-entity-control",
+   "group": "server",
+   "family": "Player-sourced mob damage, player modifiers and dropped items",
+   "java": [
+    "Entity.hurtServer / igniteForTicks",
+    "LightningBolt.setCause",
+    "AttributeInstance.addOrUpdateTransientModifier",
+    "EnchantmentHelper level mixins (Fortune, Looting, Lure, Luck of the Sea)",
+    "LivingEntity.invulnerableTime",
+    "ItemEntity.setDeltaMovement",
+    "FoodProperties.onConsume"
+   ],
+   "symbols": [
+    "server-entity-control.hurt-mob",
+    "server-entity-control.ignite-mob",
+    "server-entity-control.lightning",
+    "server-entity-control.items-near",
+    "server-entity-control.push-item",
+    "server-entity-control.state",
+    "server-entity-control.set-modifier",
+    "server-entity-control.remove-modifier",
+    "server-entity-control.set-enchantment-bonus",
+    "server-entity-control.set-invulnerability-bonus",
+    "server-entity-control.foods-eaten",
+    "server-entity-control.consume-worn"
+   ],
+   "side": "server",
+   "phase": "polled state, deferred actions",
+   "powers": [
+    "observe",
+    "modify"
+   ],
+   "gates": [
+    "server-entity-control"
+   ],
+   "api_floor": 122,
+   "status": "partial",
+   "limitations": "Experimental. 1024 calls per mod and tick, then an error. Actions run after the hook and state is from the player's last tick, so a conditional modifier follows a tick late. Kept modifiers and bonuses go when the player leaves or the mod stops. consume-worn also needs capability wearables. The engine tests are ignored (they need HORIZON_TEST_RESOURCES and --features mods).",
+   "residual": "Damage to a player with another player as its source, attribute modifiers of a mob's own hits, enchantments beyond the four, item stack components of dropped items and fluid or jump physics are not offered.",
+   "contract": "docs/mods.md#api-level-122-acting-on-mobs-players-and-dropped-items",
+   "fixture": "fixtures/ports/server-entity-control",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-client/src/game/server_entity_control_tests.rs::a_player_hurts_burns_and_strikes_any_mob",
+     "crates/horizon-client/src/game/server_entity_control_tests.rs::player_modifiers_last_until_removed_or_the_mod_stops",
+     "crates/horizon-client/src/game/server_entity_control_tests.rs::enchantment_bonuses_reach_blocks_mobs_and_fishing",
+     "crates/horizon-client/src/game/server_entity_control_tests.rs::an_invulnerability_bonus_lengthens_each_fresh_hit",
+     "crates/horizon-client/src/game/server_entity_control_tests.rs::dropped_items_are_listed_and_pushed",
+     "crates/horizon-client/src/game/server_entity_control_tests.rs::mods_read_what_a_player_does_and_eats",
+     "crates/horizon-client/src/game/server_entity_control_tests.rs::a_worn_charm_is_used_up_in_place_of_a_death"
     ]
    }
   },

@@ -84,6 +84,7 @@ impl PlayerMotion {
             resources,
             rules,
             invulnerable: self.invulnerable || self.spectator,
+            cooldown_bonus: h.cooldown_bonus,
             client_loaded: self.client_loaded,
             attributes: &mut self.attributes,
             data: &mut h.data,
@@ -103,6 +104,7 @@ struct TickWorld<'a> {
     resources: &'a HealthResources,
     rules: HealthRules,
     invulnerable: bool,
+    cooldown_bonus: i32,
     client_loaded: bool,
     attributes: &'a mut Attributes,
     data: &'a mut SyncedFloats,
@@ -181,6 +183,7 @@ impl FoodWorld for TickWorld<'_> {
             entity: self.entity,
             causing: 0,
             invulnerable: false,
+            cooldown_bonus: self.cooldown_bonus,
             client_loaded: self.client_loaded,
             rules: self.rules,
             source: self

@@ -53,6 +53,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-loader-parity` | [`server-loader-parity`](#server-loader-parity) | see and cancel custom click actions, and change where players arrive when they respawn |
 | `server-loader-parity-extra` | [`server-loader-parity-extra`](#server-loader-parity-extra) | change where players respawn, how fast they break blocks and what they can harvest |
 | `server-block-actions` | [`server-block-actions`](#server-block-actions) | keep farmland from being trampled, and refuse or change what axes, shovels and hoes do to blocks |
+| `server-entity-control` | [`server-entity-control`](#server-entity-control) | hurt, burn and strike mobs with lightning for a player, move dropped items, and change players' attributes, enchantment levels and invulnerability |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
 | `server-world-events` | [`server-world-events`](#server-world-events) | observe rule changes, veto world and entity actions, and change notes and wake times |
 | `server-world-misc` | [`server-world-misc`](#server-world-misc) | observe chunks and loot, change statistic awards and veto level events, sounds, blast pushes and growth |
@@ -669,6 +670,13 @@ API 111 optional server pick events; earlier server worlds remain instantiable.
 
 - Imports (what the game offers): `server-pick-item`, `loot-tables`, `entity-attributes`, `block-entities`, `fake-player`, `advancements`, `registries-read`, `bossbars`, `scoreboard`, `teams`, `log`, `storage`, `players`, `world`, `menus`, `entities`, `energy`, `fluids`, `lookup`, `attachment-types`, `attachments`, `shared-attachments`, `net`, `worldgen`, `server-hooks`, `block-watch-ext`, `channel`, `text`
 - Exports (what the mod provides): `server-pick-item-hooks`, `server-events`, `net-events`, `server-reload-events`
+
+## World `server-entity-control-host`
+
+The game's side of capability `server-entity-control` (imports only).
+
+- Imports (what the game offers): `server-entity-control`
+- Exports (what the mod provides): none
 
 ## `log`
 
@@ -5721,7 +5729,7 @@ API 87: one extra slot's synced content and the attribute modifiers the host app
 
 | Function | Signature | What it does |
 | --- | --- | --- |
-| `register-slot` | `func(kind: slot-kind) -> result<u32, string>` | Register (or update) one of this mod's slot kinds; returns its stable id, 1 and up. Updating a kind that holds any item errors. |
+| `register-slot` | `func(kind: slot-kind) -> result<u32, string>` | Register (or update) one of this mod's slot kinds; returns its stable id, 1 and up. Updating a kind that holds any item errors; registering it unchanged, as a mod that starts again does, does not. |
 | `unregister-slot` | `func(name: string) -> result<_, string>` | Remove this mod's slot kind; errors while any player has an item in it. |
 | `slots` | `func(player: string) -> result<list<slot>, string>` | Every slot of this mod's registered kinds for `player`, kinds by order then name, slots in index order. |
 | `equip` | `func(player: string, kind: string, index: u32, item: string, count: u32) -> result<stack, string>` | Move up to `count` (1..=99) of `item` from the online player's inventory into one empty slot, if the kind's tags accept it. Returns the stored stack. |
@@ -6427,3 +6435,84 @@ API 111 callbacks of server-pick-item (Fabric `PlayerPickItemEvents`).
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `on-pick` | `func(event: pick-event) -> pick-decision` | A middle click in reach, before the result is worked out. The first cancel or replace wins. Each mod is asked 16 times per player and tick; past that the pick is refused. A trap leaves vanilla's result. |
+
+## `server-entity-control`
+
+Access: capability `server-entity-control`.
+
+API level 122, experimental. Requires server capability `server-entity-control` (`capabilities` and `experimental`). Actions on any mob with a player as their source, per-player modifiers and bonuses, player state and dropped items. At most 1024 calls per mod and tick; past that a call returns an error (or nothing, for the lists) and the mod keeps running. Players are UUIDs of online players. Changes are carried out after the hook.
+
+### record `point`
+
+| Field | Type | |
+| --- | --- | --- |
+| `x` | `f64` |  |
+| `y` | `f64` |  |
+| `z` | `f64` |  |
+
+### record `dropped-item`
+
+A dropped item entity, as at the start of the tick.
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `u32` |  |
+| `item` | `string` |  |
+| `count` | `u32` |  |
+| `at` | `point` |  |
+| `velocity` | `point` |  |
+| `pickup-delay` | `u32` | Ticks until it can be picked up; 32767 is never. |
+| `thrower` | `option<string>` | The UUID of whoever threw it. |
+
+### record `player-state`
+
+What a player was doing at the end of their last server tick.
+
+| Field | Type | |
+| --- | --- | --- |
+| `on-ground` | `bool` |  |
+| `sneaking` | `bool` |  |
+| `sprinting` | `bool` |  |
+| `swimming` | `bool` |  |
+| `gliding` | `bool` |  |
+| `using-item` | `bool` |  |
+| `in-water` | `bool` |  |
+| `under-water` | `bool` | Eyes under water. |
+| `in-lava` | `bool` |  |
+| `air` | `s32` | Ticks of air left, 300 when full. |
+| `riding` | `bool` | Rides anything, boats and minecarts included. |
+| `mount` | `option<u32>` | The mob ridden, by the id `entities.near` has. |
+
+### enum `modifier-operation`
+
+| Case | |
+| --- | --- |
+| `add-value` |  |
+| `add-multiplied-base` |  |
+| `add-multiplied-total` |  |
+
+### record `food-eaten`
+
+Food a player finished eating or drinking.
+
+| Field | Type | |
+| --- | --- | --- |
+| `player` | `string` |  |
+| `item` | `string` |  |
+| `nutrition` | `u32` | What the item gives, before the food bar's limit of 20. |
+| `saturation` | `f32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `hurt-mob` | `func(player: string, mob: u32, amount: f32, damage-type: string) -> result<_, string>` | Hurts a loaded mob, vanilla ones included, as `/damage ... by <player>`: armour, invulnerability and mod hooks apply, and the player gets the kill credit. Amount above 0 to 1024; an unknown damage type does nothing. Nothing happens unless both are in the same dimension by then. |
+| `ignite-mob` | `func(mob: u32, ticks: u32) -> result<_, string>` | `Entity.igniteForTicks`, 1 to 600: never shortens a fire already burning, and does nothing to a fire immune mob. |
+| `lightning` | `func(player: string, at: point) -> result<_, string>` | A real lightning bolt in the player's dimension, caused by them as by Channeling, at most 64 blocks away in a loaded chunk. |
+| `items-near` | `func(dimension: string, at: point, radius: f64) -> list<dropped-item>` | Dropped items within `radius` (at most 64) blocks, nearest first, at most 256. The game lists the first 4096 items of the server. |
+| `push-item` | `func(item: u32, velocity: point) -> result<_, string>` | Set a dropped item's velocity in blocks per tick, each axis -4 to 4. |
+| `state` | `func(player: string) -> option<player-state>` | None when offline or before the player's first tick. |
+| `set-modifier` | `func(player: string, attribute: string, id: string, amount: f64, operation: modifier-operation) -> result<_, string>` | Adds an attribute modifier to a player, or replaces this mod's one with that attribute and id, from their next tick on; their client is told. It is not saved. It stays through respawns until removed, the player leaves or the mod stops. `id` is 1 to 64 of a-z 0-9 _ - . / ; amount -1024 to 1024; at most 64 per mod and player. Setting the same values again costs nothing, so a mod may repeat it every tick. |
+| `remove-modifier` | `func(player: string, attribute: string, id: string) -> result<_, string>` | Removes this mod's modifier; not having it is not an error. |
+| `set-enchantment-bonus` | `func(player: string, enchantment: string, levels: u32) -> result<_, string>` | Levels, 0 to 10, added to `minecraft:fortune`, `looting`, `lure` or `luck_of_the_sea` when the game reads them for this player, with or without the enchantment on the tool. Mods add up. Lure stays within level 5 in all, as more stops fish from biting. 0 removes it; kept as `set-modifier` is. |
+| `set-invulnerability-bonus` | `func(player: string, ticks: u32) -> result<_, string>` | Extra invulnerable ticks, 0 to 200, after each fresh hit the player takes (vanilla gives 20, of which the first 10 protect). Mods add up, to 200 at most. 0 removes it; kept as `set-modifier` is. |
+| `foods-eaten` | `func() -> list<food-eaten>` | Foods finished during the last tick, oldest first, at most 256. Reading does not consume them. |
+| `consume-worn` | `func(player: string, kind: string, index: u32, count: u32) -> result<u32, string>` | Destroys up to `count` of the stack in one of this mod's extra slots, as a used-up totem; returns how many. Needs capability `wearables` too. Works inside callbacks, such as `server-living-extra-hooks` `death`. |

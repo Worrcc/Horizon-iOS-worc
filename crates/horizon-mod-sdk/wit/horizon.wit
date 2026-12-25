@@ -5493,7 +5493,8 @@ interface wearables {
         operation: string,
     }
     /// Register (or update) one of this mod's slot kinds; returns its stable
-    /// id, 1 and up. Updating a kind that holds any item errors.
+    /// id, 1 and up. Updating a kind that holds any item errors; registering
+    /// it unchanged, as a mod that starts again does, does not.
     register-slot: func(kind: slot-kind) -> result<u32, string>;
     /// Remove this mod's slot kind; errors while any player has an item in it.
     unregister-slot: func(name: string) -> result<_, string>;
@@ -6782,4 +6783,103 @@ world server-pick-item-mod {
     include horizon-server-mod;
     import server-pick-item;
     export server-pick-item-hooks;
+}
+
+/// API level 122, experimental. Requires server capability
+/// `server-entity-control` (`capabilities` and `experimental`). Actions on any
+/// mob with a player as their source, per-player modifiers and bonuses, player
+/// state and dropped items. At most 1024 calls per mod and tick; past that a
+/// call returns an error (or nothing, for the lists) and the mod keeps running.
+/// Players are UUIDs of online players. Changes are carried out after the hook.
+interface server-entity-control {
+    record point { x: f64, y: f64, z: f64 }
+    /// Hurts a loaded mob, vanilla ones included, as `/damage ... by <player>`:
+    /// armour, invulnerability and mod hooks apply, and the player gets the
+    /// kill credit. Amount above 0 to 1024; an unknown damage type does nothing.
+    /// Nothing happens unless both are in the same dimension by then.
+    hurt-mob: func(player: string, mob: u32, amount: f32, damage-type: string) -> result<_, string>;
+    /// `Entity.igniteForTicks`, 1 to 600: never shortens a fire already burning,
+    /// and does nothing to a fire immune mob.
+    ignite-mob: func(mob: u32, ticks: u32) -> result<_, string>;
+    /// A real lightning bolt in the player's dimension, caused by them as by
+    /// Channeling, at most 64 blocks away in a loaded chunk.
+    lightning: func(player: string, at: point) -> result<_, string>;
+    /// A dropped item entity, as at the start of the tick.
+    record dropped-item {
+        id: u32,
+        item: string,
+        count: u32,
+        at: point,
+        velocity: point,
+        /// Ticks until it can be picked up; 32767 is never.
+        pickup-delay: u32,
+        /// The UUID of whoever threw it.
+        thrower: option<string>,
+    }
+    /// Dropped items within `radius` (at most 64) blocks, nearest first, at
+    /// most 256. The game lists the first 4096 items of the server.
+    items-near: func(dimension: string, at: point, radius: f64) -> list<dropped-item>;
+    /// Set a dropped item's velocity in blocks per tick, each axis -4 to 4.
+    push-item: func(item: u32, velocity: point) -> result<_, string>;
+    /// What a player was doing at the end of their last server tick.
+    record player-state {
+        on-ground: bool,
+        sneaking: bool,
+        sprinting: bool,
+        swimming: bool,
+        gliding: bool,
+        using-item: bool,
+        in-water: bool,
+        /// Eyes under water.
+        under-water: bool,
+        in-lava: bool,
+        /// Ticks of air left, 300 when full.
+        air: s32,
+        /// Rides anything, boats and minecarts included.
+        riding: bool,
+        /// The mob ridden, by the id `entities.near` has.
+        mount: option<u32>,
+    }
+    /// None when offline or before the player's first tick.
+    state: func(player: string) -> option<player-state>;
+    enum modifier-operation { add-value, add-multiplied-base, add-multiplied-total }
+    /// Adds an attribute modifier to a player, or replaces this mod's one with
+    /// that attribute and id, from their next tick on; their client is told.
+    /// It is not saved. It stays through respawns until removed, the player
+    /// leaves or the mod stops. `id` is 1 to 64 of a-z 0-9 _ - . / ; amount
+    /// -1024 to 1024; at most 64 per mod and player. Setting the same values
+    /// again costs nothing, so a mod may repeat it every tick.
+    set-modifier: func(player: string, attribute: string, id: string, amount: f64, operation: modifier-operation) -> result<_, string>;
+    /// Removes this mod's modifier; not having it is not an error.
+    remove-modifier: func(player: string, attribute: string, id: string) -> result<_, string>;
+    /// Levels, 0 to 10, added to `minecraft:fortune`, `looting`, `lure` or
+    /// `luck_of_the_sea` when the game reads them for this player, with or
+    /// without the enchantment on the tool. Mods add up. Lure stays within
+    /// level 5 in all, as more stops fish from biting. 0 removes it; kept as
+    /// `set-modifier` is.
+    set-enchantment-bonus: func(player: string, enchantment: string, levels: u32) -> result<_, string>;
+    /// Extra invulnerable ticks, 0 to 200, after each fresh hit the player
+    /// takes (vanilla gives 20, of which the first 10 protect). Mods add up, to
+    /// 200 at most. 0 removes it; kept as `set-modifier` is.
+    set-invulnerability-bonus: func(player: string, ticks: u32) -> result<_, string>;
+    /// Food a player finished eating or drinking.
+    record food-eaten {
+        player: string,
+        item: string,
+        /// What the item gives, before the food bar's limit of 20.
+        nutrition: u32,
+        saturation: f32,
+    }
+    /// Foods finished during the last tick, oldest first, at most 256.
+    /// Reading does not consume them.
+    foods-eaten: func() -> list<food-eaten>;
+    /// Destroys up to `count` of the stack in one of this mod's extra slots, as
+    /// a used-up totem; returns how many. Needs capability `wearables` too.
+    /// Works inside callbacks, such as `server-living-extra-hooks` `death`.
+    consume-worn: func(player: string, kind: string, index: u32, count: u32) -> result<u32, string>;
+}
+
+/// The game's side of capability `server-entity-control` (imports only).
+world server-entity-control-host {
+    import server-entity-control;
 }

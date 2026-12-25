@@ -218,23 +218,20 @@ fn cget<'a>(c: &'a horizon_world::nbt::Compound, key: &str) -> Option<&'a horizo
 }
 
 /// Decode `minecraft:attribute_modifiers` from an item's network-NBT component
-/// patch. Invalid patches simply contribute no attributes.
-fn decode_modifiers(components: &Option<Vec<u8>>) -> Vec<SyncedModifier> {
+/// patch, or None when the patch leaves the item's own modifiers alone.
+/// Invalid patches simply contribute no attributes.
+fn decode_modifiers(components: &Option<Vec<u8>>) -> Option<Vec<SyncedModifier>> {
     use horizon_world::nbt::Tag;
-    let Some(bytes) = components else {
-        return Vec::new();
-    };
+    let bytes = components.as_ref()?;
     let Ok((Tag::Compound(root), used)) =
         horizon_world::nbt::read_network(bytes, Default::default())
     else {
-        return Vec::new();
+        return Some(Vec::new());
     };
-    if used != bytes.len() {
-        return Vec::new();
+    if used != bytes.len() || cget(&root, "!minecraft:attribute_modifiers").is_some() {
+        return Some(Vec::new());
     }
-    let Some(component) = cget(&root, "minecraft:attribute_modifiers") else {
-        return Vec::new();
-    };
+    let component = cget(&root, "minecraft:attribute_modifiers")?;
     let list = match component {
         Tag::List(list) => Some(list),
         Tag::Compound(c) => match cget(c, "modifiers") {
@@ -244,7 +241,7 @@ fn decode_modifiers(components: &Option<Vec<u8>>) -> Vec<SyncedModifier> {
         _ => None,
     };
     let Some(list) = list else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let mut out = Vec::new();
     for entry in list {
@@ -279,12 +276,18 @@ fn decode_modifiers(components: &Option<Vec<u8>>) -> Vec<SyncedModifier> {
             operation,
         });
     }
-    out
+    Some(out)
 }
 
 impl WearablesState {
     /// API 87: this mod's synced slots for `player`, ordered by kind then index.
-    pub(super) fn synced_slots(&self, mod_id: &str, player: &str) -> Vec<SyncedSlot> {
+    /// `defaults` are the modifiers items have without a patch.
+    pub(super) fn synced_slots(
+        &self,
+        mod_id: &str,
+        player: &str,
+        defaults: &std::collections::HashMap<String, Vec<SyncedModifier>>,
+    ) -> Vec<SyncedSlot> {
         let mut kinds: Vec<&StoredKind> = self.kinds.iter().collect();
         kinds.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.name.cmp(&b.name)));
         let mut out = Vec::new();
@@ -293,7 +296,9 @@ impl WearablesState {
                 let stack = self.slot(player, kind.id, index).map(|s| s.stack.clone());
                 let modifiers = stack
                     .as_ref()
-                    .map(|s| decode_modifiers(&s.components))
+                    .and_then(|s| {
+                        decode_modifiers(&s.components).or_else(|| defaults.get(&s.item).cloned())
+                    })
                     .unwrap_or_default();
                 out.push(SyncedSlot {
                     mod_id: mod_id.to_owned(),
@@ -480,6 +485,13 @@ impl wearables::Host for State {
         }
         let mut next = self.wearables.clone();
         let id = if let Some(existing) = next.kind_by_name(&kind.name).cloned() {
+            // A mod registers its kinds again each time it starts, worn or not.
+            if existing.slots == kind.slots
+                && existing.tags == kind.tags
+                && existing.order == kind.order
+            {
+                return Ok(existing.id);
+            }
             if next.has_items(existing.id) {
                 return Err(format!(
                     "slot kind {} holds items; unequip them before changing it",
@@ -700,7 +712,7 @@ impl wearables::Host for State {
     fn synced_slots(&mut self, player: String) -> Result<Vec<wearables::SyncedSlot>, String> {
         self.wearables_gate()?;
         let player = self.wearables_player(&player)?;
-        let slots = self.wearables.synced_slots(&self.id, &player);
+        let slots = self.wearables.synced_slots(&self.id, &player, &self.snapshot.item_modifiers);
         Ok(slots
             .into_iter()
             .map(|slot| wearables::SyncedSlot {
@@ -726,6 +738,37 @@ impl wearables::Host for State {
 }
 
 impl State {
+    /// API 122 `consume-worn`: `unequip` with the items destroyed.
+    pub(super) fn wearables_consume(
+        &mut self,
+        player: &str,
+        kind: &str,
+        index: u32,
+        count: u32,
+    ) -> Result<u32, String> {
+        self.wearables_gate()?;
+        let player = self.wearables_player(player)?;
+        let def = self
+            .wearables
+            .kind_by_name(kind)
+            .ok_or_else(|| format!("no slot kind {kind}"))?
+            .id;
+        let mut next = self.wearables.clone();
+        let slot = next
+            .stored
+            .iter_mut()
+            .find(|s| s.player == player && s.kind == def && s.index == index)
+            .ok_or_else(|| format!("slot {kind}[{index}] is empty"))?;
+        let gone = slot.stack.count.min(count);
+        slot.stack.count -= gone;
+        if slot.stack.count == 0 {
+            next.take(&player, def, index);
+        }
+        self.wearables_save(&next)?;
+        self.wearables = next;
+        Ok(gone)
+    }
+
     fn give_wearables_stack(&self, player: &str, stack: MachineStack) -> Result<(), String> {
         let mut guard = self
             .inventories
@@ -775,7 +818,11 @@ impl Mods {
                 continue;
             };
             let state = run.store.data();
-            slots.extend(state.wearables.synced_slots(&state.id, &canonical));
+            slots.extend((state.wearables).synced_slots(
+                &state.id,
+                &canonical,
+                &self.snapshot.item_modifiers,
+            ));
         }
         slots.sort_by(|a, b| {
             a.name
@@ -787,6 +834,31 @@ impl Mods {
             player: canonical,
             slots,
         })
+    }
+
+    /// The attribute modifiers of what `player` wears in extra slots.
+    pub fn worn_modifiers(&self, player: &str) -> Vec<super::PlayerModifier> {
+        let slots = self.wearables_sync_for(player).map_or(vec![], |s| s.slots);
+        slots
+            .iter()
+            .filter(|slot| slot.stack.is_some())
+            .flat_map(|slot| {
+                (slot.modifiers.iter().enumerate()).map(|(i, m)| super::PlayerModifier {
+                    attribute: m.attribute.clone(),
+                    // As the client names them, so the two are one modifier there.
+                    id: format!(
+                        "horizon:wearables/{}/{}/{}/{i}",
+                        slot.mod_id, slot.kind, slot.index
+                    ),
+                    amount: m.amount,
+                    operation: match m.operation.as_str() {
+                        "add_multiplied_base" => "add_multiplied_base",
+                        "add_multiplied_total" => "add_multiplied_total",
+                        _ => "add_value",
+                    },
+                })
+            })
+            .collect()
     }
 
     /// API 87: every online player's synced extra-slot view.

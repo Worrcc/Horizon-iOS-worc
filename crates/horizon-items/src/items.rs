@@ -375,6 +375,15 @@ thread_local! {
     /// The nested tables rolling now, outermost first: a table never rolls
     /// inside itself (`LootContext.pushVisitedElement`).
     static NESTED_ROLLS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    static FORTUNE_BONUS: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+}
+/// Rolls block drops with `levels` of Fortune, which server mods give the player
+/// breaking the block, on top of the tool's.
+pub fn with_fortune_bonus<T>(levels: i32, roll: impl FnOnce() -> T) -> T {
+    let before = FORTUNE_BONUS.replace(levels);
+    let out = roll();
+    FORTUNE_BONUS.set(before);
+    out
 }
 pub struct Items {
     pub items: HashMap<Arc<str>, ItemInfo>,
@@ -1962,8 +1971,11 @@ impl LootContext<'_> {
                     stack.damage = ((1.0 - remaining) * max as f32).floor() as u32;
                 }
                 "minecraft:apply_bonus" => {
-                    let level =
-                        self.enchantment_level(f["enchantment"].as_str().unwrap_or("")) as i32;
+                    let enchantment = f["enchantment"].as_str().unwrap_or("");
+                    let mut level = self.enchantment_level(enchantment) as i32;
+                    if self.this_entity && enchantment == "minecraft:fortune" {
+                        level += FORTUNE_BONUS.get();
+                    }
                     let count = stack.count as i32;
                     let params = &f["parameters"];
                     stack.count = match f["formula"].as_str().unwrap_or("") {

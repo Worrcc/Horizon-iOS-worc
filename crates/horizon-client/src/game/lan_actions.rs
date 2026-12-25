@@ -595,6 +595,8 @@ impl Game<'_> {
         // `ServerPlayer.isInvulnerableTo`'s connection term, as of now.
         motion.client_loaded = g.client_loaded();
         let _ = motion.set_health(g.health, false);
+        // A death a mod vetoed left the body marked dead, which no hit gets past.
+        motion.health.dead &= g.health <= 0.0;
         motion.health.food.food = g.food;
         motion.health.food.saturation = g.saturation;
         let mut player = Some(*motion);
@@ -4441,6 +4443,8 @@ impl Game<'_> {
                 g.count_tick_stats(sleeping);
                 g.tick_advancements();
                 g.update_player_attributes();
+                #[cfg(feature = "mods")]
+                g.tick_entity_control();
                 g.record_player_scores(&mut recorded);
                 // Native mods, at the end of ServerPlayer.tick.
                 g.native_player_tick();

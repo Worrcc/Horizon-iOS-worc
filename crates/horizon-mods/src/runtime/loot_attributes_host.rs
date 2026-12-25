@@ -130,7 +130,7 @@ pub struct OrderedLootEdit {
 }
 
 /// A modifier id after the mod's prefix: 1 to 64 of a-z 0-9 _ - . /
-fn modifier_id(id: &str) -> bool {
+pub(super) fn modifier_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id
             .bytes()

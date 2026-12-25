@@ -112,6 +112,12 @@ pub use server_player_extra_bindings::exports::horizon::mods::server_player_extr
 mod server_world_extra_bindings {
     wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-world-extra-host" });
 }
+mod server_entity_control_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-entity-control-host" });
+}
+pub use server_entity_control_bindings::horizon::mods::server_entity_control::{
+    DroppedItem, FoodEaten, ModifierOperation, PlayerState, Point as ControlPoint,
+};
 mod server_data_sync_bindings {
     wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-data-sync-host" });
 }
@@ -272,6 +278,8 @@ mod player_world;
 mod server_living_extra;
 mod server_world_extra;
 mod server_data_sync;
+mod server_entity_control;
+pub use server_entity_control::PlayerModifier;
 mod state_host;
 mod extra_events;
 mod client_register_extra;
@@ -825,6 +833,15 @@ pub struct Snapshot {
     pub player_death_drops: Arc<[PlayerDeathDrops]>,
     /// API 38: the only mod allowed to read [`Snapshot::player_death_drops`].
     pub death_drop_claimant: Option<String>,
+    /// API 122, filled only while a running mod has capability server-entity-control:
+    /// (uuid, state), (dimension, dropped item), last tick's foods and the
+    /// ids of the attributes players have.
+    pub player_states: Arc<[(String, PlayerState)]>,
+    /// Items' own attribute modifiers by id, which worn stacks give (API 87).
+    pub item_modifiers: Arc<HashMap<String, Vec<crate::wearables_sync::SyncedModifier>>>,
+    pub dropped_items: Arc<[(String, DroppedItem)]>,
+    pub foods_eaten: Arc<[FoodEaten]>,
+    pub player_attributes: Arc<std::collections::HashSet<String>>,
     /// API 31: (uuid, vitals, effects <= 64), filled only while a running mod has capability players.
     pub player_vitals: Arc<[(String, PlayerVitals, Vec<ActiveEffect>)]>,
     /// Status effects from the game registry, including for players-only mods.
@@ -1162,6 +1179,25 @@ pub enum Output {
         class: entity_ai_host::EntityClass,
     },
     /// API 78: `entity-ai.remove-class`: remove one of the mod's classes.
+    /// API 122: `server-entity-control`.
+    HurtMobAs {
+        player: String,
+        mob: u32,
+        amount: f32,
+        damage_type: String,
+    },
+    IgniteMob {
+        mob: u32,
+        ticks: u32,
+    },
+    PlayerLightning {
+        player: String,
+        at: [f64; 3],
+    },
+    PushItem {
+        item: u32,
+        velocity: [f64; 3],
+    },
     EntityClassRemoved {
         mod_id: String,
         name: String,
@@ -1937,6 +1973,8 @@ struct State {
     /// API 109: `None` without the capability, else whether subscribed.
     data_sync_enabled: Option<bool>,
     data_map_calls: (Option<u64>, usize),
+    /// API 122: `None` without the capability.
+    entity_control: Option<server_entity_control::EntityControl>,
     /// Separate per-player budgets: noisy observations and modification vetoes.
     data_sync_observe_budget: channel_host::PlayerBudget,
     data_sync_modify_budget: channel_host::PlayerBudget,
@@ -2441,6 +2479,7 @@ impl Mods {
                 && e.manifest.as_ref().is_some_and(|m| {
                     m.capabilities.contains(&crate::Capability::Entities)
                         || m.capabilities.contains(&crate::Capability::EntityAi)
+                        || (m.capabilities).contains(&crate::Capability::ServerEntityControl)
                 })
         })
     }
@@ -2754,6 +2793,10 @@ impl Mods {
                     .contains(&crate::Capability::ServerWorldExtra))
             .then_some(false),
             world_extra_budget: Default::default(),
+            entity_control: (server
+                && m.capabilities
+                    .contains(&crate::Capability::ServerEntityControl))
+            .then(Default::default),
             data_map_calls: Default::default(),
             data_sync_enabled: (server
                 && m.capabilities
@@ -4241,6 +4284,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     >(&mut linker, |s| s)
     .map_err(|e| e.to_string())?;
     server_data_sync_bindings::horizon::mods::server_data_sync::add_to_linker::<
+        State,
+        HasSelf<State>,
+    >(&mut linker, |s| s)
+    .map_err(|e| e.to_string())?;
+    server_entity_control_bindings::horizon::mods::server_entity_control::add_to_linker::<
         State,
         HasSelf<State>,
     >(&mut linker, |s| s)
@@ -7463,6 +7511,7 @@ mod entity_tests {
             world_extra_enabled: None,
             world_extra_budget: Default::default(),
             data_sync_enabled: None,
+            entity_control: None,
             data_map_calls: Default::default(),
             data_sync_observe_budget: Default::default(),
             data_sync_modify_budget: Default::default(),

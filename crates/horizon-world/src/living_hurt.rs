@@ -42,6 +42,10 @@ pub trait HurtWorld {
     ) -> Result<bool, Self::Error> {
         Ok(false)
     }
+    /// Ticks added to the invulnerability a fresh hit gives. Vanilla adds none.
+    fn cooldown_bonus(&self) -> i32 {
+        0
+    }
     fn sleeping(&mut self, s: &mut HurtState<Self::Source>) -> Result<bool, Self::Error>;
     fn stop_sleeping(&mut self, s: &mut HurtState<Self::Source>) -> Result<(), Self::Error>;
     fn use_item(&mut self, s: &mut HurtState<Self::Source>) -> Result<Self::UseItem, Self::Error>;
@@ -160,7 +164,7 @@ pub fn hurt_server<W: HurtWorld>(
         false
     } else {
         s.last_hurt = damage;
-        s.cooldown = 20;
+        s.cooldown = 20 + w.cooldown_bonus();
         w.actually_hurt(s, damage)?;
         s.hurt_duration = 10;
         s.hurt_time = s.hurt_duration;

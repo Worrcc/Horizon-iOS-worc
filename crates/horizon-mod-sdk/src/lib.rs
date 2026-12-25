@@ -299,6 +299,17 @@ pub mod wearables_api {
 }
 pub use wearables_api::horizon::mods::wearables;
 
+/// API 122 imports. Requires the experimental server capability
+/// `server-entity-control`; use [`server_entity_control`].
+pub mod server_entity_control_api {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "server-entity-control-host",
+        default_bindings_module: "horizon_mod_sdk::server_entity_control_api",
+    });
+}
+pub use server_entity_control_api::horizon::mods::server_entity_control;
+
 /// Encodes the full `wearables-mod` world for component metadata. Kept behind
 /// a feature so older server components don't inherit this world's metadata.
 #[cfg(feature = "wearables-mod")]

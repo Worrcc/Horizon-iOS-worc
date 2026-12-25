@@ -143,6 +143,9 @@ impl<A: HealthAttributes, E: CombatEnvironment<A>> HurtWorld for ServerPlayerCom
         HurtWorld::hurt_start(self.environment, state, damage)
             .map_err(ServerDamageError::Environment)
     }
+    fn cooldown_bonus(&self) -> i32 {
+        HurtWorld::cooldown_bonus(self.environment)
+    }
     fn sleeping(&mut self, state: &mut HurtState<Self::Source>) -> Result<bool, Self::Error> {
         HurtWorld::sleeping(self.environment, state).map_err(ServerDamageError::Environment)
     }
