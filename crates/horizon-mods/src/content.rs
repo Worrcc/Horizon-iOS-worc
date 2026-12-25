@@ -1571,6 +1571,9 @@ fn check_block(file: &Block) -> Result<(), String> {
         return Err("item is false, so the block has no item to take components".into());
     }
     check_components(&file.components, &[])?;
+    if file.components.contains_key("horizon:bag") && file.container.is_none() {
+        return Err("a bag's block needs a container to keep the bag in".into());
+    }
     // A block file has no `max_stack_size` / `rarity` keys, so those two take the same checks here.
     if let Some(n) = file.components.get("minecraft:max_stack_size")
         && !n.as_u64().is_some_and(|n| (1..=99).contains(&n))

@@ -820,6 +820,9 @@ impl Game<'_> {
     /// `CraftingMenu.stillValid`: the block is still a crafting table and the
     /// guest is within reach of it.
     pub(super) fn lan_table_valid(&self, g: &Guest, pos: [i32; 3]) -> bool {
+        if pos == super::lan_stations::BAG_STATION {
+            return self.carries_bag(g);
+        }
         let name = &self
             .res
             .facts()

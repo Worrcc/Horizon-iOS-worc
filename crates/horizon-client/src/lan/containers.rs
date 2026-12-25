@@ -418,6 +418,66 @@ impl Hub {
         Some(window)
     }
 
+    /// The workstation a right click with an empty cursor on an open bag's
+    /// upgrade asks for (`horizon:bag_upgrade`'s `opens`).
+    pub fn bag_station(
+        &self,
+        i: usize,
+        p: &play::ContainerClick,
+        world: &World,
+        items: &crate::items::Items,
+    ) -> Option<std::sync::Arc<str>> {
+        let g = &self.guests[i];
+        let m = g.menu.as_ref().filter(|m| m.window == p.container && m.slots == Slots::Bag)?;
+        let slot = usize::try_from(p.slot).ok()?;
+        let cell = g.bag_menu.as_ref()?.cell(slot);
+        let asked = p.input == super::menu::input::PICKUP
+            && p.button == 1
+            && g.carried.is_none()
+            && !g.spectator()
+            && matches!(cell, crate::bag::Cell::Upgrade(_));
+        let upgrade = m.slots.get(world, g, slot).filter(|_| asked)?;
+        items.get(&upgrade.item)?.bag_opens.clone()
+    }
+
+    /// Opens the bag at `place` for a guest over their inventory, a chest menu
+    /// of its rows. False when no single bag is there.
+    pub fn open_bag(
+        &mut self,
+        conn: u32,
+        place: crate::bag::Place,
+        title: Tag,
+        world: &World,
+        items: &crate::items::Items,
+    ) -> bool {
+        let Some(i) = self.guests.iter().position(|g| g.conn == conn) else {
+            return false;
+        };
+        let g = &mut self.guests[i];
+        let Some(open) = menu::bag_at(place, world, g)
+            .and_then(|bag| crate::bag::Open::new(items, place, bag))
+        else {
+            return false;
+        };
+        let kind = format!("minecraft:generic_9x{}", open.rows());
+        g.bag_menu = Some(open);
+        let Some(cells) = Slots::Bag.read(world, g) else {
+            return false;
+        };
+        let pos = match place {
+            crate::bag::Place::Block(k) => k,
+            _ => (0, 0, 0),
+        };
+        self.open_container(conn, &kind, title, pos, Slots::Bag, cells, None);
+        // A carried bag's menu is at no block.
+        if !matches!(place, crate::bag::Place::Block(_))
+            && let Some(m) = self.guests[i].menu.as_mut()
+        {
+            m.pos = None;
+        }
+        true
+    }
+
     /// Replaces what a guest's open native menu shows; the changed slots go
     /// out with the tick's container sync.
     pub fn set_native_menu(&mut self, conn: u32, mut items: Vec<Option<ItemStack>>) {
@@ -621,6 +681,18 @@ impl Hub {
             self.resend_menu(conn, p.container, world);
             return Vec::new();
         }
+        if in_menu
+            && p.input == super::menu::input::PICKUP
+            && self.guests[i].menu.as_ref().map(|m| m.slots) == Some(Slots::Bag)
+            && let Ok(slot) = usize::try_from(p.slot)
+            && self.guests[i].bag_menu.as_mut().is_some_and(|b| b.turn(slot))
+        {
+            if let Some(m) = self.guests[i].menu.as_mut() {
+                m.drag = None;
+            }
+            self.resend_menu(conn, p.container, world);
+            return Vec::new();
+        }
         // A menu that is no longer valid takes no clicks.
         if let Some(m) = self.guests[i].menu.as_ref().filter(|_| in_menu)
             && !m.slots.still_valid(world, &self.guests[i], m.pos)
@@ -656,6 +728,15 @@ impl Hub {
             .filter(|_| in_menu)
             .map_or_else(Vec::new, |m| m.hidden.clone());
         let guest = &mut self.guests[i];
+        // What a bag's click may have to be taken back to.
+        let undo = (in_menu && source == Some(Slots::Bag))
+            .then(|| {
+                let open = guest.bag_menu.clone()?;
+                let bag = menu::bag_at(open.place, world, guest)?.clone();
+                let before = (guest.inventory.clone(), guest.offhand.clone(), guest.carried.clone());
+                Some((open, bag, before))
+            })
+            .flatten();
         let mut items = source.and_then(|s| s.read(world, guest));
         if in_menu && items.is_none() {
             return Vec::new();
@@ -677,8 +758,11 @@ impl Hub {
             shulker,
             hidden: &hidden,
             take_only,
+            bag: (undo.as_ref()).map(|(open, bag, _)| {
+                (open.clone(), crate::bag::multiplier(rules.items(), bag))
+            }),
         };
-        let (drops, changed) = menu::click(
+        let (mut drops, changed) = menu::click(
             &mut view,
             &mut drag,
             i32::from(p.slot),
@@ -688,6 +772,21 @@ impl Hub {
         );
         if let (Some(source), Some(items)) = (source, items) {
             source.write(world, guest, items);
+        }
+        if let Some((open, before, (inventory, offhand, carried))) = undo
+            && let kept = menu::bag_at(open.place, world, guest)
+            && kept.is_none_or(|bag| !crate::bag::allowed(rules.items(), &before, bag))
+        {
+            // Too much for the bag: nothing of the click stays.
+            guest.inventory = inventory;
+            guest.offhand = offhand;
+            guest.carried = carried;
+            if let Some(bag) = menu::bag_at_mut(open.place, world, guest) {
+                *bag = before;
+            }
+            drops.clear();
+            self.resend_menu(conn, p.container, world);
+            return drops;
         }
         if in_menu {
             if let Some(m) = self.guests[i].menu.as_mut() {
@@ -951,8 +1050,15 @@ impl Hub {
                 self.close_container_at(i);
                 continue;
             }
+            // A bag's page is built once, not once a slot.
+            let bag = (slots == Slots::Bag)
+                .then(|| slots.read(world, &self.guests[i]))
+                .flatten();
             for slot in 0..size + 36 {
-                let now = self.view_slot(i, world, slot);
+                let now = match &bag {
+                    Some(cells) if slot < size => cells.get(slot).cloned().flatten(),
+                    _ => self.view_slot(i, world, slot),
+                };
                 let sent = self.guests[i]
                     .menu
                     .as_ref()

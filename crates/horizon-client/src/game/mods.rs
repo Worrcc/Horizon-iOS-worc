@@ -206,6 +206,9 @@ pub(super) struct ModsState {
     /// A block/entity click can fall through to a second Item packet in the same tick.
     #[cfg(feature = "mods")]
     pub(super) use_fallbacks: std::collections::HashMap<(String, String), String>,
+    /// API 125: bag work waiting for the guests' turn.
+    #[cfg(feature = "mods")]
+    pub(super) bag_ops: Vec<horizon_mods::BagOp>,
     #[cfg(feature = "mods")]
     pub(super) attacks: Vec<horizon_mods::PlayerAttack>,
     #[cfg(feature = "mods")]
@@ -1060,6 +1063,7 @@ impl Game<'_> {
         self.mods.item_uses.clear();
         self.mods.use_fallbacks.clear();
         self.mods.attacks.clear();
+        self.mods.bag_ops.clear();
         self.mods.last_item_uses = Default::default();
         self.mods.last_attacks = Default::default();
         let chosen = &self.settings.mods;
@@ -1495,6 +1499,7 @@ impl Game<'_> {
             player_death_drops: self.mods.claimed_death_drops.clone().into(),
             death_drop_claimant: self.mods.mods.death_drop_claimant(),
             player_vitals: Default::default(),
+            bags: Default::default(),
             effect_ids: horizon_client::brewing::EFFECTS
                 .iter()
                 .map(|e| format!("minecraft:{}", e.id))
@@ -1993,6 +1998,7 @@ impl Game<'_> {
                 | Output::GiveItemWithData { .. }
                 | Output::GiveItemWithComponents { .. }
                 | Output::Menu(_)
+                | Output::Bag(_)
                 | Output::MachineStackWrite(_)
                 | Output::ItemTransfer(_)
                 | Output::TransferGroup(_)

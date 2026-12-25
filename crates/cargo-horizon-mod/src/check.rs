@@ -335,6 +335,7 @@ fn play(path: &Path, report: &mut Report) -> Result<(), String> {
             Output::Explode { radius, .. } => format!("queued explosion r{radius}"),
             Output::MakeBlockFall { pos, .. } => format!("queued falling block at {pos:?}"),
             Output::Menu(operation) => format!("queued menu: {operation:?}"),
+            Output::Bag(op) => format!("queued bag work: {op:?}"),
             Output::BlockDataWrite(plan) => format!("queued block data for {}", plan.mod_id),
             Output::BlockEntityWrite(plan) => {
                 format!("queued block entity {:?} at {:?}", plan.op, plan.pos)

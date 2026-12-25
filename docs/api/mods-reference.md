@@ -53,6 +53,7 @@ The contract between Horizon and its mods: the WIT package `horizon:mods@0.1.0`,
 | `server-loader-parity` | [`server-loader-parity`](#server-loader-parity) | see and cancel custom click actions, and change where players arrive when they respawn |
 | `server-loader-parity-extra` | [`server-loader-parity-extra`](#server-loader-parity-extra) | change where players respawn, how fast they break blocks and what they can harvest |
 | `server-block-actions` | [`server-block-actions`](#server-block-actions) | keep farmland from being trampled, and refuse or change what axes, shovels and hoes do to blocks |
+| `server-bags` | [`server-bags`](#server-bags) | open the bag items players carry and move items between them, the inventory, containers and the ground |
 | `server-block-ticks` | [`server-block-ticks`](#server-block-ticks) | watch blocks, receive server block tick events and shorten pending tick delays |
 | `server-world-events` | [`server-world-events`](#server-world-events) | observe rule changes, veto world and entity actions, and change notes and wake times |
 | `server-world-misc` | [`server-world-misc`](#server-world-misc) | observe chunks and loot, change statistic awards and veto level events, sounds, blast pushes and growth |
@@ -254,6 +255,13 @@ API 81: client modules that opt in to shared-messaging imports and callbacks. Le
 
 - Imports (what the game offers): `messaging-ext`, `log`, `game`, `chat`, `hud`, `storage`, `command`
 - Exports (what the mod provides): `messaging-ext-events`, `events`
+
+## World `server-bags-host`
+
+The game's side of capability `server-bags` (imports only).
+
+- Imports (what the game offers): `server-bags`
+- Exports (what the mod provides): none
 
 ## World `wearables-host`
 
@@ -5727,6 +5735,80 @@ API 87: one extra slot's synced content and the attribute modifiers the host app
 | `equip` | `func(player: string, kind: string, index: u32, item: string, count: u32) -> result<stack, string>` | Move up to `count` (1..=99) of `item` from the online player's inventory into one empty slot, if the kind's tags accept it. Returns the stored stack. |
 | `unequip` | `func(player: string, kind: string, index: u32, count: u32) -> result<stack, string>` | Move up to `count` (1 and up) from the slot back to the online player's inventory, or drop overflow as the game does. Returns the stack moved. |
 | `synced-slots` | `func(player: string) -> result<list<synced-slot>, string>` | API 87: the player's extra slots as the host shows and syncs them to that player's extra-slot UI (in this game's window, or over the LAN and dedicated client sync protocol), with the kind's display name (`<mod id>:<name>`) and each stack's decoded extra-slot attribute modifiers (what the stack's vanilla attributes add while worn). Refreshes after equip/unequip; modifiers are empty when the slot is empty or the mod stopped. |
+
+## `server-bags`
+
+Access: capability `server-bags`.
+
+API level 125, experimental. Requires capability and experimental opt-in `server-bags` (server mods). A bag is a content item with the component `horizon:bag` (`{"slots": 1..180, "upgrades": 0..7}`); what it holds is saved on its own stack, whole, wherever the bag goes. Upgrades are items with `horizon:bag_upgrade` (`{"stack": 1..16}`, the stack multiplier; the first three stack upgrades count). Players move items in the bag's menu under the game's own rules; a mod opens it and queues the moves below. Queued work runs after the hooks and is checked again then: work that no longer fits changes nothing, and items only ever move or are used up as asked. Bags never go into bags, and one holds at most 64 KiB of saved data. 64 calls per mod, player and tick (`carried` and `stacks` 256); more are errors.
+
+### variant `place`
+
+Where a bag is. `block` is slot 0 of a content block's container within 8 blocks of the player, in their dimension.
+
+| Case | Payload | |
+| --- | --- | --- |
+| `main-hand` |  |  |
+| `off-hand` |  |  |
+| `inventory` | `u32` | 0..35, hotbar first. |
+| `worn` |  | The chest armour slot. |
+| `block` | `tuple<s32, s32, s32>` |  |
+
+### record `upgrade`
+
+| Field | Type | |
+| --- | --- | --- |
+| `slot` | `u32` |  |
+| `item` | `string` |  |
+| `data` | `option<string>` | This mod's own value on the upgrade (`world.player-stack-data`). |
+
+### record `bag`
+
+| Field | Type | |
+| --- | --- | --- |
+| `place` | `place` |  |
+| `held` | `bool` | Whether it is in the player's main hand. |
+| `item` | `string` |  |
+| `slots` | `u32` |  |
+| `multiplier` | `u32` | What the stack upgrades multiply stack sizes by. |
+| `upgrades` | `list<upgrade>` |  |
+
+### record `bag-stack`
+
+| Field | Type | |
+| --- | --- | --- |
+| `slot` | `u32` |  |
+| `item` | `string` |  |
+| `count` | `u32` |  |
+| `plain` | `bool` | Whether the stack has no components of its own. |
+
+### record `filter`
+
+Accepts the listed item ids, or all but those when `deny`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `items` | `list<string>` |  |
+| `deny` | `bool` |  |
+
+### record `amount`
+
+| Field | Type | |
+| --- | --- | --- |
+| `item` | `string` |  |
+| `count` | `u32` |  |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `carried` | `func(player: string) -> result<list<bag>, string>` | The bags the player carries and wears, as at the start of the tick, `inventory` places first, then `off-hand` and `worn`. |
+| `stacks` | `func(player: string, place: place) -> result<list<bag-stack>, string>` | The storage of a bag `carried` lists, filled slots only. |
+| `open` | `func(player: string, place: place, title: string) -> result<_, string>` | Open the bag's menu for the player: pages of 45 slots, a row with the upgrade slots and page buttons, and the player's inventory. |
+| `collect` | `func(player: string, place: place, radius: f32, accept: filter, destroy: list<string>) -> result<_, string>` | Move dropped items the player may pick up, within `radius` (0..16) blocks, into the bag. `destroy` items the bag has no room for are destroyed; other leftovers stay on the ground. |
+| `exchange` | `func(player: string, place: place, take: list<amount>, give: list<amount>) -> result<_, string>` | Use up `take` and add `give`, stacks without components only, at most 16 each. All of it happens or none. |
+| `take` | `func(player: string, place: place, slot: u32, accept: filter, max: u32) -> result<_, string>` | Move up to `max` accepted items from the bag into inventory slot 0..35, empty or holding the same. |
+| `store` | `func(player: string, place: place, slot: u32, max: u32) -> result<_, string>` | Move up to `max` items of inventory slot 0..35 into the bag. |
+| `move-block` | `func(player: string, place: place, pos: tuple<s32, s32, s32>, into-bag: bool, accept: filter) -> result<_, string>` | Move all accepted items between the bag and the chest or content container at a block within 8 blocks: into the bag, or out of it. |
+| `eat` | `func(player: string, place: place, slot: u32) -> result<_, string>` | The player eats one food from the bag's storage slot, with everything eating it does. Nothing happens when they could not eat it now. |
 
 ## `client-events`
 

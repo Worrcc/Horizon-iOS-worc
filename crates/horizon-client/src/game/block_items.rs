@@ -112,6 +112,16 @@ impl Game<'_> {
     /// `include_data`, `ServerGamePacketListenerImpl.addBlockDataToItem`.
     pub(super) fn picked_stack(&self, pos: [i32; 3], include_data: bool) -> Option<ItemStack> {
         let key = (pos[0], pos[1], pos[2]);
+        // The bag a block keeps, never a new bag around it.
+        if let Some(bag) = (self.world.block_entities.get(&key))
+            .and_then(|e| e.slots().first()?.as_ref())
+            .filter(|s| horizon_client::bag::is_bag(self.res.items(), s))
+        {
+            return Some(match include_data {
+                true => bag.clone(),
+                false => ItemStack::new(&bag.item, 1),
+            });
+        }
         let state = self.world.block(pos[0], pos[1], pos[2]);
         let facts = self.res.facts().get(state);
         // PistonHeadBlock.getCloneItemStack: the piston the head belongs to.
@@ -288,6 +298,20 @@ impl Game<'_> {
     ) {
         let key = (pos[0], pos[1], pos[2]);
         self.pending.banner.remove(&pos);
+        // A bag is kept whole in its block, so it comes out as it went in.
+        if horizon_client::bag::is_bag(self.res.items(), stack) {
+            let mut bag = stack.clone();
+            bag.count = 1;
+            let cell = (self.world.block_entities.get_mut(&key))
+                .and_then(|e| e.slots_mut().first_mut().filter(|s| s.is_none()));
+            match cell {
+                Some(cell) => *cell = Some(bag),
+                // Its block keeps no items: the bag stays an item.
+                None if self.remote.is_none() => self.pop_resource(pos, bag),
+                None => {}
+            }
+            return;
+        }
         let Some(saved) = self.saved_block_entity(key) else {
             return;
         };

@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 121,
+ "reviewed_api_level": 125,
  "rows": [
   {
    "id": "client-player-state",
@@ -2490,6 +2490,49 @@
      "crates/horizon-mods/tests/loader_parity_extra.rs::a_flood_refuses_without_stopping_the_mod",
      "crates/horizon-mods/tests/loader_parity_extra.rs::a_component_without_the_capability_hears_nothing",
      "crates/horizon-client/src/game/mining_events_tests.rs::digs_and_respawns_ask_mods_from_the_server"
+    ]
+   }
+  },
+  {
+   "id": "server-bags",
+   "group": "server",
+   "family": "Bag items",
+   "java": [
+    "NeoForge IItemHandler on an item (item-held inventories)",
+    "NeoForge IMenuTypeExtension (item menus)"
+   ],
+   "symbols": [
+    "server-bags.carried",
+    "server-bags.stacks",
+    "server-bags.open",
+    "server-bags.collect",
+    "server-bags.exchange",
+    "server-bags.take",
+    "server-bags.store",
+    "server-bags.move-block",
+    "server-bags.eat"
+   ],
+   "side": "server",
+   "phase": "queued, on the players' next turn",
+   "powers": [
+    "observe",
+    "modify"
+   ],
+   "gates": [
+    "server-bags"
+   ],
+   "api_floor": 125,
+   "status": "partial",
+   "limitations": "Experimental server imports. The menu is a chest menu with pages of 45 slots; contents live on the bag's stack (at most 64 KiB). 64 moves and 256 reads per mod, player and tick. The engine tests (ignored; need HORIZON_TEST_RESOURCES and --features mods) click through a guest's packets.",
+   "residual": "No custom screen, hopper access to a bag, bags in bags, or moves on other players' bags.",
+   "contract": "docs/mods.md#api-level-125-bags",
+   "fixture": "fixtures/ports/server-bags",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-client/src/game/server_bags_tests.rs::random_clicks_never_make_or_lose_items",
+     "crates/horizon-client/src/game/server_bags_tests.rs::a_bag_saves_whole_and_its_menu_follows_it",
+     "crates/horizon-client/src/game/server_bags_tests.rs::a_mods_moves_keep_every_item"
     ]
    }
   },

@@ -715,6 +715,8 @@ fn component_types(map: &J) -> BTreeSet<String> {
                 _ => None,
             })
             .flatten()
+            // Horizon's own, for content items (`bag.rs`).
+            .chain(["horizon:bag".to_owned(), "horizon:bag_upgrade".to_owned()])
             .collect(),
         _ => BTreeSet::new(),
     }

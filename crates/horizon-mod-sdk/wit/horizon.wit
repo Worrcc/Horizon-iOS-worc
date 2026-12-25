@@ -5518,6 +5518,88 @@ interface wearables {
     synced-slots: func(player: string) -> result<list<synced-slot>, string>;
 }
 
+/// API level 125, experimental. Requires capability and experimental opt-in
+/// `server-bags` (server mods). A bag is a content item with the component
+/// `horizon:bag` (`{"slots": 1..180, "upgrades": 0..7}`); what it holds is
+/// saved on its own stack, whole, wherever the bag goes. Upgrades are items
+/// with `horizon:bag_upgrade` (`{"stack": 1..16}`, the stack multiplier; the
+/// first three stack upgrades count). Players move items in the bag's menu
+/// under the game's own rules; a mod opens it and queues the moves below.
+/// Queued work runs after the hooks and is checked again then: work that no
+/// longer fits changes nothing, and items only ever move or are used up as
+/// asked. Bags never go into bags, and one holds at most 64 KiB of saved data.
+/// 64 calls per mod, player and tick (`carried` and `stacks` 256); more are errors.
+interface server-bags {
+    /// Where a bag is. `block` is slot 0 of a content block's container within
+    /// 8 blocks of the player, in their dimension.
+    variant place {
+        main-hand,
+        off-hand,
+        /// 0..35, hotbar first.
+        inventory(u32),
+        /// The chest armour slot.
+        worn,
+        block(tuple<s32, s32, s32>),
+    }
+    record upgrade {
+        slot: u32,
+        item: string,
+        /// This mod's own value on the upgrade (`world.player-stack-data`).
+        data: option<string>,
+    }
+    record bag {
+        place: place,
+        /// Whether it is in the player's main hand.
+        held: bool,
+        item: string,
+        slots: u32,
+        /// What the stack upgrades multiply stack sizes by.
+        multiplier: u32,
+        upgrades: list<upgrade>,
+    }
+    record bag-stack {
+        slot: u32,
+        item: string,
+        count: u32,
+        /// Whether the stack has no components of its own.
+        plain: bool,
+    }
+    /// Accepts the listed item ids, or all but those when `deny`.
+    record filter { items: list<string>, deny: bool }
+    record amount { item: string, count: u32 }
+    /// The bags the player carries and wears, as at the start of the tick,
+    /// `inventory` places first, then `off-hand` and `worn`.
+    carried: func(player: string) -> result<list<bag>, string>;
+    /// The storage of a bag `carried` lists, filled slots only.
+    stacks: func(player: string, place: place) -> result<list<bag-stack>, string>;
+    /// Open the bag's menu for the player: pages of 45 slots, a row with the
+    /// upgrade slots and page buttons, and the player's inventory.
+    open: func(player: string, place: place, title: string) -> result<_, string>;
+    /// Move dropped items the player may pick up, within `radius` (0..16)
+    /// blocks, into the bag. `destroy` items the bag has no room for are
+    /// destroyed; other leftovers stay on the ground.
+    collect: func(player: string, place: place, radius: f32, accept: filter, destroy: list<string>) -> result<_, string>;
+    /// Use up `take` and add `give`, stacks without components only, at most 16
+    /// each. All of it happens or none.
+    exchange: func(player: string, place: place, take: list<amount>, give: list<amount>) -> result<_, string>;
+    /// Move up to `max` accepted items from the bag into inventory slot 0..35,
+    /// empty or holding the same.
+    take: func(player: string, place: place, slot: u32, accept: filter, max: u32) -> result<_, string>;
+    /// Move up to `max` items of inventory slot 0..35 into the bag.
+    store: func(player: string, place: place, slot: u32, max: u32) -> result<_, string>;
+    /// Move all accepted items between the bag and the chest or content
+    /// container at a block within 8 blocks: into the bag, or out of it.
+    move-block: func(player: string, place: place, pos: tuple<s32, s32, s32>, into-bag: bool, accept: filter) -> result<_, string>;
+    /// The player eats one food from the bag's storage slot, with everything
+    /// eating it does. Nothing happens when they could not eat it now.
+    eat: func(player: string, place: place, slot: u32) -> result<_, string>;
+}
+
+/// The game's side of capability `server-bags` (imports only).
+world server-bags-host {
+    import server-bags;
+}
+
 /// The game's side of capability `wearables` (imports only).
 world wearables-host {
     import wearables;

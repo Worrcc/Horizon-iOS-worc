@@ -2109,6 +2109,7 @@ pub(super) mod run {
                 snapshot.player_vitals = self.player_vitals(host).into();
             }
             let host = host.or(self.lan.as_ref());
+            self.bags_snapshot(&mut snapshot, host);
             snapshot.player_permissions = snapshot
                 .players
                 .iter()
@@ -3629,6 +3630,7 @@ pub(super) mod run {
                         self.mods.world_operations.push(operation);
                     }
                 }
+                Output::Bag(op) => self.queue_bag_op(op),
                 Output::Menu(operation) => {
                     self.apply_wasm_menu(host, operation);
                 }
@@ -4363,8 +4365,16 @@ pub(in crate::game) mod engine_test_support {
         role: ExecutionRole,
         packages: &[PathBuf],
     ) -> Game<'static> {
-        let root =
-            PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").expect("prepared resources"));
+        let root = std::env::var_os("HORIZON_TEST_RESOURCES").expect("prepared resources");
+        server_game_at(PathBuf::from(root), role, packages)
+    }
+
+    /// As [`server_game_with`], over the resources at `root`.
+    pub(in crate::game) fn server_game_at(
+        root: PathBuf,
+        role: ExecutionRole,
+        packages: &[PathBuf],
+    ) -> Game<'static> {
         let settings = Settings::default();
         let loaded = load_resources(
             root.clone(),

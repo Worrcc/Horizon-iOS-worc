@@ -151,6 +151,13 @@ fn parse_consume_effect(effect: &serde_json::Value) -> Option<ConsumeEffect> {
 
 #[derive(Clone, Debug)]
 pub struct ItemInfo {
+    /// `horizon:bag`: storage slots (1 to 180) and upgrade slots (0 to 7) kept on the stack.
+    pub bag: Option<(usize, usize)>,
+    /// `horizon:bag_upgrade`: fits a bag's upgrade slot; `stack` multiplies its stack limit.
+    pub bag_upgrade: Option<u32>,
+    /// `horizon:bag_upgrade`'s `opens`: the workstation block whose menu a right
+    /// click on the installed upgrade opens.
+    pub bag_opens: Option<Arc<str>>,
     pub fire_resistant: bool,
     pub id: Arc<str>,
     /// Vanilla item class for charged content templates; the stack keeps its own id.
@@ -836,6 +843,14 @@ impl Items {
             items.insert(
                 id.clone(),
                 ItemInfo {
+                    bag: c.get("horizon:bag").map(|b| {
+                        let n = |key: &str, lo, hi| b[key].as_u64().unwrap_or(0).clamp(lo, hi);
+                        (n("slots", 1, 180) as usize, n("upgrades", 0, 7) as usize)
+                    }),
+                    bag_upgrade: c
+                        .get("horizon:bag_upgrade")
+                        .map(|u| u["stack"].as_u64().unwrap_or(1).clamp(1, 16) as u32),
+                    bag_opens: c["horizon:bag_upgrade"]["opens"].as_str().map(Arc::from),
                     fire_resistant: c["minecraft:damage_resistant"]["types"].as_str()
                         == Some("#minecraft:is_fire"),
                     id: id.clone(),

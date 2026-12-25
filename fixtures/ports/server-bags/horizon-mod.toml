@@ -1,0 +1,7 @@
+id = "bags_fixture"
+name = "Bags fixture"
+version = "0.1.0"
+api = "0.3"
+side = "server"
+capabilities = ["players", "server-bags"]
+experimental = ["players", "server-bags"]

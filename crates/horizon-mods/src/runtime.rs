@@ -112,6 +112,9 @@ pub use server_player_extra_bindings::exports::horizon::mods::server_player_extr
 mod server_world_extra_bindings {
     wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-world-extra-host" });
 }
+mod server_bags_bindings {
+    wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-bags-host" });
+}
 mod server_data_sync_bindings {
     wasmtime::component::bindgen!({ path: "../horizon-mod-sdk/wit", world: "server-data-sync-host" });
 }
@@ -188,6 +191,8 @@ mod server_player_items;
 mod server_player_misc;
 mod loader_parity;
 mod loader_parity_extra;
+mod server_bags;
+pub use server_bags::{BagAction, BagFilter, BagOp, BagPlace, BagStack, CarriedBag};
 mod server_block_actions;
 pub use server_block_actions::{ToolAction, ToolUse, Trample};
 pub use loader_parity_extra::{HarvestAsk, RespawnTarget};
@@ -825,6 +830,8 @@ pub struct Snapshot {
     pub player_death_drops: Arc<[PlayerDeathDrops]>,
     /// API 38: the only mod allowed to read [`Snapshot::player_death_drops`].
     pub death_drop_claimant: Option<String>,
+    /// API 125: (uuid, their bags), filled only while a running mod has capability server-bags.
+    pub bags: Arc<[(String, Vec<CarriedBag>)]>,
     /// API 31: (uuid, vitals, effects <= 64), filled only while a running mod has capability players.
     pub player_vitals: Arc<[(String, PlayerVitals, Vec<ActiveEffect>)]>,
     /// Status effects from the game registry, including for players-only mods.
@@ -1029,6 +1036,8 @@ pub enum Output {
         data: Option<String>,
     },
     Menu(MenuOperation),
+    /// API 125: `server-bags`, applied once no player's state is borrowed.
+    Bag(BagOp),
     /// API 37: a preimage-checked machine slot write, applied after hooks.
     MachineStackWrite(MachineStackWrite),
     /// API 53: a hopper-style item move between two containers, applied after hooks.
@@ -1938,6 +1947,9 @@ struct State {
     data_sync_enabled: Option<bool>,
     data_map_calls: (Option<u64>, usize),
     /// Separate per-player budgets: noisy observations and modification vetoes.
+    /// API 125: `server-bags`.
+    bags_enabled: bool,
+    bag_budget: channel_host::PlayerBudget,
     data_sync_observe_budget: channel_host::PlayerBudget,
     data_sync_modify_budget: channel_host::PlayerBudget,
     server_use_subscriptions: (bool, bool, bool),
@@ -2754,6 +2766,8 @@ impl Mods {
                     .contains(&crate::Capability::ServerWorldExtra))
             .then_some(false),
             world_extra_budget: Default::default(),
+            bags_enabled: (server && m.capabilities.contains(&crate::Capability::ServerBags)),
+            bag_budget: Default::default(),
             data_map_calls: Default::default(),
             data_sync_enabled: (server
                 && m.capabilities
@@ -4244,6 +4258,11 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
         State,
         HasSelf<State>,
     >(&mut linker, |s| s)
+    .map_err(|e| e.to_string())?;
+    server_bags_bindings::horizon::mods::server_bags::add_to_linker::<State, HasSelf<State>>(
+        &mut linker,
+        |s| s,
+    )
     .map_err(|e| e.to_string())?;
     server_data_sync_bindings::horizon::mods::server_data_maps::add_to_linker::<
         State,
@@ -7463,6 +7482,8 @@ mod entity_tests {
             world_extra_enabled: None,
             world_extra_budget: Default::default(),
             data_sync_enabled: None,
+            bags_enabled: false,
+            bag_budget: Default::default(),
             data_map_calls: Default::default(),
             data_sync_observe_budget: Default::default(),
             data_sync_modify_budget: Default::default(),
