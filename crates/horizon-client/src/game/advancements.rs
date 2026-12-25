@@ -1998,6 +1998,8 @@ impl Game<'_> {
     /// `RecipeToast`s: up to five stack in 32-pixel slots, the rest queue. `hidden` (F1)
     /// keeps them timing out without drawing them.
     pub(super) fn draw_toasts(&mut self, batch: &mut HudBatch, hidden: bool) {
+        // Toasts go over a screen's tooltip.
+        self.draw_held_tooltips(batch);
         let multiplier = f64::from(self.settings.notification_display_time);
         let mut sound_played = false;
         let mut i = 0;

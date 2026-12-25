@@ -503,7 +503,7 @@ impl Goal for CrossbowAttack {
         m.set_target(None);
         self.see_time = 0;
         m.extra.flag = false;
-        m.extra.using_item = 0;
+        super::spear_use::stop_using_item(m);
         self.state = Crossbow::Uncharged;
         set_crossbow_charged(m, false);
     }
@@ -546,9 +546,12 @@ impl Goal for CrossbowAttack {
         match self.state {
             Crossbow::Uncharged => {
                 if !needs_to_move {
+                    super::spear_use::start_using_item(m, false);
+                    if !super::spear_use::is_using_item(m) {
+                        return;
+                    }
                     self.state = Crossbow::Charging;
                     m.extra.flag = true;
-                    m.extra.using_item = 0;
                     let pitch = (m.random.next_float() - m.random.next_float()) * 0.2 + 1.0;
                     cx.events.push(MobEvent::Sound(
                         "item.crossbow.loading_start",
@@ -559,9 +562,11 @@ impl Goal for CrossbowAttack {
                 }
             }
             Crossbow::Charging => {
-                m.extra.using_item += 1;
-                if m.extra.using_item >= charge_ticks(m) {
-                    m.extra.using_item = 0;
+                if !super::spear_use::is_using_item(m) {
+                    m.extra.flag = false;
+                    self.state = Crossbow::Uncharged;
+                } else if super::spear_use::ticks_using_item(m) >= charge_ticks(m) {
+                    let released = super::spear_use::release_using_item(m);
                     m.extra.flag = false;
                     self.state = Crossbow::Charged;
                     let weapon = m
@@ -569,16 +574,20 @@ impl Goal for CrossbowAttack {
                         .main_hand_stack()
                         .cloned()
                         .unwrap_or_else(|| ItemStack::new("minecraft:crossbow", 1));
-                    set_crossbow_charged(m, true);
+                    if released {
+                        set_crossbow_charged(m, true);
+                    }
                     // The attack delay is drawn before the sound's pitch, as before.
                     self.attack_delay = 20 + m.random.next_int_bound(20).unwrap_or(0);
                     let pitch = 1.0 / (m.random.next_float() * 0.5 + 1.0) + 0.2;
-                    cx.events.push(MobEvent::CrossbowLoad {
-                        mob: m.id,
-                        at: m.center(),
-                        pitch,
-                        weapon,
-                    });
+                    if released {
+                        cx.events.push(MobEvent::CrossbowLoad {
+                            mob: m.id,
+                            at: m.center(),
+                            pitch,
+                            weapon,
+                        });
+                    }
                 }
             }
             Crossbow::Charged => {

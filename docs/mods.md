@@ -3161,7 +3161,7 @@ List `server-living-extra` in both `capabilities` and `experimental` on a server
 | --- | --- |
 | `jump` | observation |
 | `get-projectile` | `projectile(stack)` replaces the ammunition (not taken from the inventory), `cancel` finds none |
-| `use-start`, `use-tick` | `duration(ticks)` sets the duration or the ticks left, `cancel` refuses or stops the use |
+| `use-start`, `use-tick` | players and mobs; `duration(ticks)` sets the duration or the ticks left, `cancel` refuses or stops the use |
 | `use-stop` | `cancel` skips the item's release |
 | `killed-other` | observation |
 | `effect-applicable` | `cancel` keeps the effect off |
@@ -3208,8 +3208,9 @@ A client mod that declares `client-view-events` in both `capabilities` and `expe
 - `item-in-frame(entity, x, y, z, item)`: true hides the item or map a visible frame holds, not the
   frame. The game asks about 256 frames a frame; the rest draw as usual.
 - `tooltip-pre(item, x, y)`: true hides the tooltip. `item` is empty for a text tooltip.
-  `tooltip-color(item, background, border-top, border-bottom)` sets the box's ARGB colours. The plain
-  widget tooltips (options-style hovers, advancements, dialogs, server links) call neither.
+  `tooltip-color(item, background, border-top, border-bottom)` sets the box's ARGB colours. Widget
+  tooltips (options-style hovers, advancements, dialogs, server links) are asked about too and keep
+  vanilla's sprites unless a mod changes a colour.
 
 Mods compose in load order and the first veto wins. Values that are not finite or out of range keep
 what the game had. A trap stops the mod and the vanilla choice stands.

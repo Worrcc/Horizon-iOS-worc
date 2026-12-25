@@ -18,7 +18,6 @@ use horizon_core::random::RandomSource;
 
 /// `WanderingTraderSpawner`: how long a spawned trader stays.
 pub const DESPAWN_DELAY: i32 = 48000;
-const DRINK_TICKS: i32 = 32;
 const INVISIBILITY: &str = "minecraft:invisibility";
 
 pub fn register(m: &mut Mob) {
@@ -125,11 +124,11 @@ impl Goal for DrinkItem {
         } else {
             m.extra.set_main_hand(Some(self.item.into()));
         }
-        m.extra.using_item = 1;
+        super::spear_use::start_using_item(m, false);
     }
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
         m.extra.set_main_hand(None);
-        m.extra.using_item = 0;
+        super::spear_use::stop_using_item(m);
         let pitch = m.random.next_float() * 0.2 + 0.9;
         cx.events
             .push(MobEvent::Sound(self.finish_sound, m.center(), 1.0, pitch));
@@ -138,11 +137,7 @@ impl Goal for DrinkItem {
         true
     }
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        if m.extra.using_item == 0 {
-            return;
-        }
-        m.extra.using_item += 1;
-        if m.extra.using_item > DRINK_TICKS {
+        if m.extra.use_left.is_some_and(|left| left <= 0) {
             // LivingEntity.completeUsingItem: the potion or the milk takes effect.
             if self.dark {
                 m.extra.effects.retain(|e| e.0 != INVISIBILITY);
@@ -162,7 +157,7 @@ impl Goal for DrinkItem {
                     1.0,
                 ));
             }
-            m.extra.using_item = 0;
+            super::spear_use::stop_using_item(m);
         }
     }
 }

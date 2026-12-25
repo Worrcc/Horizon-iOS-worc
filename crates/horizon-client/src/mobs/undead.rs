@@ -8,7 +8,7 @@ use super::{
         NearestTarget, RandomLookAround, RestrictSun, Stroll, goal_clone,
     },
     path::Path,
-    spear_use::SpearUse,
+    spear_use::{self, SpearUse},
     villager_brain::{
         closer_to_center, occupied_pois_in_range, others_tickets, sections_to_village,
         village_sections,
@@ -329,9 +329,11 @@ impl Goal for DrownedTridentAttack {
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         self.0.start(m, cx);
         m.ai.aggressive = true;
+        spear_use::start_using_item(m, false);
     }
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
         self.0.stop(m, cx);
+        spear_use::stop_using_item(m);
         m.ai.aggressive = false;
     }
     fn every_tick(&self) -> bool {
@@ -788,7 +790,7 @@ impl Goal for BowAttack {
         m.ai.aggressive = false;
         self.see_time = 0;
         self.attack_time = -1;
-        m.extra.using_item = 0;
+        spear_use::stop_using_item(m);
     }
     fn every_tick(&self) -> bool {
         true
@@ -846,25 +848,22 @@ impl Goal for BowAttack {
         }
         if m.extra.using_item > 0 {
             if !sees && self.see_time < -60 {
-                m.extra.using_item = 0;
+                spear_use::stop_using_item(m);
             } else if sees {
-                let pull = m.extra.using_item;
+                let pull = spear_use::ticks_using_item(m);
                 if pull >= 20 {
-                    m.extra.using_item = 0;
+                    spear_use::stop_using_item(m);
                     perform_ranged_attack(m, who, cx, bow_power(pull));
                     self.attack_time = self.interval_min;
                 }
-            }
-            if m.extra.using_item > 0 {
-                m.extra.using_item += 1;
             }
         } else {
             self.attack_time -= 1;
             if self.attack_time <= 0 && self.see_time >= -60 {
                 // mob.startUsingItem(ProjectileUtil.getWeaponHoldingHand):
                 // the off hand when the main one doesn't hold the bow.
-                m.extra.using_item = 1;
-                m.extra.using_off_hand = m.extra.main_hand.as_deref() != Some("minecraft:bow");
+                let off_hand = m.extra.main_hand.as_deref() != Some("minecraft:bow");
+                spear_use::start_using_item(m, off_hand);
             }
         }
     }

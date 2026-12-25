@@ -9159,6 +9159,17 @@ impl Game<'_> {
         hud_layout::paint_with_pipelines(batch, &self.gui.atlas, &draws, &pipelines);
         self.native_item_decorations(stack, x, y, batch);
     }
+    /// A frame's GUI batch: widget tooltips wait for `draw_held_tooltips`
+    /// while a mod hears tooltips.
+    fn gui_batch(&self, size: [u32; 2]) -> HudBatch {
+        #[cfg_attr(not(feature = "mods"), allow(unused_mut))]
+        let mut batch = HudBatch::new(size);
+        #[cfg(feature = "mods")]
+        if self.mods.mods.wants_client_view() {
+            batch.held_tooltips = Some(Vec::new());
+        }
+        batch
+    }
     fn hud(&mut self, size: [u32; 2]) -> HudBatch {
         // The pack prompt replaces the connecting screen (setScreen), but
         // in game it opens over the world.
@@ -9167,10 +9178,11 @@ impl Game<'_> {
             || self.dialog_open())
             && self.player.is_none()
         {
-            HudBatch::new(size)
+            self.gui_batch(size)
         } else {
             self.hud_layers(size)
         };
+        self.draw_held_tooltips(&mut batch);
         // API 66: the screen stage draws over whatever screen the layers
         // pass drew (dialogs and prompts still come later).
         #[cfg(feature = "mods")]
@@ -9186,6 +9198,7 @@ impl Game<'_> {
         self.draw_code_of_conduct(&mut batch);
         self.draw_link_prompt(&mut batch);
         self.draw_command_prompt(&mut batch);
+        self.draw_held_tooltips(&mut batch);
         // The ToastManager draws over every screen, the title and the
         // options included: the narrator's toast follows the player there.
         self.draw_narrator_toast(&mut batch);
@@ -9210,7 +9223,7 @@ impl Game<'_> {
         {
             self.mods.hud_bars = None;
         }
-        let mut batch = HudBatch::new(size);
+        let mut batch = self.gui_batch(size);
         batch.glint_colour = self.settings.extras.pvp.tweaks.glint_texel();
         // GlobalSettingsUniform's GameTime, for a resource pack's text shader.
         batch.game_time = ((self.world.game_time.rem_euclid(24000)) as f32
@@ -9687,7 +9700,8 @@ impl Game<'_> {
     /// playing with no screen, nor while the server pack prompt hides the
     /// open screen (`hud_layers` draws `Playing` then). Client only,
     /// read-only: what a mod draws is its own.
-    fn fire_screen_render_post(&self, batch: &mut HudBatch) {
+    fn fire_screen_render_post(&mut self, batch: &mut HudBatch) {
+        self.draw_held_tooltips(batch);
         let screen = self.screen;
         if screen == Screen::Playing || self.server_packs.prompt.is_some() || self.book.is_some() {
             return;
@@ -9703,7 +9717,8 @@ impl Game<'_> {
     /// screen of the game's own is over the title (Options draws and fires
     /// its own), nor while a dialog, a prompt or a connect or load hides it.
     /// Client only, read-only: what a mod draws is its own.
-    fn fire_title_screen_render_post(&self, batch: &mut HudBatch) {
+    fn fire_title_screen_render_post(&mut self, batch: &mut HudBatch) {
+        self.draw_held_tooltips(batch);
         if self.screen != Screen::Playing || self.screen_over_playing() || self.remote_loading() {
             return;
         }

@@ -1339,6 +1339,10 @@ fn refused(owner: bool, published: bool, split_seat: bool, memory: bool) -> bool
     }
 }
 
+#[cfg(all(test, feature = "mods"))]
+#[path = "integrated_load_tests.rs"]
+mod load_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1418,17 +1418,7 @@ impl Game<'_> {
         #[cfg(feature = "mods")]
         {
             let victim = super::server_living_extra::mob_actor(m);
-            cancel = cancel || self.wasm_death_canceled(victim.clone(), damage_type, attacker);
-            if !cancel {
-                let guests: Vec<_> = self.lan.as_ref().map_or_else(Vec::new, |host| {
-                    host.hub
-                        .guests
-                        .iter()
-                        .map(|g| (g.entity_id, g.uuid))
-                        .collect()
-                });
-                self.wasm_killed_other(attacker, &guests, victim, damage_type);
-            }
+            cancel = cancel || self.wasm_dies(victim, damage_type, attacker);
         }
         if cancel {
             self.died.remove(&m.id);

@@ -3,6 +3,8 @@
 //! colours and sounds follow the vanilla screens (`EnchantmentScreen`,
 //! `AnvilScreen`, `GrindstoneScreen`, `SmithingScreen`, `StonecutterScreen`,
 //! `BrewingStandScreen`); item rules live in `horizon_client::stations`.
+/// The item tooltip's background, top and bottom border, ARGB.
+const TOOLTIP_COLORS: [u32; 3] = [0xf0100010, 0x505000ff, 0x5028007f];
 /// Invalid measurements must not reach tooltip positioning or reserve empty space.
 fn tooltip_component_size(size: Option<[f32; 2]>) -> Option<[f32; 2]> {
     size.filter(|size| size.iter().all(|v| v.is_finite() && *v > 0.0))
@@ -2693,10 +2695,20 @@ impl Game<'_> {
         w: f32,
         h: f32,
     ) {
-        let mut colors = [0xf0100010, 0x505000ff, 0x5028007f];
+        let mut colors = TOOLTIP_COLORS;
         self.mod_tooltip_colors(stack, &mut colors);
         let [mut background, mut border_top, mut border_bottom] = colors;
         self.native_tooltip_color(stack, &mut background, &mut border_top, &mut border_bottom);
+        let colors = [background, border_top, border_bottom];
+        self.tooltip_fill(batch, [x, y, w, h], colors);
+    }
+    /// `TooltipRenderUtil`'s box in `colors` (background, top and bottom border).
+    fn tooltip_fill(
+        &self,
+        batch: &mut HudBatch,
+        [x, y, w, h]: [f32; 4],
+        [background, border_top, border_bottom]: [u32; 3],
+    ) {
         let convert = |color: u32| {
             let [a, r, g, b] = color.to_be_bytes();
             rgba(r, g, b, a)
@@ -2724,6 +2736,27 @@ impl Game<'_> {
             border_top,
             border_bottom,
         );
+    }
+    /// The widget tooltips `ui::tooltip` held back for the mods
+    /// (`gui_batch`): each is asked about, then drawn as the widget's own, or
+    /// in the colours a mod gave.
+    pub(super) fn draw_held_tooltips(&mut self, batch: &mut HudBatch) {
+        let Some(held) = batch.held_tooltips.as_mut().map(std::mem::take) else {
+            return;
+        };
+        for tip in held {
+            if self.mod_hides_tooltip(None, tip.cursor.0, tip.cursor.1) {
+                continue;
+            }
+            let mut colors = TOOLTIP_COLORS;
+            self.mod_tooltip_colors(None, &mut colors);
+            if colors == TOOLTIP_COLORS {
+                horizon_client::ui::tooltip_sprites(batch, &self.gui.atlas, tip.area);
+            } else {
+                self.tooltip_fill(batch, tip.area, colors);
+            }
+            horizon_client::ui::tooltip_lines(batch, &self.gui.atlas, &tip.lines, tip.area);
+        }
     }
     pub(super) fn tooltip_text(
         batch: &mut HudBatch,

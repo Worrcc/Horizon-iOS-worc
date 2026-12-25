@@ -52,8 +52,8 @@ impl client_view_events::Guest for Port {
     fn item_in_frame(_entity: u32, _x: i32, _y: i32, _z: i32, item: String) -> bool {
         item == "minecraft:diamond"
     }
-    fn tooltip_pre(item: String, _x: f32, _y: f32) -> bool {
-        item == "minecraft:diamond"
+    fn tooltip_pre(item: String, x: f32, y: f32) -> bool {
+        item == "minecraft:diamond" || item.is_empty() && (x, y) == (1.0, 1.0)
     }
     fn tooltip_color(_item: String, _bg: u32, _top: u32, _bottom: u32) -> (u32, u32, u32) {
         (0xff11_2233, 0xff44_5566, 0xff77_8899)

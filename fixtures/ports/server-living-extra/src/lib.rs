@@ -29,6 +29,12 @@ impl ServerMod for Fixture {
             E::EffectApplicable((_, effect, _, _)) if effect == "minecraft:poison" => D::Cancel,
             E::EffectApplicable((_, effect, _, 1)) if effect == "minecraft:absorption" => D::Cancel,
             E::Death((victim, _, _)) if victim.kind == "minecraft:cow" => D::Cancel,
+            E::Death((victim, kind, _))
+                if victim.kind == "minecraft:ender_dragon"
+                    && kind == "minecraft:player_explosion" =>
+            {
+                D::Cancel
+            }
             _ => D::Allow,
         }
     }
