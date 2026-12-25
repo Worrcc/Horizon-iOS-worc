@@ -1198,9 +1198,12 @@ impl Game<'_> {
     }
     /// API 83: the open vanilla screen as a bounded model from the shared
     /// widget tree; none while playing, on the title menu, in mod-owned or
-    /// overlay book/sign screens.
-    fn mod_screen_snapshot(&self) -> Option<horizon_mods::ScreenSnapshot> {
+    /// overlay book/sign screens. None either on the Mods page and on the way to
+    /// it from the title: a mod must not close it, or press its switches.
+    pub(super) fn mod_screen_snapshot(&self) -> Option<horizon_mods::ScreenSnapshot> {
         if !self.mods.mods.wants_screens()
+            || self.title.is_some()
+            || (self.screen == Screen::Options && self.ui.options.page() == Page::Mods)
             || self.book.is_some()
             || self.sign_edit.is_some()
             || matches!(self.screen, Screen::Playing | Screen::Mod)

@@ -101,7 +101,7 @@ fn pick_decisions_budget_and_trap() {
     assert!(!denied.wants_pick_item());
 }
 
-fn load_115(fixture: &str, runs: Runs, denied: Option<&str>) -> Mods {
+fn load_level(level: u32, fixture: &str, runs: Runs, denied: Option<&str>) -> Mods {
     let dir = format!("fixtures/ports/{fixture}");
     let wasm = componentize(&test_support::build_wasm(&dir, None)).unwrap();
     let mut manifest =
@@ -114,7 +114,7 @@ fn load_115(fixture: &str, runs: Runs, denied: Option<&str>) -> Mods {
     let symbols = api_level::imports(&wasm).unwrap();
     assert_eq!(
         api_level::needed(symbols.iter().map(String::as_str)).0,
-        115,
+        level,
         "{symbols:?}"
     );
     let path = std::env::temp_dir().join(format!(
@@ -130,7 +130,7 @@ fn load_115(fixture: &str, runs: Runs, denied: Option<&str>) -> Mods {
 
 #[test]
 fn box_motions_are_kept_and_bounded() {
-    let mods = load_115("client-register-extra-motion", Runs::Client, None);
+    let mods = load_level(115, "client-register-extra-motion", Runs::Client, None);
     // The fixture's init traps if a refused motion list is accepted.
     assert_eq!(mods.entries()[0].status, Status::Running);
     let boxes = mods.entity_renderer("minecraft:cow").unwrap();
@@ -140,7 +140,8 @@ fn box_motions_are_kept_and_bounded() {
         boxes[1].motion,
         Some(([0.0, 8.0, 8.0], BoxMotion::Swing(0.0, 80.0)))
     );
-    let denied = load_115(
+    let denied = load_level(
+        115,
         "client-register-extra-motion",
         Runs::Client,
         Some("client-register-extra"),
@@ -150,7 +151,7 @@ fn box_motions_are_kept_and_bounded() {
 
 #[test]
 fn pick_replacements_carry_components() {
-    let mut mods = load_115("server-pick-item-stack", Runs::Server, None);
+    let mut mods = load_level(115, "server-pick-item-stack", Runs::Server, None);
     let (decision, components) = mods.pick_item_stack(0, pick("Alex"));
     assert!(matches!(decision, PickDecision::Replace(_)));
     assert!(components.is_some_and(|c| c.starts_with(&[0x0a, 0x03])));
@@ -165,4 +166,17 @@ fn pick_replacements_carry_components() {
         (PickDecision::Cancel, None)
     ));
     assert_eq!(mods.entries()[0].status, Status::Running);
+}
+
+#[test]
+fn box_faces_are_kept_and_bounded() {
+    let mods = load_level(118, "client-register-extra-faces", Runs::Client, None);
+    // The fixture's init traps if a refused face list is accepted.
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    let boxes = mods.entity_renderer("minecraft:cow").unwrap();
+    // Down, up, north, south, west, east; the refused lists left these.
+    let (up, south) = ([0.0, 0.0, 4.0, 8.0], [16.0, 0.0, 0.0, 16.0]);
+    assert_eq!(boxes[0].uv, [None, Some(up), None, Some(south), None, None]);
+    assert!(boxes[0].motion.is_some());
+    assert!(!mods.wants_map_decorations());
 }

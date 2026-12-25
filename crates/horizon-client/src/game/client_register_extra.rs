@@ -4,11 +4,25 @@
 use super::Game;
 use super::native_block_entity_draw::BlockEntityDraw;
 use super::native_mob_draw::NativeMobRender;
+#[cfg(feature = "mods")]
+use horizon_assets::{bake::default_uv, model::Direction};
 use horizon_client::{hud::HudBatch, items::ItemStack};
 #[cfg(feature = "mods")]
 use horizon_mods::{
     BoxMotion, DecorationRender, ModelBox, PickDecision, PickEvent, PickTarget, TooltipPaint,
 };
+
+/// A face's UVs by its place in the block, as a model element's; a face past
+/// the block (an entity's boxes are around x and z 0) takes the sprite from its
+/// top left instead, not the sprites beside it in the atlas.
+#[cfg(feature = "mods")]
+fn box_uv(from: [f32; 3], to: [f32; 3], direction: Direction) -> [f32; 4] {
+    let uv = default_uv(from, to, direction);
+    if uv.iter().all(|v| (0.0..=16.0).contains(v)) {
+        return uv;
+    }
+    [0.0, 0.0, (uv[2] - uv[0]).min(16.0), (uv[3] - uv[1]).min(16.0)]
+}
 
 /// What the mods decided about a pick.
 #[cfg_attr(not(feature = "mods"), allow(dead_code))]
@@ -28,12 +42,12 @@ impl Game<'_> {
     ) {
         use super::native_block_entity_draw::CubeFace;
         for b in boxes {
-            let face = || {
+            let faces = std::array::from_fn(|i| {
                 Some(CubeFace {
                     sprite: &b.sprite,
-                    uv: None,
+                    uv: Some(b.uv[i].unwrap_or_else(|| box_uv(b.from, b.to, Direction::ALL[i]))),
                 })
-            };
+            });
             draw.push();
             if let Some((pivot, motion)) = b.motion {
                 // Pivots are texels; the pose is in blocks. +x is the left.
@@ -50,7 +64,7 @@ impl Game<'_> {
                     }
                 }
             }
-            self.native_draw_cube(draw, b.from, b.to, std::array::from_fn(|_| face()), b.tint);
+            self.native_draw_cube(draw, b.from, b.to, faces, b.tint);
             draw.pop();
         }
     }
@@ -62,6 +76,17 @@ impl Game<'_> {
         return self.mods.mods.wants_entity_models();
         #[cfg(not(feature = "mods"))]
         false
+    }
+
+    /// Whether a mod's `set-entity-layer` adds to this entity type.
+    pub(super) fn mod_has_entity_layer(&self, entity_type: &str) -> bool {
+        #[cfg(feature = "mods")]
+        return self.mods.mods.entity_layers(entity_type).next().is_some();
+        #[cfg(not(feature = "mods"))]
+        {
+            let _ = entity_type;
+            false
+        }
     }
 
     /// Whether a mod's `set-entity-renderer` replaces this entity type.
@@ -108,7 +133,9 @@ impl Game<'_> {
     /// draws, or `None` when a mod hides it.
     pub(super) fn mod_decoration_sprite<'a>(&'a self, sprite: &'a str) -> Option<&'a str> {
         #[cfg(feature = "mods")]
-        if let Some(kind) = super::maps::decoration_type(sprite) {
+        if self.mods.mods.wants_map_decorations()
+            && let Some(kind) = super::maps::decoration_type(sprite)
+        {
             match self.mods.mods.decoration_render(&format!("minecraft:{kind}")) {
                 Some(DecorationRender::Hidden) => return None,
                 Some(DecorationRender::Sprite(name)) => return Some(name),

@@ -157,7 +157,12 @@ impl Game<'_> {
         // Every mob in view each frame: only when a mod listens or has boxes.
         let mut listened = false;
         self.native_player_render_listened(&mut listened);
-        let layered = !mob.invisible && self.mod_has_entity_models();
+        let kind = if who.is_some() {
+            "minecraft:player"
+        } else {
+            &*mob.kind.id
+        };
+        let layered = !mob.invisible && self.mod_has_entity_layer(kind);
         if !listened && !layered {
             return;
         }
@@ -166,11 +171,6 @@ impl Game<'_> {
                 self.native_mob_layer(render, who.as_ref(), draw);
             }
             if layered {
-                let kind = if who.is_some() {
-                    "minecraft:player"
-                } else {
-                    render.kind
-                };
                 self.mod_entity_layers(kind, render, draw);
             }
             true

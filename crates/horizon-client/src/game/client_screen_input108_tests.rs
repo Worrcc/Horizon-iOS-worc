@@ -59,12 +59,19 @@ fn client_game() -> Game<'static> {
 }
 
 fn load_mod(game: &mut Game<'static>) {
+    load_mod_with(game, "");
+}
+
+/// The fixture with one more (experimental) capability.
+fn load_mod_with(game: &mut Game<'static>, capability: &str) {
     // The tests run in parallel: a file of its own for each load.
     static LOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let fixture = "fixtures/ports/client-screen-input";
     let wasm = componentize(&test_support::build_wasm(fixture, None)).unwrap();
     let manifest =
-        fs::read_to_string(test_support::root().join(fixture).join("horizon-mod.toml")).unwrap();
+        fs::read_to_string(test_support::root().join(fixture).join("horizon-mod.toml"))
+            .unwrap()
+            .replace("[\"", &format!("[{capability}\""));
     let path = std::env::temp_dir().join(format!(
         "client-screen-input-{}-{}.hmod",
         std::process::id(),
@@ -415,4 +422,46 @@ fn screen_input108_cannot_block_the_way_to_the_mods_page() {
     assert!(running(&game));
     game.screen_key_released(KeyCode::KeyK);
     assert!(!running(&game));
+}
+
+/// API 83's close and press are Escape and a click: they must not reach the
+/// Mods page either, nor what leads to it from the title.
+#[test]
+#[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+fn screens83_cannot_close_or_press_the_mods_page() {
+    use super::mods::PendingModScreen;
+    let mut game = headless_game();
+    load_mod_with(&mut game, "\"screens\", ");
+    let close = |game: &mut Game<'static>| {
+        game.mods.screen_actions = vec![
+            PendingModScreen::Press {
+                screen: "options".into(),
+                widget: 0,
+            },
+            PendingModScreen::Close {
+                screen: "options".into(),
+            },
+        ];
+        game.apply_mod_screen_actions(&TestLoop);
+    };
+    // Over the title: Options' first page and Mods.
+    new_world_screen(&mut game);
+    game.title.as_mut().unwrap().mode = Mode::Main;
+    game.open_options(true);
+    assert!(game.mod_screen_snapshot().is_none());
+    close(&mut game);
+    assert!(game.screen == Screen::Options);
+    game.ui.options.show(Page::Mods);
+    close(&mut game);
+    assert!(game.screen == Screen::Options && game.ui.options.page() == Page::Mods);
+
+    // In a world the Mods page stays too, and mods still see the other pages.
+    game.title = None;
+    game.open_options(false);
+    game.ui.options.show(Page::Mods);
+    assert!(game.mod_screen_snapshot().is_none());
+    close(&mut game);
+    assert!(game.screen == Screen::Options && game.ui.options.page() == Page::Mods);
+    game.open_options(false);
+    assert_eq!(game.mod_screen_snapshot().unwrap().id, "options");
 }
