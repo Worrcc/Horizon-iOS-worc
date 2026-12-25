@@ -772,7 +772,10 @@ impl Capability {
         if interface == "container-server-clicks" {
             return Ok(Some(Capability::Container));
         }
-        if interface == "client-register-extra-motion" {
+        if matches!(
+            interface,
+            "client-register-extra-motion" | "client-register-extra-faces"
+        ) {
             return Ok(Some(Capability::ClientRegisterExtra));
         }
         if interface == "server-pick-item-stack" {

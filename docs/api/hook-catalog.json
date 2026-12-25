@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "reviewed_api_level": 116,
+ "reviewed_api_level": 118,
  "rows": [
   {
    "id": "client-player-state",
@@ -2776,6 +2776,38 @@
     "refs": [
      "crates/horizon-mods/tests/client_register_extra.rs::box_motions_are_kept_and_bounded",
      "crates/horizon-client/src/game/client_register_extra_tests.rs::box_motions_move_the_drawn_boxes"
+    ]
+   }
+  },
+  {
+   "id": "client-register-extra-faces",
+   "group": "client",
+   "family": "Face textures of mod entity renderers and layers",
+   "java": [
+    "NeoForge EntityRenderersEvent.RegisterRenderers"
+   ],
+   "symbols": [
+    "client-register-extra-faces.set-box-faces"
+   ],
+   "side": "client",
+   "phase": "registered at any time; read each frame",
+   "powers": [
+    "modify"
+   ],
+   "gates": [
+    "client-register-extra (experimental)"
+   ],
+   "api_floor": 118,
+   "status": "partial",
+   "limitations": "Experimental client capability. Each face of a renderer's or layer's box shows a chosen, possibly mirrored, part of the box's sprite.",
+   "residual": "One sprite a box, no rotated UVs, no hidden faces, no baked models.",
+   "contract": "docs/mods.md#api-level-111-client-registrations-and-pick-item",
+   "fixture": "fixtures/ports/client-register-extra-faces",
+   "test": {
+    "state": "verified",
+    "refs": [
+     "crates/horizon-mods/tests/client_register_extra.rs::box_faces_are_kept_and_bounded",
+     "crates/horizon-client/src/game/client_register_extra_tests.rs::box_faces_pick_their_part_of_the_sprite"
     ]
    }
   },

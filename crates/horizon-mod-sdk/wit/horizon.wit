@@ -1285,8 +1285,9 @@ interface screens {
         /// Its labelled widgets, at most 64, in draw order.
         widgets: list<widget>,
     }
-    /// The open vanilla screen, or none while playing, on the title screen,
-    /// in a mod screen, or on a screen the model does not cover.
+    /// The open vanilla screen, or none while playing, on the title screen or
+    /// a screen over it, on Options' Mods page, in a mod screen, or on a
+    /// screen the model does not cover.
     current: func() -> option<screen>;
     /// Press the widget `id` of the open screen: true when it is an enabled
     /// button, row or tab and the press was queued. At most 16 presses and
@@ -6593,6 +6594,7 @@ interface client-register-extra {
 world client-register-extra-host {
     import client-register-extra;
     import client-register-extra-motion;
+    import client-register-extra-faces;
 }
 
 /// API level 115, experimental. Capability `client-register-extra`: makes
@@ -6615,6 +6617,26 @@ interface client-register-extra-motion {
     /// Replaces the motions of this mod's renderer (or layer) for this type;
     /// an empty list stills it. Setting its boxes again also stills them.
     set-box-motions: func(entity-type: string, layer: bool, motions: list<box-motion>) -> result<_, string>;
+}
+
+/// API level 118, experimental. Capability `client-register-extra`: which
+/// part of its sprite each face of a renderer's or layer's box shows.
+interface client-register-extra-faces {
+    /// The side of the box in the entity's frame: south is ahead (+z), east
+    /// the left (+x).
+    enum box-side { down, up, north, south, west, east }
+    record box-face {
+        /// Index in the list given to `set-entity-renderer` or `-layer`.
+        index: u32,
+        side: box-side,
+        /// Left, top, right and bottom in sixteenths of the sprite, 0 to 16,
+        /// seen from outside the box. Swapped ends mirror the face.
+        uv: tuple<f32, f32, f32, f32>,
+    }
+    /// Replaces the UVs of this mod's renderer (or layer) for this type; a
+    /// face not listed takes the box's own. Setting its boxes again also
+    /// drops them.
+    set-box-faces: func(entity-type: string, layer: bool, faces: list<box-face>) -> result<_, string>;
 }
 
 /// API level 115, experimental. Capability `server-pick-item`.

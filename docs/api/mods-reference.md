@@ -644,7 +644,7 @@ API 109 opt-in server data and network hooks for SDK mods; earlier server worlds
 
 The game's side of capability `client-register-extra` (imports only).
 
-- Imports (what the game offers): `client-register-extra`, `client-register-extra-motion`
+- Imports (what the game offers): `client-register-extra`, `client-register-extra-motion`, `client-register-extra-faces`
 - Exports (what the mod provides): none
 
 ## World `server-pick-item-host`
@@ -1770,7 +1770,7 @@ The open vanilla screen.
 
 | Function | Signature | What it does |
 | --- | --- | --- |
-| `current` | `func() -> option<screen>` | The open vanilla screen, or none while playing, on the title screen, in a mod screen, or on a screen the model does not cover. |
+| `current` | `func() -> option<screen>` | The open vanilla screen, or none while playing, on the title screen or a screen over it, on Options' Mods page, in a mod screen, or on a screen the model does not cover. |
 | `press` | `func(id: u32) -> bool` | Press the widget `id` of the open screen: true when it is an enabled button, row or tab and the press was queued. At most 16 presses and closes are queued per hook call. False on another screen, an unknown or non-clickable widget, or after the limit. |
 | `close` | `func() -> bool` | Close the open vanilla screen, as Escape does: true when the close was queued. At most 16 presses and closes are queued per hook call. |
 
@@ -6263,6 +6263,37 @@ API level 115, experimental. Capability `client-register-extra`: makes boxes of 
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `set-box-motions` | `func(entity-type: string, layer: bool, motions: list<box-motion>) -> result<_, string>` | Replaces the motions of this mod's renderer (or layer) for this type; an empty list stills it. Setting its boxes again also stills them. |
+
+## `client-register-extra-faces`
+
+Access: capability `client-register-extra`.
+
+API level 118, experimental. Capability `client-register-extra`: which part of its sprite each face of a renderer's or layer's box shows.
+
+### enum `box-side`
+
+The side of the box in the entity's frame: south is ahead (+z), east the left (+x).
+
+| Case | |
+| --- | --- |
+| `down` |  |
+| `up` |  |
+| `north` |  |
+| `south` |  |
+| `west` |  |
+| `east` |  |
+
+### record `box-face`
+
+| Field | Type | |
+| --- | --- | --- |
+| `index` | `u32` | Index in the list given to `set-entity-renderer` or `-layer`. |
+| `side` | `box-side` |  |
+| `uv` | `tuple<f32, f32, f32, f32>` | Left, top, right and bottom in sixteenths of the sprite, 0 to 16, seen from outside the box. Swapped ends mirror the face. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `set-box-faces` | `func(entity-type: string, layer: bool, faces: list<box-face>) -> result<_, string>` | Replaces the UVs of this mod's renderer (or layer) for this type; a face not listed takes the box's own. Setting its boxes again also drops them. |
 
 ## `server-pick-item-stack`
 

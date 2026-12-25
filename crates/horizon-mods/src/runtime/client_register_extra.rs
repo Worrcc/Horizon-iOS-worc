@@ -25,6 +25,7 @@ pub(super) mod server {
     });
 }
 use client::horizon::mods::client_register_extra as wit;
+use client::horizon::mods::client_register_extra_faces as faces_wit;
 use client::horizon::mods::client_register_extra_motion as motion_wit;
 pub use server::exports::horizon::mods::server_pick_item_hooks::{
     PickDecision, PickEvent, PickTarget,
@@ -55,6 +56,9 @@ pub struct ModelBox {
     pub tint: u32,
     /// API 115: how it moves with the entity, and about which point (texels).
     pub motion: Option<([f32; 3], BoxMotion)>,
+    /// API 118: each face's UVs in sixteenths of the sprite, by direction
+    /// (down, up, north, south, west, east); `None` for the box's own.
+    pub uv: [Option<[f32; 4]>; 6],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -163,6 +167,7 @@ fn set_model(
                 sprite: name,
                 tint: b.tint & 0xFF_FFFF,
                 motion: None,
+                uv: [None; 6],
             })
         })
         .collect::<Result<_, String>>()?;
@@ -312,6 +317,41 @@ impl motion_wit::Host for State {
     }
 }
 
+impl faces_wit::Host for State {
+    fn set_box_faces(
+        &mut self,
+        entity_type: String,
+        layer: bool,
+        faces: Vec<faces_wit::BoxFace>,
+    ) -> Result<(), String> {
+        let models = if layer {
+            &mut self.register_extra.layers
+        } else {
+            &mut self.register_extra.renderers
+        };
+        let boxes = models
+            .get_mut(&entity_type)
+            .ok_or("set the entity's boxes first")?;
+        if faces.len() > boxes.len() * 6 {
+            return Err("at most six faces a box".into());
+        }
+        // All or nothing, as the motions.
+        let mut next = boxes.clone();
+        next.iter_mut().for_each(|b| b.uv = [None; 6]);
+        for f in faces {
+            let uv = <[f32; 4]>::from(f.uv);
+            if !uv.iter().all(|v| (0.0..=16.0).contains(v)) {
+                return Err("uv must be within 0 to 16".into());
+            }
+            next.get_mut(f.index as usize)
+                .ok_or("no box at that index")?
+                .uv[f.side as usize] = Some(uv);
+        }
+        *boxes = next;
+        Ok(())
+    }
+}
+
 impl server::horizon::mods::server_pick_item_stack::Host for State {
     fn set_components(&mut self, components: Vec<u8>) -> Result<(), String> {
         let slot = self.pick_components.as_mut().ok_or("only inside on-pick")?;
@@ -334,6 +374,7 @@ impl server::horizon::mods::server_pick_item::Host for State {
 pub(super) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> {
     wit::add_to_linker::<State, HasSelf<State>>(linker, |s| s)?;
     motion_wit::add_to_linker::<State, HasSelf<State>>(linker, |s| s)?;
+    faces_wit::add_to_linker::<State, HasSelf<State>>(linker, |s| s)?;
     server::horizon::mods::server_pick_item_stack::add_to_linker::<State, HasSelf<State>>(
         linker,
         |s| s,
@@ -367,6 +408,11 @@ impl Mods {
         self.register_extra()
             .filter_map(move |x| x.layers.get(entity_type))
             .flatten()
+    }
+
+    /// Whether any mod changes a map decoration: asked for each one drawn.
+    pub fn wants_map_decorations(&self) -> bool {
+        self.register_extra().any(|x| !x.decorations.is_empty())
     }
 
     /// How decoration type `decoration` draws; the last mod in load order wins.

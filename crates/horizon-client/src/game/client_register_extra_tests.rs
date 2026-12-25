@@ -282,6 +282,61 @@ fn box_motions_move_the_drawn_boxes() {
     close(leg, 0.0, 0.5 - 0.25 * c, 0.5 - 0.25 * s);
 }
 
+/// API 118: a face shows its part of the sprite, and no face the atlas beside it.
+#[test]
+#[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+fn box_faces_pick_their_part_of_the_sprite() {
+    let mut game = client_game();
+    game.world
+        .chunks
+        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+    let path = package("client-register-extra-faces", None);
+    game.mods.mods = horizon_mods::Mods::load_for(
+        Runs::Client,
+        std::slice::from_ref(&path),
+        |_| true,
+        |_| false,
+    );
+    fs::remove_file(path).unwrap();
+    let at = horizon_core::geometry::Vec3::new(8.5, 200.0, 8.5);
+    let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+    game.mobs.push(Mob::new(7, kind, at, 0.0));
+    let mut out: Vec<Vertex> = Vec::new();
+    game.mob_geometry(glam::DVec3::new(8.5, 200.0, 8.5), 0.0, &mut out);
+    assert_eq!(out.len(), 24);
+
+    let sprite = game.gui.atlas.sprites["block/stone"];
+    // The part of the sprite (0 to 1) a vertex shows.
+    let part = |v: &Vertex| {
+        [
+            (v.uv[0] - sprite.u0) / (sprite.u1 - sprite.u0),
+            (v.uv[1] - sprite.v0) / (sprite.v1 - sprite.v0),
+        ]
+    };
+    for v in &out {
+        let uv = part(v);
+        assert!(uv.iter().all(|c| (-1e-4..=1.0001).contains(c)), "{uv:?}");
+    }
+    let face = |on: &dyn Fn(&Vertex) -> bool| -> Vec<&Vertex> {
+        let i = (0..6)
+            .find(|i| out[i * 4..i * 4 + 4].iter().all(on))
+            .unwrap();
+        out[i * 4..i * 4 + 4].iter().collect()
+    };
+    // South is ahead (+z): seen from there +x is on the right, mirrored to u 0.
+    for v in face(&|v| (v.pos[2] - 0.25).abs() < 1e-4) {
+        let u = if v.pos[0] > 0.0 { 0.0 } else { 1.0 };
+        assert!((part(v)[0] - u).abs() < 1e-3, "{:?} {:?}", v.pos, part(v));
+    }
+    let up = face(&|v| (v.pos[1] - 1.5).abs() < 1e-4);
+    let max = |axis: usize| up.iter().map(|v| part(v)[axis]).fold(0.0, f32::max);
+    assert!((max(0) - 0.25).abs() < 1e-3 && (max(1) - 0.5).abs() < 1e-3);
+    // North has none: 8 by 24 texels from the top left, no taller than the sprite.
+    let north = face(&|v| (v.pos[2] + 0.25).abs() < 1e-4);
+    let max = |axis: usize| north.iter().map(|v| part(v)[axis]).fold(0.0, f32::max);
+    assert!((max(0) - 0.5).abs() < 1e-3 && (max(1) - 1.0).abs() < 1e-3);
+}
+
 /// API 115: a replacement keeps its components.
 #[test]
 #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]

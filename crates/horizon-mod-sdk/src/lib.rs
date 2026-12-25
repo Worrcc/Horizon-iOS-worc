@@ -426,6 +426,7 @@ pub mod server_extra_events {
 pub mod client_register_extra {
     wit_bindgen::generate!({ path: "wit", world: "client-register-extra-host" });
     pub use horizon::mods::client_register_extra::*;
+    pub use horizon::mods::client_register_extra_faces::*;
     pub use horizon::mods::client_register_extra_motion::*;
 }
 
