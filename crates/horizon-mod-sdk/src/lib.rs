@@ -2666,6 +2666,22 @@ pub mod server_player_misc {
     pub use exports::horizon::mods::server_player_misc::Guest;
 }
 
+/// API 116. Implement [`server_loader_parity_extra::Guest`] and call
+/// `server_loader_parity_extra::export!(MyHooks)` alongside [`export_server_mod!`].
+/// Requires capability and experimental opt-in `server-loader-parity-extra`.
+#[cfg(feature = "server-loader-parity-extra-mod")]
+pub mod server_loader_parity_extra {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "server-loader-parity-extra-host",
+        pub_export_macro: true,
+        export_macro_name: "export_loader_parity_extra",
+        default_bindings_module: "horizon_mod_sdk::server_loader_parity_extra",
+    });
+    pub use export_loader_parity_extra as export;
+    pub use exports::horizon::mods::server_loader_parity_extra::{Guest, RespawnTarget};
+}
+
 /// API 110. Implement [`server_loader_parity::Guest`] and call
 /// `server_loader_parity::export!(MyHooks)` alongside [`export_server_mod!`].
 /// Requires capability and experimental opt-in `server-loader-parity`.
