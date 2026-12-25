@@ -180,3 +180,19 @@ fn box_faces_are_kept_and_bounded() {
     assert!(boxes[0].motion.is_some());
     assert!(!mods.wants_map_decorations());
 }
+
+#[test]
+fn worn_layers_are_kept_and_bounded() {
+    let mods = load_level(123, "client-worn-layers", Runs::Client, None);
+    // The fixture's init traps if a refused layer is accepted.
+    assert_eq!(mods.entries()[0].status, Status::Running);
+    assert!(mods.wants_entity_models());
+    let boxes: Vec<_> = mods.worn_layers("minecraft:diamond").collect();
+    assert_eq!(boxes.len(), 2);
+    assert_eq!(boxes[0].motion, Some(([0.0, 24.0, 0.0], BoxMotion::Head)));
+    assert_eq!(boxes[0].uv[1], Some([0.0, 0.0, 8.0, 8.0]));
+    assert!(matches!(boxes[1].motion, Some((_, BoxMotion::Swing(180.0, 80.0)))));
+    assert_eq!(mods.worn_layers("test:i1").count(), 0);
+    let denied = load_level(123, "client-worn-layers", Runs::Client, Some("client-register-extra"));
+    assert_ne!(denied.entries()[0].status, Status::Running);
+}

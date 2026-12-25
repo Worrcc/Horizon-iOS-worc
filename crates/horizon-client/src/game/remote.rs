@@ -3316,6 +3316,14 @@ impl Game<'_> {
                     log::debug!("Horizon: a bad wearables sync payload: {e}");
                 }
             }
+            // API 123: what a player wears in extra slots, for its layers.
+            C::CustomPayload(p) if p.channel == horizon_mods::wearables_sync::WORN_CHANNEL => {
+                if let Err(e) =
+                    horizon_mods::wearables_sync::apply_worn(&mut self.mods.worn, &p.data)
+                {
+                    log::debug!("Horizon: {e}");
+                }
+            }
             // A mod menu type's block and its mod's bytes, just before the
             // menu's `OpenScreen`.
             C::CustomPayload(p) if p.channel == horizon_protocol::menu_extra::CHANNEL => {
@@ -3339,6 +3347,8 @@ impl Game<'_> {
             }
             C::Login(p) => {
                 self.test_highlights.clear();
+                #[cfg(feature = "mods")]
+                self.mods.worn.clear();
                 self.forget_synced_recipes();
                 self.level.hardcore = p.hardcore;
                 // handleLogin: startWaitingForNewLevel with Reason.OTHER, which

@@ -277,6 +277,8 @@ mod net_host;
 mod player_world;
 mod server_living_extra;
 mod server_world_extra;
+mod player_movement_host;
+pub use player_movement_host::PlayerMovement;
 mod server_data_sync;
 mod server_entity_control;
 pub use server_entity_control::PlayerModifier;
@@ -848,6 +850,8 @@ pub struct Snapshot {
     pub effect_ids: Arc<std::collections::HashSet<String>>,
     /// Where each online server player looks, by UUID, for `players.facing`.
     pub player_looks: Arc<[(String, PlayerLook)]>,
+    /// API 123: by UUID, filled only while a running mod has capability players.
+    pub player_movements: Arc<[(String, PlayerMovement)]>,
     /// The current vanilla op levels, by online player's UUID.
     pub player_permissions: Arc<[(String, u8)]>,
     /// Available dimensions and their current world border [min x, min z, max x, max z].
@@ -1146,6 +1150,11 @@ pub enum Output {
         target: TeleportTarget,
     },
     PlayerPush {
+        player: String,
+        velocity: EntityPoint,
+    },
+    /// API 123: replaces the player's velocity.
+    PlayerVelocity {
         player: String,
         velocity: EntityPoint,
     },
@@ -4369,6 +4378,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, String> {
     client_render_registry_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     client_extras_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     client_register_extra::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
+    player_movement_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     wearables_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
     screens_host::add_to_linker(&mut linker).map_err(|e| e.to_string())?;
 

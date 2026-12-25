@@ -1893,7 +1893,8 @@ impl LootContext<'_> {
         let Some(table) = table else { return };
         let entered = NESTED_ROLLS.with(|v| {
             let mut v = v.borrow_mut();
-            let fresh = !v.iter().any(|n| n == name);
+            // An inline table cannot hold itself, but may hold another inline one.
+            let fresh = entry["value"].is_object() || !v.iter().any(|n| n == name);
             if fresh {
                 v.push(name.to_owned());
             }

@@ -793,9 +793,12 @@ impl Capability {
         }
         if matches!(
             interface,
-            "client-register-extra-motion" | "client-register-extra-faces"
+            "client-register-extra-motion" | "client-register-extra-faces" | "client-worn-layers"
         ) {
             return Ok(Some(Capability::ClientRegisterExtra));
+        }
+        if interface == "server-player-movement" {
+            return Ok(Some(Capability::Players));
         }
         if interface == "server-data-maps" {
             return Ok(Some(Capability::ServerDataSync));

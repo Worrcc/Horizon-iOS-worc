@@ -1101,7 +1101,9 @@ pub fn carry(
                     report.advancements_upgraded += 1;
                     bytes = serde_json::to_vec_pretty(&advancement).unwrap_or(bytes);
                 }
-            } else if rel.starts_with("loot_table/") && name.starts_with("data/") {
+            } else if (rel.starts_with("loot_table/") || rel.starts_with("loot_modifiers/"))
+                && name.starts_with("data/")
+            {
                 if let Some(b) = rel
                     .strip_prefix("loot_table/blocks/")
                     .and_then(|b| b.strip_suffix(".json"))

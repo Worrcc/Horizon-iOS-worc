@@ -773,6 +773,53 @@ pub(super) mod run {
             out
         }
 
+        /// API 123: every server player's keys, ground state and last move.
+        pub(in crate::game) fn player_movements(
+            &self,
+            host: Option<&LanHost>,
+        ) -> Vec<(String, horizon_mods::PlayerMovement)> {
+            let of = |p: &horizon_client::motion::PlayerMotion, jump, sneak, velocity| {
+                horizon_mods::PlayerMovement {
+                    jump_key: jump,
+                    sneak_key: sneak,
+                    on_ground: p.ground.on_ground,
+                    in_water: p.fluids.was_touching_water,
+                    sprinting: p.sprinting,
+                    flying: p.flying,
+                    gliding: p.fall_flying,
+                    fall_distance: p.fall_distance,
+                    velocity,
+                }
+            };
+            let mut out = Vec::new();
+            if self.options.execution_role.is_client()
+                && self.remote.is_none()
+                && let Some(p) = &self.player
+            {
+                let v = self.known_player_movement();
+                let sneak = self.native_sneaking();
+                out.push((
+                    self.player_uuid_string(),
+                    of(p, p.jumping, sneak, (v.x, v.y, v.z)),
+                ));
+            }
+            let guests = host
+                .or(self.lan.as_ref())
+                .into_iter()
+                .flat_map(|h| &h.hub.guests);
+            out.extend(guests.filter(|g| g.placed).filter_map(|g| {
+                let p = g.motion.as_deref()?;
+                let mut m = of(p, g.input & 16 != 0, g.input & 32 != 0, g.known_movement.into());
+                // What the client last said; the motion is the game's copy.
+                m.on_ground = g.on_ground;
+                m.sprinting = g.sprinting;
+                m.flying = g.flying;
+                m.gliding = g.fall_flying;
+                Some((uuid_string(g.uuid), m))
+            }));
+            out
+        }
+
         /// Whether what players do now reaches server mods: one is running
         /// and this game simulates the world.
         fn player_looks(&self, host: Option<&LanHost>) -> Vec<(String, horizon_mods::PlayerLook)> {
@@ -2110,6 +2157,7 @@ pub(super) mod run {
             snapshot.player_looks = self.player_looks(host).into();
             if self.mods.mods.wants_players() {
                 snapshot.player_vitals = self.player_vitals(host).into();
+                snapshot.player_movements = self.player_movements(host).into();
             }
             if self.mods.mods.wants_wearables() {
                 let items = self.res.items();
@@ -3579,6 +3627,14 @@ pub(super) mod run {
                                 p.velocity.y + velocity.y,
                                 p.velocity.z + velocity.z,
                             );
+                            p.health.sync_velocity = true;
+                        }
+                    });
+                }
+                Output::PlayerVelocity { player, velocity } => {
+                    self.with_mod_player(host, &player, |g| {
+                        if let Some(p) = g.player.as_mut() {
+                            p.velocity = Vec3::new(velocity.x, velocity.y, velocity.z);
                             p.health.sync_velocity = true;
                         }
                     });

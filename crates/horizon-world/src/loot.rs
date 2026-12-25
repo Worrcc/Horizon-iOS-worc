@@ -1963,7 +1963,8 @@ impl<R: RandomSource> Context<'_, R> {
     }
     /// LootTable.getRandomItemsRaw.
     fn table_raw(&mut self, name: &str, table: &Value, sink: &mut Sink<'_, R>) {
-        if self.visited.iter().any(|v| v == name) {
+        // An inline table cannot hold itself, but may hold another inline one.
+        if name != INLINE && self.visited.iter().any(|v| v == name) {
             return;
         }
         self.visited.push(name.to_owned());
@@ -2098,13 +2099,15 @@ impl<R: RandomSource> Context<'_, R> {
                         self.table_raw(name, table, &mut out);
                     }
                 }
-                inline @ Value::Object(_) => self.table_raw("<inline>", inline, &mut out),
+                inline @ Value::Object(_) => self.table_raw(INLINE, inline, &mut out),
                 _ => {}
             },
             _ => {}
         }
     }
 }
+/// The name an inline table rolls under.
+const INLINE: &str = "<inline>";
 /// A pool entry that can be chosen (an expanded tag entry names its item).
 struct Choice<'v> {
     entry: &'v Value,

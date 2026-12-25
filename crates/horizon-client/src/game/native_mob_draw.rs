@@ -163,7 +163,9 @@ impl Game<'_> {
             &*mob.kind.id
         };
         let layered = !mob.invisible && self.mod_has_entity_layer(kind);
-        if !listened && !layered {
+        let wearer = (who.as_ref().map(|w| w.name))
+            .filter(|name| !mob.invisible && self.mod_has_worn_layer(name));
+        if !listened && !layered && wearer.is_none() {
             return;
         }
         self.mod_entity_draw(mob, partial, camera, light, out, |render, draw| {
@@ -172,6 +174,9 @@ impl Game<'_> {
             }
             if layered {
                 self.mod_entity_layers(kind, render, draw);
+            }
+            if let Some(name) = wearer {
+                self.mod_worn_layers(name, render, draw);
             }
             true
         });

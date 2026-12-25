@@ -60,6 +60,61 @@ pub struct WearablesSync {
     pub slots: Vec<SyncedSlot>,
 }
 
+/// API 123: the items each player wears in extra slots, by player name.
+/// Players wearing nothing are left out.
+pub type Worn = std::collections::BTreeMap<String, Vec<String>>;
+/// Custom payload channel telling every client what one player wears.
+pub const WORN_CHANNEL: &str = "horizon:worn";
+/// Largest encoded [`WORN_CHANNEL`] payload, and the most players a client keeps.
+const MAX_WORN_PAYLOAD: usize = 1 << 16;
+const MAX_WORN_PLAYERS: usize = 4096;
+/// Most items one player shows.
+pub const MAX_WORN_ITEMS: usize = 128;
+
+/// The distinct items a player wears, in slot order.
+pub fn worn_items(sync: &WearablesSync) -> Vec<String> {
+    let mut items: Vec<String> = Vec::new();
+    for stack in sync.slots.iter().filter_map(|s| s.stack.as_ref()) {
+        if items.len() < MAX_WORN_ITEMS && !items.contains(&stack.item) {
+            items.push(stack.item.clone());
+        }
+    }
+    items
+}
+
+/// One message per player whose worn items differ between what a client was
+/// told and now; no items for one who left or took all off.
+pub fn worn_changes(told: &Worn, now: &Worn) -> Vec<Vec<u8>> {
+    let gone = (told.keys())
+        .filter(|name| !now.contains_key(*name))
+        .map(|name| (name, &[][..]));
+    let changed = (now.iter())
+        .filter(|(name, items)| told.get(*name) != Some(*items))
+        .map(|(name, items)| (name, items.as_slice()));
+    gone.chain(changed)
+        .filter_map(|message| serde_json::to_vec(&message).ok())
+        .filter(|bytes| bytes.len() <= MAX_WORN_PAYLOAD)
+        .collect()
+}
+
+/// Takes one [`WORN_CHANNEL`] payload into the client's view.
+pub fn apply_worn(worn: &mut Worn, bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() > MAX_WORN_PAYLOAD {
+        return Err("worn sync: payload too large".into());
+    }
+    let (name, items): (String, Vec<String>) =
+        serde_json::from_slice(bytes).map_err(|_| "worn sync: malformed payload")?;
+    if items.len() > MAX_WORN_ITEMS || !items.iter().all(|i| resource_id(i)) {
+        return Err("worn sync: bad items".into());
+    }
+    if items.is_empty() {
+        worn.remove(&name);
+    } else if worn.len() < MAX_WORN_PLAYERS || worn.contains_key(&name) {
+        worn.insert(name, items);
+    }
+    Ok(())
+}
+
 #[derive(Serialize, Deserialize)]
 struct Envelope {
     version: u32,
@@ -171,4 +226,36 @@ pub fn validate(sync: &WearablesSync) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod worn_tests {
+    use super::*;
+
+    #[test]
+    fn worn_changes_bring_a_client_up_to_date() {
+        let items = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut client = Worn::new();
+        let mut told = Worn::new();
+        let steps = [
+            Worn::from([("Ann".into(), items(&["m:hat", "m:belt"]))]),
+            Worn::from([("Ann".into(), items(&["m:hat"])), ("Bob".into(), items(&["m:belt"]))]),
+            Worn::from([("Bob".into(), items(&["m:belt"]))]),
+            Worn::new(),
+        ];
+        for (now, messages) in steps.iter().zip([1, 2, 1, 1]) {
+            let changes = worn_changes(&told, now);
+            assert_eq!(changes.len(), messages);
+            for bytes in changes {
+                apply_worn(&mut client, &bytes).unwrap();
+            }
+            assert_eq!(client, *now);
+            assert!(worn_changes(now, now).is_empty());
+            told = now.clone();
+        }
+        for bad in [&b"{"[..], br#"["Ann",["no id"]]"#, &[b' '; MAX_WORN_PAYLOAD + 1]] {
+            assert!(apply_worn(&mut client, bad).is_err());
+        }
+        assert!(client.is_empty());
+    }
 }

@@ -129,6 +129,32 @@ impl Game<'_> {
         let _ = (entity_type, render, draw);
     }
 
+    /// API 123: whether `player` wears an item a mod draws.
+    pub(super) fn mod_has_worn_layer(&self, player: &str) -> bool {
+        #[cfg(feature = "mods")]
+        return (self.mods.worn.get(player).into_iter().flatten())
+            .any(|item| self.mods.mods.worn_layers(item).next().is_some());
+        #[cfg(not(feature = "mods"))]
+        {
+            let _ = player;
+            false
+        }
+    }
+
+    /// API 123: the mods' boxes for what `player` wears in extra slots.
+    pub(super) fn mod_worn_layers(
+        &self,
+        player: &str,
+        render: &NativeMobRender<'_>,
+        draw: &mut BlockEntityDraw,
+    ) {
+        #[cfg(feature = "mods")]
+        for item in self.mods.worn.get(player).into_iter().flatten() {
+            self.draw_boxes(draw, self.mods.mods.worn_layers(item), render);
+        }
+        let _ = (player, render, draw);
+    }
+
     /// `RegisterMapDecorationRenderersEvent`: the sprite a vanilla decoration
     /// draws, or `None` when a mod hides it.
     pub(super) fn mod_decoration_sprite<'a>(&'a self, sprite: &'a str) -> Option<&'a str> {

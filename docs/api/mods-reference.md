@@ -656,7 +656,14 @@ API 109 opt-in server data and network hooks for SDK mods; earlier server worlds
 
 The game's side of capability `client-register-extra` (imports only).
 
-- Imports (what the game offers): `client-register-extra`, `client-register-extra-motion`, `client-register-extra-faces`
+- Imports (what the game offers): `client-register-extra`, `client-register-extra-motion`, `client-register-extra-faces`, `client-worn-layers`
+- Exports (what the mod provides): none
+
+## World `server-player-movement-host`
+
+API 123 import for SDK mods; earlier server worlds are unchanged.
+
+- Imports (what the game offers): `server-player-movement`
 - Exports (what the mod provides): none
 
 ## World `server-pick-item-host`
@@ -6325,6 +6332,33 @@ A rectangle in the component, in GUI pixels from its top left.
 | `set-map-decoration-renderer` | `func(decoration: string, render: decoration-render) -> result<_, string>` | `decoration` is a decoration type id (`minecraft:red_x`). The last mod in load order wins. At most 64. |
 | `set-tooltip-component` | `func(item: string, component: option<tooltip-component>) -> result<_, string>` | The image component of `item`'s tooltip, under its text; none removes it. The first mod in load order wins. At most 64 items. |
 
+## `server-player-movement`
+
+Access: capability `players`.
+
+API level 123. Capability `players`: how a player moves and what keys they hold, and setting their velocity (a double jump, a sneak effect).
+
+### record `movement`
+
+As the server knew it at the start of the tick.
+
+| Field | Type | |
+| --- | --- | --- |
+| `jump-key` | `bool` | The keys held, as the client last sent them. A press shorter than a tick can be missed. |
+| `sneak-key` | `bool` |  |
+| `on-ground` | `bool` |  |
+| `in-water` | `bool` |  |
+| `sprinting` | `bool` |  |
+| `flying` | `bool` | Creative or spectator flight. |
+| `gliding` | `bool` | Elytra flight. |
+| `fall-distance` | `f64` | Blocks fallen so far. |
+| `velocity` | `tuple<f64, f64, f64>` | What they moved in the last tick, in blocks. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `get-movement` | `func(player: string) -> option<movement>` | None when the player is offline. |
+| `set-velocity` | `func(player: string, velocity: tuple<f64, f64, f64>) -> result<_, string>` | Replaces the player's velocity, blocks per tick, each axis -4..4; their client receives it. `players.push` adds to the server's own copy instead, which does not follow a player's walking or falling. |
+
 ## `client-register-extra-motion`
 
 Access: capability `client-register-extra`.
@@ -6380,6 +6414,36 @@ The side of the box in the entity's frame: south is ahead (+z), east the left (+
 | Function | Signature | What it does |
 | --- | --- | --- |
 | `set-box-faces` | `func(entity-type: string, layer: bool, faces: list<box-face>) -> result<_, string>` | Replaces the UVs of this mod's renderer (or layer) for this type; a face not listed takes the box's own. Setting its boxes again also drops them. |
+
+## `client-worn-layers`
+
+Access: capability `client-register-extra`.
+
+API level 123, experimental. Capability `client-register-extra`: boxes drawn on the players who wear an item in an extra slot (`wearables`).
+
+### type `model-box`
+
+`type model-box = model-box`
+
+### type `motion`
+
+`type motion = motion`
+
+### type `box-side`
+
+`type box-side = box-side`
+
+### record `worn-box`
+
+| Field | Type | |
+| --- | --- | --- |
+| `box` | `model-box` |  |
+| `motion` | `option<tuple<tuple<f32, f32, f32>, motion>>` | How it moves with the player, about which point in texels. |
+| `faces` | `list<tuple<box-side, tuple<f32, f32, f32, f32>>>` | Chosen faces' UVs, as `box-face`; at most six. |
+
+| Function | Signature | What it does |
+| --- | --- | --- |
+| `set-worn-layer` | `func(item: string, boxes: list<worn-box>) -> result<_, string>` | Draws these boxes over every player wearing `item` in an extra slot, the local one in third person too; no boxes removes them. Worn twice, it draws once. One layer per mod and item: at most 128 items of 32 boxes. The first person arm does not show them. |
 
 ## `server-pick-item-stack`
 

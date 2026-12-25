@@ -439,6 +439,14 @@ pub mod client_register_extra {
     pub use horizon::mods::client_register_extra::*;
     pub use horizon::mods::client_register_extra_faces::*;
     pub use horizon::mods::client_register_extra_motion::*;
+    /// API 123: boxes on the players wearing an item in an extra slot.
+    pub use horizon::mods::client_worn_layers::{WornBox, set_worn_layer};
+}
+
+/// API 123 (capability `players`): a player's keys, ground state and velocity.
+pub mod server_player_movement {
+    wit_bindgen::generate!({ path: "wit", world: "server-player-movement-host" });
+    pub use horizon::mods::server_player_movement::*;
 }
 
 /// API 111 (experimental capability `server-pick-item`): the cancellable and
