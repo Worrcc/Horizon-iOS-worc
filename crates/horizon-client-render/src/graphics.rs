@@ -859,6 +859,9 @@ pub struct Graphics {
     /// iOS: the one-time offer of the phone defaults was answered.
     #[cfg(target_os = "ios")]
     pub phone_defaults_offered: bool,
+    /// iOS moved this install to 60 FPS without bloom; done once, so later choices stick.
+    #[cfg(any(target_os = "ios", test))]
+    pub phone_power_defaults: bool,
     /// iOS: draw at 2x the screen's points instead of 3x (read at window creation).
     #[cfg(target_os = "ios")]
     pub display_scale_2x: bool,
@@ -938,6 +941,8 @@ impl Default for Graphics {
             thermal_throttling: true,
             #[cfg(target_os = "ios")]
             phone_defaults_offered: false,
+            #[cfg(any(target_os = "ios", test))]
+            phone_power_defaults: false,
             #[cfg(target_os = "ios")]
             display_scale_2x: false,
             shadow_cache: false,
@@ -1098,6 +1103,8 @@ impl Graphics {
                 #[cfg(target_os = "ios")]
                 "phoneDefaultsOffered" => g.phone_defaults_offered = flag(g.phone_defaults_offered),
                 #[cfg(target_os = "ios")]
+                "phonePowerDefaults" => g.phone_power_defaults = flag(g.phone_power_defaults),
+                #[cfg(target_os = "ios")]
                 "displayScale2x" => g.display_scale_2x = flag(g.display_scale_2x),
                 "shadowCache" => g.shadow_cache = flag(g.shadow_cache),
                 "batchTranslucent" => g.translucent_batching = flag(g.translucent_batching),
@@ -1180,8 +1187,9 @@ impl Graphics {
         {
             text += &format!("thermalThrottling:{}\n", bool_text(self.thermal_throttling));
             text += &format!(
-                "phoneDefaultsOffered:{}\n",
-                bool_text(self.phone_defaults_offered)
+                "phoneDefaultsOffered:{}\nphonePowerDefaults:{}\n",
+                bool_text(self.phone_defaults_offered),
+                bool_text(self.phone_power_defaults)
             );
             text += &format!("displayScale2x:{}\n", bool_text(self.display_scale_2x));
         }
@@ -1416,6 +1424,8 @@ mod tests {
             thermal_throttling: false,
             #[cfg(target_os = "ios")]
             phone_defaults_offered: true,
+            #[cfg(any(target_os = "ios", test))]
+            phone_power_defaults: false,
             #[cfg(target_os = "ios")]
             display_scale_2x: true,
             shadow_cache: true,

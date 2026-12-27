@@ -43,6 +43,7 @@ pub(super) struct PhonePerf {
     log: PerfLog,
     frame_at: Option<Instant>,
     usage_from: Option<(Instant, horizon_threads::process_usage::Usage)>,
+    threads_from: std::collections::BTreeMap<String, Duration>,
     background: bool,
     offer: PhoneOffer,
 }
@@ -74,6 +75,10 @@ impl Game<'_> {
         let p = &mut self.phone_perf;
         p.thermal = horizon_ios::thermal_state();
         p.low_power = horizon_ios::low_power_mode();
+        if self.settings.apply_phone_power_defaults() {
+            self.settings.save(&Self::options_path());
+        }
+        let p = &mut self.phone_perf;
         if self.settings.horizon.thermal_throttling {
             p.governor.update(p.thermal, self.started.elapsed());
         } else {
@@ -285,6 +290,7 @@ impl Game<'_> {
             .map_or(&[][..], |r| r.gpu_times.as_slice());
         if p.usage_from.is_none() {
             p.usage_from = horizon_threads::process_usage::sample().map(|u| (now, u));
+            p.threads_from = horizon_threads::process_usage::threads();
         }
         let updates = self.renderer.as_ref().map_or(0, |r| r.shadow_updates());
         let Some(stats) =
@@ -307,14 +313,23 @@ impl Game<'_> {
             }
             _ => None,
         };
+        let interval = p.usage_from.map(|(at, _)| now - at);
         p.usage_from = usage.map(|u| (now, u));
+        let threads = horizon_threads::process_usage::threads();
+        let thread_fields =
+            interval.map_or_else(String::new, |d| top_threads(&p.threads_from, &threads, d));
+        p.threads_from = threads;
+        let pass_fields = self
+            .renderer
+            .as_ref()
+            .map_or_else(String::new, |r| passes(&r.own_pass_times()));
         let usage_fields = usage_fields(rates.as_ref());
         let worst_gpu = stats
             .worst
             .gpu_ms
             .map_or_else(|| "n/a".into(), |ms| format!("{ms:.2}"));
         log::info!(
-            "perf: avg_fps={:.1} low_1pct_ms={:.2} low_0.1pct_ms={:.2} cpu_ms={:.2} gpu_ms={} render_distance={} resolution_scale={} fps_cap={} thermal={:?} low_power={} governor={:?} governor_enabled={} resident_mib={}{} slow_frames={} worst_ms={:.1} worst_gpu_ms={} worst=[{}] shadow_ms={} bloom_ms={} shadow_updates_s={:.1}{}",
+            "perf: avg_fps={:.1} low_1pct_ms={:.2} low_0.1pct_ms={:.2} cpu_ms={:.2} gpu_ms={} render_distance={} resolution_scale={} fps_cap={} thermal={:?} low_power={} governor={:?} governor_enabled={} resident_mib={}{} slow_frames={} worst_ms={:.1} worst_gpu_ms={} worst=[{}] shadow_ms={} bloom_ms={} shadow_updates_s={:.1}{}{}{}",
             stats.fps,
             stats.low_1,
             stats.low_01,
@@ -337,8 +352,47 @@ impl Game<'_> {
             stats.scope_ms[1].map_or_else(|| "n/a".into(), |ms| format!("{ms:.2}")),
             stats.shadow_updates_s,
             mod_costs,
+            thread_fields,
+            pass_fields,
         );
     }
+}
+
+/// ` threads=[name=ms_per_s,...]`: the six busiest thread names since the last line.
+#[cfg(any(target_os = "ios", test))]
+fn top_threads(
+    before: &std::collections::BTreeMap<String, Duration>,
+    after: &std::collections::BTreeMap<String, Duration>,
+    over: Duration,
+) -> String {
+    let mut used: Vec<_> = after
+        .iter()
+        .map(|(name, cpu)| {
+            let spent = cpu.saturating_sub(before.get(name).copied().unwrap_or_default());
+            (spent.as_secs_f64() * 1000.0 / over.as_secs_f64(), name)
+        })
+        .filter(|(ms, _)| *ms >= 1.0)
+        .collect();
+    used.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let fields: Vec<_> = used
+        .iter()
+        .take(6)
+        .map(|(ms, name)| format!("{}={ms:.0}", name.replace(' ', "_")))
+        .collect();
+    format!(" threads=[{}]", fields.join(","))
+}
+
+/// ` passes=[name=gpu_ms,...]`: each render pass's median GPU time, while passes are timed.
+#[cfg(any(target_os = "ios", test))]
+fn passes(times: &[(String, f32)]) -> String {
+    if times.is_empty() {
+        return String::new();
+    }
+    let fields: Vec<_> = times
+        .iter()
+        .map(|(name, ms)| format!("{}={ms:.2}", name.replace(' ', "_")))
+        .collect();
+    format!(" passes=[{}]", fields.join(","))
 }
 
 /// The battery fields of the `perf:` line; values the OS did not report are left out.
@@ -356,7 +410,11 @@ fn usage_fields(r: Option<&horizon_threads::process_usage::Rates>) -> String {
         r.interrupt_wakeups_per_s,
         r.gpu_ms_per_s,
     ) {
-        out += &format!(" idle_wakeups_s={idle:.0} intr_wakeups_s={intr:.0} gpu_ms_s={gpu:.0}");
+        out += &format!(" idle_wakeups_s={idle:.0} intr_wakeups_s={intr:.0}");
+        // iOS reports no GPU time for the task: a zero says nothing.
+        if gpu > 0.0 {
+            out += &format!(" gpu_ms_s={gpu:.0}");
+        }
     }
     if let Some(mw) = r.energy_mw {
         out += &format!(" energy_mw={mw:.0}");
@@ -830,6 +888,27 @@ mod tests {
         assert!(!text.contains("energy_mw"));
         r.energy_mw = Some(1000.0);
         assert!(usage_fields(Some(&r)).ends_with(" energy_mw=1000"));
+    }
+
+    #[test]
+    fn profiler_fields_rank_threads_and_list_passes() {
+        let ms = Duration::from_millis;
+        let before = [("a".to_owned(), ms(100)), ("b".to_owned(), ms(0))].into();
+        let after = [
+            ("a".to_owned(), ms(200)),
+            ("b".to_owned(), ms(900)),
+            ("idle".to_owned(), ms(1)),
+        ]
+        .into();
+        assert_eq!(
+            top_threads(&before, &after, ms(10_000)),
+            " threads=[b=90,a=10]"
+        );
+        assert_eq!(passes(&[]), "");
+        assert_eq!(
+            passes(&[("Bloom up 1".into(), 0.5)]),
+            " passes=[Bloom_up_1=0.50]"
+        );
     }
 
     #[test]

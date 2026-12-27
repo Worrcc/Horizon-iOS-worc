@@ -138,6 +138,100 @@ fn power() -> Option<Power> {
     }
 }
 
+/// Cumulative CPU time of the live threads, summed by name with any trailing number dropped.
+pub fn threads() -> std::collections::BTreeMap<String, Duration> {
+    let mut out = std::collections::BTreeMap::new();
+    for (name, cpu) in thread_times() {
+        let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || "-_# ".contains(c));
+        let name = if name.is_empty() { "unnamed" } else { name };
+        *out.entry(name.to_owned()).or_insert(Duration::ZERO) += cpu;
+    }
+    out
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn thread_times() -> Vec<(String, Duration)> {
+    // SAFETY: sysconf only reads a system constant.
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
+        return Vec::new();
+    };
+    tasks
+        .flatten()
+        .filter_map(|task| {
+            let stat = std::fs::read_to_string(task.path().join("stat")).ok()?;
+            // "tid (name) state ...": utime and stime are the 12th and 13th fields after the name.
+            let (head, tail) = stat.rsplit_once(')')?;
+            let mut fields = tail.split_whitespace().skip(11);
+            let ticks: u64 =
+                fields.next()?.parse::<u64>().ok()? + fields.next()?.parse::<u64>().ok()?;
+            let name = head.split_once('(')?.1.to_owned();
+            Some((name, Duration::from_millis(ticks * 1000 / hz)))
+        })
+        .collect()
+}
+
+#[cfg(target_vendor = "apple")]
+fn thread_times() -> Vec<(String, Duration)> {
+    /// `struct thread_basic_info` from `<mach/thread_info.h>`.
+    #[repr(C)]
+    #[derive(Default)]
+    struct BasicInfo {
+        user: [i32; 2],
+        system: [i32; 2],
+        rest: [i32; 6],
+    }
+    const THREAD_BASIC_INFO: u32 = 3;
+    unsafe extern "C" {
+        static mach_task_self_: u32;
+        fn task_threads(task: u32, list: *mut *mut u32, count: *mut u32) -> i32;
+        fn thread_info(thread: u32, flavor: u32, info: *mut i32, count: *mut u32) -> i32;
+        fn mach_port_deallocate(task: u32, name: u32) -> i32;
+        fn vm_deallocate(task: u32, address: usize, size: usize) -> i32;
+    }
+    let mut out = Vec::new();
+    // SAFETY: the task is our own; the kernel allocates `list` with `count` ports, each released
+    // below along with the array. `info` is writable for the integer count passed.
+    unsafe {
+        let task = mach_task_self_;
+        let (mut list, mut count) = (std::ptr::null_mut(), 0);
+        if task_threads(task, &mut list, &mut count) != 0 {
+            return out;
+        }
+        for &thread in std::slice::from_raw_parts(list, count as usize) {
+            let mut info = BasicInfo::default();
+            let mut len = (std::mem::size_of::<BasicInfo>() / 4) as u32;
+            if thread_info(thread, THREAD_BASIC_INFO, (&raw mut info).cast(), &mut len) == 0 {
+                let mut name = [0 as libc::c_char; 64];
+                let pthread = libc::pthread_from_mach_thread_np(thread);
+                if pthread != 0 {
+                    libc::pthread_getname_np(pthread, name.as_mut_ptr(), name.len());
+                }
+                let time =
+                    |t: [i32; 2]| Duration::new(t[0].max(0) as u64, t[1].max(0) as u32 * 1000);
+                out.push((
+                    std::ffi::CStr::from_ptr(name.as_ptr())
+                        .to_string_lossy()
+                        .into_owned(),
+                    time(info.user) + time(info.system),
+                ));
+            }
+            mach_port_deallocate(task, thread);
+        }
+        vm_deallocate(
+            task,
+            list as usize,
+            count as usize * std::mem::size_of::<u32>(),
+        );
+    }
+    out
+}
+
+#[cfg(not(any(target_vendor = "apple", target_os = "linux", target_os = "android")))]
+fn thread_times() -> Vec<(String, Duration)> {
+    Vec::new()
+}
+
 /// Per-second rates between two readings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rates {
@@ -190,6 +284,24 @@ pub fn rates(before: &Usage, after: &Usage, elapsed: Duration) -> Option<Rates> 
 #[cfg(test)]
 mod rate_tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn threads_are_grouped_by_name_without_their_number() {
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let (up, started) = std::sync::mpsc::channel();
+        let worker = std::thread::Builder::new()
+            .name("probe-7".into())
+            .spawn(move || {
+                up.send(()).unwrap();
+                wait.recv().ok();
+            })
+            .unwrap();
+        started.recv().unwrap();
+        assert!(threads().contains_key("probe"));
+        drop(done);
+        worker.join().unwrap();
+    }
 
     #[test]
     fn rates_are_per_second_of_wall_time() {

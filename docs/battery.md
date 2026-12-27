@@ -13,6 +13,8 @@ Horizon on iOS (and, where noted, on every system) spends less power per frame. 
 - Screens (iOS): the single-player pause screen is capped at 30 FPS, other screens at 60. Battery mode's own 30 FPS cap for menus stays. Gameplay is unchanged.
 - Mods (iOS): the WASM mods' frame hook runs at 60 Hz (30 Hz in Low Power Mode) and not at all on the single-player pause screen. A mod's own screen and the inventory pages mods draw on keep running every frame.
 - Phone defaults (iOS): on the title screen, once per install, an alert offers 75% resolution and 60 FPS to settings that still have 100% and 120 FPS (render 8 and simulation 6 too, if they are still 12 and 12).
+- 60 FPS and no bloom (iOS): once per install, settings at 120 FPS move to 60 and bloom turns off. Both can be changed back.
+- GPU frame timer (iOS): without in-encoder timestamps it times one frame in eight, not every frame.
 - Lower Display Scale (iOS): an opt-in setting on the Power page that draws at 2x the screen's points instead of 3x. It applies at the next start.
 
 ## The new perf: fields
@@ -22,7 +24,9 @@ The `perf:` line is written every ten seconds in a world. The new fields come ri
 - `proc_cpu_ms_s`: CPU time of the whole process per second of wall time; 1000 is one core busy.
 - `ctx_switches_s`: context switches per second (voluntary and involuntary).
 - `idle_wakeups_s`, `intr_wakeups_s`: package idle exits and interrupt wake-ups per second; fewer is better.
-- `gpu_ms_s`: the kernel's GPU time for this task per second.
+- `gpu_ms_s`: the kernel's GPU time for this task per second; left out when zero, as on iOS.
+- `threads` (iOS): the six busiest thread names since the last line, in CPU milliseconds per second.
+- `passes` (iOS, only with the stats overlay on): each render pass's median GPU time in milliseconds. Timing them costs a little, so leave the overlay off when measuring battery use.
 - `energy_mw`: the kernel's task energy estimate (arm64 iOS only). Compare runs with each other, not with a wattmeter.
 - `mod_cost`: up to four client mods with the highest rolling average hook cost, as `id=average_us/last_fuel`. This attributes the aggregate `mods_frame` span; the last-call fuel is not an average.
 

@@ -28,7 +28,7 @@
   "horizon.perf.heat.serious": "Serious",
   "horizon.perf.heat.critical": "Critical",
   "horizon.ios.phone_defaults.title": "Phone Settings",
-  "horizon.ios.phone_defaults.message": "Your settings come from an older version (100% resolution, 120 FPS). Use the phone defaults (75% resolution, 60 FPS) for less heat and longer battery life? You can change them any time in Options.",
+  "horizon.ios.phone_defaults.message": "Your settings come from an older version (100% resolution). Use the phone defaults (75% resolution, 60 FPS) for less heat and longer battery life? You can change them any time in Options.",
   "horizon.ios.phone_defaults.apply": "Use Phone Settings",
   "horizon.ios.phone_defaults.keep": "Keep Mine",
   "horizon.options.thermal_throttling": "Thermal Throttling",

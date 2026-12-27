@@ -17519,7 +17519,10 @@ impl Game<'_> {
         };
         let result = match self.renderer.as_mut() {
             Some(renderer) => {
-                renderer.set_pass_timing(self.debug || self.gpu_passes);
+                // The phone's `perf:` line lists the passes while the stats overlay is on.
+                let perf = cfg!(target_os = "ios")
+                    && self.settings.horizon.overlay != horizon_client::graphics::Overlay::Off;
+                renderer.set_pass_timing(self.debug || self.gpu_passes || perf);
                 horizon_client::spans::time("renderer", || {
                     #[cfg(feature = "mods")]
                     return renderer

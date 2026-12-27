@@ -330,10 +330,10 @@ impl Settings {
             .and_then(|mode| self.video_modes.iter().position(|m| *m == mode))
             .map_or(-1, |i| i as i32)
     }
-    /// Whether the saved settings still have the desktop defaults a phone is offered other
-    /// defaults for (100% resolution scale and 120 FPS).
+    /// Whether the saved settings still have the full resolution a phone is offered other
+    /// defaults for (100% scale, at the desktop's 120 FPS or the 60 iOS moved it to).
     pub fn phone_defaults_due(&self) -> bool {
-        self.horizon.resolution_scale == 100 && self.max_fps == 120
+        self.horizon.resolution_scale == 100 && matches!(self.max_fps, 60 | 120)
     }
     /// The phone's first-run defaults, applied to existing settings: 75% resolution, 60 FPS,
     /// and render 8 / simulation 6 where they are still the plain defaults (12 and 12).
@@ -344,6 +344,19 @@ impl Settings {
             self.render_distance = 8;
             self.simulation_distance = 6;
         }
+    }
+    /// Once per install on iOS: 60 FPS in place of the desktop's 120, and no bloom.
+    #[cfg(any(target_os = "ios", test))]
+    pub fn apply_phone_power_defaults(&mut self) -> bool {
+        if self.horizon.phone_power_defaults {
+            return false;
+        }
+        if self.max_fps == 120 {
+            self.max_fps = 60;
+        }
+        self.horizon.bloom = crate::graphics::Bloom::Off;
+        self.horizon.phone_power_defaults = true;
+        true
     }
     fn first_run_defaults(ios: bool, missing: bool) -> Self {
         let mut settings = Self::default();
@@ -1031,6 +1044,20 @@ mod tests {
             assert!(s.serialize().contains(&format!("mainHand:\"{stored}\"")));
         }
         assert_eq!(Settings::default().client_information(10).main_hand, 1);
+    }
+    #[test]
+    fn phone_power_defaults_apply_once() {
+        let mut s = Settings::default();
+        assert!(s.apply_phone_power_defaults());
+        // The offer of a lower resolution still follows.
+        assert!(s.phone_defaults_due());
+        assert_eq!(
+            (s.max_fps, s.horizon.bloom),
+            (60, crate::graphics::Bloom::Off)
+        );
+        s.max_fps = 120;
+        assert!(!s.apply_phone_power_defaults());
+        assert_eq!(s.max_fps, 120);
     }
     #[test]
     fn no_options_txt_paces_frames_like_an_empty_one() {

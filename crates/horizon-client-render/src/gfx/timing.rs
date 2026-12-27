@@ -76,6 +76,8 @@ pub struct GpuTimer {
     /// The slot this frame writes into, when one was free at `begin`.
     current: Option<usize>,
     next: usize,
+    /// Frames since the last timed one.
+    skipped: u8,
     period_ns: f32,
     /// Timestamps between commands, or else these passes' boundaries.
     markers: Option<Markers>,
@@ -145,6 +147,7 @@ impl GpuTimer {
             slots,
             current: None,
             next: 0,
+            skipped: 0,
             period_ns: queue.get_timestamp_period(),
             markers: (!device
                 .features()
@@ -170,6 +173,10 @@ impl GpuTimer {
             resolved: Vec::new(),
         })
     }
+    fn frame_due(&mut self) -> bool {
+        self.skipped = (self.skipped + 1) % 8;
+        self.skipped == 0
+    }
     pub fn begin(&mut self, encoder: &mut wgpu::CommandEncoder) {
         #[cfg(any(target_os = "ios", test))]
         {
@@ -191,6 +198,12 @@ impl GpuTimer {
                     self.resolve(encoder, slot);
                 }
             }
+        }
+        // Without in-encoder timestamps the end marker is a full-screen pass: the phone times
+        // one frame in eight.
+        if cfg!(target_os = "ios") && self.markers.is_some() && !self.frame_due() {
+            self.current = None;
+            return;
         }
         let slot = self.next;
         self.current = (self.slots[slot].state.load(Ordering::Acquire) == FREE).then_some(slot);
