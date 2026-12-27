@@ -17,6 +17,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.0.133",
+          "buildVersion": "0.2.0.133",
+          "date": "2026-12-27T06:22:12Z",
+          "localizedDescription": "Branch ios-local-132, commit 6b016af24.",
+          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-133/Horizon.ipa",
+          "size": 36883371,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "0.2.0.132",
           "buildVersion": "0.2.0.132",
           "date": "2026-12-27T05:32:20Z",
@@ -96,26 +105,17 @@
           "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-113/Horizon.ipa",
           "size": 34641260,
           "minOSVersion": "15.0"
-        },
-        {
-          "version": "0.2.0.112",
-          "buildVersion": "0.2.0.112",
-          "date": "2026-12-12T02:07:43Z",
-          "localizedDescription": "Branch horizon-main, commit 172f6b873.",
-          "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-112/Horizon.ipa",
-          "size": 34641266,
-          "minOSVersion": "15.0"
         }
       ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.2.0.132",
-      "versionDate": "2026-12-27T05:32:20Z",
-      "versionDescription": "Branch horizon-main, commit 6b016af24.",
-      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-local-132/Horizon.ipa",
-      "size": 40497044
+      "version": "0.2.0.133",
+      "versionDate": "2026-12-27T06:22:12Z",
+      "versionDescription": "Branch ios-local-132, commit 6b016af24.",
+      "downloadURL": "https://github.com/Worrcc/Horizon-iOS-worc/releases/download/ios-133/Horizon.ipa",
+      "size": 36883371
     }
   ],
   "news": []
