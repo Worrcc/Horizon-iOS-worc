@@ -2919,9 +2919,26 @@ impl HudRenderer {
             size,
             0..batch.vertices.len() as u32,
             None,
+            None,
         );
     }
-    /// Draw part of the prepared batch, preserving its blend/depth runs.
+    /// Whether `draw_range` of `vertices` begins with a pass that has no depth, so drawing
+    /// into the same frame with no depth can start it.
+    pub fn starts_flat(
+        &self,
+        batch: &HudBatch,
+        size: [u32; 2],
+        vertices: std::ops::Range<u32>,
+    ) -> bool {
+        !size.contains(&0)
+            && batch
+                .runs_in(vertices, self.registered_text)
+                .first()
+                .is_some_and(|(_, blend)| !needs_depth(blend))
+    }
+
+    /// Draw part of the prepared batch, preserving its blend/depth runs. `before` draws at the
+    /// start of the first pass (`starts_flat`).
     #[allow(clippy::too_many_arguments)]
     pub fn draw_range(
         &self,
@@ -2932,6 +2949,7 @@ impl HudRenderer {
         size: [u32; 2],
         vertices: std::ops::Range<u32>,
         mut timing: Option<&mut crate::gfx::pack_timing::PassTiming>,
+        mut before: Option<&dyn Fn(&mut wgpu::RenderPass<'_>)>,
     ) {
         if vertices.is_empty() || size.contains(&0) {
             return;
@@ -2952,10 +2970,6 @@ impl HudRenderer {
                 Blend::Depth(clip) => Some(clip),
                 _ => None,
             };
-            let needs_depth = |blend: &Blend| {
-                matches!(blend, Blend::Depth(_))
-                    || matches!(blend, Blend::Registered(p) if p.depth_test || p.depth_write)
-            };
             let depth_run = needs_depth(&runs[at].1);
             let end = if depth_run {
                 at + 1
@@ -2967,7 +2981,13 @@ impl HudRenderer {
             };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("HUD"),
-                timestamp_writes: timing.as_deref_mut().and_then(|t| t.writes("HUD")),
+                timestamp_writes: timing.as_deref_mut().and_then(|t| {
+                    t.writes(if before.is_some() {
+                        "Effects+HUD"
+                    } else {
+                        "HUD"
+                    })
+                }),
                 color_attachments: &attachments,
                 depth_stencil_attachment: depth_run.then_some(
                     wgpu::RenderPassDepthStencilAttachment {
@@ -2981,6 +3001,9 @@ impl HudRenderer {
                 ),
                 ..Default::default()
             });
+            if let Some(before) = before.take() {
+                before(&mut pass);
+            }
             pass.set_bind_group(0, &self.group, &[]);
             pass.set_vertex_buffer(0, self.buffer.slice(..));
             if let Some(clip) = clip {
@@ -3034,6 +3057,11 @@ impl HudRenderer {
             at = end;
         }
     }
+}
+
+fn needs_depth(blend: &Blend) -> bool {
+    matches!(blend, Blend::Depth(_))
+        || matches!(blend, Blend::Registered(p) if p.depth_test || p.depth_write)
 }
 
 #[cfg(test)]

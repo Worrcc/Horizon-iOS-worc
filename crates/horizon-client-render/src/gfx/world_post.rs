@@ -52,11 +52,21 @@ struct TaaResources {
     uniform: wgpu::Buffer,
 }
 
+/// More drawing for the pass that puts the world on the screen, so a tile GPU does not store
+/// the frame and load it again in between.
+pub struct Then<'a> {
+    /// Attached as the hand pass attaches it: cleared, then discarded.
+    pub depth: &'a wgpu::TextureView,
+    pub draw: &'a dyn Fn(&mut wgpu::RenderPass<'_>),
+}
+
 pub struct Post {
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     copy: wgpu::RenderPipeline,
     fxaa: wgpu::RenderPipeline,
+    /// `copy`, `fxaa`, `copy_bloom`, `fxaa_bloom` for a pass with depth (`Then`).
+    with_depth: [wgpu::RenderPipeline; 4],
     copy_bloom: wgpu::RenderPipeline,
     fxaa_bloom: wgpu::RenderPipeline,
     pub(super) bloom: super::bloom::Bloom,
@@ -127,7 +137,7 @@ impl Post {
             bind_group_layouts: &[Some(&layout)],
             ..Default::default()
         });
-        let pipeline = |entry: &str, layout: &wgpu::PipelineLayout, format| {
+        let pipeline = |entry: &str, layout: &wgpu::PipelineLayout, format, depth: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("Horizon post"),
                 layout: Some(layout),
@@ -138,7 +148,14 @@ impl Post {
                     buffers: &[],
                 },
                 primitive: Default::default(),
-                depth_stencil: None,
+                // For a pass that also has `Then`'s depth attached.
+                depth_stencil: depth.then(|| wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
@@ -160,8 +177,8 @@ impl Post {
             bind_group_layouts: &[Some(&layout), Some(&bloom.composite_layout)],
             ..Default::default()
         });
-        let copy_bloom = pipeline("fs_copy_bloom", &bloom_layout, format);
-        let fxaa_bloom = pipeline("fs_fxaa_bloom", &bloom_layout, format);
+        let copy_bloom = pipeline("fs_copy_bloom", &bloom_layout, format, false);
+        let fxaa_bloom = pipeline("fs_fxaa_bloom", &bloom_layout, format, false);
         // The OpenGL backend's GLSL translator does not support textureLoad
         // from depth textures: on devices running through OpenGL (such as older
         // Intel GPUs on Linux), TAA cannot compile its pipeline.
@@ -251,8 +268,14 @@ impl Post {
             ..Default::default()
         });
         Self {
-            copy: pipeline("fs_copy", &pipeline_layout, format),
-            fxaa: pipeline("fs_fxaa", &pipeline_layout, format),
+            copy: pipeline("fs_copy", &pipeline_layout, format, false),
+            fxaa: pipeline("fs_fxaa", &pipeline_layout, format, false),
+            with_depth: [
+                pipeline("fs_copy", &pipeline_layout, format, true),
+                pipeline("fs_fxaa", &pipeline_layout, format, true),
+                pipeline("fs_copy_bloom", &bloom_layout, format, true),
+                pipeline("fs_fxaa_bloom", &bloom_layout, format, true),
+            ],
             layout,
             sampler,
             format,
@@ -539,6 +562,7 @@ impl Post {
         screen: &wgpu::TextureView,
         mut timing: Option<&mut super::pack_timing::PassTiming>,
         timer: Option<&mut super::timing::GpuTimer>,
+        then: Option<Then<'_>>,
     ) {
         let Some(target) = &self.target else { return };
         if self.bloom_on {
@@ -558,6 +582,7 @@ impl Post {
                 &target.group,
                 timing.as_deref_mut(),
                 self.bloom_on,
+                then,
             );
             return;
         };
@@ -568,6 +593,7 @@ impl Post {
                 &target.group,
                 timing.as_deref_mut(),
                 self.bloom_on,
+                then,
             );
             return;
         };
@@ -592,7 +618,7 @@ impl Post {
         pass.set_bind_group(0, &taa.resolve[i], &[]);
         pass.draw(0..3, 0..1);
         drop(pass);
-        self.show(encoder, screen, &taa.show[i], timing, self.bloom_on);
+        self.show(encoder, screen, &taa.show[i], timing, self.bloom_on, then);
     }
 
     /// Draw what `group` binds (`bind`) onto `screen`.
@@ -603,7 +629,7 @@ impl Post {
         group: &wgpu::BindGroup,
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
-        self.show(encoder, screen, group, timing, false);
+        self.show(encoder, screen, group, timing, false, None);
     }
 
     fn show(
@@ -613,6 +639,7 @@ impl Post {
         group: &wgpu::BindGroup,
         timing: Option<&mut super::pack_timing::PassTiming>,
         bloom: bool,
+        then: Option<Then<'_>>,
     ) {
         let attachments = [Some(wgpu::RenderPassColorAttachment {
             view: screen,
@@ -625,22 +652,41 @@ impl Post {
         })];
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Horizon post"),
-            timestamp_writes: timing.and_then(|t| t.writes("Post")),
+            timestamp_writes: timing
+                .and_then(|t| t.writes(if then.is_some() { "Post+Hand" } else { "Post" })),
             color_attachments: &attachments,
+            depth_stencil_attachment: then.as_ref().map(|then| {
+                wgpu::RenderPassDepthStencilAttachment {
+                    view: then.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }
+            }),
             ..Default::default()
         });
         let bloom = self.bloom.composite().filter(|_| bloom);
-        pass.set_pipeline(match (self.antialias, bloom.is_some()) {
-            (true, true) => &self.fxaa_bloom,
-            (false, true) => &self.copy_bloom,
-            (true, false) => &self.fxaa,
-            (false, false) => &self.copy,
+        let (plain, at) = match (self.antialias, bloom.is_some()) {
+            (false, false) => (&self.copy, 0),
+            (true, false) => (&self.fxaa, 1),
+            (false, true) => (&self.copy_bloom, 2),
+            (true, true) => (&self.fxaa_bloom, 3),
+        };
+        pass.set_pipeline(if then.is_some() {
+            &self.with_depth[at]
+        } else {
+            plain
         });
         if let Some(group) = bloom {
             pass.set_bind_group(1, group, &[]);
         }
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
+        if let Some(then) = then {
+            (then.draw)(&mut pass);
+        }
     }
 }
 

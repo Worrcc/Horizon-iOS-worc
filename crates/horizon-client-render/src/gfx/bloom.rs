@@ -407,6 +407,7 @@ mod tests {
             &output.create_view(&Default::default()),
             None,
             None,
+            None,
         );
         let read = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,

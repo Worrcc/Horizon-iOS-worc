@@ -1522,6 +1522,10 @@ pub struct Renderer {
     pass_timing: bool,
     /// Times Horizon's own passes on the GPU, as `pass_timing` does (`own_pass_times`).
     own_timing: Option<pack_timing::PassTiming>,
+    /// Draw the frame's last steps in shared render passes (`set_merge_tail`).
+    merge_tail: bool,
+    /// Which merges the last real frame took: the hand, the screen effects.
+    pub merged_tail: [bool; 2],
     /// The entity vertices Horizon draws itself while a shader pack draws the others.
     pack_entity_rest: Vec<Vertex>,
     /// Set 1 of the cloud pipeline, for a shader pack's `gbuffers_clouds`.
@@ -4938,6 +4942,9 @@ impl Renderer {
             native: None,
             pass_timing: pack_timing::PassTiming::logging(),
             own_timing: None,
+            merge_tail: std::env::var("HORIZON_MERGE_TAIL")
+                .map_or(cfg!(target_os = "ios"), |v| v != "0"),
+            merged_tail: [false; 2],
             pack_entity_rest: Vec::new(),
             cloud_bindings,
             pack_weather: None,
@@ -7125,6 +7132,12 @@ impl Renderer {
                 .as_ref()?
                 .terrain_inputs(self.pack_terrain_flat),
         )
+    }
+    /// Draw the hand in the pass that puts a scaled world on the screen, and the screen effects
+    /// in the HUD's first pass, so a tile GPU stores and loads the frame fewer times. Same
+    /// pixels either way. On by default on iOS; `HORIZON_MERGE_TAIL` (`0`: off) overrides.
+    pub fn set_merge_tail(&mut self, on: bool) {
+        self.merge_tail = on;
     }
     /// Times the shader pack's passes on the GPU while `on` (the F3 overlay is open), or always
     /// with `HORIZON_SHADER_PACK_TIMING`.
@@ -9555,6 +9568,9 @@ impl Renderer {
             if culling && let Some(cull) = &mut self.cull {
                 cull.bind_depth(&self.device, world_depth);
             }
+            // The hand was drawn by the pass that put the scaled world on the screen.
+            let mut hand_merged = false;
+            self.merged_tail = [false; 2];
             // The hand draws at the end of the world pass, after a depth reset, when nothing runs
             // between them (a scaled world's post pass, HDR's world copy, a native mod's
             // `native_world_drawn`): one render pass fewer, ~10 µs of wgpu's encoding a frame.
@@ -11191,6 +11207,7 @@ impl Renderer {
                     &world,
                     self.own_timing.as_mut(),
                     self.gpu_timer.as_mut(),
+                    None,
                 );
                 let camera = frame_gen::Camera {
                     jittered,
@@ -11231,12 +11248,34 @@ impl Renderer {
                     self.draw_overlay(&mut encoder, frame, &generated_view, generated, &overlay);
                 }
             } else if scaled.is_some() {
+                // HDR marks the hand in passes of its own, and a mod that draws after the
+                // world goes between it and the hand.
+                hand_merged = self.merge_tail
+                    && hand_quads > 0
+                    && !pack_draws_hand
+                    && self.hdr.is_none()
+                    && !native_render::world_drawn_hooked();
+                self.merged_tail[0] = hand_merged;
+                let first = ((world_quads + additive_quads) * 4) as i32;
+                let (pipeline, group) = (&self.hand_pipeline, &self.hand_group);
+                let (indices, vertices) = (&self.indices, &self.entity_buffer);
+                let hand = |pass: &mut wgpu::RenderPass<'_>| {
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(0, group, &[]);
+                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.set_vertex_buffer(0, vertices.slice(..));
+                    pass.draw_indexed(0..hand_quads * 6, first, 0..1);
+                };
                 self.world_post.finish(
                     &self.queue,
                     &mut encoder,
                     &view_target,
                     self.own_timing.as_mut(),
                     self.gpu_timer.as_mut(),
+                    hand_merged.then_some(world_post::Then {
+                        depth: &self.depth,
+                        draw: &hand,
+                    }),
                 );
             }
             if !frame.title {
@@ -11272,7 +11311,8 @@ impl Renderer {
                 });
             }
             let overlay = Overlay {
-                hand_quads: hand_quads * u32::from(!pack_draws_hand && !hand_in_world),
+                hand_quads: hand_quads
+                    * u32::from(!pack_draws_hand && !hand_in_world && !hand_merged),
                 first_hand_vertex: ((world_quads + additive_quads) * 4) as i32,
                 crosshair,
                 first_crosshair: debug_depth + debug_top,
@@ -11695,7 +11735,29 @@ impl Renderer {
                 timing.as_mut(),
             );
         }
-        if !frame.screen.is_empty() {
+        let size = [self.config.width, self.config.height];
+        let menu_blur = frame
+            .menu_blur
+            .filter(|_| self.config.usage.contains(wgpu::TextureUsages::COPY_SRC));
+        let blur_at = menu_blur.map_or(0, |_| frame.hud.blur_at);
+        // The screen effects start the HUD's first pass, when only the HUD follows them.
+        let hud_end = menu_blur.map_or(frame.hud.vertices.len() as u32, |_| blur_at);
+        let merge_effects = self.merge_tail
+            && !frame.screen.is_empty()
+            && overlay.crosshair == 0
+            && self.hdr.is_none()
+            && self.hud.starts_flat(frame.hud, size, 0..hud_end);
+        if overlay.real {
+            self.merged_tail[1] = merge_effects;
+        }
+        // Fields, not `&self`: the menu blur between the HUD's ranges borrows `self` mutably.
+        let buffers = [&self.screen_buffer, &self.indices];
+        let (group, pipelines) = (&self.entity_group, &self.screen_pipelines);
+        let hdr = self.hdr.is_some();
+        let effects = move |pass: &mut wgpu::RenderPass<'_>| {
+            draw_screen_effects(pass, frame.screen, buffers, group, pipelines, hdr);
+        };
+        if !frame.screen.is_empty() && !merge_effects {
             let attachments = [Some(wgpu::RenderPassColorAttachment {
                 view: view_target,
                 resolve_target: None,
@@ -11711,24 +11773,7 @@ impl Renderer {
                 color_attachments: &attachments,
                 ..Default::default()
             });
-            pass.set_bind_group(0, &self.entity_group, &[]);
-            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.set_vertex_buffer(0, self.screen_buffer.slice(..));
-            for (i, quad) in frame.screen.iter().enumerate() {
-                let blend = match quad.blend {
-                    crate::screen_effects::Blend::Alpha => 0,
-                    crate::screen_effects::Blend::Vignette => 4,
-                };
-                let tint = if quad.world_tint && self.hdr.is_some() {
-                    8
-                } else {
-                    0
-                };
-                pass.set_pipeline(
-                    &self.screen_pipelines[tint + blend + (quad.sampling & 3) as usize],
-                );
-                pass.draw_indexed(0..6, (i * 4) as i32, 0..1);
-            }
+            effects(&mut pass);
             drop(pass);
             // A tint leaves the frame's alpha and goes over the kept world too: light sources
             // under water still show the world, and still shine.
@@ -11793,10 +11838,8 @@ impl Renderer {
             let first = overlay.first_crosshair;
             pass.draw(0..4, first..first + overlay.crosshair);
         }
-        let menu_blur = frame
-            .menu_blur
-            .filter(|_| self.config.usage.contains(wgpu::TextureUsages::COPY_SRC));
-        let blur_at = menu_blur.map_or(0, |_| frame.hud.blur_at);
+        // Without a blur the whole HUD is the second range, and the first is empty.
+        let before_blur = merge_effects && menu_blur.is_some();
         self.hud.draw_range(
             encoder,
             view_target,
@@ -11805,6 +11848,7 @@ impl Renderer {
             [self.config.width, self.config.height],
             0..blur_at,
             timing.as_mut(),
+            before_blur.then_some(&effects),
         );
         if let Some(radius) = menu_blur {
             let format = self.frame_format;
@@ -11833,6 +11877,7 @@ impl Renderer {
             [self.config.width, self.config.height],
             blur_at..frame.hud.vertices.len() as u32,
             timing.as_mut(),
+            (merge_effects && !before_blur).then_some(&effects),
         );
         if overlay.real {
             self.own_timing = timing;
@@ -12319,6 +12364,29 @@ struct Overlay {
     hand_view_proj: Mat4,
     /// The world pass ran (a mod's world veto leaves only the overlay and screens).
     world: bool,
+}
+
+/// The camera overlays (`screen_effects`), one quad of `vertices` each.
+fn draw_screen_effects(
+    pass: &mut wgpu::RenderPass<'_>,
+    screen: &[crate::screen_effects::ScreenQuad],
+    [vertices, indices]: [&wgpu::Buffer; 2],
+    group: &wgpu::BindGroup,
+    pipelines: &[wgpu::RenderPipeline],
+    hdr: bool,
+) {
+    pass.set_bind_group(0, group, &[]);
+    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+    pass.set_vertex_buffer(0, vertices.slice(..));
+    for (i, quad) in screen.iter().enumerate() {
+        let blend = match quad.blend {
+            crate::screen_effects::Blend::Alpha => 0,
+            crate::screen_effects::Blend::Vignette => 4,
+        };
+        let tint = if quad.world_tint && hdr { 8 } else { 0 };
+        pass.set_pipeline(&pipelines[tint + blend + (quad.sampling & 3) as usize]);
+        pass.draw_indexed(0..6, (i * 4) as i32, 0..1);
+    }
 }
 
 fn world_projection(fov_degrees: f32, aspect: f32, far: f32) -> Mat4 {

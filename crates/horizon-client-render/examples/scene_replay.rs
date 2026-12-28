@@ -13,6 +13,9 @@
 //! from `./options.txt`) with `--leaf-culling` (default `off`), so a mesher
 //! change can be measured on the captured view. A section whose 3x3 columns are
 //! not all saved keeps its captured mesh.
+//! `--merge-tail DIR` instead renders the first view with a made-up hand, screen effect and HUD
+//! at 60% resolution, with `set_merge_tail` off and on, and fails unless the PNGs written to
+//! DIR are identical.
 //! `--memory on` adds the renderer's largest GPU resources and, on macOS, the process's
 //! physical footprint by category (`footprint`), taken after the timed frames.
 use horizon_client_render::{
@@ -29,8 +32,10 @@ use horizon_client_render::{
     graphics::LeafCullingMode,
     hud::HudBatch,
     lod::TileKey,
+    mesher::Vertex,
     mesher::{MeshScratch, MeshTables, Mesher, SectionMesh, packed},
     models,
+    screen_effects::{Blend, ScreenQuad, ScreenVertex},
 };
 use horizon_core::{
     biome::{BiomeZoom, obfuscate_seed},
@@ -84,6 +89,7 @@ struct Options {
     world: Option<PathBuf>,
     leaf_culling: LeafCullingMode,
     memory: bool,
+    merge_tail: Option<PathBuf>,
 }
 
 fn on_off(value: &str) -> Result<bool, String> {
@@ -134,6 +140,7 @@ fn options() -> Result<Options, String> {
             "--section-sides" => o.sides = Some(on_off(&value)?),
             "--gpu-culling" => o.gpu_culling = Some(on_off(&value)?),
             "--screenshot" => o.screenshot = Some(value.into()),
+            "--merge-tail" => o.merge_tail = Some(value.into()),
             "--world" => o.world = Some(value.into()),
             "--memory" => o.memory = on_off(&value)?,
             "--leaf-culling" => {
@@ -339,6 +346,9 @@ fn replay(window: Arc<Window>) -> Result<(), Box<dyn std::error::Error>> {
     }
     let loaded_ms = ms(loading.elapsed());
 
+    if let Some(dir) = &o.merge_tail {
+        return merge_tail(&mut renderer, &scene, [width, height], dir);
+    }
     let hud = HudBatch::new([width, height]);
     let mut views = Vec::new();
     for &offset in &o.yaw_offsets {
@@ -452,6 +462,161 @@ fn replay(window: Arc<Window>) -> Result<(), Box<dyn std::error::Error>> {
     });
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
+}
+
+/// `--merge-tail`: the same frames with the passes apart and merged must be the same pixels.
+fn merge_tail(
+    renderer: &mut Renderer,
+    scene: &Scene,
+    [width, height]: [u32; 2],
+    dir: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(dir)?;
+    // Anything that differs between two draws of one frame would hide the comparison.
+    renderer.animated_textures = false;
+
+    // Small quads on all sides of the camera, wound both ways, so the view has some.
+    let mut hand = Vec::new();
+    for axis in 0..3 {
+        for side in [-1.0f32, 1.0] {
+            let corners = [[-0.3, -0.3], [0.3, -0.3], [0.3, 0.3], [-0.3, 0.3]].map(|[a, b]| {
+                let mut pos = [0.0f32; 3];
+                pos[axis] = side;
+                pos[(axis + 1) % 3] = a + 0.35;
+                pos[(axis + 2) % 3] = b - 0.35;
+                Vertex {
+                    pos,
+                    uv: [0.5, 0.5],
+                    layer: 1,
+                    color: 0xff40_80ff,
+                    light: 0x00f0_00f0,
+                    normal: [0; 4],
+                    glint_uv: [0.0; 2],
+                }
+            });
+            hand.extend(corners);
+            hand.extend(corners.iter().rev());
+        }
+    }
+    let effect = ScreenQuad {
+        vertices: [[-1.0f32, -1.0], [1.0, -1.0], [1.0, 0.2], [-1.0, 0.2]].map(|pos| ScreenVertex {
+            pos,
+            uv: [0.5, 0.5],
+            rect: [0.0, 0.0, 1.0, 1.0],
+            color: [1.0, 0.0, 0.0, 0.4],
+        }),
+        blend: Blend::Alpha,
+        sampling: 0,
+        world_tint: false,
+    };
+    let (w, h) = (width as f32, height as f32);
+    let rect = |batch: &mut HudBatch, x: f32, y: f32, color| {
+        let p = [
+            [x, y],
+            [x + w / 3.0, y],
+            [x + w / 3.0, y + h / 3.0],
+            [x, y + h / 3.0],
+        ];
+        batch.quad(p, [[0.0; 2]; 4], color);
+    };
+    let empty = HudBatch::new([width, height]);
+    let mut hud = HudBatch::new([width, height]);
+    rect(&mut hud, w / 8.0, h / 8.0, 0x8000_ff00);
+    hud.blur_at = hud.vertices.len() as u32;
+    rect(&mut hud, w / 4.0, h / 4.0, 0x80ff_0000);
+    let crosshair = [[0.0f32; 8]; 4];
+    // A GUI model first: its pass needs depth, so the effects cannot share it.
+    let mut model = HudBatch::new([width, height]);
+    rect(&mut model, w / 8.0, h / 8.0, 0x8000_ff00);
+    model.depth_since(0, [0.0, 0.0, w, h]);
+    model.blur_at = model.vertices.len() as u32;
+
+    // name, hand, screen effect, HUD, menu blur, debug crosshair
+    let cases = [
+        ("bare", false, false, false, false, false),
+        ("hand", true, false, false, false, false),
+        ("effect-hud", false, true, true, false, false),
+        ("hand-effect-hud", true, true, true, false, false),
+        ("menu-blur", true, true, true, true, false),
+        ("effect-only", false, true, false, false, false),
+        ("crosshair", true, true, true, false, true),
+        ("model-first", true, true, true, false, false),
+    ];
+    let screen = [effect];
+    let mut failed = Vec::new();
+    let mut bare = Vec::new();
+    // FXAA and the plain copy are separate pipelines.
+    let runs = [("fxaa", true), ("copy", false)]
+        .into_iter()
+        .flat_map(|run| cases.map(|case| (run, case)));
+    for ((mode, fxaa), (case, with_hand, with_effect, with_hud, blur, with_crosshair)) in runs {
+        renderer.set_world_post(0.6, fxaa, false, 1.0);
+        let name = format!("{mode}-{case}");
+        let mut shot = |on: bool| -> Result<(Vec<u8>, [bool; 2]), Box<dyn std::error::Error>> {
+            let hud = match case {
+                "model-first" => &model,
+                _ if with_hud => &hud,
+                _ => &empty,
+            };
+            let mut frame = scene.frame(hud);
+            frame.hand = if with_hand { &hand } else { &[] };
+            frame.screen = if with_effect { &screen } else { &[] };
+            frame.menu_blur = blur.then_some(5.0);
+            frame.debug_crosshair = if with_crosshair { &crosshair } else { &[] };
+            renderer.set_merge_tail(on);
+            for _ in 0..8 {
+                renderer.render(&frame)?;
+            }
+            let path = dir.join(format!(
+                "{name}-{}.png",
+                if on { "merged" } else { "apart" }
+            ));
+            renderer.screenshot_result = None;
+            renderer.screenshot = Some(ScreenshotRequest {
+                path: path.clone(),
+                size: None,
+                scaled: false,
+            });
+            for _ in 0..32 {
+                renderer.render(&frame)?;
+                if renderer.screenshot_result.is_some() {
+                    break;
+                }
+            }
+            renderer
+                .screenshot_result
+                .take()
+                .ok_or("screenshot: not saved")??;
+            Ok((std::fs::read(path)?, renderer.merged_tail))
+        };
+        let (apart, apart_passes) = shot(false)?;
+        let (merged, passes) = shot(true)?;
+        println!(
+            "{name}: {} merged [hand, effects] = {passes:?}",
+            if apart == merged { "same" } else { "DIFFERENT" }
+        );
+        if apart != merged {
+            failed.push(name.clone());
+        }
+        // And the merged passes must have run, or "same" means nothing.
+        let effects = with_effect && with_hud && !with_crosshair && case != "model-first";
+        let expected = [with_hand, effects];
+        if passes != expected || apart_passes != [false; 2] {
+            println!("{name}: expected {expected:?}, apart {apart_passes:?}");
+            failed.push(name.clone());
+        }
+        // The added things must show, or the comparison proves nothing about them.
+        if case == "bare" {
+            bare = apart;
+        } else if apart == bare {
+            failed.push(name.clone());
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("merge-tail: failed {failed:?}").into())
+    }
 }
 
 fn mb(bytes: u64) -> f64 {
